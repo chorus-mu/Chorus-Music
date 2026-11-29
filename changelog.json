@@ -1,29 +1,27 @@
 {
-  "description": "Welcome to Chorus Music v1.2.2! This release introduces the all-new Adaptive Lock Screen Player (Beta) with universal biometric hardware support, dynamic album art theme backgrounds, background playback wakeups, and lifecycle optimizations.",
+  "description": "Welcome to Chorus Music v1.2.3! This release introduces the full-screen interactive Lock Screen & AOD Customiser with iOS optical Liquid Glass shaders, 20 bundled + custom .ttf font importing, configurable iOS AOD dimness, and major offline playback and album artwork reliability fixes.",
   "image": "",
   "changelog": [
     {
       "title": "New Features & Improvements",
       "items": [
-        "Lock Screen Player (Beta): Show Chorus playback directly over your phone's lock screen with native Keyguard integration",
-        "Universal Biometric Replica: Automatically adapts to your phone's biometric setup (in-display optical/ultrasonic scanner, side-mounted sensor, or face unlock) with zero fake overlays",
-        "Nothing OS & OEM Replica: Displays the exact circular biometric scanner ring matching your phone and triggers real physical hardware sensor illumination",
-        "Dynamic Album Theme: Replaces the wallpaper with a rich ambient gradient sampled from the current track's album art across both Card and Immersive modes",
-        "Dual Visual Styles: Choose between elevated 'Card' mode with live seekbar & controls or full-bleed 'Immersive' mode with frosted blur vignettes",
-        "Notification Shade Access: Pulldown gestures from the top half of the screen seamlessly open the Android SystemUI notification drawer and quick settings",
-        "Reliable Background Wake: Seamlessly opens over the lock screen on screen turn-on even when Chorus is running only in the background",
-        "Appearance Settings: Added a 'BETA' badge and an instant one-tap 'Display over other apps' overlay permission helper"
+        "Lock Screen & AOD Customiser: Full-bleed live preview canvas with Cancel/Done actions, horizontal Clock face presets (iOS, One UI, Nothing OS, Pixel, Customise), and expandable custom font row",
+        "iOS Optical Liquid Glass Clock (API 33+): Real-time AGSL RuntimeShader refraction with hardware-linear bitmap filtering, smooth specular rim highlights, and album-palette adaptation",
+        "4 Collapsible Clock Dimension Sliders: Dedicated Height, Width, Spacing, and Number Width controls with drop-up slider drawers",
+        "Custom .ttf Font Importer: Bundle 20 open-source fonts plus import and preview your own .ttf files from device storage",
+        "Full-Screen Lock Screen & AOD Controls: Hides the status bar cleanly with punch-hole cutout safety and adds an iOS AOD artwork dimness slider (10%-95%)",
+        "Lock Screen Theme Parity & 60s AOD Burn-In Protection: Automatically syncs app Material theme colors and shifts Pure AMOLED / iOS Dimmed AOD elements every 60 seconds",
+        "Clean Lock Screen Player Cards: Removed duplicate foreground album art thumbnails so controls and clock sit cleanly over the full-screen background artwork"
       ]
     },
     {
       "title": "Bug Fixes & Refinements",
       "items": [
-        "Card Player Overlap: Fixed layout issue where controls were overlying or touching the player card",
-        "Immersive Haziness: Eliminated background haziness with top and bottom frosted blur vignettes",
-        "Strict Recents Cleanup: Lockscreen player automatically dismisses immediately when the app is removed from Recent Apps",
-        "Playback Dismiss: Automatically closes the lock screen player when songs are removed from the player or playback stops",
-        "Screen Sleep / Lock: Fixed screen timeout and lock timing when turning screen off",
-        "Thumbnail Corner Radius: Fixed missing preview asset in the corner radius selector dialog"
+        "Offline List Playback Fix: Fixed queue index shift when scrolling deep and tapping songs in Downloaded, Cached, Library, and Local lists with explicit/video/Data Saver filters active",
+        "Offline Home Downloads Queue: Fixed offline Home screen downloaded song cards to queue from the tapped song inside Downloaded tracks",
+        "Offline & Slow-Network Artwork Fallback: Added disk-cache multi-resolution artwork rescue, local audio embedded art fallback, and clean Material album card placeholders so cards never appear blank",
+        "iOS Liquid Glass Refinement: Eliminated interior digit pixellation and edge banding artifacts across high-DPI displays",
+        "Settings & About Polish: Finalized Lock Screen Player UI, removed duplicate Appearance navigation trigger, and updated developer credits in About"
       ]
     }
   ]

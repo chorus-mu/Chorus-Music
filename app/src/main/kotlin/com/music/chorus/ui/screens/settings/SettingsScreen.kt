@@ -78,6 +78,7 @@ highlightKey: String? = null) {
 
     val accountText = stringResource(R.string.account)
     val appearanceText = stringResource(R.string.appearance)
+    val lockscreenAodText = "Lock Screen & AOD"
     val playerText = stringResource(R.string.player_and_audio)
     val contentText = stringResource(R.string.content)
     val aiLyricsText = stringResource(R.string.ai_lyrics_translation)
@@ -209,6 +210,17 @@ highlightKey: String? = null) {
                         icon = painterResource(R.drawable.palette),
                         title = { Text(appearanceText) },
                         onClick = { navController.navigate("settings/appearance") }
+                    )
+                )
+            }
+            if (lockscreenAodText.lowercase().contains(searchLower)) {
+                add(
+                    Material3SettingsItem(
+                        isHighlighted = (highlightKey == lockscreenAodText),
+                        icon = painterResource(R.drawable.lock),
+                        title = { Text(lockscreenAodText) },
+                        description = { Text("Clocks, artwork templates & AMOLED AOD") },
+                        onClick = { navController.navigate("settings/lockscreen") }
                     )
                 )
             }

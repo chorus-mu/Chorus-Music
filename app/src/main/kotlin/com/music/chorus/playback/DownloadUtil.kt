@@ -152,12 +152,25 @@ constructor(
                 upsert(updatedSong)
 
                 updatedSong.thumbnailUrl?.let { url ->
-                    val request = ImageRequest.Builder(context)
+                    val imageLoader = SingletonImageLoader.get(context)
+                    val primaryRequest = ImageRequest.Builder(context)
                         .data(url)
                         .memoryCachePolicy(CachePolicy.ENABLED)
                         .diskCachePolicy(CachePolicy.ENABLED)
                         .build()
-                    SingletonImageLoader.get(context).enqueue(request)
+                    imageLoader.enqueue(primaryRequest)
+                    if (url.contains("i.ytimg.com") || url.contains("img.youtube.com")) {
+                        val fallbackUrl = url.replace("maxresdefault.jpg", "hqdefault.jpg")
+                        if (fallbackUrl != url) {
+                            imageLoader.enqueue(
+                                ImageRequest.Builder(context)
+                                    .data(fallbackUrl)
+                                    .memoryCachePolicy(CachePolicy.ENABLED)
+                                    .diskCachePolicy(CachePolicy.ENABLED)
+                                    .build()
+                            )
+                        }
+                    }
                 }
             }
 

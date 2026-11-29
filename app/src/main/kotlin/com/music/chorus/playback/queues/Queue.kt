@@ -21,21 +21,35 @@ interface Queue {
     ) {
         fun filterExplicit(enabled: Boolean = true) =
             if (enabled) {
-                copy(
-                    items = items.filterExplicit(),
-                )
+                remapAfterFilter(items.filterExplicit())
             } else {
                 this
             }
 
         fun filterVideoSongs(disableVideos: Boolean = false) =
             if (disableVideos) {
-                copy(
-                    items = items.filterVideoSongs(true),
-                )
+                remapAfterFilter(items.filterVideoSongs(true))
             } else {
                 this
             }
+
+        private fun remapAfterFilter(filtered: List<MediaItem>): Status {
+            val targetMediaId = items.getOrNull(mediaItemIndex)?.mediaId
+            val mappedIndex = if (!targetMediaId.isNullOrEmpty()) {
+                filtered.indexOfFirst { it.mediaId == targetMediaId }
+            } else {
+                -1
+            }
+            val safeMappedIndex = if (mappedIndex >= 0) {
+                mappedIndex
+            } else {
+                mediaItemIndex.coerceIn(0, (filtered.size - 1).coerceAtLeast(0))
+            }
+            return copy(
+                items = filtered,
+                mediaItemIndex = safeMappedIndex,
+            )
+        }
     }
 }
 

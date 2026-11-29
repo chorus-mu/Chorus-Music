@@ -112,6 +112,13 @@ highlightKey: String? = null) {
                         subtitle = "pushkar",
                         onClick = { uriHandler.openUri("https://github.com/pushkarverse") },
                     )
+                    AboutDivider()
+                    AboutActionRow(
+                        icon = painterResource(R.drawable.github),
+                        title = "GitHub",
+                        subtitle = "Shubhrajit",
+                        onClick = { uriHandler.openUri("https://github.com/gamessparky998/") },
+                    )
                 }
             }
 
@@ -231,26 +238,14 @@ private fun AboutAppCard() {
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                     )
                 }
-                if (BuildConfig.DEBUG) {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.error.copy(alpha = 0.10f),
-                    ) {
-                        Text(
-                            text = "DEBUG",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.error,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                        )
-                    }
-                } else {
+                val archLabel = BuildConfig.ARCHITECTURE.trim()
+                if (!BuildConfig.DEBUG && archLabel.isNotEmpty() && !archLabel.equals("debug", ignoreCase = true)) {
                     Surface(
                         shape = RoundedCornerShape(8.dp),
                         color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.10f),
                     ) {
                         Text(
-                            text = BuildConfig.ARCHITECTURE.uppercase(),
+                            text = archLabel.uppercase(),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.secondary,
                             fontWeight = FontWeight.Medium,

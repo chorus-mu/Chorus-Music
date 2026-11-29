@@ -429,11 +429,14 @@ fun AutoPlaylistScreen(
                                         } else if (song.song.id == mediaMetadata?.id) {
                                             playerConnection?.togglePlayPause()
                                         } else {
+                                            val queueSongs = filteredSongs
+                                            val resolvedIndex = queueSongs.indexOfFirst { it.id == song.id }
+                                                .takeIf { it >= 0 } ?: index
                                             playerConnection?.playQueue(
                                                 ListQueue(
                                                     title = playlist,
-                                                    items = songs!!.map { it.toMediaItem() },
-                                                    startIndex = songs!!.indexOfFirst { it.id == song.id }
+                                                    items = queueSongs.map { it.toMediaItem() },
+                                                    startIndex = resolvedIndex
                                                 ),
                                             )
                                         }

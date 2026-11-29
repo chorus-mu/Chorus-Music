@@ -75,6 +75,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -234,6 +235,9 @@ fun LocalSongScreen(
     }
 
     val queueItems = remember(visibleSongs) { visibleSongs.map { it.toMediaItem() } }
+    val currentVisibleSongs by rememberUpdatedState(visibleSongs)
+    val currentQueueItems by rememberUpdatedState(queueItems)
+    val currentPlayingMediaId by rememberUpdatedState(mediaMetadata?.id)
 
     if (showScanSheet) {
         LocalSongScanSheet(
@@ -433,9 +437,13 @@ fun LocalSongScreen(
                             .fillMaxWidth()
                             .combinedClickable(
                                 onClick = {
-                                    if (song.id == mediaMetadata?.id) {
+                                    if (song.id == currentPlayingMediaId) {
                                         playerConnection.player.togglePlayPause()
                                     } else {
+                                        val latestSongs = currentVisibleSongs
+                                        val latestQueueItems = currentQueueItems
+                                        val resolvedIndex = latestSongs.indexOfFirst { it.id == song.id }
+                                            .takeIf { it >= 0 } ?: index
                                         playerConnection.playQueue(
                                             ListQueue(
                                                 title = if (query.isBlank()) {
@@ -443,8 +451,8 @@ fun LocalSongScreen(
                                                 } else {
                                                     context.getString(R.string.queue_searched_songs)
                                                 },
-                                                items = queueItems,
-                                                startIndex = index,
+                                                items = latestQueueItems,
+                                                startIndex = resolvedIndex,
                                             ),
                                         )
                                     }

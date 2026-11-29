@@ -90,8 +90,6 @@ import pushkar.chorus.music.constants.PlayerArtworkStyleKey
 import pushkar.chorus.music.constants.CanvasSource
 import pushkar.chorus.music.constants.CanvasSourceKey
 import pushkar.chorus.music.constants.LockscreenPlayerEnabledKey
-import pushkar.chorus.music.constants.LockscreenPlayerStyle
-import pushkar.chorus.music.constants.LockscreenPlayerStyleKey
 import pushkar.chorus.music.constants.RotatingThumbnailKey
 import pushkar.chorus.music.constants.SelectedThemeColorKey
 import pushkar.chorus.music.constants.ShowCachedPlaylistKey
@@ -266,11 +264,6 @@ fun AppearanceSettings(
         LockscreenPlayerEnabledKey,
         defaultValue = false
     )
-    val (lockscreenPlayerStyle, onLockscreenPlayerStyleChange) = rememberEnumPreference(
-        LockscreenPlayerStyleKey,
-        defaultValue = LockscreenPlayerStyle.CARD
-    )
-    var showLockscreenPlayerStyleDialog by rememberSaveable { mutableStateOf(false) }
     val (rotatingThumbnail, onRotatingThumbnailChange) = rememberPreference(
         RotatingThumbnailKey,
         defaultValue = false
@@ -659,25 +652,6 @@ fun AppearanceSettings(
                     CanvasSource.CHORUSMUSIC -> stringResource(R.string.canvas_source_chorus)
                     CanvasSource.TIDAL -> stringResource(R.string.canvas_source_tidal)
                     CanvasSource.SPOTIFY -> stringResource(R.string.canvas_source_spotify)
-                }
-            }
-        )
-    }
-
-    if (showLockscreenPlayerStyleDialog) {
-        EnumDialog(
-            onDismiss = { showLockscreenPlayerStyleDialog = false },
-            onSelect = {
-                onLockscreenPlayerStyleChange(it)
-                showLockscreenPlayerStyleDialog = false
-            },
-            title = "Lock screen player style",
-            current = lockscreenPlayerStyle,
-            values = LockscreenPlayerStyle.entries,
-            valueText = {
-                when (it) {
-                    LockscreenPlayerStyle.CARD -> "Card"
-                    LockscreenPlayerStyle.IMMERSIVE -> "Immersive"
                 }
             }
         )
@@ -1387,27 +1361,8 @@ fun AppearanceSettings(
                 Material3SettingsItem(
                     isHighlighted = (highlightKey == "Lock screen player"),
                     icon = painterResource(R.drawable.lock),
-                    title = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text("Lock screen player")
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.18f))
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
-                            ) {
-                                Text(
-                                    text = "BETA",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                        }
-                    },
-                    description = { Text("Show Chorus player over the lock screen during playback (Beta)") },
+                    title = { Text("Lock screen player") },
+                    description = { Text("Show Chorus player over the lock screen during playback") },
                     trailingContent = {
                         Switch(
                             checked = lockscreenPlayerEnabled,
@@ -1438,20 +1393,6 @@ fun AppearanceSettings(
                             context.startActivity(intent)
                         } catch (_: Exception) {}
                     }
-                ) else null,
-                if (lockscreenPlayerEnabled) Material3SettingsItem(
-                    isHighlighted = (highlightKey == "Lock screen player style"),
-                    icon = painterResource(R.drawable.palette),
-                    title = { Text("Lock screen player style") },
-                    description = {
-                        Text(
-                            when (lockscreenPlayerStyle) {
-                                LockscreenPlayerStyle.CARD -> "Card"
-                                LockscreenPlayerStyle.IMMERSIVE -> "Immersive"
-                            }
-                        )
-                    },
-                    onClick = { showLockscreenPlayerStyleDialog = true }
                 ) else null,
                 if (swipeThumbnail) Material3SettingsItem(
                     isHighlighted = (highlightKey == stringResource(R.string.swipe_sensitivity)),

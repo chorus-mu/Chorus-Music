@@ -16,6 +16,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
@@ -119,6 +120,8 @@ import pushkar.chorus.music.ui.screens.settings.DarkMode
 
 import pushkar.chorus.music.ui.theme.PlayerColorExtractor
 import pushkar.chorus.music.utils.rememberEnumPreference
+import pushkar.chorus.music.utils.OfflineArtworkPlaceholder
+import pushkar.chorus.music.utils.rememberEmbeddedAudioArtwork
 import pushkar.chorus.music.utils.rememberPreference
 import pushkar.chorus.music.chorusmusic.AudioDeviceBottomSheet
 import kotlinx.coroutines.Dispatchers
@@ -480,19 +483,49 @@ private fun NewMiniPlayerThumbnail(
             modifier = Modifier
                 .size(40.dp)
                 .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                 .border(1.dp, outlineColor.copy(alpha = 0.3f), CircleShape)
         ) {
-            mediaMetadata?.let { metadata ->
-                AsyncImage(
-                    model = ImageRequest.Builder(LocalContext.current)
-                        .data(metadata.thumbnailUrl)
-                        .build(),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clip(CircleShape)
+            if (mediaMetadata != null) {
+                var loadFailed by remember(mediaMetadata.id, mediaMetadata.thumbnailUrl) {
+                    mutableStateOf(false)
+                }
+                val embeddedArtwork = rememberEmbeddedAudioArtwork(
+                    audioUriString = if (mediaMetadata.id.startsWith("content://")) mediaMetadata.id else null,
+                    enabled = mediaMetadata.thumbnailUrl.isNullOrBlank() || loadFailed,
                 )
+                if (!mediaMetadata.thumbnailUrl.isNullOrBlank() && !loadFailed) {
+                    AsyncImage(
+                        model = ImageRequest.Builder(LocalContext.current)
+                            .data(mediaMetadata.thumbnailUrl)
+                            .memoryCachePolicy(coil3.request.CachePolicy.ENABLED)
+                            .diskCachePolicy(coil3.request.CachePolicy.ENABLED)
+                            .networkCachePolicy(coil3.request.CachePolicy.ENABLED)
+                            .build(),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        onSuccess = { loadFailed = false },
+                        onError = { loadFailed = true },
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(CircleShape)
+                    )
+                } else if (embeddedArtwork != null) {
+                    Image(
+                        bitmap = embeddedArtwork,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(CircleShape)
+                    )
+                } else {
+                    OfflineArtworkPlaceholder(
+                        shape = CircleShape,
+                        iconRes = R.drawable.music_note,
+                        iconSize = 18.dp,
+                    )
+                }
             }
         }
     }

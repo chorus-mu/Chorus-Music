@@ -322,9 +322,9 @@ highlightKey: String? = null) {
             title = "Data Saver",
             items = buildList {
                 add(Material3SettingsItem(
-                    isHighlighted = (highlightKey == "Data Saver Mode (Beta)"),
+                    isHighlighted = (highlightKey == "Data Saver Mode"),
                     icon = painterResource(R.drawable.offline),
-                    title = { Text("Data Saver Mode (Beta)") },
+                    title = { Text("Data Saver Mode") },
                     description = { Text("Disable lyrics, videos, preloading, background syncs, and force Opus audio to save data.") },
                     trailingContent = {
                         Switch(

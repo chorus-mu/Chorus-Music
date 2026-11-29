@@ -517,9 +517,128 @@ enum class CanvasSource {
 val LockscreenPlayerEnabledKey = booleanPreferencesKey("lockscreen_player_enabled")
 val LockscreenPlayerStyleKey = stringPreferencesKey("lockscreen_player_style")
 
-enum class LockscreenPlayerStyle {
-    CARD,
-    IMMERSIVE,
+enum class LockscreenPlayerStyle(val displayName: String) {
+    CARD("Classic Card"),
+    IMMERSIVE("Immersive"),
+    IOS("Dark"),
+    ONE_UI("Tinted"),
+    NOTHING_OS("Nothing OS"),
+    FULL_ART("Classic Full-Art");
+
+    fun normalizedTemplate(): LockscreenPlayerStyle = when (this) {
+        CARD -> ONE_UI
+        IMMERSIVE, FULL_ART, NOTHING_OS -> IOS
+        else -> this
+    }
+
+    companion object {
+        val selectableTemplates: List<LockscreenPlayerStyle> = listOf(
+            ONE_UI,
+            IOS,
+        )
+    }
+}
+
+val LockscreenClockStyleKey = stringPreferencesKey("lockscreen_clock_style")
+
+enum class LockscreenClockStyle(val displayName: String) {
+    IOS("iOS Style"),
+    ONE_UI("One UI Style"),
+    NOTHING_OS("Nothing OS Style"),
+    PIXEL("Pixel / Material Expressive"),
+    CUSTOM("Customised");
+}
+
+val LockscreenClockFontStyleKey = stringPreferencesKey("lockscreen_clock_font_style")
+
+enum class LockscreenClockFontStyle(val displayName: String) {
+    THIN("Thin"),
+    REGULAR("Regular"),
+    BOLD("Bold"),
+    CONDENSED("Condensed"),
+    DOTTED("Dotted / Geometric");
+}
+
+val LockscreenClockFontFamilyKey = stringPreferencesKey("lockscreen_clock_font_family")
+
+enum class LockscreenClockFontFamily(val displayName: String, val category: String) {
+    SYSTEM("System Default", "Default"),
+    INTER("Inter", "Sans"),
+    SPACE_GROTESK("Space Grotesk", "Geometric"),
+    PLUS_JAKARTA_SANS("Plus Jakarta Sans", "Sans"),
+    OUTFIT("Outfit", "Geometric"),
+    SYNE("Syne", "Display"),
+    JETBRAINS_MONO("JetBrains Mono", "Mono"),
+    SPACE_MONO("Space Mono", "Mono"),
+    SILKSCREEN("Silkscreen", "Pixel"),
+    PRESS_START_2P("Press Start 2P", "Pixel"),
+    BEBAS_NEUE("Bebas Neue", "Condensed"),
+    OSWALD("Oswald", "Condensed"),
+    ANTON("Anton", "Display"),
+    PLAYFAIR_DISPLAY("Playfair Display", "Serif"),
+    MERRIWEATHER("Merriweather", "Serif"),
+    CINZEL("Cinzel", "Serif"),
+    DANCING_SCRIPT("Dancing Script", "Script"),
+    PACIFICO("Pacifico", "Script"),
+    RUBIK_BUBBLES("Rubik Bubbles", "Playful"),
+    CODYSTAR("Codystar", "Dotted"),
+    DOTGOTHIC16("DotGothic16", "Dot-Matrix");
+}
+
+val LockscreenClockScaleKey = floatPreferencesKey("lockscreen_clock_scale")
+val LockscreenClockHeightScaleKey = floatPreferencesKey("lockscreen_clock_height_scale")
+val LockscreenClockWidthScaleKey = floatPreferencesKey("lockscreen_clock_width_scale")
+val LockscreenClockLetterSpacingKey = floatPreferencesKey("lockscreen_clock_letter_spacing")
+val LockscreenClockNumberWidthKey = floatPreferencesKey("lockscreen_clock_number_width")
+val LockscreenClockIosLiquidGlassKey = booleanPreferencesKey("lockscreen_clock_ios_liquid_glass")
+val LockscreenIosClockLiquidGlassKey = LockscreenClockIosLiquidGlassKey
+val LockscreenIosClockHeightScaleKey = floatPreferencesKey("lockscreen_ios_clock_height_scale")
+val LockscreenIosClockWidthScaleKey = floatPreferencesKey("lockscreen_ios_clock_width_scale")
+val LockscreenIosClockSpacingKey = floatPreferencesKey("lockscreen_ios_clock_spacing")
+val LockscreenIosClockScaleKey = floatPreferencesKey("lockscreen_ios_clock_scale")
+val LockscreenIosClockNumberWidthKey = floatPreferencesKey("lockscreen_ios_clock_number_width")
+val LockscreenClockColorModeKey = stringPreferencesKey("lockscreen_clock_color_mode")
+
+enum class LockscreenClockColorMode(val displayName: String) {
+    ALBUM_ADAPTIVE("Album Adaptive (Auto)"),
+    WHITE("Pure White"),
+    CUSTOM("Custom Accent");
+}
+
+val LockscreenClockCustomColorKey = intPreferencesKey("lockscreen_clock_custom_color")
+val LockscreenClockAlignmentKey = stringPreferencesKey("lockscreen_clock_alignment")
+
+enum class LockscreenClockAlignment(val displayName: String) {
+    START("Left"),
+    CENTER("Center"),
+    END("Right");
+}
+
+val LockscreenClockVerticalOffsetKey = floatPreferencesKey("lockscreen_clock_vertical_offset")
+val LockscreenClockShowDateKey = booleanPreferencesKey("lockscreen_clock_show_date")
+val LockscreenClockShowSecondsKey = booleanPreferencesKey("lockscreen_clock_show_seconds")
+
+val LockscreenArtworkBlurKey = floatPreferencesKey("lockscreen_artwork_blur")
+val LockscreenArtworkDimKey = floatPreferencesKey("lockscreen_artwork_dim")
+
+val LockscreenAodEnabledKey = booleanPreferencesKey("lockscreen_aod_enabled")
+val LockscreenAodTimeoutSecondsKey = intPreferencesKey("lockscreen_aod_timeout_seconds")
+val LockscreenAodStyleKey = stringPreferencesKey("lockscreen_aod_style")
+
+enum class LockscreenAodStyle(val displayName: String) {
+    IOS_DIMMED("iOS-Style Dimmed Wallpaper"),
+    AMOLED_BLACK("Pure AMOLED Black");
+}
+
+val LockscreenIosAodDimIntensityKey = floatPreferencesKey("lockscreen_ios_aod_dim_intensity")
+val LockscreenImportedFontsJsonKey = stringPreferencesKey("lockscreen_imported_fonts_json")
+val LockscreenClockSelectedCustomFontIdKey = stringPreferencesKey("lockscreen_clock_selected_custom_font_id")
+
+val LockscreenAodColorModeKey = stringPreferencesKey("lockscreen_aod_color_mode")
+
+enum class LockscreenAodColorMode(val displayName: String) {
+    ALBUM_COLORED("Album Colored Elements"),
+    WHITE("Pure White");
 }
 
 val SwipeSensitivityKey = floatPreferencesKey("swipeSensitivity")

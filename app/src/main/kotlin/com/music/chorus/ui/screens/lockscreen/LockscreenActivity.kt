@@ -8,39 +8,68 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.ServiceConnection
+import android.graphics.Color as AndroidColor
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.addCallback
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
-import pushkar.chorus.music.LocalDatabase
-import pushkar.chorus.music.LocalPlayerConnection
-import pushkar.chorus.music.constants.LockscreenPlayerEnabledKey
-import pushkar.chorus.music.db.MusicDatabase
-import pushkar.chorus.music.playback.LockscreenPlayerManager
-import pushkar.chorus.music.playback.MusicService
-import pushkar.chorus.music.playback.PlayerConnection
-import pushkar.chorus.music.ui.theme.chorusmusicTheme
-import pushkar.chorus.music.utils.dataStore
+import coil3.imageLoader
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
+import coil3.request.allowHardware
+import coil3.request.crossfade
+import coil3.toBitmap
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import pushkar.chorus.music.LocalDatabase
+import pushkar.chorus.music.LocalPlayerConnection
+import pushkar.chorus.music.constants.DarkModeKey
+import pushkar.chorus.music.constants.DynamicThemeKey
+import pushkar.chorus.music.constants.LockscreenPlayerEnabledKey
+import pushkar.chorus.music.constants.PureBlackKey
+import pushkar.chorus.music.constants.SelectedThemeColorKey
+import pushkar.chorus.music.db.MusicDatabase
+import pushkar.chorus.music.playback.LockscreenPlayerManager
+import pushkar.chorus.music.playback.MusicService
+import pushkar.chorus.music.playback.PlayerConnection
+import pushkar.chorus.music.ui.screens.settings.DarkMode
+import pushkar.chorus.music.ui.theme.ColorSaver
+import pushkar.chorus.music.ui.theme.DefaultThemeColor
+import pushkar.chorus.music.ui.theme.chorusmusicTheme
+import pushkar.chorus.music.ui.theme.extractThemeColor
+import pushkar.chorus.music.utils.dataStore
+import pushkar.chorus.music.utils.rememberEnumPreference
+import pushkar.chorus.music.utils.rememberPreference
 import timber.log.Timber
 import javax.inject.Inject
 
@@ -90,9 +119,13 @@ class LockscreenActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
+        )
         super.onCreate(savedInstanceState)
 
-        // Show over keyguard (do NOT turn screen on automatically so sleep and lock work properly)
+        // Show over keyguard (do NOT force screen on automatically so sleep and lock work properly)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true)
         } else {
@@ -100,12 +133,16 @@ class LockscreenActivity : ComponentActivity() {
             window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
         }
 
-        // Edge-to-edge transparent system bars
-        WindowCompat.setDecorFitsSystemWindows(window, false)
-        @Suppress("DEPRECATION")
-        window.statusBarColor = android.graphics.Color.TRANSPARENT
-        @Suppress("DEPRECATION")
-        window.navigationBarColor = android.graphics.Color.TRANSPARENT
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+        }
+        hideLockscreenStatusBar()
 
         // Bind to MusicService
         val intent = Intent(this, MusicService::class.java)
@@ -163,32 +200,112 @@ class LockscreenActivity : ComponentActivity() {
         }
 
         setContent {
+            val enableDynamicTheme by rememberPreference(DynamicThemeKey, defaultValue = true)
+            val darkTheme by rememberEnumPreference(DarkModeKey, defaultValue = DarkMode.AUTO)
+            val systemDark = isSystemInDarkTheme()
+            val useDarkTheme = remember(darkTheme, systemDark) {
+                if (darkTheme == DarkMode.AUTO) systemDark else darkTheme == DarkMode.ON
+            }
+            val pureBlackEnabled by rememberPreference(PureBlackKey, defaultValue = true)
+            val pureBlack = remember(useDarkTheme, pureBlackEnabled) {
+                useDarkTheme && pureBlackEnabled
+            }
+            val (selectedThemeColorInt) = rememberPreference(
+                SelectedThemeColorKey,
+                defaultValue = DefaultThemeColor.toArgb()
+            )
+            val selectedThemeColor = Color(selectedThemeColorInt)
+
+            var themeColor by rememberSaveable(stateSaver = ColorSaver) {
+                mutableStateOf(selectedThemeColor)
+            }
+
+            LaunchedEffect(selectedThemeColor) {
+                if (!enableDynamicTheme) {
+                    themeColor = selectedThemeColor
+                }
+            }
+
+            val currentConnection = playerConnection
+            LaunchedEffect(currentConnection, enableDynamicTheme, selectedThemeColor) {
+                if (!enableDynamicTheme || currentConnection == null) {
+                    themeColor = selectedThemeColor
+                    return@LaunchedEffect
+                }
+                currentConnection.mediaMetadata.collectLatest { song ->
+                    if (song?.thumbnailUrl != null) {
+                        withContext(Dispatchers.IO) {
+                            try {
+                                val result = imageLoader.execute(
+                                    ImageRequest.Builder(this@LockscreenActivity)
+                                        .data(song.thumbnailUrl)
+                                        .size(128)
+                                        .allowHardware(false)
+                                        .memoryCachePolicy(CachePolicy.ENABLED)
+                                        .diskCachePolicy(CachePolicy.ENABLED)
+                                        .networkCachePolicy(CachePolicy.ENABLED)
+                                        .crossfade(false)
+                                        .build()
+                                )
+                                themeColor = result.image?.toBitmap()?.extractThemeColor() ?: selectedThemeColor
+                            } catch (_: Exception) {
+                                themeColor = selectedThemeColor
+                            }
+                        }
+                    } else {
+                        themeColor = selectedThemeColor
+                    }
+                }
+            }
+
+            LaunchedEffect(useDarkTheme) {
+                WindowCompat.getInsetsController(window, window.decorView.rootView).apply {
+                    isAppearanceLightStatusBars = false
+                    isAppearanceLightNavigationBars = false
+                }
+                hideLockscreenStatusBar()
+            }
+
             chorusmusicTheme(
-                darkTheme = true,
-                pureBlack = true,
-                themeColor = Color.Black
+                darkTheme = useDarkTheme,
+                pureBlack = pureBlack,
+                themeColor = themeColor
             ) {
-                if (playerConnection != null) {
+                if (currentConnection != null) {
                     CompositionLocalProvider(
-                        LocalPlayerConnection provides playerConnection,
+                        LocalPlayerConnection provides currentConnection,
                         LocalDatabase provides database,
                     ) {
                         LockscreenPlayer(
-                            onUnlock = ::unlockAndDismiss
+                            onUnlock = ::unlockAndDismiss,
+                            onAodStateChanged = ::applyAodWindowState,
                         )
                     }
                 } else {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(Color.Transparent)
+                            .background(Color.Black)
                     )
                 }
             }
         }
     }
 
+    private fun applyAodWindowState(isAodActive: Boolean) {
+        val params = window.attributes
+        if (isAodActive) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            params.screenBrightness = 0.08f
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            params.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        }
+        window.attributes = params
+    }
+
     private fun unlockAndDismiss() {
+        applyAodWindowState(false)
         val keyguardManager = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             keyguardManager?.requestDismissKeyguard(this, object : KeyguardManager.KeyguardDismissCallback() {
@@ -209,13 +326,33 @@ class LockscreenActivity : ComponentActivity() {
         }
     }
 
+    private fun hideLockscreenStatusBar() {
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller.hide(WindowInsetsCompat.Type.statusBars())
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            hideLockscreenStatusBar()
+        }
+    }
+
     override fun onResume() {
         super.onResume()
+        hideLockscreenStatusBar()
         val nm = getSystemService(NotificationManager::class.java)
         nm?.cancel(LockscreenPlayerManager.LOCKSCREEN_NOTIFICATION_ID)
     }
 
     override fun onDestroy() {
+        applyAodWindowState(false)
+        try {
+            WindowCompat.getInsetsController(window, window.decorView)
+                .show(WindowInsetsCompat.Type.statusBars())
+        } catch (_: Exception) {}
         val nm = getSystemService(NotificationManager::class.java)
         nm?.cancel(LockscreenPlayerManager.LOCKSCREEN_NOTIFICATION_ID)
         try {

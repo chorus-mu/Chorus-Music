@@ -423,6 +423,26 @@ fun getAllSearchableSettings(): List<Triple<String, String, String>> {
             Triple(stringResource(R.string.automix), "Player and audio", "settings/player"),
             Triple(stringResource(R.string.automix_debug), "Player and audio", "settings/player"),
             Triple(stringResource(R.string.enable_haptics), "Appearance", "settings/appearance"),
-            Triple("Data Saver Mode (Beta)", "Player and audio", "settings/player")
+            Triple("Data Saver Mode", "Player and audio", "settings/player"),
+            Triple("Lock Screen & AOD", "Settings", "settings/lockscreen"),
+            Triple("Lock screen player", "Lock Screen & AOD", "settings/lockscreen"),
+            Triple("Clock face", "Lock Screen & AOD", "settings/lockscreen"),
+            Triple("Height", "Lock Screen & AOD", "settings/lockscreen"),
+            Triple("Width", "Lock Screen & AOD", "settings/lockscreen"),
+            Triple("Spacing", "Lock Screen & AOD", "settings/lockscreen"),
+            Triple("Number Width", "Lock Screen & AOD", "settings/lockscreen"),
+            Triple("Clock color mode", "Lock Screen & AOD", "settings/lockscreen"),
+            Triple("Clock accent color", "Lock Screen & AOD", "settings/lockscreen"),
+            Triple("Clock alignment", "Lock Screen & AOD", "settings/lockscreen"),
+            Triple("Show date on clock", "Lock Screen & AOD", "settings/lockscreen"),
+            Triple("Show seconds on clock", "Lock Screen & AOD", "settings/lockscreen"),
+            Triple("Player Style", "Lock Screen & AOD", "settings/lockscreen"),
+            Triple("Artwork blur", "Lock Screen & AOD", "settings/lockscreen"),
+            Triple("Background dim", "Lock Screen & AOD", "settings/lockscreen"),
+            Triple("Always-On Display (AOD)", "Lock Screen & AOD", "settings/lockscreen"),
+            Triple("AOD style", "Lock Screen & AOD", "settings/lockscreen"),
+            Triple("AOD artwork dimness", "Lock Screen & AOD", "settings/lockscreen"),
+            Triple("AOD element colors", "Lock Screen & AOD", "settings/lockscreen"),
+            Triple("AOD idle timeout", "Lock Screen & AOD", "settings/lockscreen")
     )
 }

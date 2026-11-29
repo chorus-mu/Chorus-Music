@@ -23,6 +23,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -108,11 +110,15 @@ fun LibrarySongsScreen(
         }
     }
 
-    val filteredSongs = if (hideExplicit) {
-        songs.filter { !it.song.explicit }
-    } else {
-        songs
+    val filteredSongs = remember(songs, hideExplicit) {
+        if (hideExplicit) {
+            songs.filter { !it.song.explicit }
+        } else {
+            songs
+        }
     }
+    val currentFilteredSongs by rememberUpdatedState(filteredSongs)
+    val currentPlayingMediaId by rememberUpdatedState(mediaMetadata?.id)
 
     Box(
         modifier = Modifier.fillMaxSize(),
@@ -232,14 +238,17 @@ fun LibrarySongsScreen(
                     Modifier
                         .fillMaxWidth()
                         .clickable {
-                            if (song.id == mediaMetadata?.id) {
+                            if (song.id == currentPlayingMediaId) {
                                 playerConnection.togglePlayPause()
                             } else {
+                                val queueSongs = currentFilteredSongs
+                                val resolvedIndex = queueSongs.indexOfFirst { it.id == song.id }
+                                    .takeIf { it >= 0 } ?: index
                                 playerConnection.playQueue(
                                     ListQueue(
                                         title = context.getString(R.string.queue_all_songs),
-                                        items = filteredSongs.map { it.toMediaItem() },
-                                        startIndex = index,
+                                        items = queueSongs.map { it.toMediaItem() },
+                                        startIndex = resolvedIndex,
                                     ),
                                 )
                             }

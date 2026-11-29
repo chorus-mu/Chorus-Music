@@ -971,15 +971,48 @@ fun HomeScreen(
                                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
                                 horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(16.dp),
                             ) {
-                                items(downloadedSongs, key = { it.id }) { song ->
-                                    ytGridItem(
-                                        com.music.innertube.models.SongItem(
-                                            id = song.id,
-                                            title = song.title,
-                                            artists = song.artists.map { com.music.innertube.models.Artist(name = it.name, id = it.id) },
-                                            thumbnail = song.thumbnailUrl ?: "",
-                                            explicit = false
-                                        )
+                                itemsIndexed(downloadedSongs, key = { _, it -> it.id }) { index, song ->
+                                    val songItem = com.music.innertube.models.SongItem(
+                                        id = song.id,
+                                        title = song.title,
+                                        artists = song.artists.map { com.music.innertube.models.Artist(name = it.name, id = it.id) },
+                                        thumbnail = song.thumbnailUrl ?: "",
+                                        explicit = song.song.explicit
+                                    )
+                                    pushkar.chorus.music.ui.component.YouTubeGridItem(
+                                        item = songItem,
+                                        isActive = song.id in listOf(mediaMetadata?.album?.id, mediaMetadata?.id),
+                                        isPlaying = isPlaying,
+                                        coroutineScope = scope,
+                                        thumbnailRatio = 1f,
+                                        modifier = Modifier
+                                            .combinedBounceClick(
+                                                onClick = {
+                                                    if (song.id == mediaMetadata?.id) {
+                                                        playerConnection.togglePlayPause()
+                                                    } else {
+                                                        val resolvedIndex = downloadedSongs.indexOfFirst { it.id == song.id }
+                                                            .takeIf { it >= 0 } ?: index
+                                                        playerConnection.playQueue(
+                                                            pushkar.chorus.music.playback.queues.ListQueue(
+                                                                title = "Downloads",
+                                                                items = downloadedSongs.map { it.toMediaItem() },
+                                                                startIndex = resolvedIndex
+                                                            )
+                                                        )
+                                                    }
+                                                },
+                                                onLongClick = {
+                                                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                                    menuState.show {
+                                                        YouTubeSongMenu(
+                                                            song = songItem,
+                                                            navController = navController,
+                                                            onDismiss = menuState::dismiss
+                                                        )
+                                                    }
+                                                }
+                                            )
                                     )
                                 }
                             }
@@ -1018,11 +1051,13 @@ fun HomeScreen(
                                                     if (song.id == mediaMetadata?.id) {
                                                         playerConnection.togglePlayPause()
                                                     } else {
+                                                        val resolvedIndex = cachedSongs.indexOfFirst { it.id == song.id }
+                                                            .takeIf { it >= 0 } ?: index
                                                         playerConnection.playQueue(
                                                             pushkar.chorus.music.playback.queues.ListQueue(
                                                                 title = "Cached Songs",
                                                                 items = cachedSongs.map { it.toMediaItem() },
-                                                                startIndex = index
+                                                                startIndex = resolvedIndex
                                                             )
                                                         )
                                                     }

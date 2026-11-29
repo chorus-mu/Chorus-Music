@@ -11,6 +11,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -103,6 +104,8 @@ import pushkar.chorus.music.canvas.TidalCanvasProvider
 import pushkar.chorus.music.canvas.CanvasArtwork
 import pushkar.chorus.music.extensions.metadata
 import pushkar.chorus.music.ui.utils.resize
+import pushkar.chorus.music.utils.OfflineArtworkPlaceholder
+import pushkar.chorus.music.utils.rememberEmbeddedAudioArtwork
 import pushkar.chorus.music.utils.rememberPreference
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -684,7 +687,8 @@ private fun ThumbnailItem(
 
                 ThumbnailImage(
                     artworkUri = artworkUriToUse?.resize(1200, 1200),
-                    cropArtwork = cropAlbumArt
+                    cropArtwork = cropAlbumArt,
+                    fallbackLocalAudioUri = if (item.mediaId.startsWith("content://")) item.mediaId else null,
                 )
             }
 
@@ -865,11 +869,17 @@ private fun ThumbnailImage(
     cropArtwork: Boolean,
     modifier: Modifier = Modifier,
     crossfadeMillis: Int = 450,
+    fallbackLocalAudioUri: String? = null,
 ) {
     val resolvedCrossfadeMillis = crossfadeMillis.coerceIn(450, 4_000)
     var currentUrl by remember { mutableStateOf(artworkUri) }
+    var loadFailed by remember(artworkUri) { mutableStateOf(false) }
     var outgoingUrl by remember { mutableStateOf<String?>(null) }
     val morph = remember { Animatable(1f) }
+    val embeddedFallback = rememberEmbeddedAudioArtwork(
+        audioUriString = fallbackLocalAudioUri,
+        enabled = currentUrl.isNullOrBlank() || loadFailed,
+    )
 
     LaunchedEffect(artworkUri) {
         if (artworkUri == currentUrl) return@LaunchedEffect
@@ -877,6 +887,7 @@ private fun ThumbnailImage(
             outgoingUrl = currentUrl
             morph.snapTo(0f)
         }
+        loadFailed = false
         currentUrl = artworkUri
         morph.animateTo(
             targetValue = 1f,
@@ -911,27 +922,41 @@ private fun ThumbnailImage(
             )
         }
 
-        AsyncImage(
-            model = ImageRequest.Builder(context)
-                .data(currentUrl)
-                .memoryCachePolicy(CachePolicy.ENABLED)
-                .diskCachePolicy(CachePolicy.ENABLED)
-                .networkCachePolicy(CachePolicy.ENABLED)
-                .build(),
-            contentDescription = null,
-            contentScale = contentScale,
-            error = painterResource(R.drawable.ic_launcher_nobg),
-            fallback = painterResource(R.drawable.ic_launcher_nobg),
-            onError = {
-                val url = currentUrl
-                if (url != null && url.contains("maxresdefault.jpg")) {
-                    currentUrl = url.replace("maxresdefault.jpg", "hqdefault.jpg")
-                }
-            },
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer { alpha = morph.value }
-        )
+        if (embeddedFallback != null && (currentUrl.isNullOrBlank() || loadFailed)) {
+            Image(
+                bitmap = embeddedFallback,
+                contentDescription = null,
+                contentScale = contentScale,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = morph.value }
+            )
+        } else {
+            AsyncImage(
+                model = ImageRequest.Builder(context)
+                    .data(currentUrl)
+                    .memoryCachePolicy(CachePolicy.ENABLED)
+                    .diskCachePolicy(CachePolicy.ENABLED)
+                    .networkCachePolicy(CachePolicy.ENABLED)
+                    .build(),
+                contentDescription = null,
+                contentScale = contentScale,
+                error = painterResource(R.drawable.ic_launcher_nobg),
+                fallback = painterResource(R.drawable.ic_launcher_nobg),
+                onSuccess = { loadFailed = false },
+                onError = {
+                    val url = currentUrl
+                    if (url != null && url.contains("maxresdefault.jpg")) {
+                        currentUrl = url.replace("maxresdefault.jpg", "hqdefault.jpg")
+                    } else {
+                        loadFailed = true
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = morph.value }
+            )
+        }
     }
 }
 

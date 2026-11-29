@@ -8,6 +8,7 @@ import androidx.compose.animation.expandIn
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkOut
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
@@ -48,9 +49,11 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -114,6 +117,8 @@ import pushkar.chorus.music.utils.isLocalMediaId
 import pushkar.chorus.music.utils.joinByBullet
 import pushkar.chorus.music.utils.makeTimeString
 import pushkar.chorus.music.utils.rememberEnumPreference
+import pushkar.chorus.music.utils.OfflineArtworkPlaceholder
+import pushkar.chorus.music.utils.rememberEmbeddedAudioArtwork
 import pushkar.chorus.music.utils.rememberPreference
 import pushkar.chorus.music.utils.reportException
 import kotlinx.coroutines.CoroutineScope
@@ -433,6 +438,7 @@ fun SongListItem(
             thumbnailContent = {
                 ItemThumbnail(
                     thumbnailUrl = song.thumbnailUrl,
+                    fallbackAudioUri = if (song.song.isLocal) song.id else null,
                     albumIndex = albumIndex,
                     isSelected = isSelected,
                     isActive = isActive,
@@ -515,6 +521,7 @@ fun SongGridItem(
         val gridHeight = currentGridThumbnailHeight()
         ItemThumbnail(
             thumbnailUrl = song.thumbnailUrl,
+            fallbackAudioUri = if (song.song.isLocal) song.id else null,
             isActive = isActive,
             isPlaying = isPlaying,
             shape = RoundedCornerShape(ThumbnailCornerRadius),
@@ -562,9 +569,13 @@ fun ArtistListItem(
                 .networkCachePolicy(coil3.request.CachePolicy.ENABLED)
                 .build(),
             contentDescription = null,
+            placeholder = painterResource(R.drawable.person),
+            error = painterResource(R.drawable.person),
+            fallback = painterResource(R.drawable.person),
             modifier = Modifier
                 .size(ListThumbnailSize)
-                .clip(CircleShape),
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
         )
     },
     trailingContent = trailingContent,
@@ -601,10 +612,14 @@ fun ArtistGridItem(
                 .networkCachePolicy(coil3.request.CachePolicy.ENABLED)
                 .build(),
             contentDescription = null,
+            placeholder = painterResource(R.drawable.person),
+            error = painterResource(R.drawable.person),
+            fallback = painterResource(R.drawable.person),
             contentScale = ContentScale.Crop,
             modifier = Modifier
                 .fillMaxSize()
                 .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
         )
     },
     fillMaxWidth = fillMaxWidth,
@@ -1343,9 +1358,16 @@ fun ItemThumbnail(
     modifier: Modifier = Modifier,
     albumIndex: Int? = null,
     isSelected: Boolean = false,
-    thumbnailRatio: Float = 1f
+    thumbnailRatio: Float = 1f,
+    fallbackAudioUri: String? = null,
 ) {
     val cropAlbumArt by rememberPreference(CropAlbumArtKey, true)
+    var loadFailed by remember(thumbnailUrl) { mutableStateOf(false) }
+    val showFallback = albumIndex == null && (thumbnailUrl.isNullOrBlank() || loadFailed)
+    val embeddedArtwork = rememberEmbeddedAudioArtwork(
+        audioUriString = fallbackAudioUri,
+        enabled = showFallback,
+    )
 
     Box(
         contentAlignment = Alignment.Center,
@@ -1353,21 +1375,40 @@ fun ItemThumbnail(
             .fillMaxSize()
             .aspectRatio(thumbnailRatio)
             .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
     ) {
         if (albumIndex == null) {
-            AsyncImage(
-                model = ImageRequest.Builder(LocalContext.current)
-                    .data(thumbnailUrl?.resize(544, 544))
-                    .memoryCachePolicy(coil3.request.CachePolicy.ENABLED)
-                    .diskCachePolicy(coil3.request.CachePolicy.ENABLED)
-                    .networkCachePolicy(coil3.request.CachePolicy.ENABLED)
-                    .build(),
-                contentDescription = null,
-                contentScale = if (cropAlbumArt) androidx.compose.ui.layout.ContentScale.Crop else androidx.compose.ui.layout.ContentScale.Fit,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(shape)
-            )
+            if (!thumbnailUrl.isNullOrBlank() && !loadFailed) {
+                AsyncImage(
+                    model = ImageRequest.Builder(LocalContext.current)
+                        .data(thumbnailUrl.resize(544, 544))
+                        .memoryCachePolicy(coil3.request.CachePolicy.ENABLED)
+                        .diskCachePolicy(coil3.request.CachePolicy.ENABLED)
+                        .networkCachePolicy(coil3.request.CachePolicy.ENABLED)
+                        .build(),
+                    contentDescription = null,
+                    contentScale = if (cropAlbumArt) androidx.compose.ui.layout.ContentScale.Crop else androidx.compose.ui.layout.ContentScale.Fit,
+                    onSuccess = { loadFailed = false },
+                    onError = { loadFailed = true },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(shape)
+                )
+            } else if (embeddedArtwork != null) {
+                Image(
+                    bitmap = embeddedArtwork,
+                    contentDescription = null,
+                    contentScale = if (cropAlbumArt) androidx.compose.ui.layout.ContentScale.Crop else androidx.compose.ui.layout.ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(shape)
+                )
+            } else {
+                OfflineArtworkPlaceholder(
+                    shape = shape,
+                    iconRes = R.drawable.music_note,
+                )
+            }
         }
 
         if (albumIndex != null) {
@@ -1428,24 +1469,35 @@ fun LocalThumbnail(
     thumbnailRatio: Float = 1f
 ) {
     val cropAlbumArt by rememberPreference(CropAlbumArtKey, true)
+    var loadFailed by remember(thumbnailUrl) { mutableStateOf(false) }
 
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .aspectRatio(thumbnailRatio)
             .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
     ) {
-        AsyncImage(
-            model = ImageRequest.Builder(LocalContext.current)
-                .data(thumbnailUrl)
-                .memoryCachePolicy(coil3.request.CachePolicy.ENABLED)
-                .diskCachePolicy(coil3.request.CachePolicy.ENABLED)
-                .networkCachePolicy(coil3.request.CachePolicy.ENABLED)
-                .build(),
-            contentDescription = null,
-            contentScale = if (cropAlbumArt) ContentScale.Crop else ContentScale.Fit,
-            modifier = Modifier.fillMaxSize()
-        )
+        if (!thumbnailUrl.isNullOrBlank() && !loadFailed) {
+            AsyncImage(
+                model = ImageRequest.Builder(LocalContext.current)
+                    .data(thumbnailUrl)
+                    .memoryCachePolicy(coil3.request.CachePolicy.ENABLED)
+                    .diskCachePolicy(coil3.request.CachePolicy.ENABLED)
+                    .networkCachePolicy(coil3.request.CachePolicy.ENABLED)
+                    .build(),
+                contentDescription = null,
+                contentScale = if (cropAlbumArt) ContentScale.Crop else ContentScale.Fit,
+                onSuccess = { loadFailed = false },
+                onError = { loadFailed = true },
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            OfflineArtworkPlaceholder(
+                shape = shape,
+                iconRes = R.drawable.music_note,
+            )
+        }
 
         AnimatedVisibility(
             visible = isActive,

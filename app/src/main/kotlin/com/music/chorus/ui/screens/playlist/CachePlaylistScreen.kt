@@ -307,11 +307,13 @@ fun CachePlaylistScreen(
                                     } else if (song.id == mediaMetadata?.id) {
                                         playerConnection.togglePlayPause()
                                     } else {
+                                        val resolvedIndex = filteredSongs.indexOfFirst { it.id == song.id }
+                                            .takeIf { it >= 0 } ?: index
                                         playerConnection.playQueue(
                                             ListQueue(
                                                 title = context.getString(R.string.cached_playlist),
                                                 items = filteredSongs.map { it.toMediaItem() },
-                                                startIndex = index
+                                                startIndex = resolvedIndex
                                             )
                                         )
                                     }

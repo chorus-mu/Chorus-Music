@@ -1,0 +1,294 @@
+package pushkar.chorus.music.ui.screens.lockscreen
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import pushkar.chorus.music.R
+import pushkar.chorus.music.constants.LockscreenAodColorMode
+import pushkar.chorus.music.constants.LockscreenClockAlignment
+import pushkar.chorus.music.constants.LockscreenClockColorMode
+import pushkar.chorus.music.constants.LockscreenClockFontFamily
+import pushkar.chorus.music.constants.LockscreenClockFontStyle
+import pushkar.chorus.music.constants.LockscreenClockStyle
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+private const val BURN_IN_SHIFT_INTERVAL_MS = 60_000L
+
+/**
+ * Shared artwork image opacity and dark scrim alpha calculation for iOS-Style Dimmed Wallpaper AOD.
+ * Ensures the Settings live preview and real lock-screen AOD respond identically to the dimness slider.
+ */
+internal fun computeIosAodDimMetrics(iosAodDimIntensity: Float): Pair<Float, Float> {
+    val clamped = iosAodDimIntensity.coerceIn(0.10f, 0.95f)
+    val imageAlpha = (1f - clamped * 0.62f).coerceIn(0.22f, 0.94f)
+    val scrimAlpha = clamped
+    return imageAlpha to scrimAlpha
+}
+
+/**
+ * Layout-phase pixel-shift burn-in protection modifier for AMOLED AOD mode.
+ * Reads the deterministic Lissajous offset inside `Modifier.offset { ... }`
+ * every 60 seconds so zero recomposition occurs on shift ticks.
+ */
+fun Modifier.burnInProtection(
+    enabled: Boolean,
+    maxOffsetDp: Dp = 9.dp,
+    intervalMs: Long = BURN_IN_SHIFT_INTERVAL_MS,
+): Modifier = composed {
+    if (!enabled) return@composed this
+
+    val density = LocalDensity.current
+    var step by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(enabled, intervalMs) {
+        while (isActive) {
+            delay(intervalMs)
+            step = (step + 1) % 36
+        }
+    }
+
+    val maxPx = remember(maxOffsetDp, density) {
+        with(density) { maxOffsetDp.toPx() }
+    }
+
+    this.offset {
+        val angle = step * (2.0 * PI / 12.0)
+        val xPx = (sin(angle) * maxPx).roundToInt()
+        val yPx = (cos(angle * 1.5) * maxPx).roundToInt()
+        IntOffset(xPx, yPx)
+    }
+}
+
+/**
+ * Pure AMOLED Black (#000000) Always-On Display overlay.
+ * Renders STRICTLY four elements:
+ * 1. Selected Lock Screen Clock
+ * 2. Song Name
+ * 3. Artist Name
+ * 4. Working Player Control Buttons (Previous, Play/Pause, Next)
+ */
+@Composable
+fun PureAmoledAodOverlay(
+    trackTitle: String,
+    trackArtist: String,
+    isPlaying: Boolean,
+    clockStyle: LockscreenClockStyle,
+    palette: LockscreenArtworkPalette,
+    aodColorMode: LockscreenAodColorMode,
+    iosLiquidGlass: Boolean,
+    iosHeightScale: Float = 1.60f,
+    iosWidthScale: Float = 1.50f,
+    iosSpacingSp: Float = -6.0f,
+    iosScale: Float = 1.0f,
+    iosNumberWidth: Float = 1.45f,
+    customFontFamily: LockscreenClockFontFamily,
+    customFontStyle: LockscreenClockFontStyle,
+    customScale: Float,
+    customHeightScale: Float,
+    customWidthScale: Float,
+    customLetterSpacingSp: Float,
+    customNumberWidth: Float = 1.0f,
+    customSelectedFontId: String = "",
+    importedFonts: List<ImportedLockscreenFont> = emptyList(),
+    customColorMode: LockscreenClockColorMode,
+    customAccentColor: Color,
+    customAlignment: LockscreenClockAlignment,
+    customVerticalOffsetDp: Float,
+    customShowDate: Boolean,
+    onPrevious: () -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onNext: () -> Unit,
+    onWakeFromAod: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val elementColor = remember(aodColorMode, palette.aodAccent) {
+        when (aodColorMode) {
+            LockscreenAodColorMode.ALBUM_COLORED -> palette.aodAccent
+            LockscreenAodColorMode.WHITE -> Color.White.copy(alpha = 0.85f)
+        }
+    }
+    val secondaryElementColor = remember(elementColor) {
+        elementColor.copy(alpha = (elementColor.alpha * 0.72f).coerceAtMost(0.70f))
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onWakeFromAod,
+            )
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .fillMaxSize()
+                .burnInProtection(enabled = true)
+                .displayCutoutPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 28.dp, vertical = 28.dp)
+        ) {
+            Spacer(Modifier.height(20.dp))
+
+            // 1. Selected Lock Screen Clock
+            LockscreenClock(
+                clockStyle = clockStyle,
+                palette = palette,
+                iosLiquidGlass = iosLiquidGlass,
+                iosHeightScale = iosHeightScale,
+                iosWidthScale = iosWidthScale,
+                iosSpacingSp = iosSpacingSp,
+                iosScale = iosScale,
+                iosNumberWidth = iosNumberWidth,
+                customFontFamily = customFontFamily,
+                customFontStyle = customFontStyle,
+                customScale = customScale,
+                customHeightScale = customHeightScale,
+                customWidthScale = customWidthScale,
+                customLetterSpacingSp = customLetterSpacingSp,
+                customNumberWidth = customNumberWidth,
+                customSelectedFontId = customSelectedFontId,
+                importedFonts = importedFonts,
+                customColorMode = customColorMode,
+                customAccentColor = customAccentColor,
+                customAlignment = customAlignment,
+                customVerticalOffsetDp = customVerticalOffsetDp,
+                customShowDate = customShowDate,
+                customShowSeconds = false,
+                colorOverride = elementColor,
+                isAodMode = true,
+            )
+
+            Spacer(Modifier.weight(1f))
+
+            // 2. Song Name & 3. Artist Name (static ellipsis — no marquee ticker in AOD)
+            Text(
+                text = trackTitle,
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 20.sp,
+                ),
+                color = elementColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = trackArtist,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontSize = 14.sp,
+                ),
+                color = secondaryElementColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Spacer(Modifier.height(28.dp))
+
+            // 4. Working Player Control Buttons (Previous, Play/Pause, Next)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(28.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(
+                    onClick = onPrevious,
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(CircleShape)
+                        .border(1.25.dp, elementColor.copy(alpha = 0.45f), CircleShape)
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.skip_previous),
+                        contentDescription = "Previous",
+                        tint = elementColor,
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
+
+                IconButton(
+                    onClick = onTogglePlayPause,
+                    modifier = Modifier
+                        .size(68.dp)
+                        .clip(CircleShape)
+                        .border(1.75.dp, elementColor.copy(alpha = 0.78f), CircleShape)
+                ) {
+                    Icon(
+                        painter = painterResource(
+                            if (isPlaying) R.drawable.pause else R.drawable.play
+                        ),
+                        contentDescription = if (isPlaying) "Pause" else "Play",
+                        tint = elementColor,
+                        modifier = Modifier.size(30.dp)
+                    )
+                }
+
+                IconButton(
+                    onClick = onNext,
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(CircleShape)
+                        .border(1.25.dp, elementColor.copy(alpha = 0.45f), CircleShape)
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.skip_next),
+                        contentDescription = "Next",
+                        tint = elementColor,
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(44.dp))
+        }
+    }
+}

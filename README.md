@@ -26,6 +26,25 @@
 
 ---
 
+## 🚀 New update v1.2.3
+
+Welcome to Chorus Music v1.2.3! This release graduates the Lock Screen Player into production with OS-inspired clock presets, Always-On Display modes with burn-in protection, custom `.ttf` font importing, a bottom-sheet clock customiser, and offline playback fixes.
+
+### New Features & Improvements
+- **Customizable Lock Screen Clocks**: Choose from iOS, One UI, Nothing OS, Pixel / Material Expressive, and Customised clock faces with full-screen live preview and 0.5s hold-to-peek inspection
+- **iOS Liquid Glass Clock**: Real-time AGSL optical refraction, rim highlights, and album-palette light absorption on supported Android versions, plus customizable height, width, spacing, and number width
+- **Always-On Display (AOD) Modes**: Switch between Pure AMOLED Black (`#000000`) with 60s burn-in shift and working transport controls, or iOS-style dimmed wallpaper AOD with an artwork dimness slider
+- **Custom `.ttf` Font Importer**: Import your own `.ttf` fonts into the font library alongside bundled open-source fonts, with the import tile placed at the end of the row
+- **Redesigned Lock Screen Editor**: Side-by-side scrollable clock styles, collapsible sliders with up-arrow indicators for Height, Width, Spacing, and Number Width, and an unsaved changes prompt (`Your Changes are not Saved` with `Discard` and `Save`)
+- **Player Styles & Unlock Controls**: Simplified Player Style options (`Dark` and `Tinted`), full-screen status-bar-free lock screen layout, and a padlock + `Tap to Unlock` control
+
+### Bug Fixes & Refinements
+- **Offline List Click Index**: Fixed mismatched track playback when tapping songs after scrolling deeper into offline lists
+- **Offline & Cached Album Art**: Improved fallback to cached/local artwork so album cards and backdrops stay visible on slow or offline connections
+- **Removed Lock Screen Clutter**: Removed the foreground album art tile on the lock screen player, removed the Beta badge, removed the duplicate lock screen customisation button inside Appearance, and removed bottom mic and camera buttons
+
+---
+
 
 ## ⚡ Features at a Glance
 
@@ -48,7 +67,7 @@
 *   **AI Translations:** Auto-translate non-native lyrics in real time using built-in translation models.
 
 ### 🎨 Premium Customization
-*   **Adaptive Lock Screen Player (Beta):** Show Chorus player directly over your phone's lock screen with universal biometric hardware adaptation, dynamic album artwork theme backgrounds, dual visual styles (Card & Immersive), and SystemUI notification access.
+*   **Adaptive Lock Screen Player:** Show Chorus player directly over your phone's lock screen with customizable clock faces, dynamic album artwork theme backgrounds, Dark & Tinted player styles, AOD modes, and SystemUI notification access.
 *   **Dynamic Canvas Visualizations:** Immersive background animations matching the album art.
 *   **UI Density Scaling:** Customize spacing to fit any screen resolution perfectly.
 *   **High Refresh Rate Support:** Smooth scrolling and transitions at up to 120Hz+.

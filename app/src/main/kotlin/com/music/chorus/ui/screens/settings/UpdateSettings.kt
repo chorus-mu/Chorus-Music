@@ -116,7 +116,11 @@ fun UpdateSettings(
                         Text(stringResource(R.string.version, BuildConfig.VERSION_NAME))
                     },
                     description = {
-                        val arch = BuildConfig.ARCHITECTURE
+                        val arch = if (BuildConfig.ARCHITECTURE.equals("debug", ignoreCase = true)) {
+                            "universal"
+                        } else {
+                            BuildConfig.ARCHITECTURE
+                        }
                         val variant = if (BuildConfig.CAST_AVAILABLE) "GMS" else "FOSS"
                         Text("$arch - $variant")
                     }

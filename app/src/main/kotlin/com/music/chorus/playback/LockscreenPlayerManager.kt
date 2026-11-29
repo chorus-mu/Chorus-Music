@@ -33,7 +33,7 @@ class LockscreenPlayerManager(
     private var preferenceJob: Job? = null
     var isEnabled: Boolean = false
         private set
-    var preferredStyle: LockscreenPlayerStyle = LockscreenPlayerStyle.CARD
+    var preferredStyle: LockscreenPlayerStyle = LockscreenPlayerStyle.ONE_UI
         private set
 
     private val keyguardManager by lazy {
@@ -72,11 +72,11 @@ class LockscreenPlayerManager(
                 .distinctUntilChanged()
                 .collect { prefs ->
                     val newEnabled = prefs[LockscreenPlayerEnabledKey] ?: false
-                    val newStyleStr = prefs[LockscreenPlayerStyleKey] ?: LockscreenPlayerStyle.CARD.name
+                    val newStyleStr = prefs[LockscreenPlayerStyleKey] ?: LockscreenPlayerStyle.ONE_UI.name
                     val newStyle = try {
-                        LockscreenPlayerStyle.valueOf(newStyleStr)
+                        LockscreenPlayerStyle.valueOf(newStyleStr).normalizedTemplate()
                     } catch (e: Exception) {
-                        LockscreenPlayerStyle.CARD
+                        LockscreenPlayerStyle.ONE_UI
                     }
 
                     val changed = (newEnabled != isEnabled || newStyle != preferredStyle)

@@ -18,12 +18,16 @@
     {
       "title": "Bug Fixes & Refinements",
       "items": [
+        "Material 3 Theme Harmonization: Lock Screen Player cards, sliders, customiser bottom drawer, dimension panels, and chips now strictly adopt the app's dynamic Material You color scheme in both Light and Dark mode, removing hardcoded dark surfaces",
+        "Opt-In Always-On Display: AOD now defaults to disabled so regular music playback does not unexpectedly black out or dim the player screen after 30 seconds of inactivity",
+        "Universal Background Lock Screen Wake: Hardened background lock screen wake with direct activity launch, universal pending intents, and high-priority alarm-elevated full-screen intents so the player wakes reliably across all Android devices and OEMs",
+        "Dynamic Overlay Permission Handling: Added robust fallback routing across OEM skins (One UI, MIUI/HyperOS, ColorOS, OriginOS, Pixel, Nothing OS) and reactive ON_RESUME detection so the permission card instantly dismisses once granted",
         "Offline List Playback: Fixed queue index shift when tapping songs deep in Downloaded, Cached, Library, and Local lists with filters active",
         "Offline Home Queue: Downloaded track cards on the Home screen now correctly queue all downloaded songs starting from the tapped track",
         "Artwork Rescue Fallback: Added multi-resolution disk-cache rescue, embedded local audio tag fallback, and clean placeholders so album art never displays blank",
         "High-DPI Shader Polish: Eliminated interior digit pixellation and edge banding artifacts on high-resolution displays",
         "Biometric Warning Fixes: Modernized biometric authentication checks and suppressed legacy Android framework deprecations",
-        "UI Cleanup & Polish: Removed obsolete Beta tags, streamlined Player Style to Dark and Tinted, and updated developer credits in About"
+        "UI Cleanup & Polish: Added clear Beta indicator badge in Appearance Settings and updated developer credits in About"
       ]
     }
   ]

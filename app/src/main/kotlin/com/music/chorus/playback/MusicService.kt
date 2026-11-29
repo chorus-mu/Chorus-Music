@@ -3343,15 +3343,14 @@ class MusicService :
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        try {
-            sendBroadcast(Intent(LockscreenActivity.ACTION_DISMISS).setPackage(packageName))
-            val nm = getSystemService(NotificationManager::class.java)
-            nm?.cancel(LockscreenPlayerManager.LOCKSCREEN_NOTIFICATION_ID)
-        } catch (_: Exception) {}
-
         val stopOnTaskClear = dataStore.get(StopMusicOnTaskClearKey, true)
         Timber.tag(TAG).d("onTaskRemoved triggered: stopOnTaskClear=$stopOnTaskClear")
         if (stopOnTaskClear) {
+            try {
+                sendBroadcast(Intent(LockscreenActivity.ACTION_DISMISS).setPackage(packageName))
+                val nm = getSystemService(NotificationManager::class.java)
+                nm?.cancel(LockscreenPlayerManager.LOCKSCREEN_NOTIFICATION_ID)
+            } catch (_: Exception) {}
             teardownAndPurgeEverything()
         } else {
             super.onTaskRemoved(rootIntent)

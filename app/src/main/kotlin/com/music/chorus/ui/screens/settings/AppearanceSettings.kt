@@ -42,6 +42,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -49,6 +50,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import pushkar.chorus.music.playback.launchOverlayPermissionSetting
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -274,6 +279,25 @@ fun AppearanceSettings(
     )
 
     val context = activity as Context
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var hasOverlayPermission by remember {
+        mutableStateOf(
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                Settings.canDrawOverlays(context)
+            } else true
+        )
+    }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasOverlayPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    Settings.canDrawOverlays(context)
+                } else true
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     val sharedPreferences = remember { context.getSharedPreferences("chorusmusic_settings", Context.MODE_PRIVATE) }
     val prefDensityScale = remember(sharedPreferences) {
         sharedPreferences.getFloat("density_scale_factor", 1.0f)
@@ -1361,7 +1385,26 @@ fun AppearanceSettings(
                 Material3SettingsItem(
                     isHighlighted = (highlightKey == "Lock screen player"),
                     icon = painterResource(R.drawable.lock),
-                    title = { Text("Lock screen player") },
+                    title = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text("Lock screen player")
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.18f))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                            ) {
+                                Text(
+                                    text = "BETA",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
+                    },
                     description = { Text("Show Chorus player over the lock screen during playback") },
                     trailingContent = {
                         Switch(
@@ -1380,19 +1423,11 @@ fun AppearanceSettings(
                     },
                     onClick = { onLockscreenPlayerEnabledChange(!lockscreenPlayerEnabled) }
                 ),
-                if (lockscreenPlayerEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(context)) Material3SettingsItem(
+                if (lockscreenPlayerEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !hasOverlayPermission) Material3SettingsItem(
                     icon = painterResource(R.drawable.warning),
-                    title = { Text("Overlay Permission (Required for background)") },
-                    description = { Text("Allow 'Display over other apps' so the lock screen player can show while Chorus plays in the background") },
-                    onClick = {
-                        try {
-                            val intent = Intent(
-                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                Uri.parse("package:${context.packageName}")
-                            )
-                            context.startActivity(intent)
-                        } catch (_: Exception) {}
-                    }
+                    title = { Text("Overlay Permission (Recommended)") },
+                    description = { Text("Allow 'Display over other apps' so the lock screen player can wake instantly while Chorus plays in the background") },
+                    onClick = { launchOverlayPermissionSetting(context) }
                 ) else null,
                 if (swipeThumbnail) Material3SettingsItem(
                     isHighlighted = (highlightKey == stringResource(R.string.swipe_sensitivity)),

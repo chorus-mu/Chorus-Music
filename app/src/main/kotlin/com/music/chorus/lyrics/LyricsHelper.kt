@@ -51,6 +51,11 @@ constructor(
     private val isrcCache = LruCache<String, String>(ISRC_CACHE_SIZE)
     private var currentLyricsJob: Job? = null
 
+    fun invalidateCache(mediaId: String) {
+        val prefix = "$mediaId|"
+        cache.snapshot().keys.filter { it.startsWith(prefix) }.forEach { cache.remove(it) }
+    }
+
     private suspend fun resolveIsrc(mediaId: String): String? {
         if (mediaId.isBlank() || mediaId.startsWith("content://")) return null
         isrcCache.get(mediaId)?.let { return it }
@@ -67,8 +72,6 @@ constructor(
         initialLyrics: LyricsWithProvider? = null,
         onUpgrade: suspend (LyricsWithProvider) -> Unit = {},
     ): LyricsWithProvider {
-        currentLyricsJob?.cancel()
-
         val isLocal = mediaMetadata.id.startsWith("content://")
         val cacheKey = listOf(
             mediaMetadata.id,

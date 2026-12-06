@@ -2,7 +2,7 @@ package pushkar.chorus.music.lyrics
 
 import android.content.Context
 import kotlinx.coroutines.CancellationException
-import pushkar.chorus.music.lyrics.bitchord.*
+import pushkar.chorus.music.lyrics.synced.*
 import java.util.Locale
 
 internal fun List<LyricLine>.toChorusLyrics(): String {

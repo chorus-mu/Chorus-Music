@@ -1,4 +1,4 @@
-package pushkar.chorus.music.lyrics.bitchord
+package pushkar.chorus.music.lyrics.synced
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -19,7 +19,7 @@ import java.util.concurrent.TimeUnit
 
 object Genius {
 
-    private const val USER_AGENT = "BitChord"
+    private const val USER_AGENT = "SyncedLyrics"
 
     private val json by lazy { Json { ignoreUnknownKeys = true; isLenient = true } }
 

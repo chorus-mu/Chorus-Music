@@ -1,4 +1,4 @@
-package pushkar.chorus.music.lyrics.bitchord
+package pushkar.chorus.music.lyrics.synced
 
 fun List<LyricLine>.toLrc(): String {
     if (isEmpty()) return ""
@@ -13,7 +13,7 @@ fun List<LyricLine>.toLrc(): String {
 private fun LyricLine.flattened(): String =
     background?.let { (text + " " + it.text).trim() } ?: text
 
-const val WORD_LYRICS_FIELD = "BITCHORD_LYRICS"
+const val WORD_LYRICS_FIELD = "SYNCED_LYRICS"
 
 fun List<LyricLine>.toEnhancedLrc(): String {
     if (isEmpty()) return ""

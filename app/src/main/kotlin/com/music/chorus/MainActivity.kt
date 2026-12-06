@@ -162,6 +162,8 @@ import pushkar.chorus.music.constants.MiniPlayerBottomSpacing
 import pushkar.chorus.music.constants.MiniPlayerHeight
 import pushkar.chorus.music.constants.NavigationBarAnimationSpec
 import pushkar.chorus.music.constants.NavigationBarHeight
+import pushkar.chorus.music.chorusmusic.component.StartupUpdateDialog
+import pushkar.chorus.music.chorusmusic.updater.ChangelogSection
 import pushkar.chorus.music.chorusmusic.updater.checkForUpdate
 import pushkar.chorus.music.chorusmusic.updater.getAutoUpdateCheckSetting
 import pushkar.chorus.music.chorusmusic.updater.isNewerVersion
@@ -417,6 +419,9 @@ class MainActivity : ComponentActivity() {
         var showUpdateDialog by remember { mutableStateOf(false) }
         var latestUpdateVersion by remember { mutableStateOf("") }
         var latestUpdateDescription by remember { mutableStateOf<String?>(null) }
+        var latestUpdateChangelog by remember { mutableStateOf<List<ChangelogSection>>(emptyList()) }
+        var latestUpdateSize by remember { mutableStateOf("") }
+        var latestUpdateDate by remember { mutableStateOf("") }
 
         val networkObserver = remember(context) { pushkar.chorus.music.utils.NetworkConnectivityObserver(context) }
         val isOnline by networkObserver.networkStatus.collectAsState(initial = networkObserver.isCurrentlyConnected())
@@ -430,7 +435,7 @@ class MainActivity : ComponentActivity() {
                 delay(2000L)
                 checkForUpdate(
                     context = context,
-                    onSuccess = { latestVersion, isAvailable, _, _, _, description, _, _ ->
+                    onSuccess = { latestVersion, isAvailable, changelog, size, date, description, _, _ ->
                         val currentVersion = BuildConfig.VERSION_NAME
                         Log.d("UpdateCheck", "Startup check success. Latest: $latestVersion, Current: $currentVersion, isAvailable: $isAvailable")
                         saveUpdateAvailableState(context, isAvailable)
@@ -439,7 +444,13 @@ class MainActivity : ComponentActivity() {
                             Log.d("UpdateCheck", "Showing update dialog for $latestVersion")
                             latestUpdateVersion = latestVersion
                             latestUpdateDescription = description
+                            latestUpdateChangelog = changelog
+                            latestUpdateSize = size
+                            latestUpdateDate = date
                             showUpdateDialog = true
+                            if (getUpdateNotificationsSetting(context)) {
+                                UpdateNotificationHelper.showUpdateNotification(context, latestVersion)
+                            }
                         }
                     },
                     onError = {
@@ -1058,41 +1069,19 @@ class MainActivity : ComponentActivity() {
                     }
 
                     if (showUpdateDialog) {
-                        androidx.compose.material3.AlertDialog(
-                            onDismissRequest = { showUpdateDialog = false },
-                            title = { Text(stringResource(R.string.update_available)) },
-                            text = {
-                                androidx.compose.foundation.layout.Column(
-                                    modifier = Modifier.verticalScroll(rememberScrollState())
-                                ) {
-                                    Text(stringResource(R.string.update_available_msg, latestUpdateVersion))
-                                    if (!latestUpdateDescription.isNullOrBlank()) {
-                                        androidx.compose.foundation.layout.Spacer(modifier = androidx.compose.ui.Modifier.height(16.dp))
-                                        Text(
-                                            text = "Release Notes:\n$latestUpdateDescription",
-                                            style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
-                                            color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
+                        StartupUpdateDialog(
+                            version = latestUpdateVersion,
+                            changelog = latestUpdateChangelog,
+                            description = latestUpdateDescription,
+                            size = latestUpdateSize,
+                            releaseDate = latestUpdateDate,
+                            onUpdateNow = {
+                                showUpdateDialog = false
+                                navController.navigate("update")
                             },
-                            confirmButton = {
-                                androidx.compose.material3.TextButton(
-                                    onClick = {
-                                        showUpdateDialog = false
-                                        navController.navigate("update")
-                                    }
-                                ) {
-                                    Text("Update")
-                                }
+                            onLater = {
+                                showUpdateDialog = false
                             },
-                            dismissButton = {
-                                androidx.compose.material3.TextButton(
-                                    onClick = { showUpdateDialog = false }
-                                ) {
-                                    Text(stringResource(android.R.string.cancel))
-                                }
-                            }
                         )
                     }
 

@@ -1,4 +1,4 @@
-package pushkar.chorus.music.lyrics.bitchord
+package pushkar.chorus.music.lyrics.synced
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext

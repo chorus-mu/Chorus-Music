@@ -524,10 +524,18 @@ fun Lyrics(
             return@LaunchedEffect
         }
         while (isActive) {
-            androidx.compose.runtime.withFrameMillis { }
+            val playing = playerConnection.isPlaying.value
+            if (playing || sliderPositionProvider() != null) {
+                androidx.compose.runtime.withFrameMillis { }
+            } else {
+                delay(150L)
+            }
             val sliderPosition = sliderPositionProvider()
             isSeeking = sliderPosition != null
             val position = sliderPosition ?: playerConnection.player.currentPosition
+            if (position == currentPlaybackPosition && !playing && !isSeeking && currentLineIndex != -1) {
+                continue
+            }
             currentPlaybackPosition = position
             val lyricsOffset = currentSong?.song?.lyricsOffset ?: 0
             val effectivePos = position + lyricsOffset

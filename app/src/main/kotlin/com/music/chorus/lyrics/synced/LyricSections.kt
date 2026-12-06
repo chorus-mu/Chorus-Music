@@ -1,4 +1,4 @@
-package pushkar.chorus.music.lyrics.bitchord
+package pushkar.chorus.music.lyrics.synced
 
 fun isGeniusSectionHeader(text: String): Boolean {
     val trimmed = text.trim()

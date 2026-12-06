@@ -1,4 +1,4 @@
-package pushkar.chorus.music.lyrics.bitchord
+package pushkar.chorus.music.lyrics.synced
 
 fun List<LyricLine>.withBackgroundVocals(): List<LyricLine> =
     map { it.splitTrailingBracket() }

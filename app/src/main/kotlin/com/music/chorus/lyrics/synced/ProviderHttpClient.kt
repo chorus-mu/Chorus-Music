@@ -1,4 +1,4 @@
-package pushkar.chorus.music.lyrics.bitchord
+package pushkar.chorus.music.lyrics.synced
 
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit

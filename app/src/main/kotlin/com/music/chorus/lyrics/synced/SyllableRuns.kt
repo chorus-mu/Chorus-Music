@@ -1,4 +1,4 @@
-package pushkar.chorus.music.lyrics.bitchord
+package pushkar.chorus.music.lyrics.synced
 
 internal class TimedRun(val startMs: Long, val endMs: Long, val raw: String)
 

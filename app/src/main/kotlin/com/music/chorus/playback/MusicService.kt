@@ -3390,7 +3390,7 @@ class MusicService :
                     if (isActive && resolvedStreamUrl != null && !playerCache.isCached(mediaId, 0, CHUNK_LENGTH)) {
                         kotlin.runCatching {
                             val dataSpec = DataSpec.Builder()
-                                .setUri(resolvedStreamUrl!!.toUri())
+                                .setUri(resolvedStreamUrl.toUri())
                                 .setKey(mediaId)
                                 .setPosition(0)
                                 .setLength(CHUNK_LENGTH)
@@ -3433,7 +3433,8 @@ class MusicService :
                                     upsert(
                                         pushkar.chorus.music.db.entities.LyricsEntity(
                                             id = mediaId,
-                                            lyrics = lyricsResult.lyrics
+                                            lyrics = lyricsResult.lyrics,
+                                            provider = lyricsResult.provider
                                         )
                                     )
                                 }

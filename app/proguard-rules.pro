@@ -98,11 +98,6 @@
 
 -dontwarn com.google.re2j.**
 
--keep class pushkar.chorus.music.recognition.VibraSignature { *; }
--keepclassmembers class pushkar.chorus.music.recognition.VibraSignature {
-    native <methods>;
-}
-
 -dontwarn kotlin.Metadata
 -dontwarn kotlinx.metadata.**
 -dontwarn kotlin.reflect.**

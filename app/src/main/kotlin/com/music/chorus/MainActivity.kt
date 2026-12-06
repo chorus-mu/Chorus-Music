@@ -150,7 +150,6 @@ import pushkar.chorus.music.utils.isLocalMediaId
 import com.music.innertube.models.SongItem
 import com.music.innertube.models.WatchEndpoint
 import pushkar.chorus.music.constants.AppBarHeight
-import pushkar.chorus.music.constants.AiRecommendationsKey
 import pushkar.chorus.music.constants.AppLanguageKey
 import pushkar.chorus.music.constants.DarkModeKey
 import pushkar.chorus.music.constants.DefaultOpenTabKey
@@ -206,6 +205,8 @@ import pushkar.chorus.music.ui.theme.chorusmusicTheme
 import pushkar.chorus.music.ui.theme.extractThemeColor
 import pushkar.chorus.music.ui.utils.appBarScrollBehavior
 import pushkar.chorus.music.ui.utils.resetHeightOffset
+import pushkar.chorus.music.constants.EnableDynamicIconKey
+import pushkar.chorus.music.utils.IconUtils
 import pushkar.chorus.music.utils.SyncUtils
 import pushkar.chorus.music.utils.dataStore
 import pushkar.chorus.music.utils.get
@@ -295,10 +296,19 @@ class MainActivity : ComponentActivity() {
             serviceConnection,
             BIND_AUTO_CREATE
         )
+
+        lifecycleScope.launch {
+            IconUtils.refreshSeasonalConfig(applicationContext)
+        }
     }
 
     override fun onStop() {
         unbindService(serviceConnection)
+        IconUtils.syncSeasonalIconIfNeeded(
+            context = applicationContext,
+            isDynamic = dataStore.get(EnableDynamicIconKey, true),
+            isLegacy = false
+        )
         super.onStop()
     }
 
@@ -378,27 +388,6 @@ class MainActivity : ComponentActivity() {
                         )
                     } else {
                         window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-                    }
-                }
-        }
-
-        lifecycleScope.launch {
-            dataStore.data
-                .map { it[AiRecommendationsKey] ?: false }
-                .distinctUntilChanged()
-                .collectLatest { enabled ->
-                    val workManager = androidx.work.WorkManager.getInstance(this@MainActivity)
-                    if (enabled) {
-                        val request = androidx.work.PeriodicWorkRequestBuilder<pushkar.chorus.music.ai.AiRecommendationWorker>(1, java.util.concurrent.TimeUnit.DAYS)
-                            .setConstraints(androidx.work.Constraints.Builder().setRequiredNetworkType(androidx.work.NetworkType.CONNECTED).build())
-                            .build()
-                        workManager.enqueueUniquePeriodicWork(
-                            "AiRecommendationWorker",
-                            androidx.work.ExistingPeriodicWorkPolicy.KEEP,
-                            request
-                        )
-                    } else {
-                        workManager.cancelUniqueWork("AiRecommendationWorker")
                     }
                 }
         }
@@ -613,6 +602,7 @@ class MainActivity : ComponentActivity() {
                 val topLevelScreens = remember {
                     listOf(
                         Screens.Home.route,
+                        Screens.Explore.route,
                         Screens.Library.route,
                         "settings",
                     )
@@ -854,6 +844,7 @@ class MainActivity : ComponentActivity() {
 
                 val currentTitle = if (isOffline) "Chorus Bar" else when (navBackStackEntry?.destination?.route) {
                     Screens.Home.route -> stringResource(R.string.home)
+                    Screens.Explore.route -> stringResource(R.string.tab_explore)
                     Screens.Search.route -> stringResource(R.string.search)
                     Screens.Library.route -> stringResource(R.string.filter_library)
                     else -> ""
@@ -964,8 +955,9 @@ class MainActivity : ComponentActivity() {
                                     navigationItems = navigationItems,
                                     startDestination = when (tabOpenedFromShortcut ?: defaultOpenTab) {
                                         NavigationTab.HOME -> Screens.Home
+                                        NavigationTab.EXPLORE -> Screens.Explore
+                                        NavigationTab.SEARCH -> Screens.Search
                                         NavigationTab.LIBRARY -> Screens.Library
-                                        else -> Screens.Home
                                     }.route,
                                     topAppBarScrollBehavior = topAppBarScrollBehavior,
                                     activity = this@MainActivity,

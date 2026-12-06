@@ -1,6 +1,7 @@
 package pushkar.chorus.music.ui.component
 
 import androidx.activity.ComponentActivity
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -10,7 +11,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.unit.IntOffset
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import pushkar.chorus.music.ui.screens.Screens
@@ -26,6 +27,11 @@ fun AppNavHost(
     snackbarHostState: SnackbarHostState,
     modifier: Modifier = Modifier,
 ) {
+    val tabFadeSpec = tween<Float>(durationMillis = 220, easing = FastOutSlowInEasing)
+    val tabSlideSpec = tween<IntOffset>(durationMillis = 220, easing = FastOutSlowInEasing)
+    val detailFadeSpec = tween<Float>(durationMillis = 260, easing = FastOutSlowInEasing)
+    val detailSlideSpec = tween<IntOffset>(durationMillis = 260, easing = FastOutSlowInEasing)
+
     NavHost(
         navController = navController,
         startDestination = startDestination,
@@ -34,14 +40,13 @@ fun AppNavHost(
             val initialRouteIndex = navigationItems.indexOfFirst { it.route == initialState.destination.route }
 
             if (targetRouteIndex != -1 && initialRouteIndex != -1) {
-                fadeIn(animationSpec = tween(180, easing = androidx.compose.animation.core.LinearOutSlowInEasing))
+                val direction = if (targetRouteIndex >= initialRouteIndex) 1 else -1
+                slideInHorizontally(animationSpec = tabSlideSpec) { direction * (it / 12) } +
+                    fadeIn(animationSpec = tabFadeSpec)
             } else {
-                val transitionSpec = tween<Float>(240, easing = androidx.compose.animation.core.FastOutSlowInEasing)
-                val slideSpec = tween<androidx.compose.ui.unit.IntOffset>(240, easing = androidx.compose.animation.core.FastOutSlowInEasing)
-                if (targetRouteIndex == -1 || targetRouteIndex > initialRouteIndex)
-                    slideInHorizontally(animationSpec = slideSpec) { it / 6 } + fadeIn(animationSpec = transitionSpec)
-                else
-                    slideInHorizontally(animationSpec = slideSpec) { -it / 6 } + fadeIn(animationSpec = transitionSpec)
+                val direction = if (targetRouteIndex == -1 || targetRouteIndex > initialRouteIndex) 1 else -1
+                slideInHorizontally(animationSpec = detailSlideSpec) { direction * (it / 8) } +
+                    fadeIn(animationSpec = detailFadeSpec)
             }
         },
         exitTransition = {
@@ -49,14 +54,13 @@ fun AppNavHost(
             val initialRouteIndex = navigationItems.indexOfFirst { it.route == initialState.destination.route }
 
             if (targetRouteIndex != -1 && initialRouteIndex != -1) {
-                fadeOut(animationSpec = tween(140, easing = androidx.compose.animation.core.FastOutLinearInEasing))
+                val direction = if (targetRouteIndex >= initialRouteIndex) -1 else 1
+                slideOutHorizontally(animationSpec = tabSlideSpec) { direction * (it / 12) } +
+                    fadeOut(animationSpec = tabFadeSpec)
             } else {
-                val transitionSpec = tween<Float>(240, easing = androidx.compose.animation.core.FastOutSlowInEasing)
-                val slideSpec = tween<androidx.compose.ui.unit.IntOffset>(240, easing = androidx.compose.animation.core.FastOutSlowInEasing)
-                if (targetRouteIndex == -1 || targetRouteIndex > initialRouteIndex)
-                    slideOutHorizontally(animationSpec = slideSpec) { -it / 6 } + fadeOut(animationSpec = transitionSpec)
-                else
-                    slideOutHorizontally(animationSpec = slideSpec) { it / 6 } + fadeOut(animationSpec = transitionSpec)
+                val direction = if (targetRouteIndex == -1 || targetRouteIndex > initialRouteIndex) -1 else 1
+                slideOutHorizontally(animationSpec = detailSlideSpec) { direction * (it / 8) } +
+                    fadeOut(animationSpec = detailFadeSpec)
             }
         },
         popEnterTransition = {
@@ -64,11 +68,12 @@ fun AppNavHost(
             val initialRouteIndex = navigationItems.indexOfFirst { it.route == initialState.destination.route }
 
             if (targetRouteIndex != -1 && initialRouteIndex != -1) {
-                fadeIn(animationSpec = tween(180, easing = androidx.compose.animation.core.LinearOutSlowInEasing))
+                val direction = if (targetRouteIndex >= initialRouteIndex) 1 else -1
+                slideInHorizontally(animationSpec = tabSlideSpec) { direction * (it / 12) } +
+                    fadeIn(animationSpec = tabFadeSpec)
             } else {
-                val transitionSpec = tween<Float>(240, easing = androidx.compose.animation.core.FastOutSlowInEasing)
-                val slideSpec = tween<androidx.compose.ui.unit.IntOffset>(240, easing = androidx.compose.animation.core.FastOutSlowInEasing)
-                slideInHorizontally(animationSpec = slideSpec) { -it / 6 } + fadeIn(animationSpec = transitionSpec)
+                slideInHorizontally(animationSpec = detailSlideSpec) { -it / 8 } +
+                    fadeIn(animationSpec = detailFadeSpec)
             }
         },
         popExitTransition = {
@@ -76,11 +81,12 @@ fun AppNavHost(
             val initialRouteIndex = navigationItems.indexOfFirst { it.route == initialState.destination.route }
 
             if (targetRouteIndex != -1 && initialRouteIndex != -1) {
-                fadeOut(animationSpec = tween(140, easing = androidx.compose.animation.core.FastOutLinearInEasing))
+                val direction = if (targetRouteIndex >= initialRouteIndex) -1 else 1
+                slideOutHorizontally(animationSpec = tabSlideSpec) { direction * (it / 12) } +
+                    fadeOut(animationSpec = tabFadeSpec)
             } else {
-                val transitionSpec = tween<Float>(240, easing = androidx.compose.animation.core.FastOutSlowInEasing)
-                val slideSpec = tween<androidx.compose.ui.unit.IntOffset>(240, easing = androidx.compose.animation.core.FastOutSlowInEasing)
-                slideOutHorizontally(animationSpec = slideSpec) { it / 6 } + fadeOut(animationSpec = transitionSpec)
+                slideOutHorizontally(animationSpec = detailSlideSpec) { it / 8 } +
+                    fadeOut(animationSpec = detailFadeSpec)
             }
         },
         modifier = modifier,

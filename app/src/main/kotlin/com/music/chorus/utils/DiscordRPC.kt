@@ -313,7 +313,7 @@ class DiscordRPC(
             "songurl" -> {
                 song.song.id
                     .takeUnless { song.song.isLocal || it.isLocalMediaId() }
-                    ?.let { "https://chorus-mu.github.io/chorusweb/?v=$it" }
+                    ?.let { "https://music.youtube.com/watch?v=$it" }
                     ?: "https://github.com/chorus-mu/Chorus-Music"
             }
 

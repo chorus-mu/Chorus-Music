@@ -1,8 +1,16 @@
 package pushkar.chorus.music.ui.component
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderColors
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SliderState
@@ -16,6 +24,59 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ChorusSlider(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
+    steps: Int = 0,
+    onValueChangeFinished: (() -> Unit)? = null,
+    colors: SliderColors? = null,
+    interactionSource: MutableInteractionSource = androidx.compose.runtime.remember { MutableInteractionSource() },
+    trackHeight: Dp = 6.dp,
+    thumbSize: Dp = 16.dp,
+) {
+    val resolvedColors = colors ?: SliderDefaults.colors(
+        thumbColor = MaterialTheme.colorScheme.primary,
+        activeTrackColor = MaterialTheme.colorScheme.primary,
+        inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+        activeTickColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.65f),
+        inactiveTickColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+    )
+
+    Slider(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = modifier,
+        enabled = enabled,
+        valueRange = valueRange,
+        steps = steps,
+        onValueChangeFinished = onValueChangeFinished,
+        colors = resolvedColors,
+        interactionSource = interactionSource,
+        thumb = {
+            Box(
+                modifier = Modifier
+                    .size(thumbSize)
+                    .background(
+                        color = if (enabled) resolvedColors.thumbColor else resolvedColors.disabledThumbColor,
+                        shape = CircleShape,
+                    )
+            )
+        },
+        track = { sliderState ->
+            PlayerSliderTrack(
+                sliderState = sliderState,
+                trackHeight = trackHeight,
+                colors = resolvedColors,
+            )
+        },
+    )
+}
 
 @Composable
 fun PlayerSliderTrack(

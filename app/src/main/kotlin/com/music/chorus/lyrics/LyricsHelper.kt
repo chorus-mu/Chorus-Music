@@ -48,7 +48,19 @@ constructor(
     }
 
     private val cache = LruCache<String, List<LyricsResult>>(MAX_CACHE_SIZE)
+    private val isrcCache = LruCache<String, String>(ISRC_CACHE_SIZE)
     private var currentLyricsJob: Job? = null
+
+    private suspend fun resolveIsrc(mediaId: String): String? {
+        if (mediaId.isBlank() || mediaId.startsWith("content://")) return null
+        isrcCache.get(mediaId)?.let { return it }
+        return withTimeoutOrNull(IDENTIFY_TIMEOUT_MS) {
+            // Hook for ISRC lookup; cached up to ISRC_CACHE_SIZE entries
+            null
+        }?.also { isrc ->
+            isrcCache.put(mediaId, isrc)
+        }
+    }
 
     suspend fun getLyrics(
         mediaMetadata: MediaMetadata,
@@ -107,7 +119,7 @@ constructor(
             val artistName = mediaMetadata.artists.joinToString { it.name }
 
             fun fillWindow() {
-                while (inFlight < 3 && remaining.isNotEmpty()) {
+                while (remaining.isNotEmpty()) {
                     val bestWord = policy.best?.takeIf { it.sync == LyricsSyncLevel.WORD }
                     val next = if (bestWord == null) 0 else remaining.indexOfFirst { it < bestWord.priority }
                     if (next < 0) break
@@ -251,6 +263,8 @@ constructor(
 
     companion object {
         private const val MAX_CACHE_SIZE = 50
+        private const val ISRC_CACHE_SIZE = 100
+        private const val IDENTIFY_TIMEOUT_MS = 2_500L
     }
 }
 

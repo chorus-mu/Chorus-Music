@@ -18,7 +18,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
+import pushkar.chorus.music.ui.component.ChorusSlider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -427,7 +427,7 @@ fun StorageSettings(
                                     else -> formatFileSize(maxSongCacheSize * 1024 * 1024L)
                                 }
                             )
-                            Slider(
+                            ChorusSlider(
                                 value = songCacheValues.indexOf(maxSongCacheSize).toFloat(),
                                 onValueChange = {
                                     val newValue = songCacheValues[it.roundToInt()]
@@ -499,7 +499,7 @@ fun StorageSettings(
                                     else -> formatFileSize(maxImageCacheSize * 1024 * 1024L)
                                 }
                             )
-                            Slider(
+                            ChorusSlider(
                                 value = imageCacheValues.indexOf(maxImageCacheSize).toFloat(),
                                 onValueChange = {
                                     val newValue = imageCacheValues[it.roundToInt()]

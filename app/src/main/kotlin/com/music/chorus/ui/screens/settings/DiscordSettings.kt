@@ -1194,7 +1194,7 @@ fun RichPresence(
     ): String? =
         when (source.lowercase()) {
             "songurl" -> {
-                song?.song?.id?.let { "https://chorus-mu.github.io/chorusweb/?v=$it" }
+                song?.song?.id?.let { "https://music.youtube.com/watch?v=$it" }
             }
 
             "artisturl" -> {

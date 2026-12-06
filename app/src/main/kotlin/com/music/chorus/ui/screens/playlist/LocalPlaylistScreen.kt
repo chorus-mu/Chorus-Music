@@ -913,7 +913,6 @@ fun LocalPlaylistHeader(
     val menuState = LocalMenuState.current
     val syncUtils = LocalSyncUtils.current
     val scope = rememberCoroutineScope()
-    var showAiModifyDialog by rememberSaveable { mutableStateOf(false) }
 
     val playlistLength =
         remember(songs) {
@@ -1354,7 +1353,6 @@ fun LocalPlaylistHeader(
                             onEdit = onShowEditDialog,
                             onSync = onSync,
                             onDelete = onshowDeletePlaylistDialog,
-                            onModifyWithAi = { showAiModifyDialog = true },
                             onDownload = {
                                 when (downloadState) {
                                     Download.STATE_COMPLETED -> onShowRemoveDownloadDialog()
@@ -1444,14 +1442,6 @@ fun LocalPlaylistHeader(
                 collapsedMaxLines = 3
             )
         }
-    }
-
-    if (showAiModifyDialog) {
-        AiModifyPlaylistDialog(
-            playlistId = playlist.id,
-            currentSongs = songs,
-            onDismiss = { showAiModifyDialog = false }
-        )
     }
 }
 

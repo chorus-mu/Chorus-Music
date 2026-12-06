@@ -13,6 +13,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.foundation.lazy.LazyColumn
+import pushkar.chorus.music.ui.component.ChorusSlider
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.clickable
 import androidx.compose.material3.*
@@ -562,7 +563,7 @@ private fun EqBandSlider(
             modifier = Modifier.height(200.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Slider(
+            ChorusSlider(
                 value = value,
                 onValueChange = onValueChange,
                 valueRange = -600f..600f,

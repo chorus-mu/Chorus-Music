@@ -31,7 +31,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
+import pushkar.chorus.music.ui.component.ChorusSlider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -668,7 +668,7 @@ private fun LockscreenPlayerTemplateCard(
         val effectiveDuration = if (duration > 0 && duration != C.TIME_UNSET) duration else 0L
         val effectivePos = position.coerceIn(0L, effectiveDuration)
 
-        Slider(
+        ChorusSlider(
             value = effectivePos.toFloat(),
             valueRange = 0f..(if (effectiveDuration > 0) effectiveDuration.toFloat() else 1f),
             onValueChange = { onSeekChange(it.toLong()) },

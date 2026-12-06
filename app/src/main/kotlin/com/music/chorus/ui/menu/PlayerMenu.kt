@@ -181,7 +181,6 @@ fun PlayerMenu(
     val isExported =
         remember(exportedSongIds, mediaMetadata.id) { exportedSongIds.split(",").contains(mediaMetadata.id) }
     val ringtoneViewModel = pushkar.chorus.music.LocalRingtoneViewModel.current
-    val isListenTogetherGuest = false
 
     AddToPlaylistDialog(
         isVisible = showChoosePlaylistDialog,
@@ -290,25 +289,23 @@ fun PlayerMenu(
         item {
             val startingRadioText = stringResource(R.string.starting_radio)
             NewActionGrid(
-                actions = listOfNotNull(
-                    if (!isListenTogetherGuest) {
-                        NewAction(
-                            icon = {
-                                Icon(
-                                    painter = painterResource(R.drawable.radio),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(32.dp),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            },
-                            text = stringResource(R.string.start_an_radio),
-                            onClick = {
-                                Toast.makeText(context, startingRadioText, Toast.LENGTH_SHORT).show()
-                                playerConnection.startRadioSeamlessly()
-                                onDismiss()
-                            }
-                        )
-                    } else null,
+                actions = listOf(
+                    NewAction(
+                        icon = {
+                            Icon(
+                                painter = painterResource(R.drawable.radio),
+                                contentDescription = null,
+                                modifier = Modifier.size(32.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        },
+                        text = stringResource(R.string.start_an_radio),
+                        onClick = {
+                            Toast.makeText(context, startingRadioText, Toast.LENGTH_SHORT).show()
+                            playerConnection.startRadioSeamlessly()
+                            onDismiss()
+                        }
+                    ),
                     NewAction(
                         icon = {
                             Icon(
@@ -345,7 +342,7 @@ fun PlayerMenu(
                         }
                     )
                 ),
-                columns = if (isListenTogetherGuest) 2 else 3,
+                columns = 3,
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 16.dp)
             )
         }

@@ -4,12 +4,16 @@ import androidx.compose.runtime.Immutable
 import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
+import androidx.room.Index
 import androidx.room.PrimaryKey
 import java.time.LocalDateTime
 
 @Immutable
 @Entity(
     tableName = "event",
+    indices = [
+        Index(value = ["timestamp"]),
+    ],
     foreignKeys = [
         ForeignKey(
             entity = SongEntity::class,
@@ -24,4 +28,7 @@ data class Event(
     @ColumnInfo(index = true) val songId: String,
     val timestamp: LocalDateTime,
     val playTime: Long,
+    @ColumnInfo(defaultValue = "0") val tzOffsetMinutes: Int = 0,
+    @ColumnInfo(defaultValue = "'UNKNOWN'") val playbackSource: String = "UNKNOWN",
+    @ColumnInfo(defaultValue = "0") val isExcluded: Boolean = false,
 )

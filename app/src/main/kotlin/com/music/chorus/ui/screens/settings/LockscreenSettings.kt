@@ -68,7 +68,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
+import pushkar.chorus.music.ui.component.ChorusSlider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -715,8 +715,8 @@ fun LockscreenSettings(
         ) {
             Surface(
                 shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                contentColor = MaterialTheme.colorScheme.onSurface,
+                color = MaterialTheme.colorScheme.background,
+                contentColor = MaterialTheme.colorScheme.onBackground,
                 modifier = Modifier
                     .fillMaxSize()
                     .border(
@@ -787,7 +787,7 @@ fun LockscreenSettings(
                         // Mode switch capsule: lets Clock adjustment mode show ONLY clock controls cleanly
                         Surface(
                             shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
                             modifier = Modifier.border(
                                 1.dp,
                                 MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
@@ -971,7 +971,7 @@ fun LockscreenSettings(
 
                                 Surface(
                                     shape = RoundedCornerShape(18.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(horizontal = 16.dp, vertical = 10.dp)
@@ -1005,7 +1005,7 @@ fun LockscreenSettings(
                                                 Text("Reset", style = MaterialTheme.typography.labelMedium)
                                             }
                                         }
-                                        Slider(
+                                        ChorusSlider(
                                             value = sliderVal,
                                             onValueChange = onSliderChange,
                                             valueRange = sliderRange,
@@ -1220,7 +1220,7 @@ fun LockscreenSettings(
                                         description = {
                                             Column {
                                                 Text("${(artworkDim * 100).roundToInt()}%")
-                                                Slider(
+                                                ChorusSlider(
                                                     value = artworkDim,
                                                     onValueChange = onArtworkDimChange,
                                                     valueRange = 0f..0.85f,
@@ -1466,7 +1466,7 @@ private fun ClockDimensionSelectorRow(
                 color = if (isExpanded) {
                     MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
                 } else {
-                    MaterialTheme.colorScheme.surfaceContainerHigh
+                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
                 },
                 modifier = Modifier
                     .weight(1f)
@@ -1547,7 +1547,7 @@ private fun clockSliderItem(
     description = {
         Column {
             Text(valueText)
-            Slider(
+            ChorusSlider(
                 value = value,
                 onValueChange = onValueChange,
                 valueRange = valueRange,
@@ -2168,7 +2168,7 @@ private fun ClockThemeThumbnailRow(
             val cardBg = if (isSelected) {
                 MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
             } else {
-                MaterialTheme.colorScheme.surfaceContainerHigh
+                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
             }
 
             Column(
@@ -2359,7 +2359,7 @@ private fun CustomFontThumbnailRow(
                     .clip(shape)
                     .background(
                         if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-                        else MaterialTheme.colorScheme.surfaceContainerHigh
+                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
                     )
                     .border(
                         width = if (isSelected) 1.8.dp else 1.dp,
@@ -2405,7 +2405,7 @@ private fun CustomFontThumbnailRow(
                     .clip(shape)
                     .background(
                         if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-                        else MaterialTheme.colorScheme.surfaceContainerHigh
+                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
                     )
                     .border(
                         width = if (isSelected) 1.8.dp else 1.dp,

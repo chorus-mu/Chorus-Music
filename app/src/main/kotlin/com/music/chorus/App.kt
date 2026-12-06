@@ -27,6 +27,7 @@ import pushkar.chorus.music.di.ApplicationScope
 import pushkar.chorus.music.extensions.toEnum
 import pushkar.chorus.music.extensions.toInetSocketAddress
 import pushkar.chorus.music.utils.CrashHandler
+import pushkar.chorus.music.utils.SeasonalIconWorker
 import pushkar.chorus.music.utils.cipher.CipherDeobfuscator
 import pushkar.chorus.music.utils.dataStore
 import pushkar.chorus.music.utils.reportException
@@ -79,6 +80,8 @@ class App : Application(), SingletonImageLoader.Factory {
         if (BuildConfig.DEBUG) {
             Timber.plant(Timber.DebugTree())
         }
+
+        SeasonalIconWorker.schedule(this)
 
         applicationScope.launch(Dispatchers.IO) {
             cachedCoilCacheSize = dataStore.data.map { it[MaxImageCacheSizeKey] ?: 512 }.first()

@@ -484,6 +484,8 @@
     <string name="player_artwork_style">Cover Art Style</string>
     <string name="player_artwork_style_card">Card</string>
     <string name="player_artwork_style_vinyl">Vinyl Record</string>
+    <string name="vinyl_tonearm">Turntable Tonearm</string>
+    <string name="vinyl_tonearm_desc">Show a stylized tonearm over the vinyl record</string>
     <string name="player_artwork_style_clover">Clover</string>
     <string name="canvas_source">Animated Canvas Source</string>
     <string name="canvas_source_auto">Auto</string>

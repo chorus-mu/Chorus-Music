@@ -77,6 +77,7 @@ import pushkar.chorus.music.constants.MiniPlayerHeight
 import pushkar.chorus.music.constants.NavigationBarHeight
 import pushkar.chorus.music.constants.PauseSearchHistoryKey
 import pushkar.chorus.music.db.entities.SearchHistory
+import pushkar.chorus.music.db.entities.toSearchHistory
 import pushkar.chorus.music.models.toMediaMetadata
 import pushkar.chorus.music.playback.queues.YouTubeQueue
 import pushkar.chorus.music.ui.component.ChipsRow
@@ -248,6 +249,11 @@ fun OnlineSearchResult(
             Modifier
                 .combinedClickable(
                     onClick = {
+                        if (!pauseSearchHistory) {
+                            database.query {
+                                insert(item.toSearchHistory())
+                            }
+                        }
                         when (item) {
                             is SongItem -> {
                                 if (item.id == mediaMetadata?.id) {

@@ -90,17 +90,17 @@ import pushkar.chorus.music.constants.PlayerHorizontalPadding
 import android.graphics.Bitmap
 import pushkar.chorus.music.constants.PlayerArtworkStyle
 import pushkar.chorus.music.constants.PlayerArtworkStyleKey
+import pushkar.chorus.music.constants.VinylTonearmKey
 import pushkar.chorus.music.constants.CanvasSource
 import pushkar.chorus.music.constants.CanvasSourceKey
 import pushkar.chorus.music.constants.RotatingThumbnailKey
-import pushkar.chorus.music.constants.SeekExtraSeconds
 import pushkar.chorus.music.constants.SwipeThumbnailKey
 import pushkar.chorus.music.constants.ThumbnailCornerRadiusKey
 import pushkar.chorus.music.constants.ThumbnailCornerRadius
 import pushkar.chorus.music.ui.component.CastButton
 import pushkar.chorus.music.utils.rememberEnumPreference
 import pushkar.chorus.music.constants.CanvasThumbnailAnimationKey
-import pushkar.chorus.music.canvas.TidalCanvasProvider
+import pushkar.chorus.music.canvas.BoiduCanvasProvider
 import pushkar.chorus.music.canvas.CanvasArtwork
 import pushkar.chorus.music.extensions.metadata
 import pushkar.chorus.music.ui.utils.resize
@@ -111,7 +111,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import pushkar.chorus.music.applecanvas.AppleMusicCanvasProvider
-import pushkar.chorus.music.chorusmusiccanvas.chorusmusicCanvasProvider
 import java.util.Locale
 
 @Immutable
@@ -269,13 +268,11 @@ fun Thumbnail(
     modifier: Modifier = Modifier,
     isPlayerExpanded: () -> Boolean = { true },
     isLandscape: Boolean = false,
-    isListenTogetherGuest: Boolean = false,
     trailingHeaderContent: (@Composable () -> Unit)? = null,
     onFrameSampled: ((Bitmap) -> Unit)? = null,
 ) {
     val playerConnection = LocalPlayerConnection.current ?: return
     val context = LocalContext.current
-    val layoutDirection = LocalLayoutDirection.current
 
     val mediaMetadata by playerConnection.mediaMetadata.collectAsState()
     val error by playerConnection.error.collectAsState()
@@ -284,7 +281,7 @@ fun Thumbnail(
     val canSkipNext by playerConnection.canSkipNext.collectAsState()
 
     val swipeThumbnailPref by rememberPreference(SwipeThumbnailKey, true)
-    val swipeThumbnail = swipeThumbnailPref && !isListenTogetherGuest
+    val swipeThumbnail = swipeThumbnailPref
     val hidePlayerThumbnail by rememberPreference(HidePlayerThumbnailKey, false)
     val cropAlbumArt by rememberPreference(CropAlbumArtKey, true)
     val playerBackground by rememberEnumPreference(
@@ -364,9 +361,6 @@ fun Thumbnail(
         }
     }
 
-    var showSeekEffect by remember { mutableStateOf(false) }
-    var seekDirection by remember { mutableStateOf("") }
-
     Box(
         modifier = modifier
             .graphicsLayer {
@@ -433,13 +427,6 @@ fun Thumbnail(
                         )
                     }
 
-                    val onSeekCallback = remember {
-                        { direction: String, showEffect: Boolean ->
-                            seekDirection = direction
-                            showSeekEffect = showEffect
-                        }
-                    }
-
                     val isScrollEnabled by remember(swipeThumbnail) {
                         derivedStateOf { swipeThumbnail && isPlayerExpanded() }
                     }
@@ -467,13 +454,9 @@ fun Thumbnail(
                                 hidePlayerThumbnail = hidePlayerThumbnail,
                                 cropAlbumArt = cropAlbumArt,
                                 textBackgroundColor = textBackgroundColor,
-                                layoutDirection = layoutDirection,
-                                onSeek = onSeekCallback,
                                 playerConnection = playerConnection,
-                                context = context,
                                 lazyGridState = thumbnailLazyGridState,
                                 isLandscape = isLandscape,
-                                isListenTogetherGuest = isListenTogetherGuest,
                                 currentMediaId = mediaMetadata?.id,
                                 currentMediaThumbnail = mediaMetadata?.thumbnailUrl,
                                 playerBackground = playerBackground,
@@ -483,22 +466,6 @@ fun Thumbnail(
                     }
                 }
             }
-        }
-
-        LaunchedEffect(showSeekEffect) {
-            if (showSeekEffect) {
-                delay(1000)
-                showSeekEffect = false
-            }
-        }
-
-        AnimatedVisibility(
-            visible = showSeekEffect,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier.align(Alignment.Center)
-        ) {
-            SeekEffectOverlay(seekDirection = seekDirection)
         }
     }
 }
@@ -561,13 +528,9 @@ private fun ThumbnailItem(
     hidePlayerThumbnail: Boolean,
     cropAlbumArt: Boolean,
     textBackgroundColor: Color,
-    layoutDirection: LayoutDirection,
-    onSeek: (String, Boolean) -> Unit,
     playerConnection: pushkar.chorus.music.playback.PlayerConnection,
-    context: android.content.Context,
     lazyGridState: androidx.compose.foundation.lazy.grid.LazyGridState,
     isLandscape: Boolean = false,
-    isListenTogetherGuest: Boolean = false,
     currentMediaId: String? = null,
     currentMediaThumbnail: String? = null,
     playerBackground: PlayerBackgroundStyle = PlayerBackgroundStyle.DEFAULT,
@@ -576,13 +539,20 @@ private fun ThumbnailItem(
 ) {
     val (artworkStyle) = rememberEnumPreference(PlayerArtworkStyleKey, defaultValue = PlayerArtworkStyle.CARD)
     val coverStyle = artworkStyle.coverStyle()
+    val vinylTonearm by rememberPreference(VinylTonearmKey, defaultValue = true)
     val isPlaying by playerConnection.isPlaying.collectAsState()
     val isCurrentItem = item.mediaId == currentMediaId
     val rotation = rememberCoverRotation(coverStyle, isPlaying && isCurrentItem)
-
-    val incrementalSeekSkipEnabled by rememberPreference(SeekExtraSeconds, defaultValue = false)
-    var skipMultiplier by remember { mutableIntStateOf(1) }
-    var lastTapTime by remember { mutableLongStateOf(0L) }
+    val artworkUriToUse = if (item.mediaId == currentMediaId && !currentMediaThumbnail.isNullOrBlank()) {
+        currentMediaThumbnail
+    } else {
+        item.mediaMetadata.artworkUri?.toString()
+    }
+    val vinylAccentColor = rememberVinylAccentColor(
+        artworkUri = artworkUriToUse,
+        enabled = artworkStyle == PlayerArtworkStyle.VINYL,
+        fallback = MaterialTheme.colorScheme.primary
+    )
 
     val canvasThumbnailAnimation by rememberPreference(CanvasThumbnailAnimationKey, defaultValue = false)
     val (canvasSource) = rememberEnumPreference(CanvasSourceKey, defaultValue = CanvasSource.AUTO)
@@ -619,48 +589,6 @@ private fun ThumbnailItem(
                     scaleY = targetScale
                     alpha = androidx.compose.ui.util.lerp(1f, 0.4f, kotlin.math.abs(t).coerceIn(0f, 1f))
                 }
-            }
-            .pointerInput(Unit) {
-                detectTapGestures(
-                    onDoubleTap = { offset ->
-                        if (isListenTogetherGuest) return@detectTapGestures
-
-                        val currentPosition = playerConnection.player.currentPosition
-                        val duration = playerConnection.player.duration
-
-                        val now = System.currentTimeMillis()
-                        if (incrementalSeekSkipEnabled && now - lastTapTime < 1000) {
-                            skipMultiplier++
-                        } else {
-                            skipMultiplier = 1
-                        }
-                        lastTapTime = now
-
-                        val skipAmount = 5000 * skipMultiplier
-
-                        val leftBound = size.width * 0.33f
-                        val rightBound = size.width * 0.66f
-
-                        val isLeftSide = (layoutDirection == LayoutDirection.Ltr && offset.x < leftBound) ||
-                                (layoutDirection == LayoutDirection.Rtl && offset.x > rightBound)
-                        val isRightSide = (layoutDirection == LayoutDirection.Ltr && offset.x > rightBound) ||
-                                (layoutDirection == LayoutDirection.Rtl && offset.x < leftBound)
-
-                        if (isLeftSide) {
-                            playerConnection.player.seekTo((currentPosition - skipAmount).coerceAtLeast(0))
-                            onSeek(context.getString(R.string.seek_backward_dynamic, skipAmount / 1000), true)
-                        } else if (isRightSide) {
-                            playerConnection.player.seekTo((currentPosition + skipAmount).coerceAtMost(duration))
-                            onSeek(context.getString(R.string.seek_forward_dynamic, skipAmount / 1000), true)
-                        } else {
-                            if (playerConnection.player.playWhenReady) {
-                                playerConnection.player.pause()
-                            } else {
-                                playerConnection.player.play()
-                            }
-                        }
-                    }
-                )
             },
         contentAlignment = Alignment.Center
     ) {
@@ -679,12 +607,6 @@ private fun ThumbnailItem(
             if (hidePlayerThumbnail) {
                 HiddenThumbnailPlaceholder(textBackgroundColor = textBackgroundColor)
             } else {
-                val artworkUriToUse = if (item.mediaId == currentMediaId && !currentMediaThumbnail.isNullOrBlank()) {
-                    currentMediaThumbnail
-                } else {
-                    item.mediaMetadata.artworkUri?.toString()
-                }
-
                 ThumbnailImage(
                     artworkUri = artworkUriToUse?.resize(1200, 1200),
                     cropArtwork = cropAlbumArt,
@@ -692,7 +614,7 @@ private fun ThumbnailItem(
                 )
             }
 
-            coverStyle.Decoration(Modifier.fillMaxSize())
+            coverStyle.Decoration(Modifier.fillMaxSize(), accentColor = vinylAccentColor)
 
             if (canvasThumbnailAnimation && item.mediaId == currentMediaId && !coverStyle.spins && playerBackground != PlayerBackgroundStyle.APPLE_MUSIC) {
                 var canvasArtwork by remember(item.mediaId) { mutableStateOf<CanvasArtwork?>(null) }
@@ -736,22 +658,21 @@ private fun ThumbnailItem(
                                     (if (!albumName.isNullOrBlank()) {
                                         AppleMusicCanvasProvider.getByAlbumArtist(album = albumName, artist = a, storefront = storefront)
                                             ?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() }
-                                    } else null) ?: AppleMusicCanvasProvider.getBySongArtist(song = s, artist = a, album = albumName, storefront = storefront)?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() }
+                                    } else null)
+                                        ?: AppleMusicCanvasProvider.getBySongArtist(song = s, artist = a, album = albumName, storefront = storefront)?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() }
+                                        ?: BoiduCanvasProvider.getAppleFallback(song = s, artist = a, album = albumName)?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() }
                                 }
-                                CanvasSource.TIDAL -> {
-                                    TidalCanvasProvider.getBySongArtist(song = s, artist = a, album = albumName)?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() }
+                                CanvasSource.SPOTIFY -> {
+                                    BoiduCanvasProvider.getSpotifyCanvas(song = s, artist = a, album = albumName)?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() }
                                 }
-                                CanvasSource.CHORUSMUSIC -> {
-                                    chorusmusicCanvasProvider.getBySongArtist(song = s, artist = a)?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() }
-                                }
-                                else -> { // AUTO or SPOTIFY
+                                else -> { // AUTO (or legacy TIDAL / CHORUSMUSIC)
                                     (if (!albumName.isNullOrBlank()) {
                                         AppleMusicCanvasProvider.getByAlbumArtist(album = albumName, artist = a, storefront = storefront)
                                             ?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() }
                                     } else null)
-                                        ?: chorusmusicCanvasProvider.getBySongArtist(song = s, artist = a)?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() }
-                                        ?: TidalCanvasProvider.getBySongArtist(song = s, artist = a, album = albumName)?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() }
                                         ?: AppleMusicCanvasProvider.getBySongArtist(song = s, artist = a, album = albumName, storefront = storefront)?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() }
+                                        ?: BoiduCanvasProvider.getSpotifyCanvas(song = s, artist = a, album = albumName)?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() }
+                                        ?: BoiduCanvasProvider.getAppleFallback(song = s, artist = a, album = albumName)?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() }
                                 }
                             }
                         }
@@ -840,6 +761,14 @@ private fun ThumbnailItem(
                 }
             }
         }
+
+        coverStyle.OverlayDecoration(
+            modifier = Modifier
+                .width(dimensions.thumbnailSize)
+                .aspectRatio(1f),
+            accentColor = vinylAccentColor,
+            showTonearm = vinylTonearm
+        )
     }
 }
 
@@ -958,23 +887,6 @@ private fun ThumbnailImage(
             )
         }
     }
-}
-
-@Composable
-private fun SeekEffectOverlay(
-    seekDirection: String,
-    modifier: Modifier = Modifier
-) {
-    Text(
-        text = seekDirection,
-        color = Color.White,
-        fontSize = 16.sp,
-        fontWeight = FontWeight.Bold,
-        textAlign = TextAlign.Center,
-        modifier = modifier
-            .background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
-            .padding(8.dp)
-    )
 }
 
 internal fun normalizeCanvasSongTitle(raw: String): String {

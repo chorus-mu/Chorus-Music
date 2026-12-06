@@ -2,75 +2,59 @@
 
 package pushkar.chorus.music.ui.component
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColor
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDp
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
-import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.ui.draw.blur
 import androidx.compose.material3.FloatingToolbarDefaults
 import androidx.compose.material3.FloatingToolbarScrollBehavior
 import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MenuDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import pushkar.chorus.music.ui.screens.Screens
 
 @Composable
@@ -97,7 +81,9 @@ fun FloatingNavigationToolbar(
     )
     val hasFabAction = onFabClick != null && fabIconRes != null
     val toolbarShape = RoundedCornerShape(32.dp)
-    val toolbarModifier = Modifier.widthIn(max = 480.dp)
+    val toolbarModifier = Modifier
+        .widthIn(max = 420.dp)
+        .fillMaxWidth()
 
     BoxWithConstraints(
         modifier = modifier.fillMaxWidth(),
@@ -157,50 +143,48 @@ private fun ToolbarItemsContainer(
     onItemClick: (Screens, Boolean) -> Unit
 ) {
     val density = LocalDensity.current
-    val itemWidths = remember { mutableStateMapOf<Screens, Dp>() }
-    val itemPositions = remember { mutableStateMapOf<Screens, Dp>() }
+    var rowWidthPx by remember { mutableIntStateOf(0) }
+    val activeIndex = items.indexOfFirst { isSelected(it) }.coerceAtLeast(0)
+    val tabWidthPx = if (rowWidthPx > 0 && items.isNotEmpty()) {
+        rowWidthPx.toFloat() / items.size
+    } else 0f
+    val targetOffsetPx = activeIndex * tabWidthPx
 
-    val activeScreen = items.find { isSelected(it) }
-    val targetWidth = itemWidths[activeScreen] ?: 0.dp
-    val targetPosition = itemPositions[activeScreen] ?: 0.dp
-
-    val slidingPillWidth by animateDpAsState(
-        targetValue = targetWidth,
+    val animatedPillOffsetPx by animateFloatAsState(
+        targetValue = targetOffsetPx,
         animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMediumLow
+            dampingRatio = 0.82f,
+            stiffness = 380f,
         ),
-        label = "pillWidth"
+        label = "pillOffsetPx"
     )
 
-    val slidingPillOffset by animateDpAsState(
-        targetValue = targetPosition,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMediumLow
-        ),
-        label = "pillOffset"
-    )
-
-    Box(modifier = Modifier.height(IntrinsicSize.Min)) {
-        Box(modifier = Modifier.matchParentSize()) {
-            if (targetWidth > 0.dp) {
-                Box(
-                    modifier = Modifier
-                        .offset(x = slidingPillOffset)
-                        .width(slidingPillWidth)
-                        .fillMaxHeight()
-                        .background(
-                            color = floatingToolbarSelectedItemContainerColor(pureBlack),
-                            shape = RoundedCornerShape(24.dp)
-                        )
-                )
-            }
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(56.dp)
+            .onSizeChanged { rowWidthPx = it.width }
+    ) {
+        if (tabWidthPx > 0f) {
+            Box(
+                modifier = Modifier
+                    .width(with(density) { tabWidthPx.toDp() })
+                    .fillMaxHeight()
+                    .graphicsLayer {
+                        translationX = animatedPillOffsetPx
+                    }
+                    .background(
+                        color = floatingToolbarSelectedItemContainerColor(pureBlack),
+                        shape = RoundedCornerShape(24.dp)
+                    )
+            )
         }
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier.fillMaxWidth().fillMaxHeight(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             items.forEach { screen ->
-
                 val selected = isSelected(screen)
                 FloatingNavigationToolbarItem(
                     screen = screen,
@@ -208,10 +192,7 @@ private fun ToolbarItemsContainer(
                     showSelectedLabel = showSelectedLabels,
                     pureBlack = pureBlack,
                     onClick = { onItemClick(screen, selected) },
-                    modifier = Modifier.onGloballyPositioned { coordinates ->
-                        itemWidths[screen] = with(density) { coordinates.size.width.toDp() }
-                        itemPositions[screen] = with(density) { coordinates.positionInParent().x.toDp() }
-                    }
+                    modifier = Modifier.weight(1f).fillMaxHeight()
                 )
             }
         }
@@ -266,101 +247,67 @@ private fun FloatingNavigationToolbarItem(
     val iconScale by transition.animateFloat(
         transitionSpec = {
             spring(
-                dampingRatio = Spring.DampingRatioNoBouncy,
-                stiffness = Spring.StiffnessMedium,
+                dampingRatio = 0.8f,
+                stiffness = 380f,
             )
         },
         label = "iconScale",
-    ) { isSelected -> if (isSelected) 1.08f else 1.0f }
-
-    val horizontalPadding by transition.animateDp(
-        transitionSpec = {
-            tween(180)
-        },
-        label = "horizontalPadding",
-    ) { isSelected ->
-        if (isSelected && showSelectedLabel) 16.dp else 12.dp
-    }
+    ) { isSelected -> if (isSelected) 1.06f else 1.0f }
 
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val pressScale by animateFloatAsState(
-        targetValue = if (isPressed) 0.91f else 1f,
+        targetValue = if (isPressed) 0.94f else 1f,
         animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
+            dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = Spring.StiffnessMedium,
         ),
         label = "pressScale",
     )
 
-    Row(
+    Column(
         modifier = modifier
-            .scale(pressScale)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
             .clip(shape)
             .clickable(
                 interactionSource = interactionSource,
-                indication = LocalIndication.current,
+                indication = null,
                 role = Role.Tab,
                 onClick = onClick,
             )
-            .widthIn(min = 48.dp)
-            .padding(horizontal = horizontalPadding, vertical = 12.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = 4.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
     ) {
         Crossfade(
             targetState = selected,
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioNoBouncy,
-                stiffness = Spring.StiffnessMediumLow,
-            ),
+            animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
             label = "iconCrossfade",
-            modifier = Modifier.scale(iconScale),
+            modifier = Modifier.graphicsLayer {
+                scaleX = iconScale
+                scaleY = iconScale
+            },
         ) { isSelected ->
             Icon(
                 painter = painterResource(if (isSelected) screen.iconIdActive else screen.iconIdInactive),
                 contentDescription = stringResource(screen.titleId),
                 tint = contentColor,
+                modifier = Modifier.size(22.dp),
             )
         }
 
-        AnimatedVisibility(
-            visible = showLabel,
-            enter = fadeIn(
-                spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessMediumLow,
-                ),
-            ) + expandHorizontally(
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessMediumLow,
-                ),
-                expandFrom = Alignment.Start,
-            ),
-            exit = fadeOut(
-                spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessMediumLow,
-                ),
-            ) + shrinkHorizontally(
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessMediumLow,
-                ),
-                shrinkTowards = Alignment.Start,
-            ),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Spacer(modifier = Modifier.size(8.dp))
-                Text(
-                    text = stringResource(screen.titleId),
-                    color = contentColor,
-                    style = MaterialTheme.typography.labelLarge,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+        if (showSelectedLabel) {
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = stringResource(screen.titleId),
+                color = contentColor,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

@@ -11,6 +11,7 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -142,15 +143,6 @@ import pushkar.chorus.music.constants.LyricsScrollKey
 import pushkar.chorus.music.constants.LyricsTextPositionKey
 import pushkar.chorus.music.constants.LyricsTextSizeKey
 import pushkar.chorus.music.constants.PlayerBackgroundStyle
-import pushkar.chorus.music.constants.OpenRouterApiKey
-import pushkar.chorus.music.constants.DeeplApiKey
-import pushkar.chorus.music.constants.AiProviderKey
-import pushkar.chorus.music.constants.OpenRouterBaseUrlKey
-import pushkar.chorus.music.constants.OpenRouterModelKey
-import pushkar.chorus.music.constants.TranslateLanguageKey
-import pushkar.chorus.music.constants.TranslateModeKey
-import pushkar.chorus.music.constants.AutoTranslateKey
-import pushkar.chorus.music.constants.DeeplFormalityKey
 import pushkar.chorus.music.constants.PlayerBackgroundStyleKey
 import pushkar.chorus.music.db.entities.LyricsEntity.Companion.LYRICS_NOT_FOUND
 import pushkar.chorus.music.lyrics.LyricsEntry
@@ -174,7 +166,6 @@ import pushkar.chorus.music.lyrics.LyricsUtils.romanizePunjabi
 import pushkar.chorus.music.lyrics.LyricsUtils.romanizeCyrillic
 import pushkar.chorus.music.lyrics.LyricsUtils.romanizeJapanese
 import pushkar.chorus.music.lyrics.LyricsUtils.romanizeKorean
-import pushkar.chorus.music.lyrics.LyricsTranslationHelper
 import pushkar.chorus.music.ui.component.shimmer.ShimmerHost
 import pushkar.chorus.music.ui.component.shimmer.TextPlaceholder
 import pushkar.chorus.music.ui.screens.settings.DarkMode
@@ -224,19 +215,9 @@ fun Lyrics(
     val romanizePunjabiLyrics by rememberPreference(LyricsRomanizePunjabiKey, true)
     val lyricsGlowEffect by rememberPreference(LyricsGlowEffectKey, false)
     val lyricsAnimationStyle by rememberEnumPreference(LyricsAnimationStyleKey, LyricsAnimationStyle.chorusmusic_1)
-    val lyricsTextSize by rememberPreference(LyricsTextSizeKey, 24f)
+    val lyricsTextSize by rememberPreference(LyricsTextSizeKey, 30f)
     val lyricsLineSpacing by rememberPreference(LyricsLineSpacingKey, 1.3f)
-    val lyricsStandardBlur by rememberPreference(LyricsStandardBlurKey, false)
-
-    val openRouterApiKey by rememberPreference(OpenRouterApiKey, "")
-    val deeplApiKey by rememberPreference(DeeplApiKey, "")
-    val aiProvider by rememberPreference(AiProviderKey, "OpenRouter")
-    val openRouterBaseUrl by rememberPreference(OpenRouterBaseUrlKey, "https://openrouter.ai/api/v1/chat/completions")
-    val openRouterModel by rememberPreference(OpenRouterModelKey, "google/gemini-2.5-flash-lite")
-    val translateLanguage by rememberPreference(TranslateLanguageKey, "en")
-    val translateMode by rememberPreference(TranslateModeKey, "Literal")
-    val autoTranslate by rememberPreference(AutoTranslateKey, false)
-    val deeplFormality by rememberPreference(DeeplFormalityKey, "default")
+    val lyricsStandardBlur by rememberPreference(LyricsStandardBlurKey, true)
 
     val scope = rememberCoroutineScope()
 
@@ -420,69 +401,6 @@ fun Lyrics(
             !lyrics.isNullOrEmpty() && lyrics.startsWith("[")
         }
 
-    val translationStatus by LyricsTranslationHelper.status.collectAsState()
-    val hasActiveTranslations by LyricsTranslationHelper.hasActiveTranslations.collectAsState()
-
-    DisposableEffect(Unit) {
-        LyricsTranslationHelper.setCompositionActive(true)
-        onDispose {
-            LyricsTranslationHelper.setCompositionActive(false)
-            LyricsTranslationHelper.cancelTranslation()
-        }
-    }
-
-    LaunchedEffect(lines, lyricsEntity, translateLanguage, translateMode, autoTranslate) {
-        if (lines.isNotEmpty() && lyricsEntity != null) {
-            LyricsTranslationHelper.loadTranslationsFromDatabase(
-                lyrics = lines,
-                lyricsEntity = lyricsEntity,
-                targetLanguage = translateLanguage,
-                mode = translateMode
-            )
-
-            kotlinx.coroutines.delay(100)
-
-            if (autoTranslate && !LyricsTranslationHelper.hasTranslations(lyricsEntity) &&
-                LyricsTranslationHelper.status.value !is LyricsTranslationHelper.TranslationStatus.Translating &&
-                !LyricsTranslationHelper.hasActiveTranslations.value
-            ) {
-                LyricsTranslationHelper.triggerManualTranslation()
-            }
-        }
-    }
-
-    LaunchedEffect(showLyrics, lines.size) {
-        LyricsTranslationHelper.manualTrigger.collect {
-            val effectiveApiKey = if (aiProvider == "DeepL") deeplApiKey else openRouterApiKey
-            if (showLyrics && lines.isNotEmpty() && effectiveApiKey.isNotBlank()) {
-                LyricsTranslationHelper.translateLyrics(
-                    lyrics = lines,
-                    targetLanguage = translateLanguage,
-                    apiKey = openRouterApiKey,
-                    baseUrl = openRouterBaseUrl,
-                    model = openRouterModel,
-                    mode = translateMode,
-                    scope = scope,
-                    context = context,
-                    provider = aiProvider,
-                    deeplApiKey = deeplApiKey,
-                    deeplFormality = deeplFormality,
-                    useStreaming = true,
-                    songId = currentSong?.id ?: "",
-                    database = database
-                )
-            } else if (effectiveApiKey.isBlank()) {
-                Toast.makeText(context, context.getString(R.string.ai_api_key_required), Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
-
-    LaunchedEffect(Unit) {
-        LyricsTranslationHelper.clearTranslationsTrigger.collect {
-            lines.forEach { it.translatedTextFlow.value = null }
-        }
-    }
-
     val expressiveAccent = when (playerBackground) {
         PlayerBackgroundStyle.DEFAULT -> MaterialTheme.colorScheme.primary
         PlayerBackgroundStyle.BLUR, PlayerBackgroundStyle.GRADIENT, PlayerBackgroundStyle.GLOW_ANIMATED, PlayerBackgroundStyle.APPLE_MUSIC, PlayerBackgroundStyle.LIVE_MESH, PlayerBackgroundStyle.FLUID_MESH, PlayerBackgroundStyle.STATIC, PlayerBackgroundStyle.CUSTOM_GRADIENT -> {
@@ -612,7 +530,13 @@ fun Lyrics(
             val position = sliderPosition ?: playerConnection.player.currentPosition
             currentPlaybackPosition = position
             val lyricsOffset = currentSong?.song?.lyricsOffset ?: 0
-            currentLineIndex = findCurrentLineIndex(lines, position + lyricsOffset)
+            val effectivePos = position + lyricsOffset
+            val baseIndex = findCurrentLineIndex(lines, effectivePos)
+            val nextLine = lines.getOrNull(baseIndex + 1)
+            val leadMs = if (baseIndex >= 0 && nextLine != null) {
+                (nextLine.time - lines[baseIndex].time).coerceIn(350L, 500L)
+            } else 350L
+            currentLineIndex = findCurrentLineIndex(lines, effectivePos + leadMs)
         }
     }
 
@@ -639,9 +563,13 @@ fun Lyrics(
                 val itemCenter = itemInfo.offset + itemInfo.size / 2
                 val offset = itemCenter - center
                 if (kotlin.math.abs(offset) > 10) {
+                    val spanMs = (duration * (1f + 0.06f * 3)).toInt()
                     lazyListState.animateScrollBy(
                         value = offset.toFloat(),
-                        animationSpec = tween(durationMillis = duration)
+                        animationSpec = tween(
+                            durationMillis = spanMs,
+                            easing = CubicBezierEasing(0.41f, 0f, 0.12f, 0.99f)
+                        )
                     )
                 }
             } else {
@@ -691,103 +619,6 @@ fun Lyrics(
             .fillMaxSize()
             .padding(bottom = 12.dp)
     ) {
-
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .zIndex(1f)
-                .padding(top = 56.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            when (val status = translationStatus) {
-                is LyricsTranslationHelper.TranslationStatus.Translating -> {
-                    Card(
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer
-                        ),
-                        shape = RoundedCornerShape(16.dp),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            androidx.compose.material3.CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                            Text(
-                                text = if (status.logs.isNotEmpty()) status.logs.last() else stringResource(R.string.ai_translating_lyrics),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                        }
-                    }
-                }
-
-                is LyricsTranslationHelper.TranslationStatus.Error -> {
-                    Card(
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.errorContainer
-                        ),
-                        shape = RoundedCornerShape(16.dp),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.error),
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onErrorContainer,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = status.message,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onErrorContainer
-                            )
-                        }
-                    }
-                }
-
-                is LyricsTranslationHelper.TranslationStatus.Success -> {
-                    Card(
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.tertiaryContainer
-                        ),
-                        shape = RoundedCornerShape(16.dp),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.check),
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = stringResource(R.string.ai_lyrics_translated),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onTertiaryContainer
-                            )
-                        }
-                    }
-                }
-
-                is LyricsTranslationHelper.TranslationStatus.Idle -> {
-
-                }
-            }
-        }
 
         if (lyrics == LYRICS_NOT_FOUND) {
             Box(
@@ -922,7 +753,7 @@ fun Lyrics(
                                                 romanizePunjabiLyrics),
                                 textSize = lyricsTextSize,
                                 lineSpacing = lyricsLineSpacing,
-                                showTranslated = hasActiveTranslations,
+                                showTranslated = false,
                                 isAutoScrollActive = isAutoScrollEnabled,
                                 isSelectionModeActive = isSelectionModeActive,
                                 isSelected = isSelected,
@@ -1005,7 +836,7 @@ fun Lyrics(
                                                 romanizeChineseLyrics ||
                                                 romanizeHindiLyrics ||
                                                 romanizePunjabiLyrics),
-                                showTranslated = hasActiveTranslations,
+                                showTranslated = false,
                                 isAutoScrollActive = isAutoScrollEnabled,
                                 isSelectionModeActive = isSelectionModeActive,
                                 isSelected = isSelected,
@@ -1139,37 +970,35 @@ fun Lyrics(
                         val isActiveByIndex = index == displayedCurrentLineIndex
                         val isActiveByTime = isLineAtSameTime && displayedCurrentLineIndex >= 0
 
+                        val lyricEasing = CubicBezierEasing(0.41f, 0f, 0.12f, 0.99f)
+                        val distance =
+                            kotlin.math.abs(index - (if (displayedCurrentLineIndex >= 0) displayedCurrentLineIndex else currentLineIndex))
+                        val falloffAlphas = floatArrayOf(1f, 0.74f, 0.6f, 0.48f, 0.4f, 0.34f)
+                        val falloffBlurs = floatArrayOf(0f, 1f, 1f, 1.7f, 2.4f)
+
                         val alpha by animateFloatAsState(
                             targetValue = when {
                                 !isSynced || (isSelectionModeActive && isSelected) -> 1f
                                 isActiveByIndex || isActiveByTime -> 1f
-                                else -> 0.5f
+                                else -> falloffAlphas[distance.coerceAtMost(falloffAlphas.lastIndex)]
                             },
-                            animationSpec = tween(durationMillis = 400)
+                            animationSpec = tween(durationMillis = 400, easing = lyricEasing)
                         )
                         val scale by animateFloatAsState(
                             targetValue = if (isActiveByIndex || isActiveByTime) 1.05f else 1f,
-                            animationSpec = tween(durationMillis = 400)
+                            animationSpec = tween(durationMillis = 400, easing = lyricEasing)
                         )
 
                         val targetBlur =
                             if (!lyricsStandardBlur || !isAutoScrollEnabled || (isSelectionModeActive && isSelected) || isActiveByIndex || isActiveByTime) {
                                 0f
                             } else {
-                                val distance =
-                                    kotlin.math.abs(index - (if (displayedCurrentLineIndex >= 0) displayedCurrentLineIndex else currentLineIndex))
-                                when (distance) {
-                                    1 -> 0f
-                                    2 -> 0f
-                                    3 -> 2f
-                                    4 -> 4f
-                                    else -> 6f
-                                }
+                                falloffBlurs[distance.coerceAtMost(falloffBlurs.lastIndex)]
                             }
 
                         val blurRadius by animateFloatAsState(
                             targetValue = targetBlur,
-                            animationSpec = tween(durationMillis = 1000),
+                            animationSpec = tween(durationMillis = 400, easing = lyricEasing),
                             label = "standard_blur"
                         )
 
@@ -1763,23 +1592,6 @@ fun Lyrics(
                                             }
                                         }
                                     }
-
-                                    if (hasActiveTranslations) {
-                                        val translatedText by item.translatedTextFlow.collectAsState()
-                                        translatedText?.let { translated ->
-                                            Text(
-                                                text = translated,
-                                                fontSize = (lyricsTextSize * 0.7f).sp,
-                                                color = expressiveAccent.copy(alpha = if (isActiveLine) 0.8f else 0.3f),
-                                                textAlign = agentTextAlign,
-                                                fontWeight = FontWeight.Medium,
-                                                modifier = Modifier.padding(top = 4.dp).fillMaxWidth(),
-                                                lineHeight = (lyricsTextSize * 0.7f * lyricsLineSpacing.coerceAtMost(
-                                                    1.3f
-                                                )).sp
-                                            )
-                                        }
-                                    }
                                 }
                             } else if (lyricsAnimationStyle == LyricsAnimationStyle.LYRICS_V2) {
                                 LyricsLineV2(
@@ -1791,7 +1603,7 @@ fun Lyrics(
                                     inactiveAlpha = 0.35f,
                                     baseFontSize = lyricsTextSize,
                                     lineHeight = lyricsTextSize * lyricsLineSpacing.coerceAtMost(1.3f),
-                                    showTranslated = hasActiveTranslations,
+                                    showTranslated = false,
                                     agentAlignment = agentAlignment,
                                     agentTextAlign = agentTextAlign
                                 )
@@ -1923,28 +1735,6 @@ fun Lyrics(
                                         },
                                         fontWeight = FontWeight.Normal,
                                         modifier = Modifier.padding(top = 2.dp)
-                                    )
-                                }
-                            }
-
-                            if (hasActiveTranslations &&
-                                lyricsAnimationStyle != LyricsAnimationStyle.LYRICS_V2 &&
-                                lyricsAnimationStyle != LyricsAnimationStyle.APPLE_V2
-                            ) {
-                                val translatedText by item.translatedTextFlow.collectAsState()
-                                translatedText?.let { translated ->
-                                    Text(
-                                        text = translated,
-                                        fontSize = (lyricsTextSize * 0.7f).sp,
-                                        color = expressiveAccent.copy(alpha = 0.8f),
-                                        textAlign = when (lyricsTextPosition) {
-                                            LyricsPosition.LEFT -> TextAlign.Left
-                                            LyricsPosition.CENTER -> TextAlign.Center
-                                            LyricsPosition.RIGHT -> TextAlign.Right
-                                        },
-                                        fontWeight = FontWeight.Medium,
-                                        modifier = Modifier.padding(top = 4.dp).fillMaxWidth(),
-                                        lineHeight = (lyricsTextSize * 0.7f * lyricsLineSpacing.coerceAtMost(1.3f)).sp
                                     )
                                 }
                             }

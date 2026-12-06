@@ -32,7 +32,7 @@ import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
+import pushkar.chorus.music.ui.component.ChorusSlider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -538,7 +538,7 @@ highlightKey: String? = null) {
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(tempLength.toInt().toString())
-                    Slider(
+                    ChorusSlider(
                         value = tempLength,
                         onValueChange = { tempLength = it },
                         valueRange = 1f..100f,

@@ -66,18 +66,6 @@ import pushkar.chorus.music.ui.component.NewAction
 import pushkar.chorus.music.ui.component.NewActionGrid
 import pushkar.chorus.music.ui.component.TextFieldDialog
 import pushkar.chorus.music.viewmodels.LyricsMenuViewModel
-import pushkar.chorus.music.constants.OpenRouterApiKey
-import pushkar.chorus.music.constants.DeeplApiKey
-import pushkar.chorus.music.constants.AiProviderKey
-import pushkar.chorus.music.constants.TranslateLanguageKey
-import pushkar.chorus.music.constants.TranslateModeKey
-import pushkar.chorus.music.constants.AutoTranslateKey
-import pushkar.chorus.music.constants.OpenRouterBaseUrlKey
-import pushkar.chorus.music.constants.OpenRouterModelKey
-import pushkar.chorus.music.constants.DeeplFormalityKey
-import pushkar.chorus.music.lyrics.LyricsTranslationHelper
-import pushkar.chorus.music.utils.rememberPreference
-import androidx.compose.runtime.collectAsState
 
 @Composable
 fun LyricsMenu(
@@ -90,20 +78,6 @@ fun LyricsMenu(
 ) {
     val context = LocalContext.current
     val database = LocalDatabase.current
-
-    val openRouterApiKey by rememberPreference(OpenRouterApiKey, "")
-    val deeplApiKey by rememberPreference(DeeplApiKey, "")
-    val aiProvider by rememberPreference(AiProviderKey, "OpenRouter")
-    val translateLanguage by rememberPreference(TranslateLanguageKey, "en")
-    val translateMode by rememberPreference(TranslateModeKey, "Literal")
-    var autoTranslate by rememberPreference(AutoTranslateKey, false)
-    val openRouterBaseUrl by rememberPreference(OpenRouterBaseUrlKey, "https://openrouter.ai/api/v1/chat/completions")
-    val openRouterModel by rememberPreference(OpenRouterModelKey, "google/gemini-2.5-flash-lite")
-    val deeplFormality by rememberPreference(DeeplFormalityKey, "default")
-
-    val hasApiKey = if (aiProvider == "DeepL") deeplApiKey.isNotBlank() else openRouterApiKey.isNotBlank()
-
-    val hasTranslations by LyricsTranslationHelper.hasActiveTranslations.collectAsState()
 
     var showEditDialog by rememberSaveable {
         mutableStateOf(false)
@@ -433,49 +407,6 @@ fun LyricsMenu(
         item {
             Material3MenuGroup(
                 items = buildList {
-
-                    if (hasApiKey) {
-                        add(
-                            Material3MenuItemData(
-                                title = { Text(stringResource(R.string.lyrics_translation_menu)) },
-                                icon = {
-                                    Icon(
-                                        painter = painterResource(R.drawable.translate),
-                                        contentDescription = null,
-                                    )
-                                },
-                                onClick = {
-                                    autoTranslate = !autoTranslate
-                                    if (!autoTranslate && hasTranslations) {
-                                        lyricsProvider()?.let { lyrics ->
-                                            val clearedLyrics = LyricsTranslationHelper.clearTranslations(lyrics)
-                                            database.query {
-                                                upsert(clearedLyrics)
-                                            }
-                                            LyricsTranslationHelper.triggerClearTranslations()
-                                        }
-                                    }
-                                },
-                                trailingContent = {
-                                    Switch(
-                                        checked = autoTranslate,
-                                        onCheckedChange = { newCheckedState ->
-                                            autoTranslate = newCheckedState
-                                            if (!newCheckedState && hasTranslations) {
-                                                lyricsProvider()?.let { lyrics ->
-                                                    val clearedLyrics = LyricsTranslationHelper.clearTranslations(lyrics)
-                                                    database.query {
-                                                        upsert(clearedLyrics)
-                                                    }
-                                                    LyricsTranslationHelper.triggerClearTranslations()
-                                                }
-                                            }
-                                        },
-                                    )
-                                },
-                            )
-                        )
-                    }
 
                     add(
                         Material3MenuItemData(

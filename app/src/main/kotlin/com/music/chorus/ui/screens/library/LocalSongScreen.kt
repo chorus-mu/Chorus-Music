@@ -64,7 +64,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SearchBar
 import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.SheetState
-import androidx.compose.material3.Slider
+import pushkar.chorus.music.ui.component.ChorusSlider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
@@ -861,7 +861,7 @@ private fun LocalSongScanSheet(
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.secondary,
                         )
-                        Slider(
+                        ChorusSlider(
                             value = minimumDurationSeconds.toFloat(),
                             onValueChange = { onMinimumDurationSecondsChange(it.roundToInt()) },
                             valueRange = 0f..180f,

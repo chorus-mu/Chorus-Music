@@ -119,7 +119,7 @@ constructor(
                 database
                     .mostPlayedSongsStats(
                         fromTimeStamp = statToPeriod(selection, t),
-                        limit = -1,
+                        limit = 100,
                         toTimeStamp =
                         if (selection == OptionStats.CONTINUOUS || t == 0) {
                             LocalDateTime
@@ -145,7 +145,7 @@ constructor(
                 database
                     .mostPlayedSongs(
                         fromTimeStamp = statToPeriod(selection, t),
-                        limit = -1,
+                        limit = 100,
                         toTimeStamp =
                         if (selection == OptionStats.CONTINUOUS || t == 0) {
                             LocalDateTime
@@ -170,7 +170,7 @@ constructor(
                 database
                     .mostPlayedArtists(
                         statToPeriod(selection, t),
-                        limit = -1,
+                        limit = 100,
                         toTimeStamp =
                         if (selection == OptionStats.CONTINUOUS || t == 0) {
                             LocalDateTime
@@ -181,9 +181,7 @@ constructor(
                         } else {
                             statToPeriod(selection, t - 1)
                         },
-                    ).map { artists ->
-                        artists.filter { it.artist.isYouTubeArtist }
-                    }
+                    )
             }.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     val mostPlayedAlbums =
@@ -194,7 +192,7 @@ constructor(
             .flatMapLatest { (selection, t) ->
                 database.mostPlayedAlbums(
                     statToPeriod(selection, t),
-                    limit = -1,
+                    limit = 100,
                     toTimeStamp =
                     if (selection == OptionStats.CONTINUOUS || t == 0) {
                         LocalDateTime

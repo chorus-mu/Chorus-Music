@@ -25,36 +25,18 @@ class CoilBitmapLoader(
 
     override fun supportsMimeType(mimeType: String): Boolean = mimeType.startsWith("image/")
 
-    private fun createFallbackBitmap(): Bitmap =
-        createBitmap(64, 64)
-
-    private fun Bitmap.copyIfNeeded(): Bitmap {
-        return if (isRecycled) {
-            createFallbackBitmap()
-        } else {
-            try {
-                copy(Bitmap.Config.ARGB_8888, false) ?: createFallbackBitmap()
-            } catch (e: Exception) {
-                createFallbackBitmap()
-            }
-        }
-    }
-
     override fun decodeBitmap(data: ByteArray): ListenableFuture<Bitmap> =
         scope.future(Dispatchers.IO) {
-            try {
-                val bitmap = BitmapFactory.decodeByteArray(data, 0, data.size)
-                bitmap?.copyIfNeeded() ?: createFallbackBitmap()
-            } catch (e: Exception) {
-                Timber.tag("CoilBitmapLoader").w(e, "Failed to decode bitmap data")
-                createFallbackBitmap()
-            }
+            val bitmap = BitmapFactory.decodeByteArray(data, 0, data.size)
+                ?: throw IllegalStateException("Failed to decode bitmap data")
+            bitmap.copy(Bitmap.Config.ARGB_8888, false)
+                ?: throw IllegalStateException("Failed to copy decoded bitmap")
         }
 
     override fun loadBitmap(uri: Uri): ListenableFuture<Bitmap> =
         scope.future(Dispatchers.IO) {
             val request = ImageRequest.Builder(context)
-                .data(uri)
+                .data(uri.toString())
                 .size(1080)
                 .allowHardware(false)
                 .build()
@@ -68,20 +50,24 @@ class CoilBitmapLoader(
                 result = context.imageLoader.execute(cacheRequest)
             }
 
-            when (result) {
-                is ErrorResult -> {
-                    createFallbackBitmap()
-                }
-
-                is SuccessResult -> {
-                    try {
-                        val bitmap = result.image.toBitmap()
-                        bitmap.copyIfNeeded()
-                    } catch (e: Exception) {
-                        Timber.tag("CoilBitmapLoader").w(e, "Failed to convert image to bitmap")
-                        createFallbackBitmap()
-                    }
-                }
+            if (result is SuccessResult) {
+                val bitmap = result.image.toBitmap()
+                return@future bitmap.copy(Bitmap.Config.ARGB_8888, false) ?: bitmap
             }
+
+            if (uri.scheme == "content") {
+                runCatching {
+                    android.media.MediaMetadataRetriever().use { mmr ->
+                        mmr.setDataSource(context, uri)
+                        mmr.embeddedPicture?.let { bytes ->
+                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                                ?.copy(Bitmap.Config.ARGB_8888, false)
+                        }
+                    }
+                }.getOrNull()?.let { return@future it }
+            }
+
+            Timber.tag("CoilBitmapLoader").w("Failed to load artwork bitmap for %s", uri)
+            throw IllegalStateException("Failed to load artwork bitmap for $uri")
         }
 }

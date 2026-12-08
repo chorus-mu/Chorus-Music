@@ -170,6 +170,12 @@ object MusicVideoEngine {
             _hasVideo.value = loadedId != null
         }
 
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState == Player.STATE_READY) {
+                sync()
+            }
+        }
+
         override fun onVideoSizeChanged(videoSize: VideoSize) {
             val width = videoSize.width * videoSize.pixelWidthHeightRatio
             if (width > 0f && videoSize.height > 0) {
@@ -277,7 +283,9 @@ object MusicVideoEngine {
         surfaces += SurfaceSlot(view, priority)
         val exo = ensurePlayer(view.context.applicationContext)
         if (topSurface() === view) {
-            if (_frameOn.value !== view) _frameOn.value = null
+            if (_frameOn.value !== view) {
+                _frameOn.value = if (exo.playbackState == Player.STATE_READY && exo.isPlaying) view else null
+            }
             exo.setVideoTextureView(view)
             repaint()
         }
@@ -289,7 +297,7 @@ object MusicVideoEngine {
             if (!wasTop) return@release
             val next = topSurface()
             if (next != null) {
-                _frameOn.value = null
+                _frameOn.value = if (exo.playbackState == Player.STATE_READY && exo.isPlaying) next else null
                 exo.setVideoTextureView(next)
                 repaint()
             } else {
@@ -409,7 +417,10 @@ object MusicVideoEngine {
         if (video.playWhenReady != playing) {
             video.playWhenReady = playing
         }
-        if (video.playbackState == Player.STATE_IDLE || video.playbackState == Player.STATE_ENDED) return
+        if (video.playbackState == Player.STATE_IDLE ||
+            video.playbackState == Player.STATE_BUFFERING ||
+            video.playbackState == Player.STATE_ENDED
+        ) return
 
         val audioPos = audio.currentPosition.coerceAtLeast(0L)
         val videoPos = video.currentPosition.coerceAtLeast(0L)

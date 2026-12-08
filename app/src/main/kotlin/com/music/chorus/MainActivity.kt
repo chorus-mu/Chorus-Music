@@ -270,11 +270,13 @@ class MainActivity : ComponentActivity() {
     private var pendingIntent: Intent? = null
 
     private var playerConnection by mutableStateOf<PlayerConnection?>(null)
+    private var isServiceBound = false
 
     private val serviceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
             if (service is MusicBinder) {
                 try {
+                    playerConnection?.dispose()
                     playerConnection = PlayerConnection(this@MainActivity, service, database, lifecycleScope)
                     Timber.tag("MainActivity").d("PlayerConnection created successfully")
                 } catch (e: Exception) {
@@ -283,6 +285,7 @@ class MainActivity : ComponentActivity() {
                     lifecycleScope.launch {
                         delay(500)
                         try {
+                            playerConnection?.dispose()
                             playerConnection = PlayerConnection(this@MainActivity, service, database, lifecycleScope)
                         } catch (e2: Exception) {
                             Timber.tag("MainActivity").e(e2, "Failed to create PlayerConnection on retry")
@@ -307,11 +310,13 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        bindService(
-            Intent(this, MusicService::class.java),
-            serviceConnection,
-            BIND_AUTO_CREATE
-        )
+        if (!isServiceBound) {
+            isServiceBound = bindService(
+                Intent(this, MusicService::class.java),
+                serviceConnection,
+                BIND_AUTO_CREATE
+            )
+        }
 
         lifecycleScope.launch {
             IconUtils.refreshSeasonalConfig(applicationContext)
@@ -319,7 +324,14 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        unbindService(serviceConnection)
+        if (isServiceBound) {
+            try {
+                unbindService(serviceConnection)
+            } catch (_: Exception) {}
+            isServiceBound = false
+        }
+        playerConnection?.dispose()
+        playerConnection = null
         IconUtils.syncSeasonalIconIfNeeded(
             context = applicationContext,
             isDynamic = dataStore.get(EnableDynamicIconKey, true),
@@ -343,9 +355,13 @@ class MainActivity : ComponentActivity() {
             } catch (e: Exception) {
                 Timber.e(e, "Failed to stop MusicService on onDestroy")
             }
-            try {
-                unbindService(serviceConnection)
-            } catch (_: Exception) {}
+            if (isServiceBound) {
+                try {
+                    unbindService(serviceConnection)
+                } catch (_: Exception) {}
+                isServiceBound = false
+            }
+            playerConnection?.dispose()
             playerConnection = null
         }
     }
@@ -1040,12 +1056,12 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
-                    val showPersistentSettingsButton = currentRoute in listOf(
+                    val isMainTabRoute = currentRoute in listOf(
                         Screens.Home.route,
                         Screens.Explore.route,
                         Screens.Search.route,
                         Screens.Library.route,
-                    ) && !playerBottomSheetState.isExpanded && playerBottomSheetState.progress < 0.05f
+                    )
 
                     Box(
                         contentAlignment = Alignment.CenterEnd,
@@ -1055,26 +1071,19 @@ class MainActivity : ComponentActivity() {
                             .windowInsetsPadding(cutoutInsets.only(WindowInsetsSides.End))
                             .padding(end = 12.dp)
                             .height(AppBarHeight)
+                            .graphicsLayer {
+                                val collapseFactor = if (isMainTabRoute) {
+                                    (1f - playerBottomSheetState.progress * 3f).coerceIn(0f, 1f)
+                                } else {
+                                    0f
+                                }
+                                alpha = collapseFactor
+                                val s = 0.72f + 0.28f * collapseFactor
+                                scaleX = s
+                                scaleY = s
+                            }
                     ) {
-                        androidx.compose.animation.AnimatedVisibility(
-                            visible = showPersistentSettingsButton,
-                            enter = scaleIn(
-                                initialScale = 0f,
-                                transformOrigin = TransformOrigin.Center,
-                                animationSpec = spring(
-                                    dampingRatio = Spring.DampingRatioNoBouncy,
-                                    stiffness = Spring.StiffnessMedium,
-                                ),
-                            ),
-                            exit = scaleOut(
-                                targetScale = 0f,
-                                transformOrigin = TransformOrigin.Center,
-                                animationSpec = spring(
-                                    dampingRatio = Spring.DampingRatioNoBouncy,
-                                    stiffness = Spring.StiffnessMedium,
-                                ),
-                            ),
-                        ) {
+                        if (isMainTabRoute && playerBottomSheetState.progress < 0.35f) {
                             pushkar.chorus.music.ui.component.TopBarAccountButton(
                                 accountImageUrl = if (isOffline) null else accountImageUrl,
                                 onClick = { navController.navigate("settings") },

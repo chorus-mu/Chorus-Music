@@ -63,7 +63,8 @@ fun BottomSheet(
     Box(
         modifier = modifier
             .graphicsLayer {
-                alpha = (1.4f * (state.progress.coerceAtLeast(0.1f) - 0.1f).pow(0.5f)).coerceIn(0f, 1f)
+                val t = ((state.progress - 0.06f) / 0.88f).coerceIn(0f, 1f)
+                alpha = t * t * (3f - 2f * t)
             }
             .fillMaxSize(),
         content = background
@@ -98,9 +99,7 @@ fun BottomSheet(
                 )
             }
             .graphicsLayer {
-                val cornerRadius = if (!state.isExpanded) {
-                    16.dp.toPx()
-                } else 0f
+                val cornerRadius = ((1f - state.progress).coerceIn(0f, 1f) * 16f).dp.toPx()
                 shape = RoundedCornerShape(topStart = cornerRadius, topEnd = cornerRadius)
                 clip = true
             }
@@ -109,12 +108,13 @@ fun BottomSheet(
             BackHandler(onBack = state::collapseSoft)
         }
 
-        if (!state.isCollapsed) {
+        if (!state.isDismissed) {
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        alpha = ((state.progress - 0.15f) * 4).coerceIn(0f, 1f)
+                        val t = ((state.progress - 0.16f) / 0.34f).coerceIn(0f, 1f)
+                        alpha = t * t * (3f - 2f * t)
                     },
                 content = content
             )
@@ -128,7 +128,8 @@ fun BottomSheet(
                             alpha = if (state.progress >= 1f) {
                                 0f
                             } else {
-                                (1f - (state.progress * 4)).coerceIn(0f, 1f)
+                                val t = (1f - (state.progress / 0.28f)).coerceIn(0f, 1f)
+                                t * t * (3f - 2f * t)
                             }
                         }
                         .fillMaxWidth()

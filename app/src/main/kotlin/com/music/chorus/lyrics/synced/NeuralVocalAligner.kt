@@ -38,6 +38,7 @@ object NeuralVocalAligner {
 
     @Volatile
     private var cachedSession: OrtSession? = null
+    private val sessionLock = Any()
 
     @Volatile
     private var liveFilesDir: File? = null
@@ -204,38 +205,44 @@ object NeuralVocalAligner {
                 readTimeout = 30_000
                 instanceFollowRedirects = true
             }
-            conn.connect()
-            if (conn.responseCode !in 200..299) return@runCatching false
-            val total = conn.contentLengthLong.coerceAtLeast(1L)
-            var downloaded = 0L
-            conn.inputStream.use { input ->
-                FileOutputStream(tmp).use { out ->
-                    val buf = ByteArray(16 * 1024)
-                    while (true) {
-                        val read = input.read(buf)
-                        if (read <= 0) break
-                        out.write(buf, 0, read)
-                        downloaded += read
-                        onProgress((downloaded.toFloat() / total).coerceIn(0f, 1f))
+            try {
+                conn.connect()
+                if (conn.responseCode !in 200..299) return@runCatching false
+                val total = conn.contentLengthLong.coerceAtLeast(1L)
+                var downloaded = 0L
+                conn.inputStream.use { input ->
+                    FileOutputStream(tmp).use { out ->
+                        val buf = ByteArray(16 * 1024)
+                        while (true) {
+                            val read = input.read(buf)
+                            if (read <= 0) break
+                            out.write(buf, 0, read)
+                            downloaded += read
+                            onProgress((downloaded.toFloat() / total).coerceIn(0f, 1f))
+                        }
                     }
                 }
+                if (target.exists()) target.delete()
+                tmp.renameTo(target)
+            } finally {
+                conn.disconnect()
             }
-            if (target.exists()) target.delete()
-            tmp.renameTo(target)
         }.getOrDefault(false)
     }
 
     fun deleteModel(filesDir: File) {
-        cachedSession?.close()
-        cachedSession = null
-        modelFile(filesDir).delete()
+        synchronized(sessionLock) {
+            cachedSession?.close()
+            cachedSession = null
+            modelFile(filesDir).delete()
+        }
     }
 
-    private fun getOrCreateSession(filesDir: File): OrtSession? {
-        cachedSession?.let { return it }
+    private fun getOrCreateSession(filesDir: File): OrtSession? = synchronized(sessionLock) {
+        cachedSession?.let { return@synchronized it }
         val file = modelFile(filesDir)
-        if (!file.exists()) return null
-        return runCatching {
+        if (!file.exists()) return@synchronized null
+        runCatching {
             val env = OrtEnvironment.getEnvironment()
             env.createSession(file.absolutePath, OrtSession.SessionOptions()).also {
                 cachedSession = it

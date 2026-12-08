@@ -323,11 +323,8 @@ fun LibraryMixScreen(
                         key = "playlists_header",
                         contentType = CONTENT_TYPE_HEADER,
                     ) {
-                        androidx.compose.material3.Text(
-                            text = "Playlists",
-                            style = androidx.compose.material3.MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp)
+                        pushkar.chorus.music.ui.component.NavigationTitle(
+                            title = androidx.compose.ui.res.stringResource(pushkar.chorus.music.R.string.playlists),
                         )
                     }
 
@@ -526,11 +523,8 @@ fun LibraryMixScreen(
                         span = { GridItemSpan(maxLineSpan) },
                         contentType = CONTENT_TYPE_HEADER,
                     ) {
-                        androidx.compose.material3.Text(
-                            text = "Playlists",
-                            style = androidx.compose.material3.MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp)
+                        pushkar.chorus.music.ui.component.NavigationTitle(
+                            title = androidx.compose.ui.res.stringResource(pushkar.chorus.music.R.string.playlists),
                         )
                     }
 

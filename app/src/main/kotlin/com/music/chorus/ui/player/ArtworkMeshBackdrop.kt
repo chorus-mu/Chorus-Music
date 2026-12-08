@@ -55,35 +55,41 @@ private const val MESH_DEFAULT_VIBRANCE = 1.12f
 private const val MESH_FLOOR = 0.045f
 private const val MESH_ATTEMPTS = 4
 private const val MESH_RETRY_DELAY_MS = 1_500L
+private const val FADE_CURVE_STOPS = 16
 const val HERO_FADE_FRACTION = 0.42f
 
 private val meshCache = LruCache<String, ImageBitmap>(64)
 
 /**
- * Loads and caches a BitChord-style 32x32 [ArtworkMesh] [ImageBitmap] for [artworkUrl].
+ * Loads and caches a 32x32 [ArtworkMesh] [ImageBitmap] for [artworkUrl].
  * Row 0 corresponds to the bottom edge (seam) of the cover artwork.
  */
 @Composable
 fun rememberArtworkMesh(
     artworkUrl: String?,
     vibranceMultiplier: Float = 1.0f,
+    canvasFrame: Bitmap? = null,
 ): ImageBitmap? {
     val context = LocalContext.current
     val vibrance = (MESH_DEFAULT_VIBRANCE * vibranceMultiplier).coerceIn(0.5f, 1.8f)
     val cacheKey = remember(artworkUrl, vibrance) {
         artworkUrl?.let { "$it|$vibrance" }
     }
-    val mesh by produceState<ImageBitmap?>(
-        initialValue = cacheKey?.let { meshCache.get(it) },
-        key1 = cacheKey,
-    ) {
+    var stillMesh by remember(cacheKey) {
+        mutableStateOf(cacheKey?.let { meshCache.get(it) })
+    }
+    var liveMesh by remember(cacheKey) {
+        mutableStateOf<ImageBitmap?>(null)
+    }
+
+    LaunchedEffect(cacheKey, artworkUrl, vibrance) {
         if (cacheKey == null || artworkUrl.isNullOrBlank()) {
-            value = null
-            return@produceState
+            stillMesh = null
+            return@LaunchedEffect
         }
         meshCache.get(cacheKey)?.let {
-            value = it
-            return@produceState
+            stillMesh = it
+            return@LaunchedEffect
         }
         var loaded: ImageBitmap? = null
         for (attempt in 0 until MESH_ATTEMPTS) {
@@ -111,14 +117,57 @@ fun rememberArtworkMesh(
         }
         if (loaded != null) {
             meshCache.put(cacheKey, loaded)
+            stillMesh = loaded
         }
-        value = loaded
     }
-    return mesh
+
+    LaunchedEffect(cacheKey, canvasFrame, vibrance) {
+        val frame = canvasFrame
+        if (frame == null || frame.isRecycled) {
+            liveMesh = null
+            return@LaunchedEffect
+        }
+        val computed = withContext(Dispatchers.Default) {
+            runCatching {
+                if (isLikelyBlackFrame(frame)) null
+                else meshOf(frame, artworkUrl?.hashCode() ?: 0, vibrance)
+            }.getOrNull()
+        }
+        if (computed != null) {
+            liveMesh = computed
+        }
+    }
+
+    return liveMesh ?: stillMesh
+}
+
+private fun isLikelyBlackFrame(bitmap: Bitmap): Boolean {
+    val w = bitmap.width
+    val h = bitmap.height
+    if (w <= 0 || h <= 0) return true
+    val stepX = (w / 8).coerceAtLeast(1)
+    val stepY = (h / 8).coerceAtLeast(1)
+    var sumLum = 0L
+    var samples = 0
+    var y = stepY / 2
+    while (y < h) {
+        var x = stepX / 2
+        while (x < w) {
+            val c = bitmap.getPixel(x, y)
+            val r = (c shr 16) and 0xFF
+            val g = (c shr 8) and 0xFF
+            val b = c and 0xFF
+            sumLum += (r * 299 + g * 587 + b * 114) / 1000
+            samples++
+            x += stepX
+        }
+        y += stepY
+    }
+    return samples == 0 || (sumLum / samples) < 10L
 }
 
 /**
- * Renders the BitChord [ArtworkMesh] backdrop:
+ * Renders the [ArtworkMesh] backdrop:
  * - Row 0 (the artwork's bottom edge) is stretched from `y = 0` down to [seamY]
  *   so the background emerges seamlessly from the cover's bottom edge.
  * - Below [seamY], the full 32x32 mesh fills the remainder of the screen.
@@ -219,7 +268,7 @@ private fun DrawScope.drawMeshImage(
 }
 
 /**
- * BitChord-style pre-blurred full-cover backdrop with 3-stop legibility scrim
+ * Pre-blurred full-cover backdrop with 3-stop legibility scrim
  * and smooth 320ms track crossfade.
  */
 @Composable
@@ -302,7 +351,7 @@ fun FullArtworkBlurBackdrop(
 
 /**
  * Feathers the bottom [fraction] of an artwork layer into the backdrop using
- * a smoothstep alpha mask ([BlendMode.DstIn]), matching BitChord's hero cover fade.
+ * a smoothstep alpha mask ([BlendMode.DstIn]) for the hero cover fade.
  */
 fun Modifier.artworkBottomFade(fraction: () -> Float): Modifier =
     this
@@ -313,13 +362,10 @@ fun Modifier.artworkBottomFade(fraction: () -> Float): Modifier =
             if (f > 0f && size.height > 0f) {
                 val startY = size.height * (1f - f)
                 val endY = size.height
-                val stops = arrayOf(
-                    0f to Color.Black,
-                    0.25f to Color.Black.copy(alpha = 1f - smootherStep(0.25f)),
-                    0.50f to Color.Black.copy(alpha = 1f - smootherStep(0.50f)),
-                    0.75f to Color.Black.copy(alpha = 1f - smootherStep(0.75f)),
-                    1f to Color.Transparent,
-                )
+                val stops = Array(FADE_CURVE_STOPS + 1) { i ->
+                    val t = i / FADE_CURVE_STOPS.toFloat()
+                    t to Color.Black.copy(alpha = 1f - smootherStep(t))
+                }
                 drawRect(
                     brush = Brush.verticalGradient(
                         colorStops = stops,

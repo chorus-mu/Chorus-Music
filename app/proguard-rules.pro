@@ -112,5 +112,9 @@
 -keepclassmembers class androidx.compose.foundation.style.** { *; }
 -dontwarn androidx.compose.foundation.style.**
 
+# ONNX Runtime JNI (used by NeuralVocalAligner) looks up Java classes/methods via FindClass/GetMethodID
+-keep class ai.onnxruntime.** { *; }
+-keepclassmembers class ai.onnxruntime.** { *; }
+
 
 

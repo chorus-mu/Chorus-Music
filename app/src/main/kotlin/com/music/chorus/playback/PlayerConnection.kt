@@ -530,9 +530,13 @@ class PlayerConnection(
                         if (currentSegments.isNotEmpty()) {
                             val currentPosSec = player.currentPosition / 1000f
                             for (segment in currentSegments) {
+                                if (segment.segment.size < 2) continue
                                 if (currentPosSec >= segment.segment[0] && currentPosSec < segment.segment[1]) {
                                     Timber.d("SponsorBlock: skipping segment ${segment.category} from ${segment.segment[0]} to ${segment.segment[1]}")
-                                    player.seekTo((segment.segment[1] * 1000).toLong())
+                                    val rawTargetMs = (segment.segment[1] * 1000).toLong().coerceAtLeast(0L)
+                                    val dur = player.duration
+                                    val targetMs = if (dur > 0L && dur != androidx.media3.common.C.TIME_UNSET) rawTargetMs.coerceAtMost(dur) else rawTargetMs
+                                    player.seekTo(targetMs)
                                     break
                                 }
                             }
@@ -696,6 +700,7 @@ class PlayerConnection(
         MusicVideoEngine.disallowVideo(currentId)
         if (switchingVideoMode || currentId.isLocalMediaId()) return
         switchingVideoMode = true
+        _isSwitchingVideo.value = true
         scope.launch {
             try {
                 val audioMeta = audioCounterparts[currentId] ?: withContext(Dispatchers.IO) {
@@ -718,6 +723,7 @@ class PlayerConnection(
                 }
             } finally {
                 switchingVideoMode = false
+                _isSwitchingVideo.value = false
             }
         }
     }

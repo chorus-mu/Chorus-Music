@@ -1281,7 +1281,7 @@ fun LocalPlaylistHeader(
 
         Text(
             text = playlist.playlist.name,
-            style = MaterialTheme.typography.headlineSmall,
+            style = MaterialTheme.typography.headlineMedium,
             fontWeight = FontWeight.Bold,
             textAlign = TextAlign.Center,
             maxLines = 2,

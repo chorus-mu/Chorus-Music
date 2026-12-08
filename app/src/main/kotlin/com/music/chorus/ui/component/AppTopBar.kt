@@ -250,7 +250,7 @@ fun AppTopBar(
     }
 }
 
-private const val FOOT_FADE_START = 0.6f
+private const val FOOT_FADE_START = 0.72f
 private const val FOOT_FADE_STOPS = 8
 
 private val FootFade = Brush.verticalGradient(

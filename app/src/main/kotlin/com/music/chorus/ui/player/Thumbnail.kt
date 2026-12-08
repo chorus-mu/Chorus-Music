@@ -268,6 +268,155 @@ object CanvasArtworkPlaybackCache {
     }
 }
 
+private val canvasInFlight = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.CompletableDeferred<CanvasArtwork?>>()
+
+@Composable
+fun rememberTrackCanvasArtwork(
+    mediaId: String?,
+    songTitle: String?,
+    artistName: String?,
+    albumName: String?,
+    canvasSource: CanvasSource,
+    enabled: Boolean,
+): CanvasArtwork? {
+    val cacheKey = remember(mediaId, canvasSource) {
+        if (!mediaId.isNullOrBlank()) "$mediaId:${canvasSource.name}" else null
+    }
+    var artwork by remember(cacheKey, enabled) {
+        mutableStateOf(if (enabled && cacheKey != null) CanvasArtworkPlaybackCache.get(cacheKey) else null)
+    }
+    val storefront = remember {
+        val country = Locale.getDefault().country
+        if (country.length == 2) country.lowercase(Locale.ROOT) else "us"
+    }
+
+    LaunchedEffect(cacheKey, songTitle, artistName, albumName, enabled) {
+        if (!enabled || cacheKey == null) {
+            artwork = null
+            return@LaunchedEffect
+        }
+        CanvasArtworkPlaybackCache.get(cacheKey)?.let { cached ->
+            artwork = cached
+            return@LaunchedEffect
+        }
+        val existingDeferred = canvasInFlight[cacheKey]
+        if (existingDeferred != null) {
+            artwork = existingDeferred.await()
+            return@LaunchedEffect
+        }
+        val deferred = kotlinx.coroutines.CompletableDeferred<CanvasArtwork?>()
+        val raced = canvasInFlight.putIfAbsent(cacheKey, deferred)
+        if (raced != null) {
+            artwork = raced.await()
+            return@LaunchedEffect
+        }
+
+        val resolved = try {
+            val rawTitle = songTitle.orEmpty()
+            val rawArtist = artistName.orEmpty()
+            val normTitle = normalizeCanvasSongTitle(rawTitle)
+            val normArtist = normalizeCanvasArtistName(rawArtist)
+            val candidates = linkedSetOf(
+                normTitle to normArtist,
+                rawTitle to normArtist,
+                normTitle to rawArtist,
+                rawTitle to rawArtist,
+            ).filter { (s, a) -> s.isNotBlank() && a.isNotBlank() }
+
+            val fetched = withContext(Dispatchers.IO) {
+                candidates.firstNotNullOfOrNull { (s, a) ->
+                    when (canvasSource) {
+                        CanvasSource.APPLE_MUSIC -> {
+                            (if (!albumName.isNullOrBlank()) {
+                                AppleMusicCanvasProvider.getByAlbumArtist(album = albumName, artist = a, storefront = storefront)
+                                    ?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() }
+                            } else null)
+                                ?: AppleMusicCanvasProvider.getBySongArtist(song = s, artist = a, album = albumName, storefront = storefront)?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() }
+                                ?: BoiduCanvasProvider.getAppleFallback(song = s, artist = a, album = albumName)?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() }
+                        }
+                        CanvasSource.SPOTIFY -> {
+                            BoiduCanvasProvider.getSpotifyCanvas(song = s, artist = a, album = albumName)?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() }
+                        }
+                        else -> {
+                            (if (!albumName.isNullOrBlank()) {
+                                AppleMusicCanvasProvider.getByAlbumArtist(album = albumName, artist = a, storefront = storefront)
+                                    ?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() }
+                            } else null)
+                                ?: AppleMusicCanvasProvider.getBySongArtist(song = s, artist = a, album = albumName, storefront = storefront)?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() }
+                                ?: BoiduCanvasProvider.getSpotifyCanvas(song = s, artist = a, album = albumName)?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() }
+                                ?: BoiduCanvasProvider.getAppleFallback(song = s, artist = a, album = albumName)?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() }
+                        }
+                    }
+                }
+            }
+            validateTrackCanvasArtwork(
+                fetched = fetched,
+                requestedTitle = rawTitle,
+                requestedArtist = rawArtist,
+                requestedAlbum = albumName.orEmpty(),
+            )?.also { valid ->
+                CanvasArtworkPlaybackCache.put(cacheKey, valid)
+            }
+        } catch (_: Throwable) {
+            null
+        } finally {
+            canvasInFlight.remove(cacheKey, deferred)
+        }
+        deferred.complete(resolved)
+        artwork = resolved
+    }
+    return artwork
+}
+
+private fun validateTrackCanvasArtwork(
+    fetched: CanvasArtwork?,
+    requestedTitle: String,
+    requestedArtist: String,
+    requestedAlbum: String,
+): CanvasArtwork? {
+    val artwork = fetched ?: return null
+    val resultArtist = artwork.artist
+    val artistMatches = if (resultArtist != null && requestedArtist.isNotBlank()) {
+        val normalizedResult = normalizeCanvasArtistName(resultArtist)
+        val normalizedRequested = normalizeCanvasArtistName(requestedArtist)
+        resultArtist.contains(requestedArtist, ignoreCase = true) ||
+            requestedArtist.contains(resultArtist, ignoreCase = true) ||
+            normalizedResult.contains(normalizedRequested, ignoreCase = true) ||
+            normalizedRequested.contains(normalizedResult, ignoreCase = true)
+    } else true
+
+    val canvasAlbumName = artwork.albumName
+    val canvasSongName = artwork.name
+    val titleMatches = when {
+        canvasAlbumName != null && requestedAlbum.isNotBlank() -> {
+            val normalizedCanvasAlbum = normalizeCanvasSongTitle(canvasAlbumName)
+            val normalizedRequestedAlbum = normalizeCanvasSongTitle(requestedAlbum)
+            canvasAlbumName.contains(requestedAlbum, ignoreCase = true) ||
+                requestedAlbum.contains(canvasAlbumName, ignoreCase = true) ||
+                normalizedCanvasAlbum.contains(normalizedRequestedAlbum, ignoreCase = true) ||
+                normalizedRequestedAlbum.contains(normalizedCanvasAlbum, ignoreCase = true)
+        }
+        canvasSongName != null && requestedTitle.isNotBlank() -> {
+            val normalizedCanvasSong = normalizeCanvasSongTitle(canvasSongName)
+            val normalizedRequestedTitle = normalizeCanvasSongTitle(requestedTitle)
+            val normalizedRequestedAlbum =
+                if (requestedAlbum.isNotBlank()) normalizeCanvasSongTitle(requestedAlbum) else ""
+            canvasSongName.contains(requestedTitle, ignoreCase = true) ||
+                requestedTitle.contains(canvasSongName, ignoreCase = true) ||
+                normalizedCanvasSong.contains(normalizedRequestedTitle, ignoreCase = true) ||
+                normalizedRequestedTitle.contains(normalizedCanvasSong, ignoreCase = true) ||
+                (requestedAlbum.isNotBlank() && (
+                    canvasSongName.contains(requestedAlbum, ignoreCase = true) ||
+                        requestedAlbum.contains(canvasSongName, ignoreCase = true) ||
+                        normalizedCanvasSong.contains(normalizedRequestedAlbum, ignoreCase = true) ||
+                        normalizedRequestedAlbum.contains(normalizedCanvasSong, ignoreCase = true)
+                    ))
+        }
+        else -> true
+    }
+    return if (artistMatches && titleMatches) artwork else null
+}
+
 @Composable
 fun Thumbnail(
     sliderPositionProvider: () -> Long?,
@@ -716,136 +865,14 @@ private fun ThumbnailItem(
             }
 
             if (canvasThumbnailAnimation && item.mediaId == currentMediaId && !coverStyle.spins && !videoActive) {
-                var canvasArtwork by remember(item.mediaId) { mutableStateOf<CanvasArtwork?>(null) }
-                var canvasFetchInFlight by remember(item.mediaId) { mutableStateOf(false) }
-                val storefront = remember {
-                    val country = Locale.getDefault().country
-                    if (country.length == 2) country.lowercase(Locale.ROOT) else "us"
-                }
-
-                LaunchedEffect(item.mediaId, canvasSource) {
-                    val cacheKey = "${item.mediaId}:${canvasSource.name}"
-                    CanvasArtworkPlaybackCache.get(cacheKey)?.let { cached ->
-                        canvasArtwork = cached
-                        return@LaunchedEffect
-                    }
-
-                    if (canvasFetchInFlight) return@LaunchedEffect
-                    canvasFetchInFlight = true
-
-                    val fetched = withContext(Dispatchers.IO) {
-                        val metadata = item.metadata
-                        val albumName = (metadata?.album?.title ?: item.mediaMetadata.albumTitle)?.toString()
-                        val duration = metadata?.duration
-
-                        val songTitleRaw = item.mediaMetadata.title?.toString() ?: ""
-                        val artistNameRaw = item.mediaMetadata.artist?.toString() ?: ""
-
-                        val songTitle = normalizeCanvasSongTitle(songTitleRaw)
-                        val artistName = normalizeCanvasArtistName(artistNameRaw)
-
-                        val candidates = linkedSetOf(
-                            songTitle to artistName,
-                            songTitleRaw to artistName,
-                            songTitle to artistNameRaw,
-                            songTitleRaw to artistNameRaw,
-                        ).filter { (s, a) -> s.isNotBlank() && a.isNotBlank() }
-
-                        candidates.firstNotNullOfOrNull { (s, a) ->
-                            when (canvasSource) {
-                                CanvasSource.APPLE_MUSIC -> {
-                                    (if (!albumName.isNullOrBlank()) {
-                                        AppleMusicCanvasProvider.getByAlbumArtist(album = albumName, artist = a, storefront = storefront)
-                                            ?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() }
-                                    } else null)
-                                        ?: AppleMusicCanvasProvider.getBySongArtist(song = s, artist = a, album = albumName, storefront = storefront)?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() }
-                                        ?: BoiduCanvasProvider.getAppleFallback(song = s, artist = a, album = albumName)?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() }
-                                }
-                                CanvasSource.SPOTIFY -> {
-                                    BoiduCanvasProvider.getSpotifyCanvas(song = s, artist = a, album = albumName)?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() }
-                                }
-                                else -> { // AUTO (or legacy TIDAL / CHORUSMUSIC)
-                                    (if (!albumName.isNullOrBlank()) {
-                                        AppleMusicCanvasProvider.getByAlbumArtist(album = albumName, artist = a, storefront = storefront)
-                                            ?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() }
-                                    } else null)
-                                        ?: AppleMusicCanvasProvider.getBySongArtist(song = s, artist = a, album = albumName, storefront = storefront)?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() }
-                                        ?: BoiduCanvasProvider.getSpotifyCanvas(song = s, artist = a, album = albumName)?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() }
-                                        ?: BoiduCanvasProvider.getAppleFallback(song = s, artist = a, album = albumName)?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() }
-                                }
-                            }
-                        }
-                    }
-
-                    val requestedArtist = item.mediaMetadata.artist?.toString() ?: ""
-                    val requestedTitle = item.mediaMetadata.title?.toString() ?: ""
-
-                    val validated = fetched?.let { artwork ->
-                        val resultArtist = artwork.artist
-                        val resultName = artwork.name
-
-                        val artistMatches = if (resultArtist != null && requestedArtist.isNotBlank()) {
-                            val normalizedResult = normalizeCanvasArtistName(resultArtist)
-                            val normalizedRequested = normalizeCanvasArtistName(requestedArtist)
-                            resultArtist.contains(requestedArtist, ignoreCase = true) ||
-                                    requestedArtist.contains(resultArtist, ignoreCase = true) ||
-                                    normalizedResult.contains(normalizedRequested, ignoreCase = true) ||
-                                    normalizedRequested.contains(normalizedResult, ignoreCase = true)
-                        } else true
-
-                        val requestedAlbum = item.mediaMetadata.albumTitle?.toString() ?: ""
-                        val canvasAlbumName = artwork.albumName
-                        val canvasSongName = artwork.name
-
-                        val titleMatches = when {
-                            canvasAlbumName != null && requestedAlbum.isNotBlank() -> {
-                                val normalizedCanvasAlbum = normalizeCanvasSongTitle(canvasAlbumName)
-                                val normalizedRequestedAlbum = normalizeCanvasSongTitle(requestedAlbum)
-                                canvasAlbumName.contains(requestedAlbum, ignoreCase = true) ||
-                                        requestedAlbum.contains(canvasAlbumName, ignoreCase = true) ||
-                                        normalizedCanvasAlbum.contains(normalizedRequestedAlbum, ignoreCase = true) ||
-                                        normalizedRequestedAlbum.contains(normalizedCanvasAlbum, ignoreCase = true)
-                            }
-
-                            canvasSongName != null && requestedTitle.isNotBlank() -> {
-                                val normalizedCanvasSong = normalizeCanvasSongTitle(canvasSongName)
-                                val normalizedRequestedTitle = normalizeCanvasSongTitle(requestedTitle)
-                                val normalizedRequestedAlbum =
-                                    if (requestedAlbum.isNotBlank()) normalizeCanvasSongTitle(requestedAlbum) else ""
-                                canvasSongName.contains(requestedTitle, ignoreCase = true) ||
-                                        requestedTitle.contains(canvasSongName, ignoreCase = true) ||
-                                        normalizedCanvasSong.contains(normalizedRequestedTitle, ignoreCase = true) ||
-                                        normalizedRequestedTitle.contains(normalizedCanvasSong, ignoreCase = true) ||
-                                        (requestedAlbum.isNotBlank() && (
-                                                canvasSongName.contains(requestedAlbum, ignoreCase = true) ||
-                                                        requestedAlbum.contains(canvasSongName, ignoreCase = true) ||
-                                                        normalizedCanvasSong.contains(
-                                                            normalizedRequestedAlbum,
-                                                            ignoreCase = true
-                                                        ) ||
-                                                        normalizedRequestedAlbum.contains(
-                                                            normalizedCanvasSong,
-                                                            ignoreCase = true
-                                                        )
-                                                ))
-                            }
-
-                            else -> true
-                        }
-
-                        if (artistMatches && titleMatches) {
-                            artwork
-                        } else {
-                            null
-                        }
-                    }
-
-                    canvasArtwork = validated
-                    if (validated != null) {
-                        CanvasArtworkPlaybackCache.put("${item.mediaId}:${canvasSource.name}", validated)
-                    }
-                    canvasFetchInFlight = false
-                }
+                val canvasArtwork = rememberTrackCanvasArtwork(
+                    mediaId = item.mediaId,
+                    songTitle = item.mediaMetadata.title?.toString(),
+                    artistName = item.mediaMetadata.artist?.toString(),
+                    albumName = (item.metadata?.album?.title ?: item.mediaMetadata.albumTitle)?.toString(),
+                    canvasSource = canvasSource,
+                    enabled = true,
+                )
 
                 canvasArtwork?.let { artwork ->
                     CanvasArtworkPlayer(

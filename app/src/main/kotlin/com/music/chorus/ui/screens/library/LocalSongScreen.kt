@@ -271,7 +271,7 @@ fun LocalSongScreen(
         modifier = Modifier
             .fillMaxSize()
             .nestedScroll(scrollBehavior.nestedScrollConnection),
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = if (isEmbedded) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.surface,
         topBar = {
             if (!isEmbedded) {
                 AnimatedContent(
@@ -558,42 +558,34 @@ private fun LocalSongControlsCard(
     onSortTypeChange: (LocalSongSortType) -> Unit,
     onSortDescendingChange: (Boolean) -> Unit,
 ) {
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 6.dp),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 6.dp),
-        ) {
-            SortHeader(
-                sortType = sortType,
-                sortDescending = sortDescending,
-                onSortTypeChange = onSortTypeChange,
-                onSortDescendingChange = onSortDescendingChange,
-                sortTypeText = { selectedSort ->
-                    when (selectedSort) {
-                        LocalSongSortType.MODIFIED -> R.string.sort_by_last_updated
-                        LocalSongSortType.NAME -> R.string.sort_by_name
-                        LocalSongSortType.ARTIST -> R.string.sort_by_artist
-                        LocalSongSortType.ALBUM -> R.string.sort_by_album
-                    }
-                },
-            )
+        SortHeader(
+            sortType = sortType,
+            sortDescending = sortDescending,
+            onSortTypeChange = onSortTypeChange,
+            onSortDescendingChange = onSortDescendingChange,
+            sortTypeText = { selectedSort ->
+                when (selectedSort) {
+                    LocalSongSortType.MODIFIED -> R.string.sort_by_last_updated
+                    LocalSongSortType.NAME -> R.string.sort_by_name
+                    LocalSongSortType.ARTIST -> R.string.sort_by_artist
+                    LocalSongSortType.ALBUM -> R.string.sort_by_album
+                }
+            },
+        )
 
-            Spacer(modifier = Modifier.weight(1f))
+        Spacer(modifier = Modifier.weight(1f))
 
-            Text(
-                text = pluralStringResource(R.plurals.n_song, visibleSongCount, visibleSongCount),
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.secondary,
-            )
-        }
+        Text(
+            text = pluralStringResource(R.plurals.n_song, visibleSongCount, visibleSongCount),
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.secondary,
+        )
     }
 }
 

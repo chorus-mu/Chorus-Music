@@ -490,60 +490,36 @@ fun AudioDeviceBottomSheet(onDismiss: () -> Unit, modifier: Modifier = Modifier)
                         onDragEnd = { isUserDragging = false }
                     )
 
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    AudioQualitySelector(context)
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    DownloadQualitySelector()
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (activeDevice?.type == AudioDeviceType.BLUETOOTH && activeDevice.batteryLevel != null) {
-                            val density = LocalDensity.current
-                            val strokeWidthPx = with(density) { 4.dp.toPx() }
-                            val wavyStroke = remember(strokeWidthPx) {
-                                Stroke(width = strokeWidthPx, cap = StrokeCap.Round)
-                            }
-
-                            Box(
-                                modifier = Modifier
-                                    .padding(start = 8.dp)
-                                    .size(56.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                CircularWavyProgressIndicator(
-                                    progress = { activeDevice.batteryLevel.toFloat() / 100f },
-                                    modifier = Modifier.fillMaxSize(),
-                                    color = MaterialTheme.colorScheme.primary,
-                                    trackColor = MaterialTheme.colorScheme.primaryContainer,
-                                    stroke = wavyStroke,
-                                    trackStroke = wavyStroke,
-                                    gapSize = 3.dp
-                                )
-                                Text(
-                                    text = "${activeDevice.batteryLevel}%",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    textAlign = TextAlign.Center
-                                )
-                            }
-                        } else {
-                            Spacer(modifier = Modifier.width(1.dp))
+                    if (activeDevice?.type == AudioDeviceType.BLUETOOTH && activeDevice.batteryLevel != null) {
+                        Spacer(modifier = Modifier.height(16.dp))
+                        val density = LocalDensity.current
+                        val strokeWidthPx = with(density) { 4.dp.toPx() }
+                        val wavyStroke = remember(strokeWidthPx) {
+                            Stroke(width = strokeWidthPx, cap = StrokeCap.Round)
                         }
 
-                        Button(
-                            onClick = onDismiss,
-                            shape = RoundedCornerShape(24.dp)
+                        Box(
+                            modifier = Modifier
+                                .padding(start = 8.dp)
+                                .size(56.dp),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Text(stringResource(R.string.done))
+                            CircularWavyProgressIndicator(
+                                progress = { activeDevice.batteryLevel.toFloat() / 100f },
+                                modifier = Modifier.fillMaxSize(),
+                                color = MaterialTheme.colorScheme.primary,
+                                trackColor = MaterialTheme.colorScheme.primaryContainer,
+                                stroke = wavyStroke,
+                                trackStroke = wavyStroke,
+                                gapSize = 3.dp
+                            )
+                            Text(
+                                text = "${activeDevice.batteryLevel}%",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                textAlign = TextAlign.Center
+                            )
                         }
                     }
                 }

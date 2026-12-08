@@ -356,11 +356,7 @@ class LockscreenActivity : ComponentActivity() {
         getSystemService(NotificationManager::class.java)
             ?.cancel(LockscreenPlayerManager.LOCKSCREEN_NOTIFICATION_ID)
         if (!isFinishing && !isDestroyed) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                finishAndRemoveTask()
-            } else {
-                finish()
-            }
+            finish()
         }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             @Suppress("DEPRECATION")

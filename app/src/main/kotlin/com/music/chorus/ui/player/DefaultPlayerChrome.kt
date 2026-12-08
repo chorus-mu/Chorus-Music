@@ -186,18 +186,12 @@ fun DefaultPlayerBackdrop(
     beatPulse: () -> Float = { 0f },
     modifier: Modifier = Modifier,
 ) {
-    val shouldPrepareBlur = theme == DefaultPlayerTheme.SIMPLE ||
-        (theme == DefaultPlayerTheme.MESH && blurOnOverlay)
     val blurredCover = rememberPreBlurredArtworkBackdrop(
-        artworkUrl = if (shouldPrepareBlur) artworkUrl else null,
+        artworkUrl = artworkUrl,
     )
 
     val fullArtworkBackdropAlpha by animateFloatAsState(
-        targetValue = when {
-            theme == DefaultPlayerTheme.SIMPLE && blurredCover != null -> 1f
-            theme == DefaultPlayerTheme.MESH && blurOnOverlay && overlayOpen && blurredCover != null -> 1f
-            else -> 0f
-        },
+        targetValue = if (blurredCover != null) 1f else 0f,
         animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
         label = "defaultBackdropBlurCrossfade",
     )
@@ -207,34 +201,13 @@ fun DefaultPlayerBackdrop(
             .fillMaxSize()
             .background(FallbackBackdropColor),
     ) {
-        when (theme) {
-            DefaultPlayerTheme.MESH, DefaultPlayerTheme.SIMPLE -> {
-                val mesh = rememberArtworkMesh(
-                    artworkUrl = if (theme == DefaultPlayerTheme.MESH) artworkUrl else null,
-                    vibranceMultiplier = vibranceMultiplier,
-                    canvasFrame = if (theme == DefaultPlayerTheme.MESH) canvasFrame else null,
-                )
-                if (theme == DefaultPlayerTheme.MESH) {
-                    ArtworkMeshBackdrop(
-                        mesh = mesh,
-                        seamY = seamY,
-                        fadeDurationMs = fadeDurationMs,
-                        isLiveCanvas = canvasFrame != null,
-                        reduceMotion = reduceMotion,
-                        beatPulse = beatPulse,
-                        alpha = { if (fullArtworkBackdropAlpha >= 1f) 0f else 1f },
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-                if (fullArtworkBackdropAlpha > 0f && blurredCover != null) {
-                    FullArtworkBlurBackdrop(
-                        blurredCover = blurredCover,
-                        reduceMotion = reduceMotion,
-                        alpha = { fullArtworkBackdropAlpha },
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-            }
+        if (fullArtworkBackdropAlpha > 0f && blurredCover != null) {
+            FullArtworkBlurBackdrop(
+                blurredCover = blurredCover,
+                reduceMotion = reduceMotion,
+                alpha = { fullArtworkBackdropAlpha },
+                modifier = Modifier.fillMaxSize(),
+            )
         }
     }
 }

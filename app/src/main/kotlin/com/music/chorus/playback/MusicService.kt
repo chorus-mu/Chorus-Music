@@ -3245,6 +3245,11 @@ class MusicService :
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
+        val removedClass = rootIntent?.component?.className
+        if (removedClass == LockscreenActivity::class.java.name) {
+            Timber.tag(TAG).d("onTaskRemoved ignored for LockscreenActivity task")
+            return
+        }
         val stopOnTaskClear = dataStore.get(StopMusicOnTaskClearKey, true)
         Timber.tag(TAG).d("onTaskRemoved triggered: stopOnTaskClear=$stopOnTaskClear")
         if (stopOnTaskClear) {

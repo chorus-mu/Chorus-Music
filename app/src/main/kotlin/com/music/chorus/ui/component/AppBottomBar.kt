@@ -187,28 +187,37 @@ fun AppBottomBar(
                     .height(bottomInsetDp)
                     .graphicsLayer {
                         val progress = playerBottomSheetState.progress.coerceIn(0f, 1f)
-                        alpha = if (!shouldShowNavigationBar) 0f else (1f - progress * 3f).coerceIn(0f, 1f)
+                        alpha = (navigationBarHeight / NavigationBarHeight).coerceIn(0f, 1f) *
+                            (1f - progress * 3f).coerceIn(0f, 1f)
                     }
                     .background(baseBg)
             )
         }
     } else {
-        if (shouldShowMiniPlayer) {
-            BottomSheetPlayer(
-                state = playerBottomSheetState,
-                navController = navController,
-                pureBlack = pureBlack
-            )
+        if (shouldShowMiniPlayer || miniPlayerVisibility > 0.001f) {
+            Box(
+                modifier = Modifier.graphicsLayer {
+                    if (playerBottomSheetState.isCollapsed) {
+                        alpha = miniPlayerVisibility
+                    }
+                }
+            ) {
+                BottomSheetPlayer(
+                    state = playerBottomSheetState,
+                    navController = navController,
+                    pureBlack = pureBlack
+                )
+            }
         }
 
-        if (shouldShowNavigationBar) {
+        if (shouldShowNavigationBar || navigationBarHeight > 0.dp) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(bottomInsetDp)
                     .graphicsLayer {
                         val progress = playerBottomSheetState.progress
-                        alpha = if (progress > 0f || !shouldShowNavigationBar) 0f else 1f
+                        alpha = if (progress > 0f) 0f else (navigationBarHeight / NavigationBarHeight).coerceIn(0f, 1f)
                     }
                     .background(baseBg)
             )

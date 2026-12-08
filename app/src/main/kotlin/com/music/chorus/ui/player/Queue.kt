@@ -55,7 +55,7 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.PlainTooltip
-import androidx.compose.material3.Slider
+import pushkar.chorus.music.ui.component.ChorusSlider
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.SnackbarDuration
@@ -113,7 +113,6 @@ import pushkar.chorus.music.R
 import pushkar.chorus.music.constants.ListItemHeight
 import pushkar.chorus.music.constants.PlayerBackgroundStyle
 import pushkar.chorus.music.constants.QueueEditLockKey
-import pushkar.chorus.music.constants.ShowCommentButtonKey
 
 import pushkar.chorus.music.extensions.metadata
 import pushkar.chorus.music.extensions.move
@@ -128,7 +127,6 @@ import pushkar.chorus.music.ui.component.MediaMetadataListItem
 import pushkar.chorus.music.ui.menu.PlayerMenu
 import pushkar.chorus.music.ui.menu.QueueMenu
 import pushkar.chorus.music.ui.menu.SelectionMediaMetadataMenu
-import pushkar.chorus.music.ui.screens.CommentSheet
 import pushkar.chorus.music.ui.utils.ShowMediaInfo
 import pushkar.chorus.music.utils.listItemShape
 import pushkar.chorus.music.utils.makeTimeString
@@ -210,7 +208,12 @@ fun Queue(
             addAction("android.media.AUDIO_BECOMING_NOISY")
         }
 
-        context.registerReceiver(receiver, filter)
+        androidx.core.content.ContextCompat.registerReceiver(
+            context,
+            receiver,
+            filter,
+            androidx.core.content.ContextCompat.RECEIVER_EXPORTED
+        )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && callback != null) {
             audioManager.registerAudioDeviceCallback(callback, Handler(Looper.getMainLooper()))
         }
@@ -222,8 +225,6 @@ fun Queue(
             }
         }
     }
-
-    val isListenTogetherGuest = false
 
     val playerConnection = LocalPlayerConnection.current ?: return
     val isPlaying by playerConnection.isEffectivelyPlaying.collectAsState()
@@ -266,11 +267,6 @@ fun Queue(
 
     var locked by rememberPreference(QueueEditLockKey, defaultValue = false)
 
-    val (showCommentButton) = rememberPreference(
-        ShowCommentButtonKey,
-        defaultValue = false
-    )
-
     val snackbarHostState = remember { SnackbarHostState() }
     var dismissJob: Job? by remember { mutableStateOf(null) }
 
@@ -283,7 +279,6 @@ fun Queue(
         playerConnection.service.sleepTimer.isActive
     }
     var sleepTimerTimeLeft by remember { mutableLongStateOf(0L) }
-    var showCommentSheet by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(sleepTimerEnabled) {
         if (sleepTimerEnabled) {
@@ -353,7 +348,7 @@ fun Queue(
                         }
                     },
                     isActive = sleepTimerEnabled,
-                    enabled = !isListenTogetherGuest,
+                    enabled = true,
                     shape = middleShape,
                     modifier = Modifier.size(buttonSize),
                     textButtonColor = textButtonColor,
@@ -377,21 +372,6 @@ fun Queue(
                     playerBackground = playerBackground
                 )
 
-                if (showCommentButton) {
-                    PlayerQueueButton(
-                        icon = R.drawable.chat_msg,
-                        onClick = { showCommentSheet = true },
-                        isActive = showCommentSheet,
-                        shape = middleShape,
-                        modifier = Modifier.size(buttonSize),
-                        textButtonColor = textButtonColor,
-                        iconButtonColor = iconButtonColor,
-                        iconSize = iconSize,
-                        textBackgroundColor = TextBackgroundColor,
-                        playerBackground = playerBackground
-                    )
-                }
-
                 val shuffleModeEnabledInside by playerConnection.shuffleModeEnabled.collectAsState()
                 PlayerQueueButton(
                     icon = R.drawable.shuffle,
@@ -399,7 +379,7 @@ fun Queue(
                         playerConnection.player.shuffleModeEnabled = !shuffleModeEnabledInside
                     },
                     isActive = shuffleModeEnabledInside,
-                    enabled = !isListenTogetherGuest,
+                    enabled = true,
                     shape = middleShape,
                     modifier = Modifier.size(buttonSize),
                     textButtonColor = textButtonColor,
@@ -419,7 +399,7 @@ fun Queue(
                         playerConnection.player.toggleRepeatMode()
                     },
                     isActive = repeatMode != Player.REPEAT_MODE_OFF,
-                    enabled = !isListenTogetherGuest,
+                    enabled = true,
                     shape = repeatShape,
                     modifier = Modifier.size(buttonSize),
                     textButtonColor = textButtonColor,
@@ -473,7 +453,7 @@ fun Queue(
 
                             Spacer(Modifier.height(16.dp))
 
-                            Slider(
+                            ChorusSlider(
                                 value = sleepTimerValue,
                                 onValueChange = { sleepTimerValue = it },
                                 valueRange = 5f..120f,
@@ -692,7 +672,7 @@ fun Queue(
                         onCheckedChange = {
                             playerConnection.player.shuffleModeEnabled = it
                         },
-                        enabled = !isListenTogetherGuest,
+                        enabled = true,
                         shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
                         colors = queueToggleColors,
                         modifier = Modifier
@@ -718,7 +698,7 @@ fun Queue(
                         onCheckedChange = {
                             playerConnection.player.toggleRepeatMode()
                         },
-                        enabled = !isListenTogetherGuest,
+                        enabled = true,
                         shapes = ButtonGroupDefaults.connectedMiddleButtonShapes(),
                         colors = queueToggleColors,
                         modifier = Modifier
@@ -752,7 +732,7 @@ fun Queue(
                                 .show()
                             playerConnection.startRadioSeamlessly()
                         },
-                        enabled = !isListenTogetherGuest,
+                        enabled = true,
                         shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
                         colors = queueToggleColors,
                         modifier = Modifier
@@ -930,7 +910,7 @@ fun Queue(
                             var processedDismiss by remember { mutableStateOf(false) }
                             LaunchedEffect(dismissBoxState.currentValue) {
                                 val dv = dismissBoxState.currentValue
-                                if (!processedDismiss && !isListenTogetherGuest && (
+                                if (!processedDismiss && (
                                             dv == SwipeToDismissBoxValue.StartToEnd ||
                                                     dv == SwipeToDismissBoxValue.EndToStart
                                             )
@@ -989,33 +969,32 @@ fun Queue(
                                                         onCheckedChange = onCheckedChange
                                                     )
                                                 } else {
-                                                    if (!isListenTogetherGuest) {
-                                                        IconButton(
-                                                            onClick = {
-                                                                menuState.show {
-                                                                    QueueMenu(
-                                                                        mediaMetadata = windowMetadata,
-                                                                        navController = navController,
-                                                                        playerBottomSheetState = playerBottomSheetState,
-                                                                        onShowDetailsDialog = {
-                                                                            window.mediaItem.mediaId.let {
-                                                                                bottomSheetPageState.show {
-                                                                                    ShowMediaInfo(it)
-                                                                                }
+                                                    IconButton(
+                                                        onClick = {
+                                                            menuState.show {
+                                                                QueueMenu(
+                                                                    mediaMetadata = windowMetadata,
+                                                                    navController = navController,
+                                                                    playerBottomSheetState = playerBottomSheetState,
+                                                                    onShowDetailsDialog = {
+                                                                        window.mediaItem.mediaId.let {
+                                                                            bottomSheetPageState.show {
+                                                                                ShowMediaInfo(it)
                                                                             }
-                                                                        },
-                                                                        onDismiss = menuState::dismiss,
-                                                                    )
-                                                                }
+                                                                        }
+                                                                    },
+                                                                    onDismiss = menuState::dismiss,
+                                                                )
                                                             }
-                                                        ) {
+                                                        }
+                                                    ) {
                                                         Icon(
                                                             painter = painterResource(R.drawable.more_vert),
                                                             contentDescription = null,
                                                         )
                                                     }
                                                 }
-                                                if (!locked && !isListenTogetherGuest) {
+                                                if (!locked) {
                                                     IconButton(
                                                         onClick = { },
                                                         modifier = Modifier.draggableHandle()
@@ -1026,7 +1005,6 @@ fun Queue(
                                                         )
                                                     }
                                                 }
-                                            }
                                         },
                                         modifier =
                                             Modifier
@@ -1036,7 +1014,7 @@ fun Queue(
                                                     onClick = {
                                                         if (inSelectMode) {
                                                             onCheckedChange(window.mediaItem.mediaId !in selection)
-                                                        } else if (!isListenTogetherGuest) {
+                                                        } else {
                                                             if (index == currentWindowIndex) {
                                                                 if (isCasting) {
                                                                     if (castIsPlaying) {
@@ -1119,33 +1097,31 @@ fun Queue(
                                         mediaMetadata = itemMetadata,
                                         shape = listItemShape(index, automix.size),
                                         trailingContent = {
-                                            if (!isListenTogetherGuest) {
-                                                IconButton(
-                                                    onClick = {
-                                                        playerConnection.service.playNextAutomix(
-                                                            item,
-                                                            index,
-                                                        )
-                                                    },
-                                                ) {
-                                                    Icon(
-                                                        painter = painterResource(R.drawable.playlist_play),
-                                                        contentDescription = null,
+                                            IconButton(
+                                                onClick = {
+                                                    playerConnection.service.playNextAutomix(
+                                                        item,
+                                                        index,
                                                     )
-                                                }
-                                                IconButton(
-                                                    onClick = {
-                                                        playerConnection.service.addToQueueAutomix(
-                                                            item,
-                                                            index,
-                                                        )
-                                                    },
-                                                ) {
-                                                    Icon(
-                                                        painter = painterResource(R.drawable.queue_music),
-                                                        contentDescription = null,
+                                                },
+                                            ) {
+                                                Icon(
+                                                    painter = painterResource(R.drawable.playlist_play),
+                                                    contentDescription = null,
+                                                )
+                                            }
+                                            IconButton(
+                                                onClick = {
+                                                    playerConnection.service.addToQueueAutomix(
+                                                        item,
+                                                        index,
                                                     )
-                                                }
+                                                },
+                                            ) {
+                                                Icon(
+                                                    painter = painterResource(R.drawable.queue_music),
+                                                    contentDescription = null,
+                                                )
                                             }
                                         },
                                         modifier =
@@ -1194,13 +1170,6 @@ fun Queue(
                 )
             }
         }
-    }
-
-    if (showCommentSheet) {
-        CommentSheet(
-            videoId = mediaMetadata?.id ?: "",
-            onDismiss = { showCommentSheet = false }
-        )
     }
 }
 
@@ -1258,7 +1227,7 @@ private fun PlayerQueueButton(
                 iconButtonColor
             } else {
                 when (playerBackground) {
-                    PlayerBackgroundStyle.BLUR, PlayerBackgroundStyle.GRADIENT, PlayerBackgroundStyle.GLOW_ANIMATED, PlayerBackgroundStyle.APPLE_MUSIC, PlayerBackgroundStyle.LIVE_MESH, PlayerBackgroundStyle.FLUID_MESH, PlayerBackgroundStyle.STATIC, PlayerBackgroundStyle.CUSTOM_GRADIENT ->
+                    PlayerBackgroundStyle.BLUR, PlayerBackgroundStyle.GRADIENT, PlayerBackgroundStyle.GLOW_ANIMATED, PlayerBackgroundStyle.LIVE_MESH, PlayerBackgroundStyle.FLUID_MESH, PlayerBackgroundStyle.STATIC, PlayerBackgroundStyle.CUSTOM_GRADIENT ->
                         Color.White
 
                     PlayerBackgroundStyle.DEFAULT ->

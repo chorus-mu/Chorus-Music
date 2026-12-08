@@ -1,5 +1,8 @@
 package pushkar.chorus.music.ui.screens
 
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -27,6 +30,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavController
 import pushkar.chorus.music.LocalPlayerAwareWindowInsets
 import pushkar.chorus.music.LocalPlayerConnection
+import dev.chrisbanes.haze.hazeSource
 import pushkar.chorus.music.R
 import pushkar.chorus.music.constants.GridItemSize
 import pushkar.chorus.music.constants.GridItemsSizeKey
@@ -57,10 +61,13 @@ fun NewReleaseScreen(
 
     val coroutineScope = rememberCoroutineScope()
     val gridItemSize by rememberEnumPreference(GridItemsSizeKey, GridItemSize.BIG)
+    val hazeState = remember { dev.chrisbanes.haze.HazeState() }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minSize = GridThumbnailHeight + if (gridItemSize == GridItemSize.BIG) 24.dp else (-24).dp),
         contentPadding = LocalPlayerAwareWindowInsets.current.asPaddingValues(),
+        modifier = Modifier.hazeSource(state = hazeState),
     ) {
         items(
             items = newReleaseAlbums.distinctBy { it.id },
@@ -101,11 +108,12 @@ fun NewReleaseScreen(
         }
     }
 
+    pushkar.chorus.music.ui.component.TopBarHazeOverlay(hazeState = hazeState)
+
     CenterAlignedTopAppBar(
         title = {
-            Text(
+            pushkar.chorus.music.ui.component.AppTopBarTitle(
                 text = stringResource(R.string.new_release_albums),
-                fontWeight = FontWeight.Bold,
             )
         },
         navigationIcon = {
@@ -117,4 +125,5 @@ fun NewReleaseScreen(
         ),
         scrollBehavior = scrollBehavior,
     )
+    }
 }

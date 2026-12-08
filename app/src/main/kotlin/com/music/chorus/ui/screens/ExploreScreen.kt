@@ -1,445 +1,379 @@
+@file:Suppress("OPT_IN_USAGE_ERROR", "OPT_IN_USAGE")
+
 package pushkar.chorus.music.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyHorizontalGrid
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SecondaryTabRow
+import androidx.compose.material3.Tab
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavController
 import androidx.navigation.compose.currentBackStackEntryAsState
-import com.music.innertube.models.SongItem
-import com.music.innertube.models.WatchEndpoint
+import coil3.compose.AsyncImage
+import com.music.innertube.YouTube
+import com.music.innertube.models.BrowseEndpoint
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import pushkar.chorus.music.LocalIsOffline
 import pushkar.chorus.music.LocalPlayerAwareWindowInsets
 import pushkar.chorus.music.LocalPlayerConnection
+import pushkar.chorus.music.LocalSnackbarHostState
 import pushkar.chorus.music.R
-import pushkar.chorus.music.constants.ListItemHeight
-import pushkar.chorus.music.models.toMediaMetadata
-import pushkar.chorus.music.playback.queues.YouTubeQueue
+import pushkar.chorus.music.constants.GridItemSize
+import pushkar.chorus.music.constants.GridItemsSizeKey
+import pushkar.chorus.music.constants.GridThumbnailHeight
 import pushkar.chorus.music.ui.component.LocalMenuState
 import pushkar.chorus.music.ui.component.NavigationTitle
+import pushkar.chorus.music.ui.component.PillSegmentedControl
 import pushkar.chorus.music.ui.component.YouTubeGridItem
-import pushkar.chorus.music.ui.component.YouTubeListItem
-import pushkar.chorus.music.ui.component.shimmer.GridItemPlaceHolder
-import pushkar.chorus.music.ui.component.shimmer.ShimmerHost
-import pushkar.chorus.music.ui.component.shimmer.TextPlaceholder
 import pushkar.chorus.music.ui.menu.YouTubeAlbumMenu
-import pushkar.chorus.music.ui.menu.YouTubeSongMenu
-import pushkar.chorus.music.ui.utils.SnapLayoutInfoProvider
-import pushkar.chorus.music.utils.listItemShape
-import pushkar.chorus.music.viewmodels.ChartsViewModel
+import pushkar.chorus.music.ui.screens.search.suggestions.SuggestionsTabContent
+import pushkar.chorus.music.utils.rememberEnumPreference
 import pushkar.chorus.music.viewmodels.ExploreViewModel
+import pushkar.chorus.music.viewmodels.MoodAndGenresViewModel
+import java.util.concurrent.ConcurrentHashMap
+
+private val moodThumbnailCache = ConcurrentHashMap<String, String>()
+
+private suspend fun fetchMoodThumbnail(endpoint: BrowseEndpoint): String? {
+    val key = "${endpoint.browseId}:${endpoint.params.orEmpty()}"
+    moodThumbnailCache[key]?.let { return it }
+    return withContext(Dispatchers.IO) {
+        YouTube.browse(endpoint.browseId, endpoint.params)
+            .getOrNull()
+            ?.items
+            ?.asSequence()
+            ?.flatMap { it.items.asSequence() }
+            ?.mapNotNull { it.thumbnail }
+            ?.firstOrNull()
+            ?.also { moodThumbnailCache[key] = it }
+    }
+}
+
+@Composable
+private fun MoodThumbnail(endpoint: BrowseEndpoint, modifier: Modifier = Modifier) {
+    val key = remember(endpoint) { "${endpoint.browseId}:${endpoint.params.orEmpty()}" }
+    var url by remember(key) { mutableStateOf(moodThumbnailCache[key]) }
+    LaunchedEffect(key) {
+        if (url == null) {
+            url = fetchMoodThumbnail(endpoint)
+        }
+    }
+    if (url != null) {
+        AsyncImage(
+            model = url,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = modifier
+        )
+    } else {
+        Box(modifier = modifier)
+    }
+}
 
 @Composable
 fun ExploreScreen(
     navController: NavController,
-    exploreViewModel: ExploreViewModel = hiltViewModel(),
-    chartsViewModel: ChartsViewModel = hiltViewModel(),
 ) {
-    val menuState = LocalMenuState.current
-    val haptic = LocalHapticFeedback.current
-    val playerConnection = LocalPlayerConnection.current ?: return
-    val isPlaying by playerConnection.isEffectivelyPlaying.collectAsState()
-    val mediaMetadata by playerConnection.mediaMetadata.collectAsState()
+    val windowInsets = LocalPlayerAwareWindowInsets.current.asPaddingValues()
+    val topPadding = windowInsets.calculateTopPadding()
+    val bottomPadding = windowInsets.calculateBottomPadding()
 
-    val explorePage by exploreViewModel.explorePage.collectAsState()
-    val chartsPage by chartsViewModel.chartsPage.collectAsState()
-    val isChartsLoading by chartsViewModel.isLoading.collectAsState()
+    var selectedTabIndex by rememberSaveable { mutableIntStateOf(0) }
+    val safeTabIndex = selectedTabIndex.coerceIn(0, 2)
 
-    val coroutineScope = rememberCoroutineScope()
-    val scrollState = rememberScrollState()
+    val exploreListState = rememberLazyListState()
+    val albumsGridState = rememberLazyGridState()
 
     val backStackEntry by navController.currentBackStackEntryAsState()
     val scrollToTop by backStackEntry?.savedStateHandle
-        ?.getStateFlow("scrollToTop", false)?.collectAsState() ?: return
-
-    LaunchedEffect(Unit) {
-        if (chartsPage == null) {
-            chartsViewModel.loadCharts()
-        }
-    }
+        ?.getStateFlow("scrollToTop", false)?.collectAsState() ?: remember { mutableStateOf(false) }
 
     LaunchedEffect(scrollToTop) {
         if (scrollToTop) {
-            scrollState.animateScrollTo(0)
+            when (safeTabIndex) {
+                0 -> exploreListState.animateScrollToItem(0)
+                2 -> albumsGridState.animateScrollToItem(0)
+            }
             backStackEntry?.savedStateHandle?.set("scrollToTop", false)
         }
     }
 
     Box(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize()
     ) {
-        Column(
-            modifier = Modifier.verticalScroll(scrollState),
-        ) {
-            Spacer(
-                Modifier.height(
-                    LocalPlayerAwareWindowInsets.current.asPaddingValues().calculateTopPadding(),
-                ),
-            )
+        val tabPadding = PaddingValues(top = topPadding + 52.dp, bottom = bottomPadding)
+        Box(modifier = Modifier.fillMaxSize()) {
+            when (safeTabIndex) {
+                0 -> ExploreTabContent(
+                    navController = navController,
+                    listState = exploreListState,
+                    contentPadding = tabPadding
+                )
+                1 -> SuggestionsTabContent(
+                    navController = navController,
+                    contentPadding = tabPadding
+                )
+                2 -> AlbumsTabContent(
+                    navController = navController,
+                    gridState = albumsGridState,
+                    contentPadding = tabPadding
+                )
+            }
+        }
 
-            if (isChartsLoading || chartsPage == null || explorePage == null) {
-                ShimmerHost {
-                    TextPlaceholder(
-                        height = 36.dp,
-                        modifier = Modifier
-                            .padding(12.dp)
-                            .fillMaxWidth(0.5f),
-                    )
-                    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                        val horizontalLazyGridItemWidthFactor = if (maxWidth * 0.475f >= 320.dp) 0.475f else 0.9f
-                        val horizontalLazyGridItemWidth = maxWidth * horizontalLazyGridItemWidthFactor
+        PillSegmentedControl(
+            options = listOf(
+                stringResource(R.string.tab_explore),
+                "Chorus Chart",
+                stringResource(R.string.tab_album),
+            ),
+            selectedIndex = safeTabIndex,
+            onSelect = { selectedTabIndex = it },
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = topPadding)
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+        )
+    }
+}
 
-                        LazyHorizontalGrid(
-                            rows = GridCells.Fixed(4),
-                            contentPadding = PaddingValues(start = 4.dp),
+@Composable
+private fun ExploreTabContent(
+    navController: NavController,
+    listState: LazyListState,
+    viewModel: MoodAndGenresViewModel = hiltViewModel(),
+    contentPadding: PaddingValues = PaddingValues(0.dp)
+) {
+    val moodAndGenresList by viewModel.moodAndGenres.collectAsState()
+
+    LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = contentPadding
+    ) {
+        moodAndGenresList?.forEach { section ->
+            item {
+                NavigationTitle(title = section.title)
+            }
+
+            val rows = section.items.chunked(2)
+            items(rows) { row ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    row.forEach { item ->
+                        val baseColor = Color(item.stripeColor).takeOrElse {
+                            MaterialTheme.colorScheme.surfaceContainer
+                        }
+                        val cardShape = RoundedCornerShape(8.dp)
+
+                        Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .height(ListItemHeight * 4),
-                        ) {
-                            items(4) {
-                                Row(
-                                    modifier = Modifier
-                                        .width(horizontalLazyGridItemWidth)
-                                        .padding(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(ListItemHeight - 16.dp)
-                                            .clip(RoundedCornerShape(4.dp))
-                                            .background(MaterialTheme.colorScheme.onSurface),
+                                .weight(1f)
+                                .aspectRatio(1.5f)
+                                .clip(cardShape)
+                                .background(
+                                    brush = Brush.linearGradient(
+                                        colors = listOf(
+                                            baseColor,
+                                            baseColor.copy(alpha = 0.5f)
+                                        )
                                     )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Column(
-                                        modifier = Modifier.fillMaxHeight(),
-                                        verticalArrangement = Arrangement.Center,
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .height(16.dp)
-                                                .width(120.dp)
-                                                .background(MaterialTheme.colorScheme.onSurface),
-                                        )
-                                        Spacer(modifier = Modifier.height(8.dp))
-                                        Box(
-                                            modifier = Modifier
-                                                .height(12.dp)
-                                                .width(80.dp)
-                                                .background(MaterialTheme.colorScheme.onSurface),
-                                        )
-                                    }
+                                )
+                                .clickable {
+                                    navController.navigate(
+                                        "youtube_browse/${item.endpoint.browseId}?params=${item.endpoint.params}"
+                                    )
                                 }
-                            }
-                        }
-                    }
-
-                    TextPlaceholder(
-                        height = 36.dp,
-                        modifier = Modifier
-                            .padding(vertical = 12.dp, horizontal = 12.dp)
-                            .width(250.dp),
-                    )
-                    Row {
-                        repeat(2) {
-                            GridItemPlaceHolder()
-                        }
-                    }
-
-                    TextPlaceholder(
-                        height = 36.dp,
-                        modifier = Modifier
-                            .padding(vertical = 12.dp, horizontal = 12.dp)
-                            .width(250.dp),
-                    )
-                    Row {
-                        repeat(2) {
-                            GridItemPlaceHolder()
-                        }
-                    }
-
-                    TextPlaceholder(
-                        height = 36.dp,
-                        modifier = Modifier
-                            .padding(vertical = 12.dp, horizontal = 12.dp)
-                            .width(250.dp),
-                    )
-                    repeat(4) {
-                        Row {
-                            repeat(2) {
-                                TextPlaceholder(
-                                    height = MoodAndGenresButtonHeight,
-                                    modifier = Modifier
-                                        .padding(horizontal = 6.dp)
-                                        .width(200.dp),
-                                )
-                            }
-                        }
-                    }
-                }
-            } else {
-                chartsPage?.sections?.filter { it.title != "Top music videos" }?.forEach { section ->
-                    NavigationTitle(
-                        title = when (section.title) {
-                            "Trending" -> stringResource(R.string.trending)
-                            else -> section.title.ifEmpty { stringResource(R.string.charts) }
-                        },
-                    )
-                    BoxWithConstraints(
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        val horizontalLazyGridItemWidthFactor = if (maxWidth * 0.475f >= 320.dp) 0.475f else 0.9f
-                        val horizontalLazyGridItemWidth = maxWidth * horizontalLazyGridItemWidthFactor
-
-                        val lazyGridState = rememberLazyGridState()
-                        val snapLayoutInfoProvider = remember(lazyGridState) {
-                            SnapLayoutInfoProvider(
-                                lazyGridState = lazyGridState,
-                                positionInLayout = { layoutSize, itemSize ->
-                                    (layoutSize * horizontalLazyGridItemWidthFactor / 2f - itemSize / 2f)
-                                },
-                            )
-                        }
-
-                        LazyHorizontalGrid(
-                            state = lazyGridState,
-                            rows = GridCells.Fixed(4),
-                            flingBehavior = rememberSnapFlingBehavior(snapLayoutInfoProvider),
-                            contentPadding = WindowInsets.systemBars
-                                .only(WindowInsetsSides.Horizontal)
-                                .asPaddingValues(),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(ListItemHeight * 4),
                         ) {
-                            itemsIndexed(
-                                items = section.items.filterIsInstance<SongItem>().distinctBy { it.id },
-                                key = { _, it -> it.id },
-                            ) { index, song ->
-                                YouTubeListItem(
-                                    item = song,
-                                    isActive = song.id == mediaMetadata?.id,
-                                    isPlaying = isPlaying,
-                                    isSwipeable = false,
-                                    shape = listItemShape(index % 4, 4),
-                                    trailingContent = {
-                                        IconButton(
-                                            onClick = {
-                                                menuState.show {
-                                                    YouTubeSongMenu(
-                                                        song = song,
-                                                        navController = navController,
-                                                        onDismiss = menuState::dismiss,
-                                                    )
-                                                }
-                                            },
-                                        ) {
-                                            Icon(
-                                                painter = painterResource(R.drawable.more_vert),
-                                                contentDescription = null,
-                                            )
-                                        }
-                                    },
-                                    modifier = Modifier
-                                        .width(horizontalLazyGridItemWidth)
-                                        .combinedClickable(
-                                            onClick = {
-                                                if (song.id == mediaMetadata?.id) {
-                                                    playerConnection.togglePlayPause()
-                                                } else {
-                                                    playerConnection.playQueue(
-                                                        YouTubeQueue(
-                                                            endpoint = WatchEndpoint(videoId = song.id),
-                                                            preloadItem = song.toMediaMetadata(),
-                                                        ),
-                                                    )
-                                                }
-                                            },
-                                            onLongClick = {
-                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                menuState.show {
-                                                    YouTubeSongMenu(
-                                                        song = song,
-                                                        navController = navController,
-                                                        onDismiss = menuState::dismiss,
-                                                    )
-                                                }
-                                            },
-                                        ),
-                                )
-                            }
-                        }
-                    }
-                }
-
-                explorePage?.newReleaseAlbums?.let { newReleaseAlbums ->
-                    NavigationTitle(
-                        title = stringResource(R.string.new_release_albums),
-                        onClick = {
-                            navController.navigate("new_release")
-                        },
-                    )
-                    LazyRow(
-                        contentPadding = WindowInsets.systemBars
-                            .only(WindowInsetsSides.Horizontal)
-                            .asPaddingValues(),
-                    ) {
-                        items(
-                            items = newReleaseAlbums.distinctBy { it.id },
-                            key = { it.id },
-                        ) { album ->
-                            YouTubeGridItem(
-                                item = album,
-                                isActive = mediaMetadata?.album?.id == album.id,
-                                isPlaying = isPlaying,
-                                coroutineScope = coroutineScope,
+                            Text(
+                                text = item.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier
-                                    .combinedClickable(
-                                        onClick = {
-                                            navController.navigate("album/${album.id}")
-                                        },
-                                        onLongClick = {
-                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            menuState.show {
-                                                YouTubeAlbumMenu(
-                                                    albumItem = album,
-                                                    navController = navController,
-                                                    onDismiss = menuState::dismiss,
-                                                )
-                                            }
-                                        },
-                                    )
-                                    .animateItem(),
+                                    .padding(16.dp)
+                                    .align(Alignment.TopStart)
+                            )
+                            MoodThumbnail(
+                                endpoint = item.endpoint,
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .offset(x = 16.dp, y = 16.dp)
+                                    .size(64.dp)
+                                    .graphicsLayer { rotationZ = 25f }
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color.Black.copy(alpha = 0.3f))
                             )
                         }
                     }
-                }
 
-                chartsPage?.sections?.find { it.title == "Top music videos" }?.let { topVideosSection ->
-                    NavigationTitle(
-                        title = stringResource(R.string.top_music_videos),
-                    )
-                    LazyRow(
-                        contentPadding = WindowInsets.systemBars
-                            .only(WindowInsetsSides.Horizontal)
-                            .asPaddingValues(),
-                    ) {
-                        items(
-                            items = topVideosSection.items.filterIsInstance<SongItem>().distinctBy { it.id },
-                            key = { it.id },
-                        ) { video ->
-                            YouTubeGridItem(
-                                item = video,
-                                isActive = video.id == mediaMetadata?.id,
-                                isPlaying = isPlaying,
-                                coroutineScope = coroutineScope,
-                                modifier = Modifier
-                                    .combinedClickable(
-                                        onClick = {
-                                            if (video.id == mediaMetadata?.id) {
-                                                playerConnection.togglePlayPause()
-                                            } else {
-                                                playerConnection.playQueue(
-                                                    YouTubeQueue(
-                                                        endpoint = WatchEndpoint(videoId = video.id),
-                                                        preloadItem = video.toMediaMetadata(),
-                                                    ),
-                                                )
-                                            }
-                                        },
-                                        onLongClick = {
-                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            menuState.show {
-                                                YouTubeSongMenu(
-                                                    song = video,
-                                                    navController = navController,
-                                                    onDismiss = menuState::dismiss,
-                                                )
-                                            }
-                                        },
-                                    )
-                                    .animateItem(),
-                            )
-                        }
-                    }
-                }
-
-                explorePage?.moodAndGenres?.let { moodAndGenres ->
-                    NavigationTitle(
-                        title = stringResource(R.string.mood_and_genres),
-                        onClick = {
-                            navController.navigate("mood_and_genres")
-                        },
-                    )
-                    LazyHorizontalGrid(
-                        rows = GridCells.Fixed(4),
-                        contentPadding = PaddingValues(6.dp),
-                        modifier = Modifier.height((MoodAndGenresButtonHeight + 12.dp) * 4 + 12.dp),
-                    ) {
-                        items(moodAndGenres) {
-                            MoodAndGenresButton(
-                                title = it.title,
-                                onClick = {
-                                    navController.navigate("youtube_browse/${it.endpoint.browseId}?params=${it.endpoint.params}")
-                                },
-                                modifier = Modifier
-                                    .padding(6.dp)
-                                    .width(180.dp),
-                            )
-                        }
+                    repeat(2 - row.size) {
+                        Spacer(modifier = Modifier.weight(1f))
                     }
                 }
             }
+        }
 
-            Spacer(
-                Modifier.height(
-                    LocalPlayerAwareWindowInsets.current.asPaddingValues().calculateBottomPadding()
+        if (moodAndGenresList == null) {
+            item {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(200.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularWavyProgressIndicator()
+                }
+            }
+        }
+
+        item { Spacer(modifier = Modifier.height(16.dp)) }
+    }
+}
+
+@Composable
+private fun AlbumsTabContent(
+    navController: NavController,
+    gridState: LazyGridState,
+    viewModel: ExploreViewModel = hiltViewModel(),
+    contentPadding: PaddingValues = PaddingValues(0.dp)
+) {
+    val menuState = LocalMenuState.current
+    val haptic = LocalHapticFeedback.current
+    val playerConnection = LocalPlayerConnection.current
+    val mediaMetadata by (playerConnection?.mediaMetadata?.collectAsState() ?: remember { mutableStateOf(null) })
+    val isPlaying by (playerConnection?.isEffectivelyPlaying?.collectAsState() ?: remember { mutableStateOf(false) })
+    val coroutineScope = rememberCoroutineScope()
+
+    val explorePage by viewModel.explorePage.collectAsState()
+    val newReleaseAlbums = explorePage?.newReleaseAlbums
+    val isOffline = LocalIsOffline.current
+    val snackbarHostState = LocalSnackbarHostState.current
+
+    val gridItemSize by rememberEnumPreference(GridItemsSizeKey, GridItemSize.BIG)
+
+    LaunchedEffect(isOffline, newReleaseAlbums) {
+        if (isOffline && newReleaseAlbums == null) {
+            snackbarHostState?.currentSnackbarData?.dismiss()
+            snackbarHostState?.showSnackbar("You need an internet connection")
+        }
+    }
+
+    if (newReleaseAlbums == null) {
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
+        ) {
+            if (isOffline) {
+                Text(
+                    text = "No internet connection",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-            )
+            } else {
+                CircularWavyProgressIndicator()
+            }
+        }
+    } else {
+        LazyVerticalGrid(
+            state = gridState,
+            columns = GridCells.Adaptive(minSize = GridThumbnailHeight + if (gridItemSize == GridItemSize.BIG) 24.dp else (-24).dp),
+            contentPadding = PaddingValues(
+                start = 12.dp,
+                top = 12.dp,
+                end = 12.dp,
+                bottom = 12.dp + contentPadding.calculateBottomPadding()
+            ),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            items(
+                items = newReleaseAlbums.distinctBy { it.id },
+                key = { it.id }
+            ) { album ->
+                YouTubeGridItem(
+                    item = album,
+                    isActive = mediaMetadata?.album?.id == album.id,
+                    isPlaying = isPlaying,
+                    coroutineScope = coroutineScope,
+                    fillMaxWidth = true,
+                    modifier = Modifier
+                        .combinedClickable(
+                            onClick = {
+                                navController.navigate("album/${album.id}")
+                            },
+                            onLongClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                menuState.show {
+                                    YouTubeAlbumMenu(
+                                        albumItem = album,
+                                        navController = navController,
+                                        onDismiss = menuState::dismiss,
+                                    )
+                                }
+                            },
+                        )
+                )
+            }
         }
     }
 }

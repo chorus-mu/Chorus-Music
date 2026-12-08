@@ -9,6 +9,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.core.app.NotificationCompat
@@ -202,17 +203,30 @@ class LockscreenPlayerManager(
                 Settings.canDrawOverlays(service)
             } else true
 
-            // 1. Direct startActivity (unrestricted by Android if overlay permission is granted)
-            if (hasOverlay) {
-                try {
-                    service.startActivity(intent)
-                    Timber.tag(TAG).d("Started LockscreenActivity directly via overlay permission")
-                } catch (e: Exception) {
-                    Timber.tag(TAG).e(e, "Direct startActivity with overlay failed")
-                }
+            // 1. Direct startActivity (unrestricted if overlay permission is granted or allowed by OEM)
+            try {
+                service.startActivity(intent)
+                Timber.tag(TAG).d("Started LockscreenActivity directly (hasOverlay=$hasOverlay)")
+            } catch (e: Exception) {
+                Timber.tag(TAG).d("Direct startActivity failed: ${e.message}")
             }
 
-            // 2. Full-Screen Intent via High-Priority Notification (Standard Android Keyguard wake)
+            // 2. PendingIntent.send fallback with background launch options (Android 14+ and below)
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    val options = android.app.ActivityOptions.makeBasic().apply {
+                        @Suppress("DEPRECATION")
+                        setPendingIntentBackgroundActivityStartMode(
+                            android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                        )
+                    }
+                    pendingIntent.send(service, 0, null, null, null, null, options.toBundle())
+                } else {
+                    pendingIntent.send()
+                }
+            } catch (_: Exception) {}
+
+            // 3. Full-Screen Intent via High-Priority Notification with ALARM category (standard Android Keyguard wake)
             val currentMediaItem = player.currentMediaItem
             val songTitle = currentMediaItem?.mediaMetadata?.title?.toString() ?: "Chorus Music"
             val songArtist = currentMediaItem?.mediaMetadata?.artist?.toString() ?: "Now Playing"
@@ -222,7 +236,7 @@ class LockscreenPlayerManager(
                 .setContentTitle(songTitle)
                 .setContentText(songArtist)
                 .setPriority(NotificationCompat.PRIORITY_MAX)
-                .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
+                .setCategory(NotificationCompat.CATEGORY_ALARM)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                 .setFullScreenIntent(pendingIntent, true)
                 .setAutoCancel(true)
@@ -231,19 +245,6 @@ class LockscreenPlayerManager(
 
             notificationManager?.notify(LOCKSCREEN_NOTIFICATION_ID, notification)
             Timber.tag(TAG).d("Dispatched lockscreen launch via fullScreenIntent notification")
-
-            // 3. PendingIntent.send fallback with background launch options (Android 14+)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                try {
-                    val options = android.app.ActivityOptions.makeBasic().apply {
-                        @Suppress("DEPRECATION")
-                        setPendingIntentBackgroundActivityStartMode(
-                            android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
-                        )
-                    }
-                    pendingIntent.send(service, 0, null, null, null, null, options.toBundle())
-                } catch (_: Exception) {}
-            }
         } catch (e: Exception) {
             Timber.tag(TAG).e(e, "Failed to start LockscreenActivity")
         }
@@ -271,5 +272,34 @@ class LockscreenPlayerManager(
         private const val TAG = "LockscreenPlayerMgr"
         const val LOCKSCREEN_NOTIFICATION_ID = 8881
         private const val LOCKSCREEN_CHANNEL_ID = "chorus_lockscreen_player_channel"
+    }
+}
+
+/**
+ * Safely launches the system overlay permission settings screen across all Android OEM skins
+ * (One UI, MIUI/HyperOS, ColorOS, OriginOS, Pixel, Nothing OS), falling back cleanly to generic
+ * overlay settings or app details settings if package URI is unsupported.
+ */
+fun launchOverlayPermissionSetting(context: Context) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+    val intent = Intent(
+        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+        Uri.parse("package:${context.packageName}")
+    )
+    try {
+        context.startActivity(intent)
+    } catch (_: Exception) {
+        try {
+            val genericIntent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION)
+            context.startActivity(genericIntent)
+        } catch (_: Exception) {
+            try {
+                val appDetailsIntent = Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:${context.packageName}")
+                )
+                context.startActivity(appDetailsIntent)
+            } catch (_: Exception) {}
+        }
     }
 }

@@ -31,7 +31,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
+import pushkar.chorus.music.ui.component.ChorusSlider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -185,7 +185,7 @@ fun LockscreenPlayer(
     val artworkBlur by rememberPreference(LockscreenArtworkBlurKey, defaultValue = 0.04f)
     val artworkDim by rememberPreference(LockscreenArtworkDimKey, defaultValue = 0.40f)
 
-    val aodEnabled by rememberPreference(LockscreenAodEnabledKey, defaultValue = true)
+    val aodEnabled by rememberPreference(LockscreenAodEnabledKey, defaultValue = false)
     val aodTimeoutSeconds by rememberPreference(LockscreenAodTimeoutSecondsKey, defaultValue = 30)
     val aodStyle by rememberEnumPreference(
         LockscreenAodStyleKey,
@@ -380,7 +380,7 @@ fun LockscreenPlayer(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.Black)
+            .background(if (isDimmedWallpaperAod) Color.Black else MaterialTheme.colorScheme.background)
             .pointerInput(aodEnabled, aodTimeoutSeconds) {
                 awaitPointerEventScope {
                     while (true) {
@@ -505,12 +505,12 @@ fun LockscreenPlayer(
                         modifier = Modifier
                             .size(38.dp)
                             .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.28f))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.65f))
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.NightsStay,
                             contentDescription = "Enter AOD",
-                            tint = Color.White.copy(alpha = 0.86f),
+                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.86f),
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -616,9 +616,9 @@ fun LockscreenPlayer(
                         .padding(horizontal = 16.dp, vertical = 6.dp)
                 ) {
                     val unlockTint = if (isDimmedWallpaperAod) {
-                        Color.White.copy(alpha = 0.65f)
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
                     } else {
-                        Color.White.copy(alpha = 0.88f)
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f)
                     }
                     Icon(
                         painter = painterResource(R.drawable.lock),
@@ -665,34 +665,35 @@ private fun LockscreenPlayerTemplateCard(
     onNext: () -> Unit,
     onCycleRepeat: () -> Unit,
 ) {
+    val colorScheme = MaterialTheme.colorScheme
     val contentAlpha = if (isDimmedAod) 0.72f else 1f
     val accentColor = when (playerStyle) {
         LockscreenPlayerStyle.ONE_UI -> palette.lightVibrant
-        LockscreenPlayerStyle.NOTHING_OS -> Color.White
+        LockscreenPlayerStyle.NOTHING_OS -> colorScheme.onSurface
         LockscreenPlayerStyle.FULL_ART -> palette.lightVibrant
-        else -> Color.White
+        else -> colorScheme.primary
     }
 
     val containerModifier = when (playerStyle) {
         LockscreenPlayerStyle.IOS -> Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(26.dp))
-            .background(Color(0xFF1C1C22).copy(alpha = if (isDimmedAod) 0.45f else 0.72f))
-            .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(26.dp))
+            .background(colorScheme.surfaceContainerHigh.copy(alpha = if (isDimmedAod) 0.50f else 0.85f))
+            .border(1.dp, colorScheme.outlineVariant.copy(alpha = 0.35f), RoundedCornerShape(26.dp))
             .padding(horizontal = 18.dp, vertical = if (isCompactHeight) 12.dp else 16.dp)
 
         LockscreenPlayerStyle.ONE_UI -> Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(28.dp))
-            .background(palette.dominant.copy(alpha = if (isDimmedAod) 0.20f else 0.34f))
-            .border(1.dp, palette.lightVibrant.copy(alpha = 0.22f), RoundedCornerShape(28.dp))
+            .background(colorScheme.surfaceContainer.copy(alpha = if (isDimmedAod) 0.30f else 0.80f))
+            .border(1.dp, palette.lightVibrant.copy(alpha = 0.35f), RoundedCornerShape(28.dp))
             .padding(horizontal = 18.dp, vertical = if (isCompactHeight) 12.dp else 16.dp)
 
         LockscreenPlayerStyle.NOTHING_OS -> Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
-            .background(Color(0xFF0C0C0E).copy(alpha = if (isDimmedAod) 0.60f else 0.86f))
-            .border(1.2.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(18.dp))
+            .background(colorScheme.surfaceContainerLowest.copy(alpha = if (isDimmedAod) 0.60f else 0.90f))
+            .border(1.2.dp, colorScheme.outlineVariant.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
             .padding(horizontal = 18.dp, vertical = if (isCompactHeight) 12.dp else 16.dp)
 
         else -> Modifier
@@ -713,7 +714,7 @@ private fun LockscreenPlayerTemplateCard(
                         fontWeight = FontWeight.Bold,
                         fontSize = if (isCompactHeight) 17.sp else 19.sp
                     ),
-                    color = Color.White.copy(alpha = contentAlpha),
+                    color = colorScheme.onSurface.copy(alpha = contentAlpha),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = if (isDimmedAod) Modifier else Modifier.basicMarquee(iterations = Int.MAX_VALUE)
@@ -725,7 +726,7 @@ private fun LockscreenPlayerTemplateCard(
                         style = MaterialTheme.typography.bodyMedium.copy(
                             fontSize = if (isCompactHeight) 13.sp else 14.sp
                         ),
-                        color = Color.White.copy(alpha = 0.72f * contentAlpha),
+                        color = colorScheme.onSurfaceVariant.copy(alpha = 0.85f * contentAlpha),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = if (isDimmedAod) Modifier else Modifier.basicMarquee(iterations = Int.MAX_VALUE)
@@ -742,7 +743,7 @@ private fun LockscreenPlayerTemplateCard(
                         if (isLiked) R.drawable.favorite else R.drawable.favorite_border
                     ),
                     contentDescription = null,
-                    tint = if (isLiked) Color(0xFFFF4081).copy(alpha = contentAlpha) else Color.White.copy(alpha = 0.85f * contentAlpha),
+                    tint = if (isLiked) Color(0xFFFF4081).copy(alpha = contentAlpha) else colorScheme.onSurfaceVariant.copy(alpha = 0.85f * contentAlpha),
                     modifier = Modifier.size(24.dp)
                 )
             }
@@ -753,7 +754,7 @@ private fun LockscreenPlayerTemplateCard(
         val effectiveDuration = if (duration > 0 && duration != C.TIME_UNSET) duration else 0L
         val effectivePos = position.coerceIn(0L, effectiveDuration)
 
-        Slider(
+        ChorusSlider(
             value = effectivePos.toFloat(),
             valueRange = 0f..(if (effectiveDuration > 0) effectiveDuration.toFloat() else 1f),
             onValueChange = { onSeekChange(it.toLong()) },
@@ -761,7 +762,7 @@ private fun LockscreenPlayerTemplateCard(
             colors = SliderDefaults.colors(
                 thumbColor = accentColor.copy(alpha = contentAlpha),
                 activeTrackColor = accentColor.copy(alpha = contentAlpha),
-                inactiveTrackColor = Color.White.copy(alpha = 0.24f)
+                inactiveTrackColor = colorScheme.outlineVariant.copy(alpha = 0.4f)
             ),
             modifier = Modifier
                 .fillMaxWidth()
@@ -777,12 +778,12 @@ private fun LockscreenPlayerTemplateCard(
             Text(
                 text = makeTimeString(effectivePos),
                 style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.65f * contentAlpha)
+                color = colorScheme.onSurfaceVariant.copy(alpha = 0.85f * contentAlpha)
             )
             Text(
                 text = if (effectiveDuration > 0) makeTimeString(effectiveDuration) else "--:--",
                 style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.65f * contentAlpha)
+                color = colorScheme.onSurfaceVariant.copy(alpha = 0.85f * contentAlpha)
             )
         }
 
@@ -802,7 +803,7 @@ private fun LockscreenPlayerTemplateCard(
                         if (shuffleMode) R.drawable.shuffle_on else R.drawable.shuffle
                     ),
                     contentDescription = null,
-                    tint = if (shuffleMode) accentColor.copy(alpha = contentAlpha) else Color.White.copy(alpha = 0.45f * contentAlpha),
+                    tint = if (shuffleMode) accentColor.copy(alpha = contentAlpha) else colorScheme.onSurfaceVariant.copy(alpha = 0.6f * contentAlpha),
                     modifier = Modifier.size(22.dp)
                 )
             }
@@ -813,10 +814,10 @@ private fun LockscreenPlayerTemplateCard(
             }
             val secondaryContainer = when (playerStyle) {
                 LockscreenPlayerStyle.NOTHING_OS -> Color.Transparent
-                else -> Color.White.copy(alpha = 0.14f)
+                else -> colorScheme.surfaceContainerHighest.copy(alpha = if (isDimmedAod) 0.45f else 0.75f)
             }
             val nothingBorder = if (playerStyle == LockscreenPlayerStyle.NOTHING_OS) {
-                Modifier.border(1.dp, Color.White.copy(alpha = 0.28f), buttonShape)
+                Modifier.border(1.dp, colorScheme.outlineVariant.copy(alpha = 0.45f), buttonShape)
             } else {
                 Modifier
             }
@@ -826,7 +827,7 @@ private fun LockscreenPlayerTemplateCard(
                 shape = buttonShape,
                 colors = IconButtonDefaults.filledIconButtonColors(
                     containerColor = secondaryContainer,
-                    contentColor = Color.White.copy(alpha = contentAlpha)
+                    contentColor = colorScheme.onSurface.copy(alpha = contentAlpha)
                 ),
                 modifier = Modifier
                     .size(if (isCompactHeight) 46.dp else 50.dp)
@@ -845,11 +846,15 @@ private fun LockscreenPlayerTemplateCard(
                 label = "playPauseRoundness"
             )
             val playBtnBg = when {
-                isDimmedAod -> Color.White.copy(alpha = 0.22f)
+                isDimmedAod -> colorScheme.surfaceContainerHighest.copy(alpha = 0.5f)
                 playerStyle == LockscreenPlayerStyle.ONE_UI -> palette.lightVibrant
-                else -> Color.White
+                else -> colorScheme.primary
             }
-            val playBtnFg = if (isDimmedAod) Color.White else Color.Black
+            val playBtnFg = when {
+                isDimmedAod -> colorScheme.onSurface
+                playerStyle == LockscreenPlayerStyle.ONE_UI -> palette.dominant
+                else -> colorScheme.onPrimary
+            }
 
             FilledIconButton(
                 onClick = onTogglePlayPause,
@@ -872,7 +877,7 @@ private fun LockscreenPlayerTemplateCard(
                 shape = buttonShape,
                 colors = IconButtonDefaults.filledIconButtonColors(
                     containerColor = secondaryContainer,
-                    contentColor = Color.White.copy(alpha = contentAlpha)
+                    contentColor = colorScheme.onSurface.copy(alpha = contentAlpha)
                 ),
                 modifier = Modifier
                     .size(if (isCompactHeight) 46.dp else 50.dp)
@@ -890,10 +895,10 @@ private fun LockscreenPlayerTemplateCard(
                 modifier = Modifier.size(40.dp)
             ) {
                 val (iconRes, iconTint) = when (repeatMode) {
-                    Player.REPEAT_MODE_OFF -> R.drawable.repeat to Color.White.copy(alpha = 0.45f * contentAlpha)
+                    Player.REPEAT_MODE_OFF -> R.drawable.repeat to colorScheme.onSurfaceVariant.copy(alpha = 0.6f * contentAlpha)
                     Player.REPEAT_MODE_ONE -> R.drawable.repeat_one_on to accentColor.copy(alpha = contentAlpha)
                     Player.REPEAT_MODE_ALL -> R.drawable.repeat_on to accentColor.copy(alpha = contentAlpha)
-                    else -> R.drawable.repeat to Color.White.copy(alpha = 0.45f * contentAlpha)
+                    else -> R.drawable.repeat to colorScheme.onSurfaceVariant.copy(alpha = 0.6f * contentAlpha)
                 }
                 Icon(
                     painter = painterResource(iconRes),

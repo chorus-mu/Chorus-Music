@@ -267,18 +267,12 @@ fun SquigglySlider(
                 )
             }
 
-            val barHalfHeight = (lineAmplitude + strokeWidth)
-            val barWidth = 5.dp.toPx()
-
-            if (barHalfHeight > 0.5f) {
-                drawLine(
-                    color = primaryColor,
-                    start = Offset(totalProgressPx, centerY - barHalfHeight),
-                    end = Offset(totalProgressPx, centerY + barHalfHeight),
-                    strokeWidth = barWidth,
-                    cap = StrokeCap.Round,
-                )
-            }
+            val thumbRadius = 8.dp.toPx()
+            drawCircle(
+                color = colors.thumbColor,
+                radius = thumbRadius,
+                center = Offset(totalProgressPx, centerY),
+            )
         }
     }
 }

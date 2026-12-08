@@ -861,6 +861,7 @@
     <string name="songs_count">%s songs</string>
     <string name="repeat">Repeat</string>
     <string name="monthly_listeners">Monthly</string>
+    <string name="monthly_listeners_count">%1$s monthly listeners</string>
     <string name="unlock_queue">Unlock Queue</string>
     <string name="lock_queue">Lock Queue</string>
 
@@ -947,6 +948,12 @@
     <string name="update_info_title">Update Information</string>
     <string name="manual_delete_hint_title">Manual Cleanup</string>
     <string name="manual_delete_hint_desc">You can manually also delete. Deleting old apk will improve the updater to update properly.</string>
+    <string name="update_popup_added">Added</string>
+    <string name="update_popup_fixed">Fixed</string>
+    <string name="update_popup_whats_new">What\'s new</string>
+    <string name="update_popup_more_changes">+%d more in Update screen</string>
+    <string name="update_popup_later">Later</string>
+    <string name="update_popup_update_now">Update now</string>
 
     <!-- Playback Log -->
     <string name="logs_heading">Logs</string>

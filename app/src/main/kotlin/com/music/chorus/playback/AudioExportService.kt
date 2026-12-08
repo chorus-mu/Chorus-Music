@@ -1,11 +1,17 @@
 package pushkar.chorus.music.playback
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.Uri
+import android.os.Build
 import android.os.IBinder
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
 import androidx.core.content.getSystemService
 import androidx.documentfile.provider.DocumentFile
 import com.arthenica.ffmpegkit.FFmpegKit
@@ -32,12 +38,19 @@ class AudioExportService : Service() {
     private val httpClient = OkHttpClient()
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val songId = intent?.getStringExtra(EXTRA_SONG_ID) ?: return START_NOT_STICKY
+        ensureForeground()
+        val songId = intent?.getStringExtra(EXTRA_SONG_ID) ?: run {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
         val songTitle = intent.getStringExtra(EXTRA_SONG_TITLE).orEmpty()
         val songArtist = intent.getStringExtra(EXTRA_SONG_ARTIST).orEmpty()
         val songAlbum = intent.getStringExtra(EXTRA_SONG_ALBUM).orEmpty()
         val artworkUrl = intent.getStringExtra(EXTRA_ARTWORK_URL).orEmpty()
-        val targetDirectoryUri = intent.getStringExtra(EXTRA_TARGET_DIRECTORY_URI) ?: return START_NOT_STICKY
+        val targetDirectoryUri = intent.getStringExtra(EXTRA_TARGET_DIRECTORY_URI) ?: run {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
 
         serviceScope.launch {
             exportSong(
@@ -72,7 +85,7 @@ class AudioExportService : Service() {
                 ?: error("No connectivity manager")
             val playbackData = YTPlayerUtils.playerResponseForPlayback(
                 videoId = songId,
-                audioQuality = AudioQuality.OPUS,
+                audioQuality = AudioQuality.HIGH,
                 connectivityManager = connectivityManager,
             ).getOrThrow()
 
@@ -98,9 +111,37 @@ class AudioExportService : Service() {
             tempArtworkFile.delete()
             tempMp3File.delete()
             removeExportingSongId(songId)
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
     }
+
+    private fun ensureForeground() {
+        runCatching {
+            val nm = getSystemService(NotificationManager::class.java)
+            nm?.createNotificationChannel(
+                NotificationChannel(
+                    EXPORT_CHANNEL_ID,
+                    "Audio Export",
+                    NotificationManager.IMPORTANCE_LOW
+                )
+            )
+            val notification = NotificationCompat.Builder(this, EXPORT_CHANNEL_ID)
+                .setContentTitle("Exporting audio")
+                .setSmallIcon(pushkar.chorus.music.R.drawable.ic_launcher_nobg)
+                .setOngoing(true)
+                .build()
+            val fgType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            } else {
+                0
+            }
+            ServiceCompat.startForeground(this, EXPORT_NOTIFICATION_ID, notification, fgType)
+        }.onFailure {
+            Timber.e(it, "Failed to start foreground for AudioExportService")
+        }
+    }
+
     private suspend fun fetchSongYear(songId: String): Int? =
         YouTube.getMediaInfo(songId)
             .getOrNull()
@@ -242,6 +283,8 @@ class AudioExportService : Service() {
     }
 
     companion object {
+        private const val EXPORT_CHANNEL_ID = "audio_export"
+        private const val EXPORT_NOTIFICATION_ID = 890
         private const val EXTRA_SONG_ID = "extra_song_id"
         private const val EXTRA_SONG_TITLE = "extra_song_title"
         private const val EXTRA_SONG_ARTIST = "extra_song_artist"
@@ -266,7 +309,7 @@ class AudioExportService : Service() {
                 putExtra(EXTRA_ARTWORK_URL, artworkUrl)
                 putExtra(EXTRA_TARGET_DIRECTORY_URI, targetDirectoryUri)
             }
-            context.startService(intent)
+            androidx.core.content.ContextCompat.startForegroundService(context, intent)
         }
 
         private fun sanitizeTitle(title: String): String =

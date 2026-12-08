@@ -1,54 +1,47 @@
 package pushkar.chorus.music.ui.component.artist
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import pushkar.chorus.music.R
 import pushkar.chorus.music.artistvideo.ArtistVideo
 import pushkar.chorus.music.ui.utils.resize
-import pushkar.chorus.music.utils.rememberPreference
 
 @Composable
 fun ArtistHero(
@@ -65,13 +58,15 @@ fun ArtistHero(
     onShuffle: () -> Unit,
     onToggleFollow: () -> Unit,
     onPlayVideo: () -> Unit,
-    headerOffset: Int = 0,
+    monthlyListenerCount: String? = null,
+    showMonthlyListeners: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
     val isTablet = configuration.screenWidthDp > 600
     val artSizeDp = if (isTablet) 300.dp else configuration.screenWidthDp.dp
-    val parallaxOffset = (headerOffset * 0.45f).toInt()
+
+    val visibleMonthlyListeners = monthlyListenerCount?.takeIf { showMonthlyListeners && it.isNotBlank() }
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -81,7 +76,6 @@ fun ArtistHero(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(artSizeDp)
-                .offset { IntOffset(x = 0, y = parallaxOffset) }
         ) {
             if (backgroundVideoUrl != null && showArtistBackgroundVideo) {
                 ArtistVideo(
@@ -112,12 +106,12 @@ fun ArtistHero(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(160.dp)
+                    .height(64.dp)
                     .align(Alignment.TopCenter)
                     .background(
                         brush = Brush.verticalGradient(
                             colors = listOf(
-                                MaterialTheme.colorScheme.background,
+                                MaterialTheme.colorScheme.background.copy(alpha = 0.65f),
                                 Color.Transparent
                             )
                         )
@@ -127,57 +121,89 @@ fun ArtistHero(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(180.dp)
+                    .height(150.dp)
                     .align(Alignment.BottomCenter)
                     .background(
                         brush = Brush.verticalGradient(
                             colors = listOf(
                                 Color.Transparent,
-                                MaterialTheme.colorScheme.background
+                                Color.Black.copy(alpha = 0.55f),
+                                Color.Black.copy(alpha = 0.78f)
                             )
                         )
                     )
             )
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(24.dp)
+                    .align(Alignment.BottomCenter)
+                    .background(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                MaterialTheme.colorScheme.background.copy(alpha = 0.85f)
+                            )
+                        )
+                    )
+            )
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 24.dp)
+                    .padding(bottom = 18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    if (showArtistVideo && !(showArtistBackgroundVideo && backgroundVideoUrl != null)) {
+                        artistVideoUrl?.let { videoUrl ->
+                            ArtistVideo(
+                                videoUrl = videoUrl,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .border(2.dp, MaterialTheme.colorScheme.primary, CircleShape),
+                                onClick = onPlayVideo
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                        }
+                    }
+
+                    Text(
+                        text = artistName ?: "Unknown Artist",
+                        style = MaterialTheme.typography.headlineLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        fontSize = 32.sp
+                    )
+                }
+
+                visibleMonthlyListeners?.let { count ->
+                    Spacer(modifier = Modifier.height(8.dp))
+                    ArtistStatPill(
+                        text = stringResource(R.string.monthly_listeners_count, count)
+                    )
+                }
+            }
         }
 
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .offset { IntOffset(x = 0, y = parallaxOffset) }
                 .padding(horizontal = 24.dp)
-                .padding(top = 16.dp, bottom = 16.dp),
+                .padding(top = 12.dp, bottom = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                if (showArtistVideo && !(showArtistBackgroundVideo && backgroundVideoUrl != null)) {
-                    artistVideoUrl?.let { videoUrl ->
-                        ArtistVideo(
-                            videoUrl = videoUrl,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .border(2.dp, MaterialTheme.colorScheme.primary, CircleShape),
-                            onClick = onPlayVideo
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                    }
-                }
-
-                Text(
-                    text = artistName ?: "Unknown Artist",
-                    style = MaterialTheme.typography.headlineLarge,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    fontSize = 32.sp
-                )
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
 
             Row(
                 modifier = Modifier
@@ -282,5 +308,28 @@ fun ArtistHero(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ArtistStatPill(
+    text: String,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        shape = CircleShape,
+        color = Color.White.copy(alpha = 0.16f),
+        border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.25f))
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Medium,
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+        )
     }
 }

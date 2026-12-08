@@ -40,6 +40,7 @@ import pushkar.chorus.music.ui.screens.settings.BackupAndRestore
 import pushkar.chorus.music.ui.screens.settings.ContentSettings
 import pushkar.chorus.music.ui.screens.settings.UptimeScreen
 import pushkar.chorus.music.ui.screens.settings.DarkMode
+import pushkar.chorus.music.ui.screens.settings.PlayerAppearanceSettings
 import pushkar.chorus.music.ui.screens.settings.PlayerSettings
 import pushkar.chorus.music.ui.screens.settings.PrivacySettings
 import pushkar.chorus.music.ui.screens.settings.RomanizationSettings
@@ -48,7 +49,6 @@ import pushkar.chorus.music.ui.screens.settings.ChorusExtractorSettings
 import pushkar.chorus.music.ui.screens.settings.AccountSettingsScreen
 import pushkar.chorus.music.ui.screens.settings.StorageSettings
 import pushkar.chorus.music.ui.screens.settings.ThemeScreen
-import pushkar.chorus.music.ui.screens.settings.AiSettings
 import pushkar.chorus.music.ui.screens.settings.UpdateSettings
 import pushkar.chorus.music.chorusmusic.updater.UpdateScreen
 import pushkar.chorus.music.utils.rememberEnumPreference
@@ -68,12 +68,8 @@ fun NavGraphBuilder.navigationBuilder(
         HomeScreen(navController = navController, snackbarHostState = snackbarHostState)
     }
 
-    composable("settings/chorus_extractor") {
-        ChorusExtractorSettings(navController, scrollBehavior)
-    }
-
-    composable("settings/chorus_extractor") {
-        ChorusExtractorSettings(navController, scrollBehavior)
+    composable(Screens.Explore.route) {
+        ExploreScreen(navController = navController)
     }
 
     composable("settings/chorus_extractor") {
@@ -360,6 +356,17 @@ fun NavGraphBuilder.navigationBuilder(
     }
 
     composable(
+        route = "settings/appearance/player?highlightKey={highlightKey}",
+        arguments = listOf(navArgument("highlightKey") { type = NavType.StringType; nullable = true })
+    ) { backStackEntry ->
+        PlayerAppearanceSettings(
+            navController = navController,
+            scrollBehavior = scrollBehavior,
+            highlightKey = backStackEntry.arguments?.getString("highlightKey")
+        )
+    }
+
+    composable(
         route = "settings/lockscreen?highlightKey={highlightKey}",
         arguments = listOf(navArgument("highlightKey") { type = NavType.StringType; nullable = true })
     ) { backStackEntry ->
@@ -387,13 +394,6 @@ fun NavGraphBuilder.navigationBuilder(
 
     composable("settings/content/romanization") {
         RomanizationSettings(navController, scrollBehavior)
-    }
-
-    composable(
-        route = "settings/ai?highlightKey={highlightKey}",
-        arguments = listOf(navArgument("highlightKey") { type = NavType.StringType; nullable = true })
-    ) { backStackEntry ->
-        AiSettings(navController, scrollBehavior, highlightKey = backStackEntry.arguments?.getString("highlightKey"))
     }
 
     composable(

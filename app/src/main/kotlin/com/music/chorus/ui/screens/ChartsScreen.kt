@@ -61,6 +61,7 @@ import com.music.innertube.models.SongItem
 import com.music.innertube.models.WatchEndpoint
 import pushkar.chorus.music.LocalPlayerAwareWindowInsets
 import pushkar.chorus.music.LocalPlayerConnection
+import dev.chrisbanes.haze.hazeSource
 import pushkar.chorus.music.R
 import pushkar.chorus.music.constants.ListItemHeight
 import pushkar.chorus.music.models.toMediaMetadata
@@ -95,6 +96,7 @@ fun ChartsScreen(
 
     val lazyListState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
+    val hazeState = remember { dev.chrisbanes.haze.HazeState() }
 
     LaunchedEffect(Unit) {
         if (chartsPage == null) {
@@ -104,26 +106,31 @@ fun ChartsScreen(
 
     Scaffold(
         topBar = {
-            CenterAlignedTopAppBar(
-                title = { Text(stringResource(R.string.charts), fontWeight = FontWeight.Bold) },
-                navigationIcon = {
-                    TopBarBackButton(navController = navController)
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color.Transparent,
-                    scrolledContainerColor = Color.Transparent,
-                ),
-            )
+            Box(modifier = Modifier.fillMaxWidth()) {
+                pushkar.chorus.music.ui.component.TopBarHazeOverlay(hazeState = hazeState)
+                CenterAlignedTopAppBar(
+                    title = { pushkar.chorus.music.ui.component.AppTopBarTitle(stringResource(R.string.charts)) },
+                    navigationIcon = {
+                        TopBarBackButton(navController = navController)
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.Transparent,
+                        scrolledContainerColor = Color.Transparent,
+                    ),
+                )
+            }
         }
     ) { paddingValues ->
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(paddingValues),
+                .hazeSource(state = hazeState),
         ) {
             if (isLoading || chartsPage == null) {
                 ShimmerHost(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(paddingValues),
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp)
@@ -195,11 +202,15 @@ fun ChartsScreen(
                     }
                 }
             } else {
+                val basePadding = LocalPlayerAwareWindowInsets.current
+                    .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+                    .asPaddingValues()
                 LazyColumn(
                     state = lazyListState,
-                    contentPadding = LocalPlayerAwareWindowInsets.current
-                        .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
-                        .asPaddingValues(),
+                    contentPadding = PaddingValues(
+                        top = paddingValues.calculateTopPadding(),
+                        bottom = basePadding.calculateBottomPadding(),
+                    ),
                 ) {
                     chartsPage?.sections?.filter { it.title != "Top music videos" }?.forEach { section ->
                         item(key = "section_title_${section.title}") {

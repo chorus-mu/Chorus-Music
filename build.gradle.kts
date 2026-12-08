@@ -15,8 +15,6 @@ buildscript {
     dependencies {
         classpath(libs.gradle)
         classpath(kotlin("gradle-plugin", libs.versions.kotlin.get()))
-        classpath("com.google.gms:google-services:4.4.2")
-        classpath("com.google.firebase:firebase-crashlytics-gradle:3.0.2")
     }
 }
 
@@ -32,26 +30,6 @@ subprojects {
                 arrayOf("reports", "metrics").forEach {
                     freeCompilerArgs.add("-P")
                     freeCompilerArgs.add("plugin:androidx.compose.compiler.plugins.kotlin:${it}Destination=${project.layout.buildDirectory}/compose_metrics")
-                }
-            }
-        }
-    }
-    tasks.configureEach {
-        if (name.startsWith("check") && name.endsWith("AarMetadata")) {
-            enabled = false
-        }
-    }
-}
-
-gradle.taskGraph.whenReady {
-    allTasks.forEach { task ->
-        if (task.name.startsWith("check") && task.name.endsWith("AarMetadata")) {
-            task.outputs.files.files.forEach { file ->
-                if (file.extension.isNotEmpty()) {
-                    file.parentFile?.mkdirs()
-                    file.createNewFile()
-                } else {
-                    file.mkdirs()
                 }
             }
         }

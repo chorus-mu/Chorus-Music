@@ -1,5 +1,7 @@
 package com.music.chorus.ui.screens.settings
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -24,7 +26,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Slider
+import pushkar.chorus.music.ui.component.ChorusSlider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -54,6 +56,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.navigation.NavController
 import com.music.chorus.utils.lastfm.LastFM
 import pushkar.chorus.music.LocalPlayerAwareWindowInsets
+import dev.chrisbanes.haze.hazeSource
 import pushkar.chorus.music.R
 import pushkar.chorus.music.constants.EnableLastFMScrobblingKey
 import pushkar.chorus.music.constants.LastFMSessionKey
@@ -273,8 +276,13 @@ fun LastFMSettingsScreen(
         )
     }
 
+    val hazeState = remember { dev.chrisbanes.haze.HazeState() }
+
+    Box(modifier = Modifier.fillMaxSize()) {
     Column(
         modifier = Modifier
+            .fillMaxSize()
+            .hazeSource(state = hazeState)
             .windowInsetsPadding(
                 LocalPlayerAwareWindowInsets.current.only(
                     WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom
@@ -453,7 +461,7 @@ fun LastFMSettingsScreen(
                         modifier = Modifier.padding(bottom = 16.dp)
                     )
 
-                    Slider(
+                    ChorusSlider(
                         value = tempMinTrackDuration.toFloat(),
                         onValueChange = { tempMinTrackDuration = it.toInt() },
                         valueRange = 10f..60f,
@@ -518,7 +526,7 @@ fun LastFMSettingsScreen(
                         modifier = Modifier.padding(bottom = 16.dp)
                     )
 
-                    Slider(
+                    ChorusSlider(
                         value = tempScrobbleDelayPercent,
                         onValueChange = { tempScrobbleDelayPercent = it },
                         valueRange = 0.3f..0.95f,
@@ -583,7 +591,7 @@ fun LastFMSettingsScreen(
                         modifier = Modifier.padding(bottom = 16.dp)
                     )
 
-                    Slider(
+                    ChorusSlider(
                         value = tempScrobbleDelaySeconds.toFloat(),
                         onValueChange = { tempScrobbleDelaySeconds = it.toInt() },
                         valueRange = 30f..360f,
@@ -620,11 +628,12 @@ fun LastFMSettingsScreen(
         )
     }
 
+    pushkar.chorus.music.ui.component.TopBarHazeOverlay(hazeState = hazeState)
+
     CenterAlignedTopAppBar(
         title = {
-            Text(
+            pushkar.chorus.music.ui.component.AppTopBarTitle(
                 text = stringResource(R.string.lastfm_integration),
-                fontWeight = FontWeight.Bold,
             )
         },
         navigationIcon = {
@@ -636,4 +645,5 @@ fun LastFMSettingsScreen(
                 scrolledContainerColor = Color.Transparent,
             ),
     )
+    }
 }

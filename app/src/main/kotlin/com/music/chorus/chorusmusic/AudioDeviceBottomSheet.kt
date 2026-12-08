@@ -209,13 +209,16 @@ fun AudioDeviceBottomSheet(onDismiss: () -> Unit, modifier: Modifier = Modifier)
             }
         }
 
-        context.registerReceiver(
+        androidx.core.content.ContextCompat.registerReceiver(
+            context,
             volumeChangeReceiver,
-            IntentFilter("android.media.VOLUME_CHANGED_ACTION")
+            IntentFilter("android.media.VOLUME_CHANGED_ACTION"),
+            androidx.core.content.ContextCompat.RECEIVER_EXPORTED
         )
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            context.registerReceiver(
+            androidx.core.content.ContextCompat.registerReceiver(
+                context,
                 audioDeviceReceiver,
                 IntentFilter().apply {
                     addAction(AudioManager.ACTION_HEADSET_PLUG)
@@ -223,7 +226,8 @@ fun AudioDeviceBottomSheet(onDismiss: () -> Unit, modifier: Modifier = Modifier)
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                         addAction(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
                     }
-                }
+                },
+                androidx.core.content.ContextCompat.RECEIVER_EXPORTED
             )
         }
 
@@ -266,12 +270,14 @@ fun AudioDeviceBottomSheet(onDismiss: () -> Unit, modifier: Modifier = Modifier)
             }
         }
 
-        context.registerReceiver(
+        androidx.core.content.ContextCompat.registerReceiver(
+            context,
             bluetoothReceiver,
             IntentFilter().apply {
                 addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
                 addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
-            }
+            },
+            androidx.core.content.ContextCompat.RECEIVER_EXPORTED
         )
 
         val batteryPollingRunnable = object : Runnable {
@@ -359,172 +365,104 @@ fun AudioDeviceBottomSheet(onDismiss: () -> Unit, modifier: Modifier = Modifier)
 
                 else -> {
                     val activeDevice = audioDevices.firstOrNull { it.isActive }
-                    val hasBluetooth = audioDevices.any { it.type == AudioDeviceType.BLUETOOTH }
 
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(bottom = 24.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                            .padding(bottom = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        activeDevice?.let { device ->
+                        Text(
+                            text = stringResource(R.string.audio_devices),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
 
-                            Surface(
-                                shape = MaterialTheme.shapes.large,
-                                color = androidx.compose.ui.graphics.Color.Transparent,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .animateContentSize(
-                                            animationSpec = tween(durationMillis = 400, easing = FastOutSlowInEasing)
-                                        ),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    AudioDeviceRow(
-                                        device = device,
-                                        currentVolume = currentVolume,
-                                        maxVolume = maxVolume,
-                                        modifier = Modifier.weight(1f)
-                                    )
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            audioDevices.forEachIndexed { index, dev ->
+                                key(dev.deviceId) {
+                                    val isSelected = dev.isActive
+                                    val deviceIcon = when (dev.type) {
+                                        AudioDeviceType.BLUETOOTH -> Icons.Filled.Bluetooth
+                                        AudioDeviceType.WIRED_HEADPHONES -> Icons.Filled.Headphones
+                                        AudioDeviceType.USB_HEADSET -> Icons.Filled.Usb
+                                        AudioDeviceType.HDMI -> Icons.Filled.Tv
+                                        AudioDeviceType.EXTERNAL_SPEAKER -> Icons.Filled.Speaker
+                                        AudioDeviceType.PHONE_SPEAKER -> Icons.Filled.PhoneAndroid
+                                    }
 
-                                    androidx.compose.animation.AnimatedVisibility(
-                                        visible = hasBluetooth,
-                                        enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.expandHorizontally(),
-                                        exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.shrinkHorizontally()
-                                    ) {
-                                        val chevronRotation by animateFloatAsState(
-                                            targetValue = if (showDevicePopup) 180f else 0f,
-                                            animationSpec = tween(durationMillis = 300),
-                                            label = "chevron"
-                                        )
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier.padding(start = 12.dp)
-                                        ) {
-                                            val isActive = device.isActive
-                                            Surface(
-                                                onClick = { showDevicePopup = !showDevicePopup },
-                                                shape = CircleShape,
-                                                color = if (isActive) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-                                                tonalElevation = 2.dp,
-                                                modifier = Modifier.size(72.dp)
-                                            ) {
-                                                Box(contentAlignment = Alignment.Center) {
-                                                    Icon(
-                                                        imageVector = Icons.Filled.ExpandMore,
-                                                        contentDescription = null,
-                                                        modifier = Modifier
-                                                            .size(28.dp)
-                                                            .graphicsLayer { rotationZ = chevronRotation },
-                                                        tint = if (isActive) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-                                                    )
-                                                }
-                                            }
+                                    val itemShape = remember(index, audioDevices.size) {
+                                        when {
+                                            audioDevices.size == 1 -> RoundedCornerShape(20.dp)
+                                            index == 0 -> RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 6.dp, bottomEnd = 6.dp)
+                                            index == audioDevices.lastIndex -> RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 20.dp, bottomEnd = 20.dp)
+                                            else -> RoundedCornerShape(6.dp)
                                         }
                                     }
-                                }
-                            }
-                        }
 
-                        androidx.compose.animation.AnimatedVisibility(
-                            visible = hasBluetooth && showDevicePopup,
-                            enter = androidx.compose.animation.expandVertically(
-                                animationSpec = tween(300, easing = FastOutSlowInEasing)
-                            ) + androidx.compose.animation.fadeIn(tween(200)),
-                            exit = androidx.compose.animation.shrinkVertically(
-                                animationSpec = tween(250, easing = FastOutSlowInEasing)
-                            ) + androidx.compose.animation.fadeOut(tween(150))
-                        ) {
-                            Surface(
-                                shape = MaterialTheme.shapes.extraLarge,
-                                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {                                 Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(12.dp)
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.audio_devices),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp)
-                                    )
-
-                                    audioDevices.forEachIndexed { index, dev ->
-                                        key(dev.deviceId) {
-                                            val isSelected = dev.isActive
-                                            val deviceIcon = when (dev.type) {
-                                                AudioDeviceType.BLUETOOTH -> Icons.Filled.Bluetooth
-                                                AudioDeviceType.WIRED_HEADPHONES -> Icons.Filled.Headphones
-                                                AudioDeviceType.USB_HEADSET -> Icons.Filled.Usb
-                                                AudioDeviceType.HDMI -> Icons.Filled.Tv
-                                                AudioDeviceType.EXTERNAL_SPEAKER -> Icons.Filled.Speaker
-                                                AudioDeviceType.PHONE_SPEAKER -> Icons.Filled.PhoneAndroid
-                                            }
-
-                                            val itemShape = remember(index, audioDevices.size) {
-                                                when {
-                                                    audioDevices.size == 1 -> RoundedCornerShape(24.dp)
-                                                    index == 0 -> RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = 4.dp, bottomEnd = 4.dp)
-                                                    index == audioDevices.lastIndex -> RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp, bottomStart = 24.dp, bottomEnd = 24.dp)
-                                                    else -> RoundedCornerShape(4.dp)
-                                                }
-                                            }
-
-                                            Surface(
-                                                onClick = {
-                                                    service?.setPreferredAudioDevice(dev.deviceId)
-                                                    refreshDevices()
-                                                    showDevicePopup = false
-                                                },
-                                                shape = itemShape,
-                                                color = if (isSelected)
-                                                    MaterialTheme.colorScheme.secondaryContainer
+                                    Surface(
+                                        onClick = {
+                                            service?.setPreferredAudioDevice(dev.deviceId)
+                                            refreshDevices()
+                                        },
+                                        shape = itemShape,
+                                        color = if (isSelected)
+                                            MaterialTheme.colorScheme.primaryContainer
+                                        else
+                                            MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .padding(horizontal = 16.dp, vertical = 13.dp)
+                                                .fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = deviceIcon,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(20.dp),
+                                                tint = if (isSelected)
+                                                    MaterialTheme.colorScheme.onPrimaryContainer
                                                 else
-                                                    MaterialTheme.colorScheme.surfaceContainerHigh,
-                                                modifier = Modifier.fillMaxWidth()
-                                                    .padding(vertical = 1.dp)
-                                            ) {
-                                                Row(
-                                                    modifier = Modifier
-                                                        .padding(horizontal = 16.dp, vertical = 14.dp)
-                                                        .fillMaxWidth(),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(14.dp)
-                                                ) {
-                                                    Icon(
-                                                        imageVector = deviceIcon,
-                                                        contentDescription = null,
-                                                        modifier = Modifier.size(20.dp),
-                                                        tint = if (isSelected)
-                                                            MaterialTheme.colorScheme.onSecondaryContainer
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = if (dev.type == AudioDeviceType.PHONE_SPEAKER)
+                                                        stringResource(R.string.this_phone) else dev.name,
+                                                    style = MaterialTheme.typography.bodyLarge,
+                                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                                    color = if (isSelected)
+                                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                                    else
+                                                        MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                if (dev.type == AudioDeviceType.BLUETOOTH && dev.batteryLevel != null) {
+                                                    Text(
+                                                        text = "${dev.batteryLevel}% battery",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = if (isSelected)
+                                                            MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f)
                                                         else
                                                             MaterialTheme.colorScheme.onSurfaceVariant
                                                     )
-                                                    Text(
-                                                        text = if (dev.type == AudioDeviceType.PHONE_SPEAKER)
-                                                            stringResource(R.string.this_phone) else dev.name,
-                                                        style = MaterialTheme.typography.bodyLarge,
-                                                        color = if (isSelected)
-                                                            MaterialTheme.colorScheme.onSecondaryContainer
-                                                        else
-                                                            MaterialTheme.colorScheme.onSurface,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                        modifier = Modifier.weight(1f)
-                                                    )
-                                                    if (isSelected) {
-                                                        Icon(
-                                                            imageVector = Icons.AutoMirrored.Filled.VolumeUp,
-                                                            contentDescription = null,
-                                                            modifier = Modifier.size(16.dp),
-                                                            tint = MaterialTheme.colorScheme.secondary
-                                                        )
-                                                    }
                                                 }
+                                            }
+                                            if (isSelected) {
+                                                Icon(
+                                                    imageVector = Icons.AutoMirrored.Filled.VolumeUp,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(18.dp),
+                                                    tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                                )
                                             }
                                         }
                                     }
@@ -532,6 +470,8 @@ fun AudioDeviceBottomSheet(onDismiss: () -> Unit, modifier: Modifier = Modifier)
                             }
                         }
                     }
+
+                    Spacer(modifier = Modifier.height(8.dp))
 
                     VolumeControlRow(
                         label = stringResource(R.string.volume),
@@ -550,15 +490,15 @@ fun AudioDeviceBottomSheet(onDismiss: () -> Unit, modifier: Modifier = Modifier)
                         onDragEnd = { isUserDragging = false }
                     )
 
-                    Spacer(modifier = Modifier.height(24.dp))
+                    Spacer(modifier = Modifier.height(16.dp))
 
                     AudioQualitySelector(context)
 
-                    Spacer(modifier = Modifier.height(24.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
 
                     DownloadQualitySelector()
 
-                    Spacer(modifier = Modifier.height(24.dp))
+                    Spacer(modifier = Modifier.height(16.dp))
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -761,7 +701,7 @@ fun VolumeControlRow(
 fun AudioQualitySelector(context: Context) {
     val (audioQuality, onAudioQualityChange) = rememberEnumPreference(
         key = AudioQualityKey,
-        defaultValue = AudioQuality.OPUS
+        defaultValue = AudioQuality.AUTO
     )
 
     Column(
@@ -770,24 +710,22 @@ fun AudioQualitySelector(context: Context) {
         Text(
             text = stringResource(R.string.audio_quality_title),
             style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier
-                .padding(bottom = 12.dp)
+                .padding(bottom = 8.dp)
                 .fillMaxWidth()
         )
 
-        val options = listOf(
-            "Opus"
-        )
+        val options = listOf("Auto", "High", "Low")
         val selectedIndex = when (audioQuality) {
-            AudioQuality.OPUS -> 0
+            AudioQuality.AUTO -> 0
+            AudioQuality.HIGH -> 1
+            AudioQuality.LOW -> 2
         }
 
         androidx.compose.foundation.layout.FlowRow(
-            modifier = Modifier
-                .padding(horizontal = 16.dp)
-                .padding(vertical = 8.dp)
-                .fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -796,15 +734,16 @@ fun AudioQualitySelector(context: Context) {
                     checked = selectedIndex == index,
                     onCheckedChange = {
                         val newQuality = when (index) {
-                            0 -> AudioQuality.OPUS
-                            else -> AudioQuality.OPUS
+                            0 -> AudioQuality.AUTO
+                            1 -> AudioQuality.HIGH
+                            else -> AudioQuality.LOW
                         }
                         onAudioQualityChange(newQuality)
                         applyAudioQuality(context, newQuality)
                     },
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp)
+                        .height(44.dp)
                         .semantics { role = Role.RadioButton }
                 ) {
                     Text(
@@ -819,10 +758,9 @@ fun AudioQualitySelector(context: Context) {
 
 @Composable
 fun DownloadQualitySelector() {
-    val context = LocalContext.current
     val (downloadQuality, onDownloadQualityChange) = rememberEnumPreference(
         key = pushkar.chorus.music.constants.DownloadQualityKey,
-        defaultValue = pushkar.chorus.music.constants.DownloadQuality.YOUTUBE
+        defaultValue = pushkar.chorus.music.constants.DownloadQuality.AUTO
     )
 
     Column(
@@ -831,24 +769,22 @@ fun DownloadQualitySelector() {
         Text(
             text = stringResource(R.string.download_quality_title),
             style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier
-                .padding(bottom = 12.dp)
+                .padding(bottom = 8.dp)
                 .fillMaxWidth()
         )
 
-        val options = listOf(
-            "Opus"
-        )
+        val options = listOf("Auto", "High", "Low")
         val selectedIndex = when (downloadQuality) {
-            pushkar.chorus.music.constants.DownloadQuality.YOUTUBE -> 0
+            pushkar.chorus.music.constants.DownloadQuality.AUTO -> 0
+            pushkar.chorus.music.constants.DownloadQuality.HIGH -> 1
+            pushkar.chorus.music.constants.DownloadQuality.LOW -> 2
         }
 
         androidx.compose.foundation.layout.FlowRow(
-            modifier = Modifier
-                .padding(horizontal = 16.dp)
-                .padding(vertical = 8.dp)
-                .fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -857,14 +793,15 @@ fun DownloadQualitySelector() {
                     checked = selectedIndex == index,
                     onCheckedChange = {
                         val newQuality = when (index) {
-                            0 -> pushkar.chorus.music.constants.DownloadQuality.YOUTUBE
-                            else -> pushkar.chorus.music.constants.DownloadQuality.YOUTUBE
+                            0 -> pushkar.chorus.music.constants.DownloadQuality.AUTO
+                            1 -> pushkar.chorus.music.constants.DownloadQuality.HIGH
+                            else -> pushkar.chorus.music.constants.DownloadQuality.LOW
                         }
                         onDownloadQualityChange(newQuality)
                     },
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp)
+                        .height(44.dp)
                         .semantics { role = Role.RadioButton }
                 ) {
                     Text(

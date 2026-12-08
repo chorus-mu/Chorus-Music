@@ -363,7 +363,9 @@ object AppleMusicCanvasProvider {
         val assets = listOf(
             ev["motionDetailRaw"]?.jsonObject,
             ev["motionDetailSquare"]?.jsonObject,
+            ev["motionSquareVideo1x1"]?.jsonObject,
             ev["motionDetailTall"]?.jsonObject,
+            ev["motionTallVideo3x4"]?.jsonObject,
             ev["motionDetailStatic"]?.jsonObject
         ).filterNotNull()
 

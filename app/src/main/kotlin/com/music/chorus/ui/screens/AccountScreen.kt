@@ -1,5 +1,8 @@
 package pushkar.chorus.music.ui.screens
 
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -27,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavController
 import pushkar.chorus.music.LocalPlayerAwareWindowInsets
+import dev.chrisbanes.haze.hazeSource
 import pushkar.chorus.music.R
 import pushkar.chorus.music.constants.GridItemSize
 import pushkar.chorus.music.constants.GridItemsSizeKey
@@ -61,10 +65,13 @@ fun AccountScreen(
     val artists by viewModel.artists.collectAsState()
     val selectedContentType by viewModel.selectedContentType.collectAsState()
     val gridItemSize by rememberEnumPreference(GridItemsSizeKey, GridItemSize.BIG)
+    val hazeState = remember { dev.chrisbanes.haze.HazeState() }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minSize = GridThumbnailHeight + if (gridItemSize == GridItemSize.BIG) 24.dp else (-24).dp),
         contentPadding = LocalPlayerAwareWindowInsets.current.asPaddingValues(),
+        modifier = Modifier.hazeSource(state = hazeState),
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             ChipsRow(
@@ -188,11 +195,12 @@ fun AccountScreen(
         }
     }
 
+    pushkar.chorus.music.ui.component.TopBarHazeOverlay(hazeState = hazeState)
+
     CenterAlignedTopAppBar(
         title = {
-            Text(
+            pushkar.chorus.music.ui.component.AppTopBarTitle(
                 text = stringResource(R.string.account),
-                fontWeight = FontWeight.Bold,
             )
         },
         navigationIcon = {
@@ -204,4 +212,5 @@ fun AccountScreen(
         ),
         scrollBehavior = scrollBehavior,
     )
+    }
 }

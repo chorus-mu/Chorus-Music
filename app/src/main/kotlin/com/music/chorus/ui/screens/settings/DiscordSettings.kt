@@ -38,6 +38,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.collectLatest
 import pushkar.chorus.music.LocalPlayerAwareWindowInsets
 import pushkar.chorus.music.LocalPlayerConnection
+import dev.chrisbanes.haze.hazeSource
 import pushkar.chorus.music.R
 import pushkar.chorus.music.constants.*
 import pushkar.chorus.music.db.entities.Song
@@ -328,6 +329,8 @@ fun DiscordSettings(
         }
     }
 
+    val hazeState = remember { dev.chrisbanes.haze.HazeState() }
+
     Scaffold(
         modifier =
             Modifier
@@ -337,11 +340,15 @@ fun DiscordSettings(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            CenterAlignedTopAppBar(
+            Box(modifier = Modifier.fillMaxWidth()) {
+                pushkar.chorus.music.ui.component.TopBarHazeOverlay(
+                    hazeState = hazeState,
+                    pageColor = MaterialTheme.colorScheme.surface,
+                )
+                CenterAlignedTopAppBar(
                 title = {
-                    Text(
+                    pushkar.chorus.music.ui.component.AppTopBarTitle(
                         text = stringResource(R.string.discord_integration),
-                        fontWeight = FontWeight.Bold,
                     )
                 },
                 navigationIcon = {
@@ -382,12 +389,14 @@ fun DiscordSettings(
                     ),
                 scrollBehavior = scrollBehavior,
             )
+            }
         },
     ) { innerPadding ->
         LazyColumn(
             modifier =
                 Modifier
                     .fillMaxSize()
+                    .hazeSource(state = hazeState)
                     .windowInsetsPadding(
                         LocalPlayerAwareWindowInsets.current.only(
                             WindowInsetsSides.Horizontal,
@@ -1194,7 +1203,7 @@ fun RichPresence(
     ): String? =
         when (source.lowercase()) {
             "songurl" -> {
-                song?.song?.id?.let { "https://chorus-mu.github.io/chorusweb/?v=$it" }
+                song?.song?.id?.let { "https://music.youtube.com/watch?v=$it" }
             }
 
             "artisturl" -> {

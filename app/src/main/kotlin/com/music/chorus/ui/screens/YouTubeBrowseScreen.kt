@@ -1,5 +1,12 @@
 package pushkar.chorus.music.ui.screens
 
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -7,8 +14,11 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import pushkar.chorus.music.ui.component.TopBarBackButton
@@ -27,8 +37,11 @@ import com.music.innertube.models.AlbumItem
 import com.music.innertube.models.ArtistItem
 import com.music.innertube.models.PlaylistItem
 import com.music.innertube.models.SongItem
+import pushkar.chorus.music.LocalIsOffline
 import pushkar.chorus.music.LocalPlayerAwareWindowInsets
 import pushkar.chorus.music.LocalPlayerConnection
+import pushkar.chorus.music.LocalSnackbarHostState
+import dev.chrisbanes.haze.hazeSource
 import pushkar.chorus.music.R
 import pushkar.chorus.music.constants.GridItemSize
 import pushkar.chorus.music.constants.GridItemsSizeKey
@@ -60,15 +73,49 @@ fun YouTubeBrowseScreen(
     val mediaMetadata by playerConnection.mediaMetadata.collectAsState()
 
     val browseResult by viewModel.result.collectAsState()
+    val isOffline = LocalIsOffline.current
+    val snackbarHostState = LocalSnackbarHostState.current
+
+    LaunchedEffect(isOffline, browseResult) {
+        if (isOffline && browseResult == null) {
+            snackbarHostState?.currentSnackbarData?.dismiss()
+            snackbarHostState?.showSnackbar("You need an internet connection")
+        }
+    }
 
     val coroutineScope = rememberCoroutineScope()
     val gridItemSize by rememberEnumPreference(GridItemsSizeKey, GridItemSize.BIG)
 
     val allItems = browseResult?.items?.flatMap { it.items } ?: emptyList()
+    val hazeState = remember { dev.chrisbanes.haze.HazeState() }
 
+    Box(modifier = Modifier.fillMaxSize()) {
+    if (isOffline && browseResult == null) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 24.dp),
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.offline),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(48.dp),
+            )
+            Text(
+                text = "No internet connection",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    } else {
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minSize = GridThumbnailHeight + if (gridItemSize == GridItemSize.BIG) 24.dp else (-24).dp),
         contentPadding = LocalPlayerAwareWindowInsets.current.asPaddingValues(),
+        modifier = Modifier.hazeSource(state = hazeState),
     ) {
         if (browseResult == null) {
             items(8) {
@@ -145,9 +192,12 @@ fun YouTubeBrowseScreen(
             )
         }
     }
+    }
+
+    pushkar.chorus.music.ui.component.TopBarHazeOverlay(hazeState = hazeState)
 
     CenterAlignedTopAppBar(
-        title = { Text(browseResult?.title.orEmpty(), fontWeight = FontWeight.Bold) },
+        title = { pushkar.chorus.music.ui.component.AppTopBarTitle(browseResult?.title.orEmpty()) },
         navigationIcon = {
             TopBarBackButton(navController = navController)
         },
@@ -156,4 +206,5 @@ fun YouTubeBrowseScreen(
             scrolledContainerColor = Color.Transparent,
         ),
     )
+    }
 }

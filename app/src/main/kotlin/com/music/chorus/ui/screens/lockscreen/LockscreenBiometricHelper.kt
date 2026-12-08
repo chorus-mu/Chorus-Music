@@ -1,3 +1,5 @@
+@file:Suppress("DEPRECATION")
+
 package pushkar.chorus.music.ui.screens.lockscreen
 
 import android.app.KeyguardManager
@@ -34,11 +36,21 @@ object LockscreenBiometricHelper {
 
         // Check native Android biometric enrollment
         var hasEnrolledBiometric = false
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             try {
                 val biometricManager = context.getSystemService(android.hardware.biometrics.BiometricManager::class.java)
                 if (biometricManager != null) {
-                    @Suppress("DEPRECATION")
+                    val canAuth = biometricManager.canAuthenticate(
+                        android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                        android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK
+                    )
+                    hasEnrolledBiometric = (canAuth == android.hardware.biometrics.BiometricManager.BIOMETRIC_SUCCESS)
+                }
+            } catch (_: Exception) {}
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            try {
+                val biometricManager = context.getSystemService(android.hardware.biometrics.BiometricManager::class.java)
+                if (biometricManager != null) {
                     val canAuth = biometricManager.canAuthenticate()
                     hasEnrolledBiometric = (canAuth == android.hardware.biometrics.BiometricManager.BIOMETRIC_SUCCESS)
                 }
@@ -47,7 +59,6 @@ object LockscreenBiometricHelper {
 
         if (!hasEnrolledBiometric && hasFingerprintHardware) {
             try {
-                @Suppress("DEPRECATION")
                 val fingerprintManager = context.getSystemService(FingerprintManager::class.java)
                 hasEnrolledBiometric = fingerprintManager?.hasEnrolledFingerprints() == true
             } catch (_: Exception) {}

@@ -107,8 +107,6 @@ fun OldPlayerMenu(
 
     val download by LocalDownloadUtil.current.getDownload(mediaMetadata.id).collectAsState(initial = null)
 
-    val isListenTogetherGuest = false
-
     val currentSong by playerConnection.currentSong.collectAsState(initial = null)
     val librarySong by database.song(mediaMetadata.id).collectAsState(initial = null)
     val repeatMode by playerConnection.repeatMode.collectAsState()
@@ -226,25 +224,23 @@ fun OldPlayerMenu(
         item {
             val startingRadioText = stringResource(R.string.starting_radio)
             NewActionGrid(
-                actions = listOfNotNull(
-                    if (!isListenTogetherGuest) {
-                        NewAction(
-                            icon = {
-                                Icon(
-                                    painter = painterResource(R.drawable.radio),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(32.dp),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            },
-                            text = stringResource(R.string.start_an_radio),
-                            onClick = {
-                                Toast.makeText(context, startingRadioText, Toast.LENGTH_SHORT).show()
-                                playerConnection.startRadioSeamlessly()
-                                onDismiss()
-                            }
-                        )
-                    } else null,
+                actions = listOf(
+                    NewAction(
+                        icon = {
+                            Icon(
+                                painter = painterResource(R.drawable.radio),
+                                contentDescription = null,
+                                modifier = Modifier.size(32.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        },
+                        text = stringResource(R.string.start_an_radio),
+                        onClick = {
+                            Toast.makeText(context, startingRadioText, Toast.LENGTH_SHORT).show()
+                            playerConnection.startRadioSeamlessly()
+                            onDismiss()
+                        }
+                    ),
                     NewAction(
                         icon = {
                             Icon(
@@ -281,7 +277,7 @@ fun OldPlayerMenu(
                         }
                     )
                 ),
-                columns = if (isListenTogetherGuest) 2 else 3,
+                columns = 3,
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp)
             )
         }
@@ -317,25 +313,23 @@ fun OldPlayerMenu(
                         )
                     )
 
-                    if (!isListenTogetherGuest) {
-                        add(
-                            Material3MenuItemData(
-                                title = { Text(stringResource(R.string.shuffle)) },
-                                icon = {
-                                    Icon(
-                                        painter = painterResource(R.drawable.shuffle),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(24.dp),
-                                        tint = if (shuffleModeEnabled) MaterialTheme.colorScheme.primary else androidx.compose.material3.LocalContentColor.current
-                                    )
-                                },
-                                onClick = {
-                                    playerConnection.player.shuffleModeEnabled = !shuffleModeEnabled
-                                    onDismiss()
-                                }
-                            )
+                    add(
+                        Material3MenuItemData(
+                            title = { Text(stringResource(R.string.shuffle)) },
+                            icon = {
+                                Icon(
+                                    painter = painterResource(R.drawable.shuffle),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(24.dp),
+                                    tint = if (shuffleModeEnabled) MaterialTheme.colorScheme.primary else androidx.compose.material3.LocalContentColor.current
+                                )
+                            },
+                            onClick = {
+                                playerConnection.player.shuffleModeEnabled = !shuffleModeEnabled
+                                onDismiss()
+                            }
                         )
-                    }
+                    )
 
                     when (download?.state) {
                         Download.STATE_COMPLETED -> {
@@ -473,30 +467,28 @@ fun OldPlayerMenu(
                         )
                     )
 
-                    if (!isListenTogetherGuest) {
-                        add(
-                            Material3MenuItemData(
-                                title = { Text(stringResource(R.string.repeat)) },
-                                icon = {
-                                    Icon(
-                                        painter = painterResource(
-                                            when (repeatMode) {
-                                                Player.REPEAT_MODE_OFF, Player.REPEAT_MODE_ALL -> R.drawable.repeat
-                                                Player.REPEAT_MODE_ONE -> R.drawable.repeat_one
-                                                else -> R.drawable.repeat
-                                            }
-                                        ),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(24.dp),
-                                        tint = if (repeatMode != Player.REPEAT_MODE_OFF) MaterialTheme.colorScheme.primary else androidx.compose.material3.LocalContentColor.current
-                                    )
-                                },
-                                onClick = {
-                                    playerConnection.player.toggleRepeatMode()
-                                }
-                            )
+                    add(
+                        Material3MenuItemData(
+                            title = { Text(stringResource(R.string.repeat)) },
+                            icon = {
+                                Icon(
+                                    painter = painterResource(
+                                        when (repeatMode) {
+                                            Player.REPEAT_MODE_OFF, Player.REPEAT_MODE_ALL -> R.drawable.repeat
+                                            Player.REPEAT_MODE_ONE -> R.drawable.repeat_one
+                                            else -> R.drawable.repeat
+                                        }
+                                    ),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(24.dp),
+                                    tint = if (repeatMode != Player.REPEAT_MODE_OFF) MaterialTheme.colorScheme.primary else androidx.compose.material3.LocalContentColor.current
+                                )
+                            },
+                            onClick = {
+                                playerConnection.player.toggleRepeatMode()
+                            }
                         )
-                    }
+                    )
 
                     add(
                         Material3MenuItemData(

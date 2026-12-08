@@ -34,7 +34,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.size
-import pushkar.chorus.music.ui.component.TopBarIconButton
+import pushkar.chorus.music.ui.component.TopBarActionGroup
+import pushkar.chorus.music.ui.component.TopBarActionGroupItem
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,6 +46,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import pushkar.chorus.music.MainActivity
 import pushkar.chorus.music.R
 import pushkar.chorus.music.ui.theme.chorusmusicTheme
 import pushkar.chorus.music.utils.CrashHandler
@@ -59,19 +61,37 @@ class CrashActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        val crashLog = intent.getStringExtra(CrashHandler.EXTRA_CRASH_LOG) ?: getString(R.string.crash_no_log)
+        val crashLog = CrashHandler.readCrashLog(this, intent) ?: getString(R.string.crash_no_log)
 
         setContent {
             val darkTheme = isSystemInDarkTheme()
             chorusmusicTheme(darkTheme = darkTheme) {
                 CrashScreen(
                     crashLog = crashLog,
-                    onClose = { finishAffinity() },
+                    onClose = {
+                        CrashHandler.clearPendingCrashReport(this)
+                        finishAffinity()
+                    },
+                    onRestart = {
+                        CrashHandler.clearPendingCrashReport(this)
+                        val restartIntent = Intent(this, MainActivity::class.java).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                        }
+                        startActivity(restartIntent)
+                        finishAffinity()
+                    },
                     onShare = { shareCrashLog(crashLog) },
                     onCopy = { copyToClipboard(crashLog) }
                 )
             }
         }
+    }
+
+    override fun onDestroy() {
+        if (isFinishing) {
+            CrashHandler.clearPendingCrashReport(this)
+        }
+        super.onDestroy()
     }
 
     private fun copyToClipboard(crashLog: String) {
@@ -119,6 +139,7 @@ class CrashActivity : ComponentActivity() {
 fun CrashScreen(
     crashLog: String,
     onClose: () -> Unit,
+    onRestart: () -> Unit,
     onShare: () -> Unit,
     onCopy: () -> Unit
 ) {
@@ -136,18 +157,22 @@ fun CrashScreen(
                     )
                 },
                 actions = {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        TopBarIconButton(onClick = onCopy) {
+                    TopBarActionGroup {
+                        TopBarActionGroupItem(onClick = onRestart) {
+                            Icon(
+                                painter = painterResource(R.drawable.refresh),
+                                contentDescription = stringResource(R.string.restart),
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        TopBarActionGroupItem(onClick = onCopy) {
                             Icon(
                                 painter = painterResource(R.drawable.content_copy),
                                 contentDescription = stringResource(R.string.copy_logs),
                                 modifier = Modifier.size(20.dp)
                             )
                         }
-                        TopBarIconButton(onClick = onClose) {
+                        TopBarActionGroupItem(onClick = onClose) {
                             Icon(
                                 painter = painterResource(R.drawable.close),
                                 contentDescription = stringResource(R.string.crash_close),

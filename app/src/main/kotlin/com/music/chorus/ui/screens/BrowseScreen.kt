@@ -1,5 +1,6 @@
 package pushkar.chorus.music.ui.screens
 
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.asPaddingValues
@@ -29,7 +30,8 @@ import androidx.compose.foundation.layout.fillMaxSize
  import com.music.innertube.models.PlaylistItem
  import pushkar.chorus.music.LocalPlayerAwareWindowInsets
  import pushkar.chorus.music.LocalPlayerConnection
- import pushkar.chorus.music.R
+ import dev.chrisbanes.haze.hazeSource
+import pushkar.chorus.music.R
  import pushkar.chorus.music.constants.GridItemSize
  import pushkar.chorus.music.constants.GridItemsSizeKey
  import pushkar.chorus.music.constants.GridThumbnailHeight
@@ -62,11 +64,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 
      val coroutineScope = rememberCoroutineScope()
      val gridItemSize by rememberEnumPreference(GridItemsSizeKey, GridItemSize.BIG)
+     val hazeState = remember { dev.chrisbanes.haze.HazeState() }
 
      Box(modifier = Modifier.fillMaxSize()) {
          LazyVerticalGrid(
              columns = GridCells.Adaptive(minSize = GridThumbnailHeight + if (gridItemSize == GridItemSize.BIG) 24.dp else (-24).dp),
-             contentPadding = LocalPlayerAwareWindowInsets.current.asPaddingValues()
+             contentPadding = LocalPlayerAwareWindowInsets.current.asPaddingValues(),
+             modifier = Modifier.hazeSource(state = hazeState),
          ) {
              items?.let { items ->
                  items(
@@ -131,8 +135,10 @@ import androidx.compose.foundation.layout.fillMaxSize
              }
          }
 
+         pushkar.chorus.music.ui.component.TopBarHazeOverlay(hazeState = hazeState)
+
          CenterAlignedTopAppBar(
-             title = { Text(title ?: "", fontWeight = FontWeight.Bold) },
+             title = { pushkar.chorus.music.ui.component.AppTopBarTitle(title ?: "") },
              navigationIcon = {
                  TopBarBackButton(navController = navController)
              },

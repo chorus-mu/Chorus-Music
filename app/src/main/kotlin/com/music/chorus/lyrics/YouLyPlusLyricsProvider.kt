@@ -20,6 +20,15 @@ object YouLyPlusLyricsProvider : LyricsProvider {
         album: String?,
     ): Result<String> = YouLyPlus.getLyrics(title, artist, duration, album, id)
 
+    override suspend fun getLyrics(
+        id: String,
+        title: String,
+        artist: String,
+        duration: Int,
+        album: String?,
+        isrc: String?,
+    ): Result<String> = YouLyPlus.getLyrics(title, artist, duration, album, id, isrc)
+
     override suspend fun getAllLyrics(
         id: String,
         title: String,

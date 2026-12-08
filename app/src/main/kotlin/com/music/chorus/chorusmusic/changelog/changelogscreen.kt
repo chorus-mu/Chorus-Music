@@ -312,11 +312,8 @@ fun ChangelogScreen(
         topBar = {
             CenterAlignedTopAppBar(
                 title = {
-                    Text(
+                    pushkar.chorus.music.ui.component.AppTopBarTitle(
                         text = stringResource(R.string.changelog_title),
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
                     )
                 },
                 navigationIcon = {

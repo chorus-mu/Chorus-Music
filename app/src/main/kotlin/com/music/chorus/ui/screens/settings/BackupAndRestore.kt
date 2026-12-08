@@ -1,5 +1,7 @@
 package pushkar.chorus.music.ui.screens.settings
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
@@ -35,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavController
 import pushkar.chorus.music.LocalPlayerAwareWindowInsets
+import dev.chrisbanes.haze.hazeSource
 import pushkar.chorus.music.R
 import pushkar.chorus.music.db.entities.Song
 import pushkar.chorus.music.ui.component.IconButton
@@ -145,9 +148,14 @@ fun BackupAndRestore(
         currentScreen = BackupSubScreen.MAIN
     }
 
+    val hazeState = remember { dev.chrisbanes.haze.HazeState() }
+
+    Box(modifier = Modifier.fillMaxSize()) {
     Crossfade(targetState = currentScreen, label = "BackupSubScreen") { screen ->
         Column(
             Modifier
+                .fillMaxSize()
+                .hazeSource(state = hazeState)
                 .windowInsetsPadding(LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Horizontal))
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp)
@@ -229,11 +237,12 @@ fun BackupAndRestore(
         BackupSubScreen.IMPORT -> "Import"
     }
 
+    pushkar.chorus.music.ui.component.TopBarHazeOverlay(hazeState = hazeState)
+
     androidx.compose.material3.CenterAlignedTopAppBar(
         title = {
-            Text(
+            pushkar.chorus.music.ui.component.AppTopBarTitle(
                 text = titleRes,
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
             )
         },
         navigationIcon = {
@@ -254,6 +263,7 @@ fun BackupAndRestore(
             scrolledContainerColor = androidx.compose.ui.graphics.Color.Transparent,
         )
     )
+    }
 
     AddToPlaylistDialogOnline(
         isVisible = showChoosePlaylistDialogOnline,

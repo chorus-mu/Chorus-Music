@@ -364,7 +364,6 @@
     <string name="hide_status_bar_on_fullscreen_desc">Masquer la barre dâ€™Ã©tat lorsque le mode plein Ã©cran des paroles est actif</string>
     <!-- Settings -->
     <string name="show_audio_quality_badge">Afficher lâ€™indicateur de qualitÃ© audio</string>
-    <string name="apple_music">Apple Music</string>
     <string name="spotify_import_title">Importer depuis Spotify</string>
     <string name="spotify_import_desc">Connectez Spotify, choisissez des playlists et reflÃ©tez-les dans des playlists Chorus Music locales.</string>
     <string name="spotify_connect">Connecter Spotify</string>

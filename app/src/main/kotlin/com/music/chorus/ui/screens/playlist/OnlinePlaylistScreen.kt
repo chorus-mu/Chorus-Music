@@ -5,6 +5,8 @@ package pushkar.chorus.music.ui.screens.playlist
 import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -21,6 +23,8 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarScrollBehavior
 import pushkar.chorus.music.ui.component.TopBarBackButton
+import pushkar.chorus.music.ui.component.TopBarActionGroup
+import pushkar.chorus.music.ui.component.TopBarActionGroupItem
 import pushkar.chorus.music.ui.component.TopBarIconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -118,6 +122,9 @@ import pushkar.chorus.music.db.entities.PlaylistSongMap
 import pushkar.chorus.music.models.toMediaMetadata
 import pushkar.chorus.music.playback.ExoDownloadService
 import pushkar.chorus.music.playback.queues.YouTubePlaylistQueue
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
+import pushkar.chorus.music.ui.component.TopFadeBlur
 import pushkar.chorus.music.ui.component.IconButton
 import pushkar.chorus.music.ui.component.LocalMenuState
 import pushkar.chorus.music.ui.component.NavigationTitle
@@ -252,10 +259,17 @@ fun OnlinePlaylistScreen(
         BackHandler(onBack = onExitSelectionMode)
     }
 
+    val hazeState = remember { HazeState() }
+    val statusBarTop = WindowInsets.systemBars.only(WindowInsetsSides.Top).asPaddingValues().calculateTopPadding()
+
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             state = lazyListState,
-            contentPadding = LocalPlayerAwareWindowInsets.current.union(WindowInsets.ime).asPaddingValues(),
+            modifier = Modifier.hazeSource(state = hazeState),
+            contentPadding = LocalPlayerAwareWindowInsets.current
+                .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+                .union(WindowInsets.ime)
+                .asPaddingValues(),
         ) {
             if (playlist == null || songs.isEmpty()) {
                 if (isLoading) {
@@ -437,6 +451,14 @@ fun OnlinePlaylistScreen(
             }
         }
 
+        TopFadeBlur(
+            hazeState = hazeState,
+            pageColor = MaterialTheme.colorScheme.background,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(statusBarTop + AppBarHeight + 16.dp),
+        )
+
         TopAppBar(
             title = {
                 if (inSelectMode) {
@@ -524,11 +546,48 @@ fun OnlinePlaylistScreen(
                         contentDescription = stringResource(R.string.more_options),
                     )
                 } else if (!isSearching) {
-                    TopBarIconButton(
-                        onClick = { isSearching = true },
-                        painter = painterResource(R.drawable.search),
-                        contentDescription = stringResource(R.string.search),
-                    )
+                    val currentPlaylist = playlist
+                    if (currentPlaylist != null) {
+                        TopBarActionGroup {
+                            TopBarActionGroupItem(
+                                onClick = { isSearching = true },
+                                painter = painterResource(R.drawable.search),
+                                contentDescription = stringResource(R.string.search),
+                            )
+                            TopBarActionGroupItem(
+                                onClick = {
+                                    val intent = Intent().apply {
+                                        action = Intent.ACTION_SEND
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_TEXT, currentPlaylist.shareLink)
+                                    }
+                                    context.startActivity(Intent.createChooser(intent, null))
+                                },
+                                painter = painterResource(R.drawable.share),
+                                contentDescription = stringResource(R.string.share),
+                            )
+                            TopBarActionGroupItem(
+                                onClick = {
+                                    menuState.show {
+                                        YouTubePlaylistMenu(
+                                            playlist = currentPlaylist,
+                                            songs = songs,
+                                            coroutineScope = coroutineScope,
+                                            onDismiss = menuState::dismiss,
+                                        )
+                                    }
+                                },
+                                painter = painterResource(R.drawable.more_vert),
+                                contentDescription = stringResource(R.string.more_options),
+                            )
+                        }
+                    } else {
+                        TopBarIconButton(
+                            onClick = { isSearching = true },
+                            painter = painterResource(R.drawable.search),
+                            contentDescription = stringResource(R.string.search),
+                        )
+                    }
                 }
             },
             colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
@@ -566,11 +625,7 @@ private fun OnlinePlaylistHeader(
         songs.any { it.explicit }
     }
 
-    val density = LocalDensity.current
     val systemBarsTopPadding = WindowInsets.systemBars.asPaddingValues().calculateTopPadding()
-    val headerOffset = with(density) {
-        -(systemBarsTopPadding + AppBarHeight).roundToPx()
-    }
 
     Box(
         modifier = modifier
@@ -578,18 +633,16 @@ private fun OnlinePlaylistHeader(
     ) {
         OnlineBlur(
             thumbnailUrl = playlist.thumbnail,
-            modifier = Modifier
-                .matchParentSize()
-                .offset { IntOffset(0, headerOffset) }
+            modifier = Modifier.matchParentSize()
         )
 
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 24.dp),
+                .padding(bottom = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(systemBarsTopPadding + AppBarHeight + 12.dp))
 
             Box(
                 modifier = Modifier
@@ -602,11 +655,8 @@ private fun OnlinePlaylistHeader(
                         .build(),
                     contentDescription = null,
                     modifier = Modifier
-                        .then(
-                            if (LocalConfiguration.current.screenWidthDp > 600) Modifier.size(300.dp)
-                            else Modifier.fillMaxWidth().aspectRatio(1f)
-                        )
-                        .clip(RoundedCornerShape(8.dp)),
+                        .size(if (LocalConfiguration.current.screenWidthDp > 600) 240.dp else 200.dp)
+                        .clip(RoundedCornerShape(24.dp)),
                     contentScale = ContentScale.Crop
                 )
             }
@@ -701,11 +751,10 @@ private fun OnlinePlaylistHeader(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 32.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-
-                Button(
+                Surface(
                     onClick = {
                         coroutineScope.launch(Dispatchers.IO) {
                             if (dbPlaylist != null) {
@@ -744,32 +793,29 @@ private fun OnlinePlaylistHeader(
                             }
                         }
                     },
-                    shape = ButtonDefaults.shape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                    ),
-                    contentPadding = PaddingValues(vertical = 12.dp),
-                    modifier = Modifier.weight(1f)
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    modifier = Modifier.size(48.dp)
                 ) {
-                    Row(
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.fillMaxSize()
                     ) {
                         Icon(
                             painter = painterResource(
                                 if (dbPlaylist?.playlist?.bookmarkedAt != null) R.drawable.favorite else R.drawable.favorite_border
                             ),
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp),
-                            tint = if (dbPlaylist?.playlist?.bookmarkedAt != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = if (dbPlaylist?.playlist?.bookmarkedAt != null) stringResource(R.string.saved) else stringResource(
-                                R.string.save
-                            ),
-                            style = MaterialTheme.typography.labelLarge
+                            contentDescription = if (dbPlaylist?.playlist?.bookmarkedAt != null) {
+                                stringResource(R.string.saved)
+                            } else {
+                                stringResource(R.string.save)
+                            },
+                            modifier = Modifier.size(22.dp),
+                            tint = if (dbPlaylist?.playlist?.bookmarkedAt != null) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
                         )
                     }
                 }
@@ -787,13 +833,15 @@ private fun OnlinePlaylistHeader(
                             )
                         }
                     },
-                    shape = ButtonDefaults.shape,
+                    shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary
                     ),
-                    contentPadding = PaddingValues(vertical = 12.dp),
-                    modifier = Modifier.weight(1f)
+                    contentPadding = PaddingValues(vertical = 12.dp, horizontal = 16.dp),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .weight(1.5f)
                 ) {
                     Row(
                         horizontalArrangement = Arrangement.Center,
@@ -809,125 +857,21 @@ private fun OnlinePlaylistHeader(
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = if (isPlaying && mediaMetadata?.album?.id == playlist.id) stringResource(
-                                R.string.pause
-                            ) else stringResource(R.string.play),
-                            style = MaterialTheme.typography.labelLarge
+                            text = if (isPlaying && mediaMetadata?.album?.id == playlist.id) {
+                                stringResource(R.string.pause)
+                            } else {
+                                stringResource(R.string.play)
+                            },
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                         )
                     }
                 }
 
                 Surface(
                     onClick = {
-                        val intent = Intent().apply {
-                            action = Intent.ACTION_SEND
-                            type = "text/plain"
-                            putExtra(Intent.EXTRA_TEXT, playlist.shareLink)
-                        }
-                        context.startActivity(Intent.createChooser(intent, null))
-                    },
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    modifier = Modifier.size(48.dp)
-                ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.share),
-                            contentDescription = stringResource(R.string.share),
-                            modifier = Modifier.size(20.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(16.dp))
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 32.dp),
-                horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
-            ) {
-
-                ToggleButton(
-                    checked = downloadState == Download.STATE_COMPLETED || downloadState == Download.STATE_DOWNLOADING,
-                    onCheckedChange = {
-                        when (downloadState) {
-                            Download.STATE_COMPLETED, Download.STATE_DOWNLOADING -> {
-                                songs.forEach { song ->
-                                    DownloadService.sendRemoveDownload(
-                                        context,
-                                        ExoDownloadService::class.java,
-                                        song.id,
-                                        false,
-                                    )
-                                }
-                            }
-
-                            else -> {
-                                songs.forEach { song ->
-                                    val downloadRequest =
-                                        DownloadRequest
-                                            .Builder(song.id, song.id.toUri())
-                                            .setCustomCacheKey(song.id)
-                                            .setData(song.title.toByteArray())
-                                            .build()
-                                    DownloadService.sendAddDownload(
-                                        context,
-                                        ExoDownloadService::class.java,
-                                        downloadRequest,
-                                        false,
-                                    )
-                                }
-                            }
-                        }
-                    },
-                    modifier = Modifier.weight(1f).semantics { role = Role.Button },
-                    shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
-                ) {
-                    when (downloadState) {
-                        Download.STATE_COMPLETED -> {
-                            Icon(
-                                painter = painterResource(R.drawable.offline),
-                                contentDescription = stringResource(R.string.saved),
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-
-                        Download.STATE_DOWNLOADING -> {
-                            CircularProgressIndicator(
-                                strokeWidth = 2.dp,
-                                modifier = Modifier.size(16.dp),
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-
-                        else -> {
-                            Icon(
-                                painter = painterResource(R.drawable.download),
-                                contentDescription = stringResource(R.string.action_download),
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-                    Spacer(Modifier.size(ToggleButtonDefaults.IconSpacing))
-                    Text(
-                        text = when (downloadState) {
-                            Download.STATE_COMPLETED -> stringResource(R.string.saved)
-                            Download.STATE_DOWNLOADING -> stringResource(R.string.saving)
-                            else -> stringResource(R.string.save_album)
-                        },
-                        style = MaterialTheme.typography.labelMedium
-                    )
-                }
-
-                ToggleButton(
-                    checked = false,
-                    onCheckedChange = {
                         if (songs.isNotEmpty()) {
                             playerConnection.playQueue(
                                 YouTubePlaylistQueue(
@@ -939,48 +883,21 @@ private fun OnlinePlaylistHeader(
                             )
                         }
                     },
-                    modifier = Modifier.weight(1f).semantics { role = Role.Button },
-                    shapes = ButtonGroupDefaults.connectedMiddleButtonShapes(),
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    modifier = Modifier.size(48.dp)
                 ) {
-                    Icon(
-                        painter = painterResource(R.drawable.shuffle),
-                        contentDescription = stringResource(R.string.shuffle_content_desc),
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(Modifier.size(ToggleButtonDefaults.IconSpacing))
-                    Text(
-                        stringResource(R.string.shuffle_label),
-                        style = MaterialTheme.typography.labelMedium,
-                        maxLines = 1,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                    )
-                }
-
-                ToggleButton(
-                    checked = false,
-                    onCheckedChange = {
-                        menuState.show {
-                            YouTubePlaylistMenu(
-                                playlist = playlist,
-                                songs = songs,
-                                coroutineScope = coroutineScope,
-                                onDismiss = menuState::dismiss,
-                            )
-                        }
-                    },
-                    modifier = Modifier.weight(1f).semantics { role = Role.Button },
-                    shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.more_vert),
-                        contentDescription = stringResource(R.string.more_options),
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(Modifier.size(ToggleButtonDefaults.IconSpacing))
-                    Text(
-                        stringResource(R.string.more_label),
-                        style = MaterialTheme.typography.labelMedium
-                    )
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.shuffle),
+                            contentDescription = stringResource(R.string.shuffle_content_desc),
+                            modifier = Modifier.size(20.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
         }

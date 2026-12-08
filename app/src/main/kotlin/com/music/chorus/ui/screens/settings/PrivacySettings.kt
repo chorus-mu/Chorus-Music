@@ -1,5 +1,7 @@
 package pushkar.chorus.music.ui.screens.settings
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -32,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import pushkar.chorus.music.LocalDatabase
 import pushkar.chorus.music.LocalPlayerAwareWindowInsets
+import dev.chrisbanes.haze.hazeSource
 import pushkar.chorus.music.R
 import pushkar.chorus.music.constants.DisableScreenshotKey
 import pushkar.chorus.music.constants.PauseListenHistoryKey
@@ -135,8 +138,13 @@ highlightKey: String? = null) {
         )
     }
 
+    val hazeState = remember { dev.chrisbanes.haze.HazeState() }
+
+    Box(modifier = Modifier.fillMaxSize()) {
     Column(
         Modifier
+            .fillMaxSize()
+            .hazeSource(state = hazeState)
             .windowInsetsPadding(
                 LocalPlayerAwareWindowInsets.current.only(
                     WindowInsetsSides.Horizontal
@@ -255,11 +263,12 @@ highlightKey: String? = null) {
         Spacer(Modifier.windowInsetsPadding(LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Bottom)))
     }
 
+    pushkar.chorus.music.ui.component.TopBarHazeOverlay(hazeState = hazeState)
+
     CenterAlignedTopAppBar(
         title = {
-            Text(
+            pushkar.chorus.music.ui.component.AppTopBarTitle(
                 text = stringResource(R.string.privacy),
-                fontWeight = FontWeight.Bold,
             )
         },
         navigationIcon = {
@@ -272,4 +281,5 @@ highlightKey: String? = null) {
             ),
         scrollBehavior = scrollBehavior,
     )
+    }
 }

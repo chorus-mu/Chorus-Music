@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
+import pushkar.chorus.music.ui.component.ChorusSlider
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -221,7 +222,7 @@ fun ThumbnailCornerRadiusModal(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
 
-                            Slider(
+                            ChorusSlider(
                                 value = thumbnailCornerRadius,
                                 onValueChange = { newValue ->
                                     thumbnailCornerRadius = newValue

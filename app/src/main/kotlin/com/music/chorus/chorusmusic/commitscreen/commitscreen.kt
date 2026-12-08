@@ -166,11 +166,8 @@ fun CommitScreen(
         topBar = {
             CenterAlignedTopAppBar(
                 title = {
-                    Text(
+                    pushkar.chorus.music.ui.component.AppTopBarTitle(
                         text = stringResource(R.string.commits_title),
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
                     )
                 },
                 navigationIcon = {

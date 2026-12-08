@@ -13,6 +13,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -62,6 +65,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -94,6 +98,10 @@ import pushkar.chorus.music.db.entities.Song
 import pushkar.chorus.music.extensions.toMediaItem
 import pushkar.chorus.music.playback.ExoDownloadService
 import pushkar.chorus.music.playback.queues.ListQueue
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
+import pushkar.chorus.music.constants.AppBarHeight
+import pushkar.chorus.music.ui.component.TopFadeBlur
 import pushkar.chorus.music.ui.component.DefaultDialog
 import pushkar.chorus.music.ui.component.DraggableScrollbar
 import pushkar.chorus.music.ui.component.EmptyPlaceholder
@@ -247,14 +255,39 @@ fun TopPlaylistScreen(
 
     val state = rememberLazyListState()
 
+    val hazeState = remember { HazeState() }
+    val statusBarTop = WindowInsets.systemBars.only(WindowInsetsSides.Top).asPaddingValues().calculateTopPadding()
+
     Box(
         modifier = Modifier.fillMaxSize(),
     ) {
+        val needsTopInset = isSearching
+        val showCollapsedTitle = state.firstVisibleItemIndex > 0
         LazyColumn(
             state = state,
-            contentPadding = LocalPlayerAwareWindowInsets.current.asPaddingValues(),
+            modifier = Modifier.hazeSource(state = hazeState),
+            contentPadding = if (needsTopInset) {
+                LocalPlayerAwareWindowInsets.current.asPaddingValues()
+            } else {
+                LocalPlayerAwareWindowInsets.current
+                    .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+                    .asPaddingValues()
+            },
         ) {
             if (songs != null) {
+                if (!isSearching) {
+                    item(key = "playlist_header") {
+                        TopPlaylistHeader(
+                            name = name,
+                            songs = songs!!,
+                            likeLength = likeLength,
+                            downloadState = downloadState,
+                            onShowRemoveDownloadDialog = { showRemoveDownloadDialog = true },
+                            menuState = menuState,
+                            modifier = Modifier.animateItem()
+                        )
+                    }
+                }
                 if (songs!!.isEmpty()) {
                     item(key = "empty_placeholder") {
                         EmptyPlaceholder(
@@ -263,19 +296,6 @@ fun TopPlaylistScreen(
                         )
                     }
                 } else {
-                    if (!isSearching) {
-                        item(key = "playlist_header") {
-                            TopPlaylistHeader(
-                                name = name,
-                                songs = songs!!,
-                                likeLength = likeLength,
-                                downloadState = downloadState,
-                                onShowRemoveDownloadDialog = { showRemoveDownloadDialog = true },
-                                menuState = menuState,
-                                modifier = Modifier.animateItem()
-                            )
-                        }
-                    }
 
                     item(key = "songs_header") {
                         Row(
@@ -397,6 +417,22 @@ fun TopPlaylistScreen(
             headerItems = 2
         )
 
+        val topBlurAlpha by androidx.compose.animation.core.animateFloatAsState(
+            targetValue = if (showCollapsedTitle || isSearching) 1f else 0f,
+            animationSpec = androidx.compose.animation.core.tween(durationMillis = 220),
+            label = "topPlaylistTopBlurAlpha",
+        )
+        if (topBlurAlpha > 0.01f) {
+            TopFadeBlur(
+                hazeState = hazeState,
+                pageColor = MaterialTheme.colorScheme.background,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(statusBarTop + AppBarHeight + 16.dp)
+                    .graphicsLayer { alpha = topBlurAlpha },
+            )
+        }
+
         TopAppBar(
             title = {
                 when {
@@ -432,6 +468,14 @@ fun TopPlaylistScreen(
                         )
                     }
                     else -> {
+                        if (showCollapsedTitle) {
+                            Text(
+                                text = name,
+                                style = MaterialTheme.typography.titleLarge,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             },
@@ -496,6 +540,7 @@ fun TopPlaylistScreen(
                     )
                 }
             },
+            scrollBehavior = scrollBehavior,
             colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
                 containerColor = Color.Transparent,
                 scrolledContainerColor = Color.Transparent
@@ -517,40 +562,44 @@ private fun TopPlaylistHeader(
     val playerConnection = LocalPlayerConnection.current ?: return
     val context = LocalContext.current
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Spacer(Modifier.height(50.dp))
+    val systemBarsTopPadding = WindowInsets.systemBars.asPaddingValues().calculateTopPadding()
 
-        Box(
+    Box(modifier = modifier.fillMaxWidth()) {
+        pushkar.chorus.music.ui.component.LibraryCardBlurBackground(
+            style = pushkar.chorus.music.ui.component.LibraryCardStyle.TOP,
+            modifier = Modifier.matchParentSize()
+        )
+
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 48.dp),
-            contentAlignment = Alignment.Center
+                .padding(bottom = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            AsyncImage(
-                model = songs[0].thumbnailUrl?.resize(1200, 1200),
-                contentDescription = null,
-                modifier = Modifier
-                    .then(
-                        if (LocalConfiguration.current.screenWidthDp > 600) Modifier.size(300.dp)
-                        else Modifier.fillMaxWidth().aspectRatio(1f)
-                    )
-                    .clip(RoundedCornerShape(8.dp)),
-                contentScale = androidx.compose.ui.layout.ContentScale.Crop
-            )
-        }
+            Spacer(Modifier.height(systemBarsTopPadding + 64.dp + 8.dp))
 
-        Spacer(Modifier.height(32.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 48.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                pushkar.chorus.music.ui.component.LibraryPlaylistHeroCard(
+                    style = pushkar.chorus.music.ui.component.LibraryCardStyle.TOP,
+                    icon = R.drawable.trending_up,
+                    modifier = Modifier.size(
+                        if (LocalConfiguration.current.screenWidthDp > 600) 240.dp else 200.dp
+                    )
+                )
+            }
+
+        Spacer(Modifier.height(24.dp))
 
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 32.dp)
-                .padding(bottom = 16.dp),
+                .padding(bottom = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
 
@@ -744,5 +793,6 @@ private fun TopPlaylistHeader(
                 )
             }
         }
+    }
     }
 }

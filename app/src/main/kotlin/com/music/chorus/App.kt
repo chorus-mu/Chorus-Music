@@ -24,9 +24,11 @@ import com.music.innertube.models.YouTubeLocale
 import com.music.kugou.KuGou
 import pushkar.chorus.music.constants.*
 import pushkar.chorus.music.di.ApplicationScope
+import pushkar.chorus.music.lyrics.LyricsUtils
 import pushkar.chorus.music.extensions.toEnum
 import pushkar.chorus.music.extensions.toInetSocketAddress
 import pushkar.chorus.music.utils.CrashHandler
+import pushkar.chorus.music.utils.SeasonalIconWorker
 import pushkar.chorus.music.utils.cipher.CipherDeobfuscator
 import pushkar.chorus.music.utils.dataStore
 import pushkar.chorus.music.utils.reportException
@@ -71,14 +73,22 @@ class App : Application(), SingletonImageLoader.Factory {
 
     override fun onCreate() {
         super.onCreate()
+        if (BuildConfig.DEBUG) {
+            Timber.plant(Timber.DebugTree())
+        }
+
+        // :crash process only renders CrashActivity; skip DataStore/WorkManager/WebView init to avoid multi-process crashes
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && getProcessName().endsWith(":crash")) {
+            return
+        }
+
+        LyricsUtils.romanizationCacheDir = cacheDir
 
         CrashHandler.install(this)
 
         CipherDeobfuscator.initialize(this)
 
-        if (BuildConfig.DEBUG) {
-            Timber.plant(Timber.DebugTree())
-        }
+        SeasonalIconWorker.schedule(this)
 
         applicationScope.launch(Dispatchers.IO) {
             cachedCoilCacheSize = dataStore.data.map { it[MaxImageCacheSizeKey] ?: 512 }.first()
@@ -101,8 +111,8 @@ class App : Application(), SingletonImageLoader.Factory {
         val locale = Locale.getDefault()
         val languageTag = locale.language
 
-        val currentAudioQuality = settings[AudioQualityKey]?.toEnum(defaultValue = AudioQuality.OPUS) ?: AudioQuality.OPUS
-        val currentDownloadQuality = settings[DownloadQualityKey]?.toEnum(defaultValue = DownloadQuality.YOUTUBE) ?: DownloadQuality.YOUTUBE
+        val currentAudioQuality = settings[AudioQualityKey]?.toEnum(defaultValue = AudioQuality.AUTO) ?: AudioQuality.AUTO
+        val currentDownloadQuality = settings[DownloadQualityKey]?.toEnum(defaultValue = DownloadQuality.AUTO) ?: DownloadQuality.AUTO
         YouTube.locale = YouTubeLocale(
             gl = settings[ContentCountryKey]?.takeIf { it != SYSTEM_DEFAULT }
                 ?: locale.country.takeIf { it in CountryCodeToName }

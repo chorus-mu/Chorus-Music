@@ -21,12 +21,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
@@ -142,7 +144,13 @@ import pushkar.chorus.music.ui.component.DefaultDialog
 import pushkar.chorus.music.ui.component.DraggableScrollbar
 import pushkar.chorus.music.ui.component.EmptyPlaceholder
 import pushkar.chorus.music.ui.component.IconButton
+import androidx.compose.foundation.layout.systemBars
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
+import pushkar.chorus.music.constants.AppBarHeight
+import pushkar.chorus.music.ui.component.TopFadeBlur
 import pushkar.chorus.music.ui.component.LocalMenuState
+import pushkar.chorus.music.ui.component.OnlineBlur
 import pushkar.chorus.music.ui.component.OverlayEditButton
 import pushkar.chorus.music.ui.component.SongListItem
 import pushkar.chorus.music.ui.component.YouTubeListItem
@@ -514,14 +522,49 @@ fun LocalPlaylistScreen(
         }
     }
 
+    val hazeState = remember { HazeState() }
+    val statusBarTop = WindowInsets.systemBars.only(WindowInsetsSides.Top).asPaddingValues().calculateTopPadding()
+
     Box(
         modifier = Modifier.fillMaxSize(),
     ) {
         LazyColumn(
             state = lazyListState,
-            contentPadding = LocalPlayerAwareWindowInsets.current.union(WindowInsets.ime).asPaddingValues(),
+            modifier = Modifier.hazeSource(state = hazeState),
+            contentPadding = if (isSearching || playlist == null) {
+                LocalPlayerAwareWindowInsets.current.union(WindowInsets.ime).asPaddingValues()
+            } else {
+                LocalPlayerAwareWindowInsets.current
+                    .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+                    .union(WindowInsets.ime)
+                    .asPaddingValues()
+            },
         ) {
             playlist?.let { playlist ->
+                if (!isSearching) {
+                    item(key = "playlist_header") {
+                        LocalPlaylistHeader(
+                            playlist = playlist,
+                            songs = songs,
+                            onShowEditDialog = { showEditDialog = true },
+                            onShowRemoveDownloadDialog = { showRemoveDownloadDialog = true },
+                            onshowDeletePlaylistDialog = { showDeletePlaylistDialog = true },
+                            onStartSearch = { isSearching = true },
+                            onExport = { exportCsvLauncher.launch("${playlist.playlist.name}_export.csv") },
+                            onSync = {
+                                viewModel.syncPlaylist(
+                                    onDone = {
+                                        coroutineScope.launch(Dispatchers.Main) {
+                                            snackbarHostState.showSnackbar(context.getString(R.string.playlist_synced))
+                                        }
+                                    }
+                                )
+                            },
+                            snackbarHostState = snackbarHostState,
+                            modifier = Modifier.animateItem()
+                        )
+                    }
+                }
                 if (playlist.songCount == 0 && playlist.playlist.remoteSongCount == 0) {
                     item(key = "empty_placeholder") {
                         EmptyPlaceholder(
@@ -531,30 +574,6 @@ fun LocalPlaylistScreen(
                         )
                     }
                 } else {
-                    if (!isSearching) {
-                        item(key = "playlist_header") {
-                            LocalPlaylistHeader(
-                                playlist = playlist,
-                                songs = songs,
-                                onShowEditDialog = { showEditDialog = true },
-                                onShowRemoveDownloadDialog = { showRemoveDownloadDialog = true },
-                                onshowDeletePlaylistDialog = { showDeletePlaylistDialog = true },
-                                onStartSearch = { isSearching = true },
-                                onExport = { exportCsvLauncher.launch("${playlist.playlist.name}_export.csv") },
-                                onSync = {
-                                    viewModel.syncPlaylist(
-                                        onDone = {
-                                            coroutineScope.launch(Dispatchers.Main) {
-                                                snackbarHostState.showSnackbar(context.getString(R.string.playlist_synced))
-                                            }
-                                        }
-                                    )
-                                },
-                                snackbarHostState = snackbarHostState,
-                                modifier = Modifier.animateItem()
-                            )
-                        }
-                    }
 
                     item(key = "controls_row") {
                         Row(
@@ -783,6 +802,14 @@ fun LocalPlaylistScreen(
             headerItems = 2
         )
 
+        TopFadeBlur(
+            hazeState = hazeState,
+            pageColor = MaterialTheme.colorScheme.background,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(statusBarTop + AppBarHeight + 16.dp),
+        )
+
         TopAppBar(
             title = {
                 if (inSelectMode) {
@@ -811,6 +838,12 @@ fun LocalPlaylistScreen(
                             .fillMaxWidth()
                             .focusRequester(focusRequester)
                     )
+                } else if (showTopBarTitle) {
+                    playlist?.let {
+                        pushkar.chorus.music.ui.component.AppTopBarTitle(
+                            text = it.playlist.name,
+                        )
+                    }
                 }
             },
             navigationIcon = {
@@ -878,6 +911,7 @@ fun LocalPlaylistScreen(
                     )
                 }
             },
+            scrollBehavior = scrollBehavior,
             colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
                 containerColor = Color.Transparent,
                 scrolledContainerColor = Color.Transparent
@@ -913,7 +947,6 @@ fun LocalPlaylistHeader(
     val menuState = LocalMenuState.current
     val syncUtils = LocalSyncUtils.current
     val scope = rememberCoroutineScope()
-    var showAiModifyDialog by rememberSaveable { mutableStateOf(false) }
 
     val playlistLength =
         remember(songs) {
@@ -1045,12 +1078,21 @@ fun LocalPlaylistHeader(
         }
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(top = 8.dp, bottom = 20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
+    val systemBarsTopPadding = WindowInsets.systemBars.asPaddingValues().calculateTopPadding()
+    val blurThumb = overrideThumbnail.value ?: playlist.thumbnails.firstOrNull()
+
+    Box(modifier = modifier.fillMaxWidth()) {
+        OnlineBlur(
+            thumbnailUrl = blurThumb?.resize(600, 600),
+            modifier = Modifier.matchParentSize()
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = systemBarsTopPadding + 64.dp + 8.dp, bottom = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
         if (showEditNoteDialog) {
             ActionPromptDialog(
                 title = stringResource(R.string.edit_playlist_cover),
@@ -1086,11 +1128,8 @@ fun LocalPlaylistHeader(
         ) {
             Box(
                 modifier = Modifier
-                    .then(
-                        if (LocalConfiguration.current.screenWidthDp > 600) Modifier.size(300.dp)
-                        else Modifier.fillMaxWidth().padding(horizontal = 48.dp).aspectRatio(1f)
-                    )
-                    .clip(RoundedCornerShape(8.dp))
+                    .size(if (LocalConfiguration.current.screenWidthDp > 600) 240.dp else 200.dp)
+                    .clip(RoundedCornerShape(24.dp))
             ) {
             when (playlist.thumbnails.size) {
                 0 -> Surface(
@@ -1354,7 +1393,6 @@ fun LocalPlaylistHeader(
                             onEdit = onShowEditDialog,
                             onSync = onSync,
                             onDelete = onshowDeletePlaylistDialog,
-                            onModifyWithAi = { showAiModifyDialog = true },
                             onDownload = {
                                 when (downloadState) {
                                     Download.STATE_COMPLETED -> onShowRemoveDownloadDialog()
@@ -1415,7 +1453,7 @@ fun LocalPlaylistHeader(
             }
         }
 
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(12.dp))
 
         val staticDescription = remember(songCount, playlistLength) {
             val name = playlist.playlist.name
@@ -1445,13 +1483,6 @@ fun LocalPlaylistHeader(
             )
         }
     }
-
-    if (showAiModifyDialog) {
-        AiModifyPlaylistDialog(
-            playlistId = playlist.id,
-            currentSongs = songs,
-            onDismiss = { showAiModifyDialog = false }
-        )
     }
 }
 

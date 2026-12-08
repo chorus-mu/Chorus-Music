@@ -1,5 +1,6 @@
 package pushkar.chorus.music.ui.screens.settings
 
+import androidx.compose.foundation.layout.fillMaxSize
 import android.widget.Toast
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
@@ -49,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import pushkar.chorus.music.LocalPlayerAwareWindowInsets
+import dev.chrisbanes.haze.hazeSource
 import pushkar.chorus.music.R
 import pushkar.chorus.music.constants.CipherLastUpdatedKey
 import pushkar.chorus.music.constants.CipherManualUpdate1Key
@@ -150,8 +152,13 @@ fun ChorusExtractorSettings(
         "Updating soon..."
     }
 
+    val hazeState = remember { dev.chrisbanes.haze.HazeState() }
+
+    Box(modifier = Modifier.fillMaxSize()) {
     Column(
         Modifier
+            .fillMaxSize()
+            .hazeSource(state = hazeState)
             .windowInsetsPadding(LocalPlayerAwareWindowInsets.current)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp)
@@ -302,11 +309,12 @@ fun ChorusExtractorSettings(
         Spacer(modifier = Modifier.height(36.dp))
     }
 
+    pushkar.chorus.music.ui.component.TopBarHazeOverlay(hazeState = hazeState)
+
     CenterAlignedTopAppBar(
         title = {
-            Text(
+            pushkar.chorus.music.ui.component.AppTopBarTitle(
                 text = stringResource(R.string.youtube_decryption_settings),
-                fontWeight = FontWeight.Bold,
             )
         },
         navigationIcon = {
@@ -319,5 +327,6 @@ fun ChorusExtractorSettings(
             ),
         scrollBehavior = scrollBehavior,
     )
+    }
 }
 

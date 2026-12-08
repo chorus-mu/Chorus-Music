@@ -68,7 +68,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
+import pushkar.chorus.music.ui.component.ChorusSlider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -76,6 +76,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -84,6 +85,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import pushkar.chorus.music.playback.launchOverlayPermissionSetting
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -257,6 +262,25 @@ fun LockscreenSettings(
     highlightKey: String? = null,
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var hasOverlayPermission by remember {
+        mutableStateOf(
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                Settings.canDrawOverlays(context)
+            } else true
+        )
+    }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasOverlayPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    Settings.canDrawOverlays(context)
+                } else true
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     val coroutineScope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
     val playerConnection = LocalPlayerConnection.current
@@ -366,7 +390,7 @@ fun LockscreenSettings(
 
     val (aodEnabled, onAodEnabledChange) = rememberPreference(
         LockscreenAodEnabledKey,
-        defaultValue = true,
+        defaultValue = false,
     )
     val (aodTimeoutSeconds, onAodTimeoutChange) = rememberPreference(
         LockscreenAodTimeoutSecondsKey,
@@ -618,27 +642,10 @@ fun LockscreenSettings(
         )
     }
 
-    val currentColorScheme = MaterialTheme.colorScheme
-    val darkSheetColorScheme = remember(currentColorScheme) {
-        currentColorScheme.copy(
-            background = Color(0xFF141418),
-            onBackground = Color(0xFFF3F3F8),
-            surface = Color(0xFF141418),
-            onSurface = Color(0xFFF3F3F8),
-            surfaceVariant = Color(0xFF25252E),
-            onSurfaceVariant = Color(0xFFB8B8C6),
-            surfaceContainerLow = Color(0xFF1A1A21),
-            surfaceContainer = Color(0xFF202028),
-            surfaceContainerHigh = Color(0xFF292934),
-            outline = Color(0xFF565666),
-            outlineVariant = Color(0xFF343440),
-        )
-    }
-
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black),
+            .background(MaterialTheme.colorScheme.background),
     ) {
         val baseSheetFraction = if (focusMode == CustomiserFocusMode.CLOCK) 0.56f else 0.58f
         val canvasHeightFraction by animateFloatAsState(
@@ -713,19 +720,18 @@ fun LockscreenSettings(
                 .height(maxHeight * baseSheetFraction)
                 .align(Alignment.BottomCenter),
         ) {
-            MaterialTheme(colorScheme = darkSheetColorScheme) {
-                Surface(
-                    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-                    color = Color(0xFF141418),
-                    contentColor = Color(0xFFF3F3F8),
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .border(
-                            width = 1.dp,
-                            color = Color.White.copy(alpha = 0.09f),
-                            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-                        ),
-                ) {
+            Surface(
+                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                color = MaterialTheme.colorScheme.background,
+                contentColor = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .border(
+                        width = 1.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                    ),
+            ) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -742,7 +748,7 @@ fun LockscreenSettings(
                             .width(36.dp)
                             .height(4.dp)
                             .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.24f)),
+                            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)),
                     )
 
                     Spacer(Modifier.height(10.dp))
@@ -763,7 +769,7 @@ fun LockscreenSettings(
                                     "Player & AOD"
                                 },
                                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                                color = Color.White,
+                                color = MaterialTheme.colorScheme.onSurface,
                             )
                             Text(
                                 text = if (focusMode == CustomiserFocusMode.CLOCK) {
@@ -779,7 +785,7 @@ fun LockscreenSettings(
                                     "${playerStyle.displayName} · ${aodStyle.displayName}"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFFB8B8C6),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -788,10 +794,10 @@ fun LockscreenSettings(
                         // Mode switch capsule: lets Clock adjustment mode show ONLY clock controls cleanly
                         Surface(
                             shape = CircleShape,
-                            color = Color(0xFF22222B),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
                             modifier = Modifier.border(
                                 1.dp,
-                                Color.White.copy(alpha = 0.12f),
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
                                 CircleShape,
                             ),
                         ) {
@@ -972,7 +978,7 @@ fun LockscreenSettings(
 
                                 Surface(
                                     shape = RoundedCornerShape(18.dp),
-                                    color = Color(0xFF1E1E26),
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(horizontal = 16.dp, vertical = 10.dp)
@@ -1006,7 +1012,7 @@ fun LockscreenSettings(
                                                 Text("Reset", style = MaterialTheme.typography.labelMedium)
                                             }
                                         }
-                                        Slider(
+                                        ChorusSlider(
                                             value = sliderVal,
                                             onValueChange = onSliderChange,
                                             valueRange = sliderRange,
@@ -1170,24 +1176,15 @@ fun LockscreenSettings(
                                         )
                                     )
 
-                                    if (lockscreenEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(context)) {
+                                    if (lockscreenEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !hasOverlayPermission) {
                                         add(
                                             Material3SettingsItem(
                                                 icon = painterResource(R.drawable.warning),
                                                 title = { Text("Overlay Permission (Recommended)") },
                                                 description = {
-                                                    Text("Allow 'Display over other apps' for instant wake over the lock screen")
+                                                    Text("Allow 'Display over other apps' so the lock screen player can wake instantly while Chorus plays in the background")
                                                 },
-                                                onClick = {
-                                                    try {
-                                                        val intent = Intent(
-                                                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                                            Uri.parse("package:${context.packageName}"),
-                                                        )
-                                                        context.startActivity(intent)
-                                                    } catch (_: Exception) {
-                                                    }
-                                                },
+                                                onClick = { launchOverlayPermissionSetting(context) },
                                             )
                                         )
                                     }
@@ -1230,7 +1227,7 @@ fun LockscreenSettings(
                                         description = {
                                             Column {
                                                 Text("${(artworkDim * 100).roundToInt()}%")
-                                                Slider(
+                                                ChorusSlider(
                                                     value = artworkDim,
                                                     onValueChange = onArtworkDimChange,
                                                     valueRange = 0f..0.85f,
@@ -1370,15 +1367,14 @@ fun LockscreenSettings(
                 }
             }
         }
-        }
 
         if (showUnsavedDialog) {
             Dialog(onDismissRequest = { showUnsavedDialog = false }) {
                 Surface(
                     shape = RoundedCornerShape(24.dp),
-                    color = Color(0xFF1C1C24),
-                    contentColor = Color(0xFFF3F3F8),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(
@@ -1390,7 +1386,7 @@ fun LockscreenSettings(
                         Text(
                             text = "Your Changes are not Saved",
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = Color.White,
+                            color = MaterialTheme.colorScheme.onSurface,
                             textAlign = TextAlign.Center,
                         )
                         Spacer(Modifier.height(20.dp))
@@ -1405,10 +1401,10 @@ fun LockscreenSettings(
                                 },
                                 shape = RoundedCornerShape(14.dp),
                                 colors = ButtonDefaults.outlinedButtonColors(
-                                    containerColor = Color(0xFFE53935).copy(alpha = 0.16f),
-                                    contentColor = Color(0xFFFF8A80),
+                                    containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f),
+                                    contentColor = MaterialTheme.colorScheme.error,
                                 ),
-                                border = BorderStroke(1.dp, Color(0xFFEF5350).copy(alpha = 0.55f)),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.55f)),
                                 modifier = Modifier.weight(1f),
                             ) {
                                 Text(
@@ -1423,8 +1419,8 @@ fun LockscreenSettings(
                                 },
                                 shape = RoundedCornerShape(14.dp),
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = darkSheetColorScheme.primary,
-                                    contentColor = darkSheetColorScheme.onPrimary,
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary,
                                 ),
                                 modifier = Modifier.weight(1f),
                             ) {
@@ -1467,7 +1463,7 @@ private fun FocusPillTab(
             style = MaterialTheme.typography.labelMedium.copy(
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             ),
-            color = if (selected) MaterialTheme.colorScheme.primary else Color(0xFFB8B8C6),
+            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
         )
     }
@@ -1504,7 +1500,7 @@ private fun ClockDimensionSelectorRow(
                 color = if (isExpanded) {
                     MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
                 } else {
-                    Color(0xFF202028)
+                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
                 },
                 modifier = Modifier
                     .weight(1f)
@@ -1514,7 +1510,7 @@ private fun ClockDimensionSelectorRow(
                         color = if (isExpanded) {
                             MaterialTheme.colorScheme.primary
                         } else {
-                            Color.White.copy(alpha = 0.12f)
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
                         },
                         shape = shape,
                     )
@@ -1536,7 +1532,7 @@ private fun ClockDimensionSelectorRow(
                                 fontSize = 10.5.sp,
                                 lineHeight = 12.sp,
                             ),
-                            color = if (isExpanded) MaterialTheme.colorScheme.primary else Color.White,
+                            color = if (isExpanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                             textAlign = TextAlign.Center,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
@@ -1552,7 +1548,7 @@ private fun ClockDimensionSelectorRow(
                             tint = if (isExpanded) {
                                 MaterialTheme.colorScheme.primary
                             } else {
-                                Color.White.copy(alpha = 0.65f)
+                                MaterialTheme.colorScheme.onSurfaceVariant
                             },
                             modifier = Modifier.size(15.dp),
                         )
@@ -1561,7 +1557,7 @@ private fun ClockDimensionSelectorRow(
                     Text(
                         text = valueSummary,
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                        color = Color(0xFFB8B8C6),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                     )
                 }
@@ -1585,7 +1581,7 @@ private fun clockSliderItem(
     description = {
         Column {
             Text(valueText)
-            Slider(
+            ChorusSlider(
                 value = value,
                 onValueChange = onValueChange,
                 valueRange = valueRange,
@@ -1769,25 +1765,25 @@ private fun LockscreenCustomiserCanvas(
                 ) {
                     Surface(
                         shape = CircleShape,
-                        color = Color.Black.copy(alpha = 0.46f),
+                        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.85f),
                         modifier = Modifier
                             .clip(CircleShape)
-                            .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), CircleShape)
                             .clickable(onClick = onCancel),
                     ) {
                         Text(
                             text = "Cancel",
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
-                            color = Color.White,
+                            color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
                         )
                     }
 
                     Surface(
                         shape = CircleShape,
-                        color = Color.Black.copy(alpha = 0.48f),
+                        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.85f),
                         modifier = Modifier
-                            .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape),
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), CircleShape),
                     ) {
                         Row(
                             modifier = Modifier.padding(3.dp),
@@ -2132,7 +2128,7 @@ private fun CanvasModeChip(
 ) {
     Surface(
         shape = CircleShape,
-        color = if (selected) Color.White.copy(alpha = 0.22f) else Color.Transparent,
+        color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.24f) else Color.Transparent,
         modifier = Modifier
             .clip(CircleShape)
             .clickable(onClick = onClick),
@@ -2144,7 +2140,7 @@ private fun CanvasModeChip(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = Color.White.copy(alpha = if (selected) 1f else 0.65f),
+                tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
                 modifier = Modifier.size(13.dp),
             )
             Spacer(Modifier.width(4.dp))
@@ -2153,7 +2149,7 @@ private fun CanvasModeChip(
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                 ),
-                color = Color.White.copy(alpha = if (selected) 1f else 0.68f),
+                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
             )
         }
     }
@@ -2201,12 +2197,12 @@ private fun ClockThemeThumbnailRow(
             val borderColor = if (isSelected) {
                 MaterialTheme.colorScheme.primary
             } else {
-                Color.White.copy(alpha = 0.12f)
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
             }
             val cardBg = if (isSelected) {
                 MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
             } else {
-                Color(0xFF202028)
+                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
             }
 
             Column(
@@ -2357,7 +2353,7 @@ private fun ClockThemeThumbnailRow(
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                     ),
-                    color = if (isSelected) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.88f),
+                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center,
@@ -2397,11 +2393,11 @@ private fun CustomFontThumbnailRow(
                     .clip(shape)
                     .background(
                         if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-                        else Color(0xFF1E1E26)
+                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
                     )
                     .border(
                         width = if (isSelected) 1.8.dp else 1.dp,
-                        color = if (isSelected) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.10f),
+                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
                         shape = shape,
                     )
                     .clickable { onSelectBundledFont(entry) }
@@ -2420,7 +2416,7 @@ private fun CustomFontThumbnailRow(
                 Text(
                     text = entry.displayName,
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                    color = if (isSelected) Color.White else Color(0xFFB8B8C6),
+                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center,
@@ -2443,11 +2439,11 @@ private fun CustomFontThumbnailRow(
                     .clip(shape)
                     .background(
                         if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-                        else Color(0xFF1E1E26)
+                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
                     )
                     .border(
                         width = if (isSelected) 1.8.dp else 1.dp,
-                        color = if (isSelected) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.10f),
+                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
                         shape = shape,
                     )
                     .clickable { onSelectImportedFont(imported) },
@@ -2472,7 +2468,7 @@ private fun CustomFontThumbnailRow(
                     Text(
                         text = imported.displayName,
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                        color = if (isSelected) Color.White else Color(0xFFB8B8C6),
+                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         textAlign = TextAlign.Center,
@@ -2549,12 +2545,13 @@ private fun PreviewPlayerCard(
     onTogglePlay: () -> Unit,
     isDimmedAod: Boolean,
 ) {
+    val colorScheme = MaterialTheme.colorScheme
     val containerColor = when (playerStyle) {
-        LockscreenPlayerStyle.IOS -> Color(0xFF1E1E24).copy(alpha = if (isDimmedAod) 0.45f else 0.72f)
+        LockscreenPlayerStyle.IOS -> colorScheme.surfaceContainerHigh.copy(alpha = if (isDimmedAod) 0.50f else 0.85f)
         LockscreenPlayerStyle.ONE_UI -> albumPrimary.copy(alpha = if (isDimmedAod) 0.16f else 0.28f)
-        LockscreenPlayerStyle.NOTHING_OS -> Color(0xFF101012).copy(alpha = if (isDimmedAod) 0.55f else 0.85f)
-        LockscreenPlayerStyle.FULL_ART -> Color.Black.copy(alpha = if (isDimmedAod) 0.35f else 0.48f)
-        else -> Color(0xFF1C1C20).copy(alpha = 0.72f)
+        LockscreenPlayerStyle.NOTHING_OS -> colorScheme.surfaceContainerLowest.copy(alpha = if (isDimmedAod) 0.60f else 0.90f)
+        LockscreenPlayerStyle.FULL_ART -> colorScheme.surface.copy(alpha = if (isDimmedAod) 0.35f else 0.50f)
+        else -> colorScheme.surfaceContainer.copy(alpha = if (isDimmedAod) 0.50f else 0.85f)
     }
     val shape = when (playerStyle) {
         LockscreenPlayerStyle.NOTHING_OS -> RoundedCornerShape(14.dp)
@@ -2562,9 +2559,9 @@ private fun PreviewPlayerCard(
         else -> RoundedCornerShape(18.dp)
     }
     val borderColor = if (playerStyle == LockscreenPlayerStyle.NOTHING_OS) {
-        Color.White.copy(alpha = 0.25f)
+        colorScheme.outlineVariant.copy(alpha = 0.45f)
     } else {
-        Color.White.copy(alpha = 0.14f)
+        colorScheme.outlineVariant.copy(alpha = 0.25f)
     }
     val tintAlpha = if (isDimmedAod) 0.7f else 1f
 
@@ -2584,14 +2581,14 @@ private fun PreviewPlayerCard(
                 Text(
                     text = trackTitle,
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                    color = Color.White.copy(alpha = tintAlpha),
+                    color = colorScheme.onSurface.copy(alpha = tintAlpha),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = trackArtist,
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.7f * tintAlpha),
+                    color = colorScheme.onSurfaceVariant.copy(alpha = 0.85f * tintAlpha),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -2605,7 +2602,7 @@ private fun PreviewPlayerCard(
                 .fillMaxWidth()
                 .height(2.5.dp)
                 .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.22f))
+                .background(colorScheme.outlineVariant.copy(alpha = 0.4f))
         ) {
             Box(
                 modifier = Modifier
@@ -2614,7 +2611,7 @@ private fun PreviewPlayerCard(
                     .clip(CircleShape)
                     .background(
                         if (playerStyle == LockscreenPlayerStyle.ONE_UI) albumPrimary
-                        else Color.White.copy(alpha = tintAlpha)
+                        else colorScheme.primary.copy(alpha = tintAlpha)
                     )
             )
         }
@@ -2629,7 +2626,7 @@ private fun PreviewPlayerCard(
             Icon(
                 painter = painterResource(R.drawable.skip_previous),
                 contentDescription = null,
-                tint = Color.White.copy(alpha = tintAlpha),
+                tint = colorScheme.onSurfaceVariant.copy(alpha = tintAlpha),
                 modifier = Modifier.size(16.dp)
             )
             IconButton(
@@ -2639,14 +2636,14 @@ private fun PreviewPlayerCard(
                 Icon(
                     painter = painterResource(if (isPlaying) R.drawable.pause else R.drawable.play),
                     contentDescription = null,
-                    tint = Color.White.copy(alpha = tintAlpha),
+                    tint = colorScheme.primary.copy(alpha = tintAlpha),
                     modifier = Modifier.size(18.dp)
                 )
             }
             Icon(
                 painter = painterResource(R.drawable.skip_next),
                 contentDescription = null,
-                tint = Color.White.copy(alpha = tintAlpha),
+                tint = colorScheme.onSurfaceVariant.copy(alpha = tintAlpha),
                 modifier = Modifier.size(16.dp)
             )
         }

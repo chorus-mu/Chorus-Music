@@ -2,6 +2,8 @@
 
 package pushkar.chorus.music.ui.screens.library
 
+import pushkar.chorus.music.utils.listItemShape
+
 import android.Manifest
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -58,13 +60,15 @@ import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.MaterialTheme
 import pushkar.chorus.music.ui.component.TopBarBackButton
+import pushkar.chorus.music.ui.component.TopBarActionGroup
+import pushkar.chorus.music.ui.component.TopBarActionGroupItem
 import pushkar.chorus.music.ui.component.TopBarIconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SearchBar
 import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.SheetState
-import androidx.compose.material3.Slider
+import pushkar.chorus.music.ui.component.ChorusSlider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
@@ -98,6 +102,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavController
 import pushkar.chorus.music.LocalPlayerAwareWindowInsets
 import pushkar.chorus.music.LocalPlayerConnection
+import dev.chrisbanes.haze.hazeSource
 import pushkar.chorus.music.R
 import pushkar.chorus.music.constants.CONTENT_TYPE_HEADER
 import pushkar.chorus.music.constants.CONTENT_TYPE_SONG
@@ -260,122 +265,159 @@ fun LocalSongScreen(
         )
     }
 
+    val hazeState = remember { dev.chrisbanes.haze.HazeState() }
+
     Scaffold(
         modifier = Modifier
             .fillMaxSize()
             .nestedScroll(scrollBehavior.nestedScrollConnection),
         containerColor = MaterialTheme.colorScheme.surface,
         topBar = {
-            AnimatedContent(
-                targetState = isSearchActive,
-                transitionSpec = {
-                    fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) togetherWith
-                        fadeOut(spring(stiffness = Spring.StiffnessMediumLow))
-                },
-                label = "localSongTopBar",
-            ) { searching ->
-                if (searching) {
-                    SearchBar(
-                        inputField = {
-                            SearchBarDefaults.InputField(
-                                query = query,
-                                onQueryChange = { query = it },
-                                onSearch = { isSearchActive = false },
-                                expanded = false,
-                                onExpandedChange = {},
-                                placeholder = {
-                                    Text(text = stringResource(R.string.search_library))
-                                },
-                                leadingIcon = {
-                                    IconButton(
-                                        onClick = {
-                                            query = ""
-                                            isSearchActive = false
-                                        },
-                                    ) {
-                                        Icon(
-                                            painter = painterResource(R.drawable.arrow_back),
-                                            contentDescription = stringResource(R.string.back_button_desc),
-                                        )
-                                    }
-                                },
-                                trailingIcon = if (query.isNotEmpty()) {
-                                    {
-                                        IconButton(onClick = { query = "" }) {
+            if (!isEmbedded) {
+                AnimatedContent(
+                    targetState = isSearchActive,
+                    transitionSpec = {
+                        fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) togetherWith
+                            fadeOut(spring(stiffness = Spring.StiffnessMediumLow))
+                    },
+                    label = "localSongTopBar",
+                ) { searching ->
+                    if (searching) {
+                        SearchBar(
+                            inputField = {
+                                SearchBarDefaults.InputField(
+                                    query = query,
+                                    onQueryChange = { query = it },
+                                    onSearch = { isSearchActive = false },
+                                    expanded = false,
+                                    onExpandedChange = {},
+                                    placeholder = {
+                                        Text(text = stringResource(R.string.search_library))
+                                    },
+                                    leadingIcon = {
+                                        IconButton(
+                                            onClick = {
+                                                query = ""
+                                                isSearchActive = false
+                                            },
+                                        ) {
                                             Icon(
-                                                painter = painterResource(R.drawable.close),
-                                                contentDescription = stringResource(R.string.close),
+                                                painter = painterResource(R.drawable.arrow_back),
+                                                contentDescription = stringResource(R.string.back_button_desc),
                                             )
                                         }
-                                    }
-                                } else {
-                                    null
-                                },
+                                    },
+                                    trailingIcon = if (query.isNotEmpty()) {
+                                        {
+                                            IconButton(onClick = { query = "" }) {
+                                                Icon(
+                                                    painter = painterResource(R.drawable.close),
+                                                    contentDescription = stringResource(R.string.close),
+                                                )
+                                            }
+                                        }
+                                    } else {
+                                        null
+                                    },
+                                )
+                            },
+                            expanded = false,
+                            onExpandedChange = {},
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp)
+                                .padding(top = 8.dp, bottom = 4.dp),
+                            windowInsets = SearchBarDefaults.windowInsets,
+                        ) {}
+                    } else {
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            pushkar.chorus.music.ui.component.TopBarHazeOverlay(
+                                hazeState = hazeState,
+                                pageColor = MaterialTheme.colorScheme.surface,
                             )
-                        },
-                        expanded = false,
-                        onExpandedChange = {},
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp)
-                            .padding(top = 8.dp, bottom = 4.dp),
-                        windowInsets = if (isEmbedded) WindowInsets(0.dp) else SearchBarDefaults.windowInsets,
-                    ) {}
-                } else {
-                    CenterAlignedTopAppBar(
-                        title = {
-                            Text(
-                                text = stringResource(R.string.local_history),
-                                style = MaterialTheme.typography.titleLarge.copy(
-                                    fontSize = 23.sp,
-                                    fontWeight = FontWeight.Bold,
-                                ),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        },
-                        navigationIcon = {
-                            TopBarBackButton(
-                                onClick = onBack,
-                                modifier = Modifier.padding(start = 8.dp),
-                            )
-                        },
-                        actions = {
-                            TopBarIconButton(
-                                onClick = { isSearchActive = true },
-                                painter = painterResource(R.drawable.search),
-                                contentDescription = stringResource(R.string.search),
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            TopBarIconButton(
-                                onClick = { showScanSheet = true },
-                                painter = painterResource(R.drawable.settings),
-                                contentDescription = stringResource(R.string.settings),
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                        },
-                        colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = androidx.compose.ui.graphics.Color.Transparent,
-                            scrolledContainerColor = androidx.compose.ui.graphics.Color.Transparent,
-                        ),
-                        scrollBehavior = scrollBehavior,
-                        windowInsets = if (isEmbedded) WindowInsets(0.dp) else TopAppBarDefaults.windowInsets,
-                    )
+                            CenterAlignedTopAppBar(
+                            title = {
+                                pushkar.chorus.music.ui.component.AppTopBarTitle(
+                                    text = stringResource(R.string.local_history),
+                                )
+                            },
+                            navigationIcon = {
+                                TopBarBackButton(
+                                    onClick = onBack,
+                                    modifier = Modifier.padding(start = 8.dp),
+                                )
+                            },
+                            actions = {
+                                TopBarActionGroup {
+                                    TopBarActionGroupItem(
+                                        onClick = { isSearchActive = true },
+                                        painter = painterResource(R.drawable.search),
+                                        contentDescription = stringResource(R.string.search),
+                                    )
+                                    TopBarActionGroupItem(
+                                        onClick = { showScanSheet = true },
+                                        painter = painterResource(R.drawable.settings),
+                                        contentDescription = stringResource(R.string.settings),
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                            },
+                            colors = TopAppBarDefaults.topAppBarColors(
+                                containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                                scrolledContainerColor = androidx.compose.ui.graphics.Color.Transparent,
+                            ),
+                            scrollBehavior = scrollBehavior,
+                            windowInsets = TopAppBarDefaults.windowInsets,
+                        )
+                        }
+                    }
                 }
             }
         },
     ) { paddingValues ->
+        val embeddedTopPadding = if (isEmbedded) {
+            LocalPlayerAwareWindowInsets.current.asPaddingValues().calculateTopPadding()
+        } else {
+            paddingValues.calculateTopPadding()
+        }
         LazyColumn(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(paddingValues),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+                .hazeSource(state = hazeState),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
             contentPadding = PaddingValues(
-                top = 0.dp,
+                top = embeddedTopPadding,
                 bottom = bottomContentPadding,
             ),
         ) {
+            item(
+                key = "hero_banner",
+                contentType = CONTENT_TYPE_HEADER,
+            ) {
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    pushkar.chorus.music.ui.component.LibraryCardBlurBackground(
+                        style = pushkar.chorus.music.ui.component.LibraryCardStyle.LOCAL,
+                        modifier = Modifier.matchParentSize(),
+                    )
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 16.dp),
+                    ) {
+                        pushkar.chorus.music.ui.component.LibraryPlaylistHeroCard(
+                            style = pushkar.chorus.music.ui.component.LibraryCardStyle.LOCAL,
+                            icon = R.drawable.snippet_folder,
+                            modifier = Modifier.size(200.dp),
+                        )
+                    }
+                }
+            }
+
             item(
                 key = "controls",
                 contentType = CONTENT_TYPE_HEADER,
@@ -415,6 +457,7 @@ fun LocalSongScreen(
                         showDownloadIcon = false,
                         isActive = song.id == mediaMetadata?.id,
                         isPlaying = isPlaying,
+                        shape = listItemShape(index, visibleSongs.size),
                         trailingContent = {
                             IconButton(
                                 onClick = {
@@ -468,7 +511,6 @@ fun LocalSongScreen(
                                     }
                                 },
                             )
-                            .padding(horizontal = 16.dp)
                             .animateItem(),
                     )
                 }
@@ -516,34 +558,42 @@ private fun LocalSongControlsCard(
     onSortTypeChange: (LocalSongSortType) -> Unit,
     onSortDescendingChange: (Boolean) -> Unit,
 ) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 2.dp),
+            .padding(horizontal = 16.dp, vertical = 6.dp),
     ) {
-        SortHeader(
-            sortType = sortType,
-            sortDescending = sortDescending,
-            onSortTypeChange = onSortTypeChange,
-            onSortDescendingChange = onSortDescendingChange,
-            sortTypeText = { selectedSort ->
-                when (selectedSort) {
-                    LocalSongSortType.MODIFIED -> R.string.sort_by_last_updated
-                    LocalSongSortType.NAME -> R.string.sort_by_name
-                    LocalSongSortType.ARTIST -> R.string.sort_by_artist
-                    LocalSongSortType.ALBUM -> R.string.sort_by_album
-                }
-            },
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 6.dp),
+        ) {
+            SortHeader(
+                sortType = sortType,
+                sortDescending = sortDescending,
+                onSortTypeChange = onSortTypeChange,
+                onSortDescendingChange = onSortDescendingChange,
+                sortTypeText = { selectedSort ->
+                    when (selectedSort) {
+                        LocalSongSortType.MODIFIED -> R.string.sort_by_last_updated
+                        LocalSongSortType.NAME -> R.string.sort_by_name
+                        LocalSongSortType.ARTIST -> R.string.sort_by_artist
+                        LocalSongSortType.ALBUM -> R.string.sort_by_album
+                    }
+                },
+            )
 
-        Spacer(modifier = Modifier.weight(1f))
+            Spacer(modifier = Modifier.weight(1f))
 
-        Text(
-            text = pluralStringResource(R.plurals.n_song, visibleSongCount, visibleSongCount),
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.secondary,
-        )
+            Text(
+                text = pluralStringResource(R.plurals.n_song, visibleSongCount, visibleSongCount),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.secondary,
+            )
+        }
     }
 }
 
@@ -861,7 +911,7 @@ private fun LocalSongScanSheet(
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.secondary,
                         )
-                        Slider(
+                        ChorusSlider(
                             value = minimumDurationSeconds.toFloat(),
                             onValueChange = { onMinimumDurationSecondsChange(it.roundToInt()) },
                             valueRange = 0f..180f,

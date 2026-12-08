@@ -2,6 +2,8 @@
 
 package pushkar.chorus.music.ui.screens.library
 
+import pushkar.chorus.music.utils.listItemShape
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.FlowRow
@@ -245,17 +247,20 @@ fun LibraryArtistsScreen(
                             }
                         }
 
+                        val uniqueArtists = artists.distinctBy { it.id }
                         items(
-                            items = artists.distinctBy { it.id },
-                            key = { it.id },
+                            count = uniqueArtists.size,
+                            key = { uniqueArtists[it].id },
                             contentType = { CONTENT_TYPE_ARTIST },
-                        ) { artist ->
+                        ) { index ->
+                            val artist = uniqueArtists[index]
                             LibraryArtistListItem(
                                 navController = navController,
                                 menuState = menuState,
                                 coroutineScope = coroutineScope,
                                 modifier = Modifier.animateItem(),
-                                artist = artist
+                                artist = artist,
+                                shape = listItemShape(index, uniqueArtists.size),
                             )
                         }
                     }

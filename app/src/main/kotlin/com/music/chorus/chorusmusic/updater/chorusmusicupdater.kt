@@ -252,7 +252,7 @@ fun UpdateScreen(navController: NavHostController) {
                     }
                     Text(
                         text = titleText,
-                        fontWeight = FontWeight.Bold,
+                        style = pushkar.chorus.music.ui.component.appTopBarTitleStyle(),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )

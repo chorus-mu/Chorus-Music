@@ -81,6 +81,7 @@ fun SuggestionsTabContent(
 
     val pullToRefreshState = rememberPullToRefreshState()
     val scope = rememberCoroutineScope()
+    pushkar.chorus.music.BindTopRefreshOverlay(pullRefreshState = pullToRefreshState, isRefreshing = isManualLoading)
 
     PullToRefreshBox(
         isRefreshing = isManualLoading,
@@ -88,13 +89,7 @@ fun SuggestionsTabContent(
             viewModel.refresh(regionCode, force = true)
         },
         state = pullToRefreshState,
-        indicator = {
-            PullToRefreshDefaults.LoadingIndicator(
-                state = pullToRefreshState,
-                isRefreshing = isManualLoading,
-                modifier = Modifier.align(Alignment.TopCenter),
-            )
-        },
+        indicator = {},
         modifier = Modifier.fillMaxSize()
     ) {
         LazyColumn(

@@ -13,6 +13,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
@@ -144,15 +145,28 @@ fun rememberLockscreenPalette(
     isAodActive: Boolean = false,
 ): LockscreenArtworkPalette {
     val context = LocalContext.current
-    val key = remember(trackId, artworkUrl) { cacheKey(trackId, artworkUrl) }
-    val cached = remember(key) { key?.let(lockscreenPaletteCache::get) }
-    var targetPalette by remember(key) {
-        mutableStateOf(cached ?: DefaultLockscreenPalette)
+    val colorScheme = MaterialTheme.colorScheme
+    val fallbackPalette = remember(colorScheme) {
+        LockscreenArtworkPalette(
+            vibrant = colorScheme.primary,
+            lightVibrant = colorScheme.primary,
+            muted = colorScheme.secondary,
+            dominant = colorScheme.surfaceContainer,
+            darkBase = colorScheme.surface,
+            aodAccent = colorScheme.primary,
+            backdropKey = null,
+        )
     }
 
-    LaunchedEffect(key, artworkUrl) {
+    val key = remember(trackId, artworkUrl) { cacheKey(trackId, artworkUrl) }
+    val cached = remember(key) { key?.let(lockscreenPaletteCache::get) }
+    var targetPalette by remember(key, fallbackPalette) {
+        mutableStateOf(cached ?: fallbackPalette)
+    }
+
+    LaunchedEffect(key, artworkUrl, fallbackPalette) {
         if (key == null || artworkUrl.isNullOrBlank()) {
-            targetPalette = DefaultLockscreenPalette
+            targetPalette = fallbackPalette
             return@LaunchedEffect
         }
         val hit = lockscreenPaletteCache.get(key)

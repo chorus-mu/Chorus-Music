@@ -38,6 +38,7 @@ import androidx.navigation.NavController
 import com.music.innertube.models.WatchEndpoint
 import pushkar.chorus.music.LocalPlayerAwareWindowInsets
 import pushkar.chorus.music.LocalPlayerConnection
+import dev.chrisbanes.haze.hazeSource
 import pushkar.chorus.music.R
 import pushkar.chorus.music.constants.StatPeriod
 import pushkar.chorus.music.extensions.toMediaItem
@@ -170,15 +171,13 @@ fun StatsScreen(
             emptyList()
         }
 
+    val hazeState = remember { dev.chrisbanes.haze.HazeState() }
+
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             state = lazyListState,
-            contentPadding = LocalPlayerAwareWindowInsets.current
-                .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
-                .asPaddingValues(),
-            modifier = Modifier.windowInsetsPadding(
-                LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Top)
-            )
+            contentPadding = LocalPlayerAwareWindowInsets.current.asPaddingValues(),
+            modifier = Modifier.hazeSource(state = hazeState),
         ) {
             item(key = "choice_chips") {
                 ChoiceChipsRow(
@@ -413,11 +412,12 @@ fun StatsScreen(
             )
         }
 
+        pushkar.chorus.music.ui.component.TopBarHazeOverlay(hazeState = hazeState)
+
         androidx.compose.material3.CenterAlignedTopAppBar(
             title = {
-                Text(
+                pushkar.chorus.music.ui.component.AppTopBarTitle(
                     text = stringResource(R.string.stats),
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
                 )
             },
             navigationIcon = {

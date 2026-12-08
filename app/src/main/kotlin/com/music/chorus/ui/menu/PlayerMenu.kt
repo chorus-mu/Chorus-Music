@@ -103,6 +103,7 @@ fun PlayerMenu(
     isQueueTrigger: Boolean? = false,
     onShowDetailsDialog: () -> Unit,
     onDismiss: () -> Unit,
+    onOpenLyricsOptions: (() -> Unit)? = null,
 ) {
     mediaMetadata ?: return
     val context = LocalContext.current
@@ -136,9 +137,11 @@ fun PlayerMenu(
                 }
             }
         }
-        context.registerReceiver(
+        androidx.core.content.ContextCompat.registerReceiver(
+            context,
             volumeChangeReceiver,
-            android.content.IntentFilter("android.media.VOLUME_CHANGED_ACTION")
+            android.content.IntentFilter("android.media.VOLUME_CHANGED_ACTION"),
+            androidx.core.content.ContextCompat.RECEIVER_EXPORTED
         )
         onDispose {
             context.unregisterReceiver(volumeChangeReceiver)
@@ -175,13 +178,18 @@ fun PlayerMenu(
     val (exportDirectoryUri) = rememberPreference(key = ExportDirectoryUriKey, defaultValue = "")
     val (exportingSongIds) = rememberPreference(key = ExportingSongIdsKey, defaultValue = "")
     val (exportedSongIds) = rememberPreference(key = ExportedSongIdsKey, defaultValue = "")
+    val manualVideoIds by pushkar.chorus.music.ui.player.MusicVideoEngine.manualVideoIds.collectAsState()
+    val manualAudioIds by pushkar.chorus.music.ui.player.MusicVideoEngine.manualAudioIds.collectAsState()
+    val hasVideo by pushkar.chorus.music.ui.player.MusicVideoEngine.hasVideo.collectAsState()
+    val shownVideoId by pushkar.chorus.music.ui.player.MusicVideoEngine.shownVideoId.collectAsState()
+    val isVideoActive = mediaMetadata.id !in manualAudioIds &&
+        ((hasVideo && shownVideoId == mediaMetadata.id) || mediaMetadata.id in manualVideoIds)
 
     val isExporting =
         remember(exportingSongIds, mediaMetadata.id) { exportingSongIds.split(",").contains(mediaMetadata.id) }
     val isExported =
         remember(exportedSongIds, mediaMetadata.id) { exportedSongIds.split(",").contains(mediaMetadata.id) }
     val ringtoneViewModel = pushkar.chorus.music.LocalRingtoneViewModel.current
-    val isListenTogetherGuest = false
 
     AddToPlaylistDialog(
         isVisible = showChoosePlaylistDialog,
@@ -290,25 +298,23 @@ fun PlayerMenu(
         item {
             val startingRadioText = stringResource(R.string.starting_radio)
             NewActionGrid(
-                actions = listOfNotNull(
-                    if (!isListenTogetherGuest) {
-                        NewAction(
-                            icon = {
-                                Icon(
-                                    painter = painterResource(R.drawable.radio),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(32.dp),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            },
-                            text = stringResource(R.string.start_an_radio),
-                            onClick = {
-                                Toast.makeText(context, startingRadioText, Toast.LENGTH_SHORT).show()
-                                playerConnection.startRadioSeamlessly()
-                                onDismiss()
-                            }
-                        )
-                    } else null,
+                actions = listOf(
+                    NewAction(
+                        icon = {
+                            Icon(
+                                painter = painterResource(R.drawable.radio),
+                                contentDescription = null,
+                                modifier = Modifier.size(32.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        },
+                        text = stringResource(R.string.start_an_radio),
+                        onClick = {
+                            Toast.makeText(context, startingRadioText, Toast.LENGTH_SHORT).show()
+                            playerConnection.startRadioSeamlessly()
+                            onDismiss()
+                        }
+                    ),
                     NewAction(
                         icon = {
                             Icon(
@@ -345,7 +351,7 @@ fun PlayerMenu(
                         }
                     )
                 ),
-                columns = if (isListenTogetherGuest) 2 else 3,
+                columns = 3,
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 16.dp)
             )
         }
@@ -445,6 +451,26 @@ fun PlayerMenu(
                         )
                     )
 
+                    add(
+                        Material3MenuItemData(
+                            title = { Text(text = if (isVideoActive) "Switch to audio-only" else "Switch to video") },
+                            icon = {
+                                Icon(
+                                    painter = painterResource(R.drawable.play),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            },
+                            onClick = {
+                                if (isVideoActive) {
+                                    playerConnection.switchToAudioOnly()
+                                } else {
+                                    playerConnection.switchToVideo()
+                                }
+                                onDismiss()
+                            }
+                        )
+                    )
                     add(
                         Material3MenuItemData(
                             title = { Text(text = "Ambient Mode") },
@@ -705,6 +731,24 @@ fun PlayerMenu(
                                 }
                             )
                         )
+                        if (onOpenLyricsOptions != null) {
+                            add(
+                                Material3MenuItemData(
+                                    title = { Text(text = stringResource(R.string.lyrics)) },
+                                    icon = {
+                                        Icon(
+                                            painter = painterResource(R.drawable.lyrics),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(24.dp)
+                                        )
+                                    },
+                                    onClick = {
+                                        onDismiss()
+                                        onOpenLyricsOptions()
+                                    }
+                                )
+                            )
+                        }
                     }
                 }
             )

@@ -9,14 +9,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -39,6 +42,8 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarScrollBehavior
+import pushkar.chorus.music.constants.AppBarHeight
+import pushkar.chorus.music.ui.component.OnlineBlur
 import pushkar.chorus.music.ui.component.TopBarBackButton
 import pushkar.chorus.music.ui.component.TopBarIconButton
 import androidx.compose.runtime.Composable
@@ -59,6 +64,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
@@ -92,6 +98,9 @@ import pushkar.chorus.music.db.entities.Song
 import pushkar.chorus.music.extensions.toMediaItem
 import pushkar.chorus.music.playback.ExoDownloadService
 import pushkar.chorus.music.playback.queues.ListQueue
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
+import pushkar.chorus.music.ui.component.TopFadeBlur
 import pushkar.chorus.music.ui.component.DraggableScrollbar
 import pushkar.chorus.music.ui.component.EmptyPlaceholder
 import pushkar.chorus.music.ui.component.ExpandableText
@@ -194,13 +203,36 @@ fun CachePlaylistScreen(
         }
     }
 
+    val hazeState = remember { HazeState() }
+    val statusBarTop = WindowInsets.systemBars.only(WindowInsetsSides.Top).asPaddingValues().calculateTopPadding()
+
     Box(
         modifier = Modifier.fillMaxSize(),
     ) {
+        val needsTopInset = isSearching
+        val showCollapsedTitle = lazyListState.firstVisibleItemIndex > 0
         LazyColumn(
             state = lazyListState,
-            contentPadding = LocalPlayerAwareWindowInsets.current.asPaddingValues(),
+            modifier = Modifier.hazeSource(state = hazeState),
+            contentPadding = if (needsTopInset) {
+                LocalPlayerAwareWindowInsets.current.asPaddingValues()
+            } else {
+                LocalPlayerAwareWindowInsets.current
+                    .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+                    .asPaddingValues()
+            },
         ) {
+            if (!isSearching) {
+                item(key = "playlist_header") {
+                    CachePlaylistHeader(
+                        songs = filteredSongs,
+                        context = context,
+                        menuState = menuState,
+                        modifier = Modifier.animateItem()
+                    )
+                }
+            }
+
             if (filteredSongs.isEmpty() && !isSearching) {
                 item(key = "empty_placeholder") {
                     EmptyPlaceholder(
@@ -220,40 +252,39 @@ fun CachePlaylistScreen(
                     )
                 }
             } else {
-                if (filteredSongs.isNotEmpty() && !isSearching) {
-                    item(key = "playlist_header") {
-                        CachePlaylistHeader(
-                            songs = filteredSongs,
-                            context = context,
-                            menuState = menuState,
-                            modifier = Modifier.animateItem()
-                        )
-                    }
-                }
 
                 if (filteredSongs.isNotEmpty()) {
                     item(key = "sort_header") {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
                             modifier = Modifier
-                                .padding(start = 16.dp)
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 6.dp)
                                 .animateItem(),
                         ) {
-                            SortHeader(
-                                sortType = sortType,
-                                sortDescending = sortDescending,
-                                onSortTypeChange = onSortTypeChange,
-                                onSortDescendingChange = onSortDescendingChange,
-                                sortTypeText = { sortType ->
-                                    when (sortType) {
-                                        SongSortType.CREATE_DATE -> R.string.sort_by_create_date
-                                        SongSortType.NAME -> R.string.sort_by_name
-                                        SongSortType.ARTIST -> R.string.sort_by_artist
-                                        SongSortType.PLAY_TIME -> R.string.sort_by_play_time
-                                    }
-                                },
-                                modifier = Modifier.weight(1f),
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                            ) {
+                                SortHeader(
+                                    sortType = sortType,
+                                    sortDescending = sortDescending,
+                                    onSortTypeChange = onSortTypeChange,
+                                    onSortDescendingChange = onSortDescendingChange,
+                                    sortTypeText = { sortType ->
+                                        when (sortType) {
+                                            SongSortType.CREATE_DATE -> R.string.sort_by_create_date
+                                            SongSortType.NAME -> R.string.sort_by_name
+                                            SongSortType.ARTIST -> R.string.sort_by_artist
+                                            SongSortType.PLAY_TIME -> R.string.sort_by_play_time
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
                         }
                     }
                 }
@@ -347,6 +378,22 @@ fun CachePlaylistScreen(
             headerItems = 2
         )
 
+        val topBlurAlpha by androidx.compose.animation.core.animateFloatAsState(
+            targetValue = if (showCollapsedTitle || isSearching) 1f else 0f,
+            animationSpec = androidx.compose.animation.core.tween(durationMillis = 220),
+            label = "cachePlaylistTopBlurAlpha",
+        )
+        if (topBlurAlpha > 0.01f) {
+            TopFadeBlur(
+                hazeState = hazeState,
+                pageColor = MaterialTheme.colorScheme.background,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(statusBarTop + AppBarHeight + 16.dp)
+                    .graphicsLayer { alpha = topBlurAlpha },
+            )
+        }
+
         TopAppBar(
             title = {
                 when {
@@ -384,6 +431,14 @@ fun CachePlaylistScreen(
                     }
 
                     else -> {
+                        if (showCollapsedTitle) {
+                            Text(
+                                text = stringResource(R.string.cached_playlist),
+                                style = MaterialTheme.typography.titleLarge,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             },
@@ -448,6 +503,7 @@ fun CachePlaylistScreen(
                     )
                 }
             },
+            scrollBehavior = scrollBehavior,
             colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
                 containerColor = Color.Transparent,
                 scrolledContainerColor = Color.Transparent
@@ -465,35 +521,35 @@ private fun CachePlaylistHeader(
 ) {
     val playerConnection = LocalPlayerConnection.current ?: return
     val cacheLength = remember(songs) { songs.fastSumBy { it.song.duration } }
+    val systemBarsTopPadding = WindowInsets.systemBars.asPaddingValues().calculateTopPadding()
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(top = 16.dp, bottom = 24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
+    Box(modifier = modifier.fillMaxWidth()) {
+        pushkar.chorus.music.ui.component.LibraryCardBlurBackground(
+            style = pushkar.chorus.music.ui.component.LibraryCardStyle.CACHED,
+            modifier = Modifier.matchParentSize()
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Spacer(Modifier.height(systemBarsTopPadding + AppBarHeight + 8.dp))
 
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 24.dp),
+                .padding(bottom = 20.dp),
             contentAlignment = Alignment.Center
         ) {
-            Box(
-                modifier = Modifier
-                    .then(
-                        if (LocalConfiguration.current.screenWidthDp > 600) Modifier.size(300.dp)
-                        else Modifier.fillMaxWidth().padding(horizontal = 48.dp).aspectRatio(1f)
-                    )
-                    .clip(RoundedCornerShape(8.dp))
-            ) {
-                AsyncImage(
-                    model = songs.firstOrNull()?.thumbnailUrl?.resize(1200, 1200),
-                    contentDescription = null,
-                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
+            pushkar.chorus.music.ui.component.LibraryPlaylistHeroCard(
+                style = pushkar.chorus.music.ui.component.LibraryCardStyle.CACHED,
+                icon = R.drawable.cached,
+                modifier = Modifier.size(
+                    if (LocalConfiguration.current.screenWidthDp > 600) 240.dp else 200.dp
                 )
-            }
+            )
         }
 
         Row(
@@ -679,5 +735,6 @@ private fun CachePlaylistHeader(
                 collapsedMaxLines = 3
             )
         }
+    }
     }
 }

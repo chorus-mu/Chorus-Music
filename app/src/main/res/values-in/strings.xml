@@ -307,7 +307,6 @@
     <string name="theme_mode">Mode Tema</string>
     <string name="color_palette">Palet Warna</string>
     <string name="use_system_colors">Gunakan warna sistem</string>
-    <string name="apple_music">Apple Music</string>
     <string name="show_audio_quality_badge">Tampilkan lencana Kualitas Musik</string>
     <string name="network_ip_version">Versi IP Jaringan</string>
     <string name="ip_version_auto">Otomatis</string>

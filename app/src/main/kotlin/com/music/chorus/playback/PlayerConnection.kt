@@ -1,6 +1,7 @@
 package pushkar.chorus.music.playback
 
 import android.content.Context
+import android.widget.Toast
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -11,18 +12,33 @@ import androidx.media3.common.Player.REPEAT_MODE_OFF
 import androidx.media3.common.Player.STATE_ENDED
 import androidx.media3.common.Timeline
 import androidx.media3.exoplayer.ExoPlayer
+import com.music.innertube.YouTube
+import com.music.innertube.models.SongItem
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import pushkar.chorus.music.db.MusicDatabase
 import pushkar.chorus.music.extensions.currentMetadata
 import pushkar.chorus.music.extensions.getCurrentQueueIndex
 import pushkar.chorus.music.extensions.getQueueWindows
 import pushkar.chorus.music.extensions.metadata
+import pushkar.chorus.music.extensions.toMediaItem
 import pushkar.chorus.music.extensions.togglePlayPause
+import pushkar.chorus.music.models.MediaMetadata
+import pushkar.chorus.music.models.toMediaMetadata
 import pushkar.chorus.music.playback.MusicService.MusicBinder
 import pushkar.chorus.music.playback.queues.Queue
+import pushkar.chorus.music.ui.player.MusicVideoEngine
+import pushkar.chorus.music.utils.YTPlayerUtils
+import pushkar.chorus.music.utils.isLocalMediaId
 import pushkar.chorus.music.utils.reportException
+import com.music.innertube.models.WatchEndpoint.WatchEndpointMusicSupportedConfigs.WatchEndpointMusicConfig.Companion.MUSIC_VIDEO_TYPE_OMV
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
@@ -160,9 +176,6 @@ class PlayerConnection(
     val isMuted = service.isMuted
 
     val waitingForNetworkConnection = service.waitingForNetworkConnection
-    val isCrossfading: kotlinx.coroutines.flow.StateFlow<Boolean> = service.isCrossfading
-    val isAutomixing: kotlinx.coroutines.flow.StateFlow<Boolean> = service.isAutomixing
-    val automixDebugInfo: kotlinx.coroutines.flow.StateFlow<MusicService.AutomixDebugInfo?> = service.automixDebugInfo
 
     var shouldBlockPlaybackChanges: (() -> Boolean)? = null
 
@@ -177,6 +190,8 @@ class PlayerConnection(
     private val sponsorBlockRepository = SponsorBlockRepository()
     private var sponsorBlockJob: Job? = null
     private val sponsorBlockSegments = MutableStateFlow<List<SponsorBlockSegment>>(emptyList())
+    val sponsorSegments: StateFlow<List<SponsorBlockSegment>> = sponsorBlockSegments.asStateFlow()
+    private var sponsorBlockAutoSkip = false
 
     init {
         try {
@@ -487,14 +502,20 @@ class PlayerConnection(
     private fun startSponsorBlockPolling() {
         sponsorBlockJob?.cancel()
         sponsorBlockJob = scope.launch {
-            val sponsorBlockEnabledFlow = context.dataStore.data.map { it[SponsorBlockEnabledKey] ?: false }
+            val sponsorBlockEnabledFlow = context.dataStore.data.map { it[SponsorBlockEnabledKey] ?: true }
 
             launch {
-                combine(mediaMetadata, sponsorBlockEnabledFlow) { metadata, enabled ->
-                    Pair(metadata, enabled)
-                }.collect { (metadata, enabled) ->
-                    if (enabled && metadata != null) {
-                        val videoId = metadata.id
+                combine(mediaMetadata, sponsorBlockEnabledFlow, MusicVideoEngine.manualVideoIds) { metadata, enabled, manualVideos ->
+                    Triple(metadata, enabled, manualVideos)
+                }.collect { (metadata, enabled, manualVideos) ->
+                    sponsorBlockAutoSkip = enabled
+                    val isVideoTrack = metadata != null && (metadata.isVideoSong || metadata.id in manualVideos)
+                    if (metadata != null && (enabled || isVideoTrack)) {
+                        val videoId = if (metadata.id in manualVideos) {
+                            MusicVideoEngine.resolvedVideoId(metadata.id)
+                        } else {
+                            metadata.id
+                        }
                         sponsorBlockSegments.value = sponsorBlockRepository.getSkipSegments(videoId)
                     } else {
                         sponsorBlockSegments.value = emptyList()
@@ -504,7 +525,7 @@ class PlayerConnection(
 
             launch {
                 while (true) {
-                    if (player.isPlaying) {
+                    if (player.isPlaying && sponsorBlockAutoSkip) {
                         val currentSegments = sponsorBlockSegments.value
                         if (currentSegments.isNotEmpty()) {
                             val currentPosSec = player.currentPosition / 1000f
@@ -519,6 +540,184 @@ class PlayerConnection(
                     }
                     delay(500)
                 }
+            }
+        }
+    }
+
+    private val audioCounterparts = mutableMapOf<String, MediaMetadata>()
+    private val videoCounterparts = mutableMapOf<String, MediaMetadata>()
+    private var switchingVideoMode = false
+
+    private val _isSwitchingVideo = MutableStateFlow(false)
+    val isSwitchingVideo: StateFlow<Boolean> = _isSwitchingVideo.asStateFlow()
+
+    fun audioCounterpartOf(videoId: String): MediaMetadata? = audioCounterparts[videoId]
+
+    private suspend fun seamlessSwapMediaItem(
+        expectedCurrentId: String,
+        targetMeta: MediaMetadata,
+        enableVideo: Boolean,
+    ) {
+        val index = player.currentMediaItemIndex
+        if (index !in 0 until player.mediaItemCount || player.currentMediaItem?.mediaId != expectedCurrentId) {
+            return
+        }
+        val originalVolume = player.volume.coerceIn(0f, 1f)
+        try {
+            // Micro fade-out before swapping so there is no abrupt click/cut
+            for (step in 5 downTo 0) {
+                player.volume = originalVolume * (step / 6f)
+                delay(20L)
+            }
+            if (player.currentMediaItem?.mediaId != expectedCurrentId) return
+            val currentIndex = player.currentMediaItemIndex
+            if (currentIndex !in 0 until player.mediaItemCount) return
+            val pos = player.currentPosition.coerceAtLeast(0L)
+            val wasPlaying = player.playWhenReady
+            player.replaceMediaItem(currentIndex, targetMeta.toMediaItem())
+            player.seekTo(currentIndex, pos)
+            player.playWhenReady = wasPlaying
+            if (enableVideo) {
+                MusicVideoEngine.allowVideo(targetMeta.id)
+            }
+            // Wait briefly for the pre-warmed stream to enter STATE_READY before fading back in
+            var waited = 0L
+            while (waited < 1_500L && player.playbackState == Player.STATE_BUFFERING) {
+                delay(30L)
+                waited += 30L
+            }
+            for (step in 1..8) {
+                player.volume = originalVolume * (step / 8f)
+                delay(20L)
+            }
+        } finally {
+            player.volume = originalVolume
+        }
+    }
+
+    fun switchToVideo() {
+        val currentMeta = mediaMetadata.value ?: return
+        val currentId = currentMeta.id
+        if (currentId.isLocalMediaId()) {
+            Toast.makeText(context, "Not available for local files", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (currentMeta.isVideoSong) {
+            MusicVideoEngine.allowVideo(currentId)
+            return
+        }
+        if (switchingVideoMode) return
+        switchingVideoMode = true
+        _isSwitchingVideo.value = true
+        scope.launch {
+            try {
+                val cachedVideo = videoCounterparts[currentId]
+                if (cachedVideo == null) {
+                    val hasDirectVideo = withContext(Dispatchers.IO) {
+                        YTPlayerUtils.resolveVideoStream(currentId) != null
+                    }
+                    if (player.currentMediaItem?.mediaId != currentId) return@launch
+                    if (hasDirectVideo) {
+                        MusicVideoEngine.allowVideo(currentId)
+                        return@launch
+                    }
+                }
+
+                val videoMeta = cachedVideo ?: withContext(Dispatchers.IO) {
+                    val counterpartItem = YouTube.resolveCounterpart(currentId, wantAudio = false)
+                        .getOrNull()
+                        ?.takeIf {
+                            it.id != currentId && MusicVideoMatcher.isAcceptableCounterpart(it, currentMeta)
+                        }
+
+                    if (counterpartItem != null && counterpartItem.musicVideoType == MUSIC_VIDEO_TYPE_OMV) {
+                        return@withContext counterpartItem.toMediaMetadata()
+                    }
+
+                    val query = MusicVideoMatcher.buildSearchQuery(currentMeta)
+                    if (query.isNotBlank()) {
+                        val results = YouTube.search(query, YouTube.SearchFilter.FILTER_VIDEO)
+                            .getOrNull()
+                            ?.items
+                            ?.filterIsInstance<SongItem>()
+                            .orEmpty()
+                        val ranked = results
+                            .filter { it.id != currentId }
+                            .map { it to MusicVideoMatcher.scoreCandidate(it, currentMeta) }
+                            .filter { (_, score) -> score >= MusicVideoMatcher.MIN_ACCEPT_SCORE }
+                            .sortedByDescending { (_, score) -> score }
+                            .take(3)
+                        for ((candidate, _) in ranked) {
+                            if (YTPlayerUtils.resolveVideoStream(candidate.id) != null) {
+                                return@withContext candidate.toMediaMetadata()
+                            }
+                        }
+                    }
+
+                    if (counterpartItem != null && YTPlayerUtils.resolveVideoStream(counterpartItem.id) != null) {
+                        counterpartItem.toMediaMetadata()
+                    } else {
+                        null
+                    }
+                }
+
+                if (player.currentMediaItem?.mediaId != currentId) return@launch
+
+                if (videoMeta != null && videoMeta.id != currentId) {
+                    // Pre-warm both the video's audio stream and video stream while current audio keeps playing
+                    withContext(Dispatchers.IO) {
+                        val audioWarm = async { service.prewarmAudioStream(videoMeta.id) }
+                        val videoWarm = async { MusicVideoEngine.prewarmVideoStream(videoMeta.id) }
+                        audioWarm.await()
+                        videoWarm.await()
+                    }
+                    if (player.currentMediaItem?.mediaId != currentId) return@launch
+                    audioCounterparts[videoMeta.id] = currentMeta
+                    videoCounterparts[currentId] = videoMeta
+                    seamlessSwapMediaItem(
+                        expectedCurrentId = currentId,
+                        targetMeta = videoMeta,
+                        enableVideo = true,
+                    )
+                    return@launch
+                }
+
+                Toast.makeText(context, "No video version available", Toast.LENGTH_SHORT).show()
+            } finally {
+                switchingVideoMode = false
+                _isSwitchingVideo.value = false
+            }
+        }
+    }
+
+    fun switchToAudioOnly() {
+        val currentMeta = mediaMetadata.value ?: return
+        val currentId = currentMeta.id
+        MusicVideoEngine.disallowVideo(currentId)
+        if (switchingVideoMode || currentId.isLocalMediaId()) return
+        switchingVideoMode = true
+        scope.launch {
+            try {
+                val audioMeta = audioCounterparts[currentId] ?: withContext(Dispatchers.IO) {
+                    YouTube.resolveCounterpart(currentId, wantAudio = true)
+                        .getOrNull()
+                        ?.toMediaMetadata()
+                }
+                if (audioMeta != null && audioMeta.id != currentId) {
+                    withContext(Dispatchers.IO) {
+                        service.prewarmAudioStream(audioMeta.id)
+                    }
+                    if (player.currentMediaItem?.mediaId == currentId) {
+                        videoCounterparts[audioMeta.id] = currentMeta
+                        seamlessSwapMediaItem(
+                            expectedCurrentId = currentId,
+                            targetMeta = audioMeta,
+                            enableVideo = false,
+                        )
+                    }
+                }
+            } finally {
+                switchingVideoMode = false
             }
         }
     }

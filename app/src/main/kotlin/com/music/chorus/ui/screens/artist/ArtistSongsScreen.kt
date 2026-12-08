@@ -1,5 +1,6 @@
 package pushkar.chorus.music.ui.screens.artist
 
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -37,6 +38,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavController
 import pushkar.chorus.music.LocalPlayerAwareWindowInsets
 import pushkar.chorus.music.LocalPlayerConnection
+import dev.chrisbanes.haze.hazeSource
 import pushkar.chorus.music.R
 import pushkar.chorus.music.constants.ArtistSongSortDescendingKey
 import pushkar.chorus.music.constants.ArtistSongSortType
@@ -82,6 +84,7 @@ fun ArtistSongsScreen(
     val artist by viewModel.artist.collectAsState()
     val songs by viewModel.songs.collectAsState()
     val lazyListState = rememberLazyListState()
+    val hazeState = remember { dev.chrisbanes.haze.HazeState() }
 
     Box(
         modifier = Modifier.fillMaxSize(),
@@ -89,6 +92,7 @@ fun ArtistSongsScreen(
         LazyColumn(
             state = lazyListState,
             contentPadding = LocalPlayerAwareWindowInsets.current.asPaddingValues(),
+            modifier = Modifier.hazeSource(state = hazeState),
         ) {
             item(
                 key = "header",
@@ -183,13 +187,12 @@ fun ArtistSongsScreen(
             }
         }
 
+        pushkar.chorus.music.ui.component.TopBarHazeOverlay(hazeState = hazeState)
+
         CenterAlignedTopAppBar(
             title = {
-                Text(
+                pushkar.chorus.music.ui.component.AppTopBarTitle(
                     text = artist?.artist?.name.orEmpty(),
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
                 )
             },
             navigationIcon = {

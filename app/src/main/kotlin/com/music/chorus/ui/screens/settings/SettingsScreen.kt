@@ -11,12 +11,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.windowInsetsPadding
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
+import pushkar.chorus.music.constants.AppBarHeight
+import pushkar.chorus.music.ui.component.TopFadeBlur
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -81,7 +88,6 @@ highlightKey: String? = null) {
     val lockscreenAodText = "Lock Screen & AOD"
     val playerText = stringResource(R.string.player_and_audio)
     val contentText = stringResource(R.string.content)
-    val aiLyricsText = stringResource(R.string.ai_lyrics_translation)
     val privacyText = stringResource(R.string.privacy)
     val storageText = stringResource(R.string.storage)
     val backupText = stringResource(R.string.backup_restore)
@@ -89,6 +95,8 @@ highlightKey: String? = null) {
     val aboutText = stringResource(R.string.about)
 
     val scrollState = rememberScrollState()
+    val hazeState = remember { HazeState() }
+    val statusBarTop = WindowInsets.systemBars.only(WindowInsetsSides.Top).asPaddingValues().calculateTopPadding()
 
     Box(
         modifier = Modifier.fillMaxSize()
@@ -96,6 +104,7 @@ highlightKey: String? = null) {
         Column(
             Modifier
                 .fillMaxSize()
+                .hazeSource(state = hazeState)
                 .windowInsetsPadding(LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Horizontal))
                 .verticalScroll(scrollState)
                 .padding(horizontal = 16.dp)
@@ -182,27 +191,6 @@ highlightKey: String? = null) {
                 )
             }
 
-            if (aiLyricsText.lowercase().contains(searchLower)) {
-                add(
-                    Material3SettingsItem(
-                        isHighlighted = (highlightKey == aiLyricsText),
-                        customIcon = {
-                            Text(
-                                text = "Ai",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                                color = if (highlightKey == aiLyricsText)
-                                    MaterialTheme.colorScheme.primary
-                                else
-                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.9f)
-                            )
-                        },
-                        title = { Text(aiLyricsText) },
-                        onClick = { navController.navigate("settings/ai") }
-                    )
-                )
-            }
-
             if (appearanceText.lowercase().contains(searchLower)) {
                 add(
                     Material3SettingsItem(
@@ -217,9 +205,8 @@ highlightKey: String? = null) {
                 add(
                     Material3SettingsItem(
                         isHighlighted = (highlightKey == lockscreenAodText),
-                        icon = painterResource(R.drawable.lock),
+                        icon = painterResource(R.drawable.aod),
                         title = { Text(lockscreenAodText) },
-                        description = { Text("Clocks, artwork templates & AMOLED AOD") },
                         onClick = { navController.navigate("settings/lockscreen") }
                     )
                 )
@@ -380,14 +367,18 @@ highlightKey: String? = null) {
         )
     }
 
+        TopFadeBlur(
+            hazeState = hazeState,
+            pageColor = MaterialTheme.colorScheme.background,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(statusBarTop + AppBarHeight + 16.dp),
+        )
+
         CenterAlignedTopAppBar(
             title = {
-                Text(
+                pushkar.chorus.music.ui.component.AppTopBarTitle(
                     text = stringResource(R.string.settings),
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 22.sp
-                    )
                 )
             },
             navigationIcon = {

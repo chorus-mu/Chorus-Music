@@ -314,7 +314,6 @@
     <string name="theme_mode">Temamodus</string>
     <string name="color_palette">Fargepalett</string>
     <string name="use_system_colors">Bruk systemfarger</string>
-    <string name="apple_music">Apple Music</string>
     <string name="show_audio_quality_badge">Vis lydkvalitetsmerke</string>
     <string name="network_ip_version">Nettverks-IP-versjon</string>
     <string name="ip_version_auto">Automatisk</string>

@@ -60,7 +60,7 @@ import pushkar.chorus.music.constants.SearchSource
 import pushkar.chorus.music.constants.SearchSourceKey
 import pushkar.chorus.music.db.entities.SearchHistory
 import pushkar.chorus.music.playback.queues.YouTubeQueue
-import pushkar.chorus.music.ui.component.BitChordSearchField
+import pushkar.chorus.music.ui.component.ChorusSearchField
 import pushkar.chorus.music.ui.component.PillSegmentedControl
 import pushkar.chorus.music.ui.component.TopFadeBlur
 import pushkar.chorus.music.utils.rememberEnumPreference
@@ -203,7 +203,7 @@ fun SearchScreen(
                     .fillMaxWidth()
                     .padding(start = 16.dp, end = 12.dp, bottom = 6.dp),
             ) {
-                BitChordSearchField(
+                ChorusSearchField(
                     query = query,
                     onQueryChange = { query = it },
                     onSubmit = { onSearch(query.text) },

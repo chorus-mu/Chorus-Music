@@ -19,6 +19,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -82,6 +83,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -220,32 +222,23 @@ internal fun DefaultPlayerBottomBar(
     val context = LocalContext.current
 
     val useChrome = LocalDefaultChrome.current
-    val activeTint = if (useChrome) defaultChromeWhite(0.92f) else Color.White
-    val activePillBg = activeTint.copy(alpha = 0.22f)
+    val rowInk = if (useChrome) defaultBrightRowInk() else Color.White
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = PlayerHorizontalPadding)
-            .additiveChrome(useChrome),
+            .padding(horizontal = PlayerHorizontalPadding),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .size(38.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(if (showInlineLyrics) activePillBg else Color.Transparent)
-                .clickable(onClick = onToggleLyrics)
-        ) {
-            Icon(
-                painter = painterResource(R.drawable.lyrics),
-                contentDescription = stringResource(R.string.lyrics),
-                tint = if (showInlineLyrics) activeTint else activeTint.copy(alpha = 0.7f),
-                modifier = Modifier.size(22.dp)
-            )
-        }
+        DefaultBottomGlyph(
+            iconRes = R.drawable.lyrics,
+            contentDescription = stringResource(R.string.lyrics),
+            highlighted = showInlineLyrics,
+            useChrome = useChrome,
+            inkColor = rowInk,
+            onClick = onToggleLyrics,
+        )
 
         AnimatedContent(
             targetState = showInlineQueue,
@@ -311,36 +304,71 @@ internal fun DefaultPlayerBottomBar(
                     Icon(
                         imageVector = Icons.Rounded.Headphones,
                         contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.88f),
-                        modifier = Modifier.size(22.dp)
+                        tint = if (useChrome) rowInk else Color.White.copy(alpha = 0.88f),
+                        modifier = Modifier.size(22.dp).vibrantChrome(useChrome)
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
                         text = activeDeviceName,
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.65f),
+                        color = if (useChrome) rowInk else Color.White.copy(alpha = 0.65f),
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.vibrantChrome(useChrome)
                     )
                 }
             }
         }
 
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .size(38.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(if (showInlineQueue) activePillBg else Color.Transparent)
-                .clickable(onClick = onToggleQueue)
-        ) {
-            Icon(
-                painter = painterResource(R.drawable.queue_music),
-                contentDescription = stringResource(R.string.queue),
-                tint = if (showInlineQueue) activeTint else activeTint.copy(alpha = 0.7f),
-                modifier = Modifier.size(22.dp)
+        DefaultBottomGlyph(
+            iconRes = R.drawable.queue_music,
+            contentDescription = stringResource(R.string.queue),
+            highlighted = showInlineQueue,
+            useChrome = useChrome,
+            inkColor = rowInk,
+            onClick = onToggleQueue,
+        )
+    }
+}
+
+@Composable
+private fun DefaultBottomGlyph(
+    iconRes: Int,
+    contentDescription: String,
+    highlighted: Boolean,
+    useChrome: Boolean,
+    inkColor: Color,
+    onClick: () -> Unit,
+) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(38.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .then(
+                if (highlighted) {
+                    (if (useChrome) Modifier.vibrantChrome(true)
+                    else Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen })
+                        .drawWithContent {
+                            drawContent()
+                            drawRoundRect(
+                                color = inkColor,
+                                cornerRadius = CornerRadius(10.dp.toPx()),
+                                blendMode = BlendMode.SrcOut,
+                            )
+                        }
+                } else {
+                    Modifier.vibrantChrome(useChrome)
+                }
             )
-        }
+            .clickable(onClick = onClick),
+    ) {
+        Icon(
+            painter = painterResource(iconRes),
+            contentDescription = contentDescription,
+            tint = if (highlighted) inkColor else inkColor.copy(alpha = 0.75f),
+            modifier = Modifier.size(22.dp),
+        )
     }
 }
 
@@ -913,16 +941,16 @@ internal fun MorphingTrackHeaderRow(
             )
         }
         Spacer(Modifier.width(8.dp))
-        FilledIconButton(
-            onClick = playerConnection::toggleLike,
-            shape = CircleShape,
-            colors = IconButtonDefaults.filledIconButtonColors(
-                containerColor = buttonBg,
-                contentColor = buttonTint,
-            ),
-            modifier = Modifier.size(40.dp),
-        ) {
-            if (isClassic) {
+        if (isClassic) {
+            FilledIconButton(
+                onClick = playerConnection::toggleLike,
+                shape = CircleShape,
+                colors = IconButtonDefaults.filledIconButtonColors(
+                    containerColor = buttonBg,
+                    contentColor = buttonTint,
+                ),
+                modifier = Modifier.size(40.dp),
+            ) {
                 Icon(
                     painter = painterResource(
                         if (currentSong?.song?.liked == true) R.drawable.favorite else R.drawable.favorite_border
@@ -930,10 +958,32 @@ internal fun MorphingTrackHeaderRow(
                     contentDescription = null,
                     modifier = Modifier.size(22.dp)
                 )
-            } else {
+            }
+        } else {
+            val useChrome = LocalDefaultChrome.current
+            val liked = currentSong?.song?.liked == true
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = playerConnection::toggleLike),
+            ) {
+                Box(
+                    Modifier
+                        .matchParentSize()
+                        .vibrantChrome(useChrome)
+                        .background(defaultDiscFill(useChrome, if (liked) 0.34f else 0.18f)),
+                )
+                Box(
+                    Modifier
+                        .matchParentSize()
+                        .border(0.5.dp, Color.White.copy(alpha = 0.18f), CircleShape),
+                )
                 Icon(
-                    imageVector = if (currentSong?.song?.liked == true) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                    imageVector = if (liked) Icons.Rounded.Star else Icons.Rounded.StarOutline,
                     contentDescription = null,
+                    tint = Color.White,
                     modifier = Modifier.size(22.dp)
                 )
             }

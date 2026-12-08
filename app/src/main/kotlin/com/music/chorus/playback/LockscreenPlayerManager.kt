@@ -49,7 +49,8 @@ class LockscreenPlayerManager(
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
                 Intent.ACTION_SCREEN_OFF -> {
-                    Timber.tag(TAG).d("ACTION_SCREEN_OFF received - allowing phone to sleep")
+                    Timber.tag(TAG).d("ACTION_SCREEN_OFF received - pre-launching lockscreen player")
+                    tryLaunchLockscreenPlayer()
                 }
                 Intent.ACTION_SCREEN_ON -> {
                     Timber.tag(TAG).d("ACTION_SCREEN_ON received")
@@ -180,7 +181,9 @@ class LockscreenPlayerManager(
 
         val hasTrack = player.currentMediaItem != null || player.mediaItemCount > 0
         if (!hasTrack) return
-        if (!player.isPlaying && player.playbackState != androidx.media3.common.Player.STATE_READY) return
+        val activeState = player.playbackState == androidx.media3.common.Player.STATE_READY ||
+            player.playbackState == androidx.media3.common.Player.STATE_BUFFERING
+        if (!player.isPlaying && !activeState) return
 
         try {
             val intent = Intent(service, LockscreenActivity::class.java).apply {

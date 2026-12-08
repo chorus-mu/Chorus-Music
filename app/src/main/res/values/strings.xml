@@ -495,7 +495,7 @@
     <string name="player_appearance_desc">Customize player style, artwork, colors, gradients, and lyrics view</string>
     <string name="player_style">Player style</string>
     <string name="player_style_default">Default</string>
-    <string name="player_style_default_desc">BitChord-inspired artwork mesh, smooth blur transitions, and optional full-bleed cover</string>
+    <string name="player_style_default_desc">Artwork-matched mesh, smooth blur transitions, and optional full-bleed cover</string>
     <string name="player_style_classic">Classic</string>
     <string name="player_style_classic_desc">Classic Chorus layout with Card, Vinyl, Clover, and custom gradient backgrounds</string>
     <string name="default_player_customization">Default Player Customization</string>

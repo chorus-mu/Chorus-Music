@@ -132,6 +132,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.translate
@@ -359,6 +360,9 @@ fun BottomSheetPlayer(
     val gradientStops = remember(gradientStopsRaw) { decodeGradientStops(gradientStopsRaw) }
     val gradientAngle by rememberPreference(PlayerGradientAngleKey, defaultValue = 90f)
     var liveCanvasFrame by remember { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(mediaMetadata?.id) {
+        liveCanvasFrame = null
+    }
 
     val playerStyle by rememberEnumPreference(
         key = PlayerStyleKey,
@@ -931,7 +935,7 @@ fun BottomSheetPlayer(
 
     val bottomSheetBackgroundColor = when {
         isLocalMedia -> Color.Black
-        playerStyle == PlayerStyle.DEFAULT -> Color(0xFF0A0A0E)
+        playerStyle == PlayerStyle.DEFAULT -> Color.Transparent
         playerBackground in listOf(
             PlayerBackgroundStyle.BLUR,
             PlayerBackgroundStyle.GRADIENT,
@@ -1071,10 +1075,12 @@ fun BottomSheetPlayer(
                         theme = defaultPlayerTheme,
                         seamY = {
                             if (defaultHeroMode) {
-                                heroHeightPx
+                                // Start the 2D mesh inside the middle of the hero bottom fade
+                                // so Row-0 never meets the mesh at a visible horizontal line.
+                                heroHeightPx * (1f - HERO_FADE_FRACTION * 0.55f)
                             } else {
-                                val upperH = restingUpperBoxHeightPx.takeIf { it > 0 }?.toFloat() ?: 0f
-                                if (upperH > 0f) statusTopPx + upperH * 0.82f else 0f
+                                // Card mode: full 2D mesh fills the entire backdrop with no seam line.
+                                0f
                             }
                         },
                         overlayOpen = isDefaultOverlayOpen,
@@ -1083,24 +1089,50 @@ fun BottomSheetPlayer(
                         fadeDurationMs = defaultBackdropCrossfadeMs,
                         reduceMotion = reduceDynamicBlur,
                         trackKey = mediaMetadata?.id,
-                        modifier = Modifier.alpha(backgroundAlpha)
+                        canvasFrame = liveCanvasFrame,
+                        modifier = Modifier
                     )
                     if (defaultHeroMode && backgroundThumbnailUrl != null) {
-                        val heroAlpha = (1f - defaultCollapseProgress() * 1.4f).coerceIn(0f, 1f) * backgroundAlpha
+                        val heroAlpha = (1f - defaultCollapseProgress() * 1.4f).coerceIn(0f, 1f)
                         if (heroAlpha > 0.01f) {
-                            AsyncImage(
-                                model = ImageRequest.Builder(context)
-                                    .data(backgroundThumbnailUrl)
-                                    .size(CoilSize.ORIGINAL)
-                                    .build(),
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
+                            val heroCanvasSource by rememberEnumPreference(
+                                pushkar.chorus.music.constants.CanvasSourceKey,
+                                pushkar.chorus.music.constants.CanvasSource.APPLE_MUSIC,
+                            )
+                            val heroCanvas = rememberTrackCanvasArtwork(
+                                mediaId = mediaMetadata?.id,
+                                songTitle = mediaMetadata?.title,
+                                artistName = mediaMetadata?.artists?.joinToString(", ") { it.name },
+                                albumName = mediaMetadata?.album?.title,
+                                canvasSource = heroCanvasSource,
+                                enabled = enableCanvasPref,
+                            )
+                            Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(with(density) { heroHeightPx.toDp() })
                                     .graphicsLayer { alpha = heroAlpha }
                                     .artworkBottomFade { HERO_FADE_FRACTION }
-                            )
+                            ) {
+                                AsyncImage(
+                                    model = ImageRequest.Builder(context)
+                                        .data(backgroundThumbnailUrl)
+                                        .size(CoilSize.ORIGINAL)
+                                        .build(),
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                                if (heroCanvas != null) {
+                                    CanvasArtworkPlayer(
+                                        primaryUrl = heroCanvas.animated,
+                                        fallbackUrl = heroCanvas.videoUrl,
+                                        isPlaying = isPlaying,
+                                        onFrameSampled = { liveCanvasFrame = it },
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                            }
                         }
                     }
                 } else {
@@ -1350,20 +1382,34 @@ fun BottomSheetPlayer(
                                 }
                         ) {
                             val matrix = remember { ColorMatrix().apply { setToSaturation(1.6f) } }
-                            AsyncImage(
-                                model = ImageRequest.Builder(context)
-                                    .data(backgroundThumbnailUrl)
-                                    .size(128, 128)
-                                    .allowHardware(false)
-                                    .build(),
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
-                                colorFilter = ColorFilter.colorMatrix(matrix),
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .blur(40.dp)
-                                    .graphicsLayer { rotationZ = rotation }
-                            )
+                            val activeCanvasFrame = liveCanvasFrame?.takeUnless { it.isRecycled }
+                            if (activeCanvasFrame != null) {
+                                androidx.compose.foundation.Image(
+                                    bitmap = activeCanvasFrame.asImageBitmap(),
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    colorFilter = ColorFilter.colorMatrix(matrix),
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .blur(40.dp)
+                                        .graphicsLayer { rotationZ = rotation }
+                                )
+                            } else {
+                                AsyncImage(
+                                    model = ImageRequest.Builder(context)
+                                        .data(backgroundThumbnailUrl)
+                                        .size(128, 128)
+                                        .allowHardware(false)
+                                        .build(),
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    colorFilter = ColorFilter.colorMatrix(matrix),
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .blur(40.dp)
+                                        .graphicsLayer { rotationZ = rotation }
+                                )
+                            }
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -1432,6 +1478,12 @@ fun BottomSheetPlayer(
     ) {
     CompositionLocalProvider(
         LocalDefaultChrome provides (playerStyle == PlayerStyle.DEFAULT),
+        LocalChromeSoftened provides (
+            playerStyle == PlayerStyle.DEFAULT &&
+                !isDefaultOverlayOpen &&
+                (defaultPlayerTheme == pushkar.chorus.music.constants.DefaultPlayerTheme.MESH ||
+                    defaultPlayerTheme == pushkar.chorus.music.constants.DefaultPlayerTheme.LEGACY)
+            ),
         LocalDefaultGradientColors provides gradientColors,
     ) {
     val isDarkPlayerSurface = playerStyle == PlayerStyle.DEFAULT || playerBackground != PlayerBackgroundStyle.DEFAULT || useDarkTheme

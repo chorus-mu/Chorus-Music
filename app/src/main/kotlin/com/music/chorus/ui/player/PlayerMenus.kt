@@ -157,19 +157,38 @@ internal fun PlayerMoreMenuButton(
         }
     }
 
+    val useButtonChrome = LocalDefaultChrome.current && usePopover
     Box(
         contentAlignment = Alignment.Center,
         modifier =
             Modifier
                 .size(40.dp)
                 .clip(RoundedCornerShape(24.dp))
-                .background(textButtonColor)
                 .clickable(onClick = onMenuClick),
     ) {
+        if (useButtonChrome) {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .vibrantChrome(true)
+                    .background(defaultDiscFill(true, 0.18f))
+            )
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .border(0.5.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(24.dp))
+            )
+        } else {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .background(textButtonColor)
+            )
+        }
         Image(
             painter = painterResource(R.drawable.more_horiz),
             contentDescription = null,
-            colorFilter = ColorFilter.tint(iconButtonColor),
+            colorFilter = ColorFilter.tint(if (useButtonChrome) Color.White else iconButtonColor),
             modifier = Modifier.size(22.dp),
         )
         if (usePopover && showPopover) {
@@ -177,6 +196,8 @@ internal fun PlayerMoreMenuButton(
             val useChrome = LocalDefaultChrome.current
             val meshColors = LocalDefaultGradientColors.current
             val rowContentColor = if (useChrome) defaultChromeWhite(0.95f) else popoverContentColor
+            val effectiveSurfaceColor = if (useChrome) Color(0xFF141418).copy(alpha = 0.72f) else popoverSurfaceColor
+            val effectiveBorderColor = if (useChrome) Color.White.copy(alpha = 0.14f) else popoverBorderColor
             Popup(
                 alignment = Alignment.TopEnd,
                 onDismissRequest = { showPopover = false },
@@ -184,44 +205,26 @@ internal fun PlayerMoreMenuButton(
             ) {
                 Surface(
                     shape = shape,
-                    color = popoverSurfaceColor,
-                    shadowElevation = 16.dp,
+                    color = effectiveSurfaceColor,
+                    shadowElevation = 18.dp,
                     modifier = Modifier
                         .width(240.dp)
-                        .border(0.5.dp, popoverBorderColor, shape)
+                        .border(0.5.dp, effectiveBorderColor, shape)
                 ) {
                     Box(
                         modifier = Modifier.drawBehind {
                             if (useChrome && meshColors.isNotEmpty()) {
-                                val c0 = meshColors.getOrElse(0) { popoverSurfaceColor }
+                                val c0 = meshColors.getOrElse(0) { effectiveSurfaceColor }
                                 val c1 = meshColors.getOrElse(1) { c0 }
                                 val c2 = meshColors.getOrElse(2) { c1 }
                                 drawRect(
                                     brush = Brush.verticalGradient(
                                         colors = listOf(
-                                            c0.copy(alpha = 0.34f),
-                                            c1.copy(alpha = 0.22f),
-                                            c2.copy(alpha = 0.28f),
+                                            c0.copy(alpha = 0.24f),
+                                            c1.copy(alpha = 0.18f),
+                                            c2.copy(alpha = 0.26f),
                                         )
                                     )
-                                )
-                                drawCircle(
-                                    brush = Brush.radialGradient(
-                                        colors = listOf(c0.copy(alpha = 0.42f), Color.Transparent),
-                                        center = Offset(size.width * 0.18f, size.height * 0.22f),
-                                        radius = size.maxDimension * 0.72f,
-                                    ),
-                                    center = Offset(size.width * 0.18f, size.height * 0.22f),
-                                    radius = size.maxDimension * 0.72f,
-                                )
-                                drawCircle(
-                                    brush = Brush.radialGradient(
-                                        colors = listOf(c1.copy(alpha = 0.36f), Color.Transparent),
-                                        center = Offset(size.width * 0.85f, size.height * 0.82f),
-                                        radius = size.maxDimension * 0.68f,
-                                    ),
-                                    center = Offset(size.width * 0.85f, size.height * 0.82f),
-                                    radius = size.maxDimension * 0.68f,
                                 )
                             }
                         }

@@ -876,7 +876,7 @@ class MusicService :
 
                         playerVolume.value = restorePlayerVolume(playerState.volume)
 
-                        if (playerState.currentMediaItemIndex < player.mediaItemCount) {
+                        if (playerState.currentMediaItemIndex in 0 until player.mediaItemCount) {
                             player.seekTo(playerState.currentMediaItemIndex, playerState.currentPosition)
                         }
                     }
@@ -1158,6 +1158,7 @@ class MusicService :
     }
 
     private fun updateNotification() {
+        if (!::mediaSession.isInitialized || isMediaSessionReleased) return
         mediaSession.setCustomLayout(
             listOf(
                 CommandButton
@@ -1185,7 +1186,7 @@ class MusicService :
                                 REPEAT_MODE_OFF -> R.string.repeat_mode_off
                                 REPEAT_MODE_ONE -> R.string.repeat_mode_one
                                 REPEAT_MODE_ALL -> R.string.repeat_mode_all
-                                else -> throw IllegalStateException()
+                                else -> R.string.repeat_mode_off
                             },
                         ),
                     ).setIconResId(
@@ -1193,7 +1194,7 @@ class MusicService :
                             REPEAT_MODE_OFF -> R.drawable.repeat
                             REPEAT_MODE_ONE -> R.drawable.repeat_one_on
                             REPEAT_MODE_ALL -> R.drawable.repeat_on
-                            else -> throw IllegalStateException()
+                            else -> R.drawable.repeat
                         },
                     ).setSessionCommand(CommandToggleRepeatMode)
                     .build(),
@@ -1820,10 +1821,9 @@ class MusicService :
     ) {
         if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
             if (cachedRepeatMode == REPEAT_MODE_ONE &&
-                previousMediaItemIndex != C.INDEX_UNSET &&
+                previousMediaItemIndex in 0 until player.mediaItemCount &&
                 previousMediaItemIndex != player.currentMediaItemIndex
             ) {
-
                 player.seekTo(previousMediaItemIndex, 0)
             }
         }
@@ -2408,8 +2408,10 @@ class MusicService :
             performAggressiveCacheClear(mediaId)
 
             val currentIndex = player.currentMediaItemIndex
-            player.seekTo(currentIndex, 0)
-            player.prepare()
+            if (currentIndex in 0 until player.mediaItemCount) {
+                player.seekTo(currentIndex, 0)
+                player.prepare()
+            }
 
             Timber.tag(TAG).d("Retrying playback for $mediaId after 416 error (from position 0)")
         }
@@ -2431,8 +2433,10 @@ class MusicService :
 
             val currentPosition = player.currentPosition
             val currentIndex = player.currentMediaItemIndex
-            player.seekTo(currentIndex, currentPosition)
-            player.prepare()
+            if (currentIndex in 0 until player.mediaItemCount) {
+                player.seekTo(currentIndex, currentPosition)
+                player.prepare()
+            }
 
             Timber.tag(TAG).d("Retrying playback for $mediaId after page reload error")
         }
@@ -2460,8 +2464,10 @@ class MusicService :
 
             val currentPosition = player.currentPosition
             val currentIndex = player.currentMediaItemIndex
-            player.seekTo(currentIndex, currentPosition)
-            player.prepare()
+            if (currentIndex in 0 until player.mediaItemCount) {
+                player.seekTo(currentIndex, currentPosition)
+                player.prepare()
+            }
 
             Timber.tag(TAG).d("Retrying playback for $mediaId after 403 error")
         }
@@ -2481,8 +2487,10 @@ class MusicService :
 
             val currentPosition = player.currentPosition
             val currentIndex = player.currentMediaItemIndex
-            player.seekTo(currentIndex, currentPosition)
-            player.prepare()
+            if (currentIndex in 0 until player.mediaItemCount) {
+                player.seekTo(currentIndex, currentPosition)
+                player.prepare()
+            }
 
             Timber.tag(TAG).d("Retrying playback for $mediaId after generic IO error")
         }
@@ -2564,12 +2572,12 @@ class MusicService :
 
     private fun handleLongSilenceDetected() {
         if (!instantSilenceSkipEnabled.value) return
-        if (silenceSkipJob?.isActive == true) return
-
-        silenceSkipJob = scope.launch {
-
-            delay(200)
-            performInstantSilenceSkip()
+        scope.launch {
+            if (silenceSkipJob?.isActive == true) return@launch
+            silenceSkipJob = scope.launch {
+                delay(200)
+                performInstantSilenceSkip()
+            }
         }
     }
 
@@ -2956,6 +2964,7 @@ class MusicService :
         eventTime: AnalyticsListener.EventTime,
         playbackStats: PlaybackStats,
     ) {
+        if (eventTime.timeline.isEmpty || eventTime.windowIndex !in 0 until eventTime.timeline.windowCount) return
         val mediaItem = eventTime.timeline.getWindow(eventTime.windowIndex, Timeline.Window()).mediaItem
         val historyDurationMs = 30000f
 
@@ -2980,7 +2989,7 @@ class MusicService :
         }
 
         if (playbackStats.totalPlayTimeMs >= historyDurationMs) {
-            CoroutineScope(Dispatchers.IO).launch {
+            scope.launch(Dispatchers.IO) {
                 val playbackUrl = database.format(mediaItem.mediaId).first()?.playbackUrl
                     ?: YTPlayerUtils.playerResponseForMetadata(mediaItem.mediaId, null)
                         .getOrNull()?.playbackTracking?.videostatsPlaybackUrl?.baseUrl
@@ -3123,6 +3132,12 @@ class MusicService :
 
         player.release()
         discordUpdateJob?.cancel()
+        preloadJob?.cancel()
+        retryJob?.cancel()
+        silenceSkipJob?.cancel()
+        failedSongsClearJob?.cancel()
+        widgetUpdateJob?.cancel()
+        scope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
         super.onDestroy()
     }
 

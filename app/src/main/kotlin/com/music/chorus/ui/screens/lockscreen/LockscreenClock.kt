@@ -51,6 +51,8 @@ import pushkar.chorus.music.constants.LockscreenClockColorMode
 import pushkar.chorus.music.constants.LockscreenClockFontFamily
 import pushkar.chorus.music.constants.LockscreenClockFontStyle
 import pushkar.chorus.music.constants.LockscreenClockStyle
+import pushkar.chorus.music.ui.player.LocalDefaultChrome
+import pushkar.chorus.music.ui.player.additiveChrome
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -164,17 +166,23 @@ fun LockscreenClock(
         null
     } else {
         Shadow(
-            color = Color.Black.copy(alpha = 0.45f),
-            offset = Offset(0f, 3f * previewScaleFactor),
-            blurRadius = 10f * previewScaleFactor,
+            color = Color.Black.copy(alpha = 0.32f),
+            offset = Offset(0f, 2f * previewScaleFactor),
+            blurRadius = 14f * previewScaleFactor,
         )
+    }
+    val dateColor = if (isAodMode) {
+        resolvedColor.copy(alpha = 0.72f)
+    } else {
+        androidx.compose.ui.graphics.lerp(resolvedColor, Color.White, 0.22f).copy(alpha = 0.90f)
     }
 
     Column(
         horizontalAlignment = columnAlignment,
         modifier = modifier
             .fillMaxWidth()
-            .offset { IntOffset(0, verticalOffsetPx) },
+            .offset { IntOffset(0, verticalOffsetPx) }
+            .additiveChrome(LocalDefaultChrome.current && !isAodMode),
     ) {
         when (clockStyle) {
             LockscreenClockStyle.IOS -> {
@@ -196,7 +204,7 @@ fun LockscreenClock(
                         letterSpacing = (0.2f + clampedIosSpacing * 0.1f).coerceIn(-0.4f, 1.6f).sp,
                         shadow = depthShadow,
                     ),
-                    color = resolvedColor.copy(alpha = if (isAodMode) 0.72f else 0.90f),
+                    color = dateColor,
                     textAlign = textAlign,
                 )
                 Spacer(
@@ -300,8 +308,9 @@ fun LockscreenClock(
                         fontWeight = FontWeight.Medium,
                         fontSize = (14f * previewScaleFactor).sp,
                         letterSpacing = 0.3.sp,
+                        shadow = depthShadow,
                     ),
-                    color = resolvedColor.copy(alpha = if (isAodMode) 0.70f else 0.88f),
+                    color = dateColor,
                     textAlign = textAlign,
                 )
             }
@@ -330,8 +339,9 @@ fun LockscreenClock(
                             fontWeight = FontWeight.Medium,
                             fontSize = (11.5f * previewScaleFactor).sp,
                             letterSpacing = (2.2f * previewScaleFactor).sp,
+                            shadow = depthShadow,
                         ),
-                        color = resolvedColor.copy(alpha = if (isAodMode) 0.72f else 0.84f),
+                        color = dateColor,
                         textAlign = textAlign,
                     )
                 }
@@ -393,8 +403,9 @@ fun LockscreenClock(
                         fontFamily = pixelFont,
                         fontWeight = FontWeight.Medium,
                         fontSize = (15f * previewScaleFactor).sp,
+                        shadow = depthShadow,
                     ),
-                    color = resolvedColor.copy(alpha = if (isAodMode) 0.72f else 0.88f),
+                    color = dateColor,
                     textAlign = textAlign,
                 )
             }
@@ -474,8 +485,9 @@ fun LockscreenClock(
                             fontWeight = FontWeight.Medium,
                             fontSize = (14f * previewScaleFactor).sp,
                             letterSpacing = dateLetterSpacing,
+                            shadow = depthShadow,
                         ),
-                        color = resolvedColor.copy(alpha = if (isAodMode) 0.70f else 0.84f),
+                        color = dateColor,
                         textAlign = textAlign,
                     )
                 }

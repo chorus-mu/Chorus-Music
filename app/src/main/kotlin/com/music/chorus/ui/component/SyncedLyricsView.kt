@@ -1106,8 +1106,14 @@ fun SyncedLyricsView(
                     .pointerInput(clickToSeek, line.timeMs) {
                         detectTapGestures(
                             onTap = {
-                                if (clickToSeek && isSynced) {
-                                    val seekTarget = (line.timeMs - offsetMs).coerceAtLeast(0L)
+                                if (clickToSeek && isSynced && playerConnection.player.isCurrentMediaItemSeekable) {
+                                    val rawSeek = (line.timeMs - offsetMs).coerceAtLeast(0L)
+                                    val dur = playerConnection.player.duration
+                                    val seekTarget = if (dur > 0L && dur != androidx.media3.common.C.TIME_UNSET) {
+                                        rawSeek.coerceAtMost(dur)
+                                    } else {
+                                        rawSeek
+                                    }
                                     val nowMs = System.nanoTime() / 1_000_000.0
                                     discontinuity++
                                     lastPos = line.timeMs

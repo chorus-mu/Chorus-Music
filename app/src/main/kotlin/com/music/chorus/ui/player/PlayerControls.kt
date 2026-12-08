@@ -424,6 +424,8 @@ internal fun ColumnScope.PlayerControls(
                             transitionSpec = { fadeIn() togetherWith fadeOut() },
                             label = "",
                         ) { title ->
+                            val albumId = mediaMetadata.album?.id
+                            val fallbackArtistId = mediaMetadata.artists.firstOrNull { !it.id.isNullOrBlank() }?.id
                             Text(
                                 text = title,
                                 style = MaterialTheme.typography.titleLarge,
@@ -433,15 +435,20 @@ internal fun ColumnScope.PlayerControls(
                                 color = TextBackgroundColor,
                                 modifier =
                                     Modifier
-                                        .basicMarquee(iterations = 1, initialDelayMillis = 3000, velocity = 30.dp)
                                         .combinedClickable(
                                             enabled = true,
                                             indication = null,
                                             interactionSource = remember { MutableInteractionSource() },
                                             onClick = {
-                                                if (mediaMetadata.album != null) {
-                                                    navController.navigate("album/${mediaMetadata.album.id}")
-                                                    state.collapseSoft()
+                                                when {
+                                                    !albumId.isNullOrBlank() -> {
+                                                        navController.navigate("album/$albumId")
+                                                        state.collapseSoft()
+                                                    }
+                                                    !fallbackArtistId.isNullOrBlank() -> {
+                                                        navController.navigate("artist/$fallbackArtistId")
+                                                        state.collapseSoft()
+                                                    }
                                                 }
                                             },
                                             onLongClick = {
@@ -459,7 +466,8 @@ internal fun ColumnScope.PlayerControls(
                                                     )
                                                     .show()
                                             }
-                                        ),
+                                        )
+                                        .basicMarquee(iterations = 1, initialDelayMillis = 3000, velocity = 30.dp),
                             )
                         }
 
@@ -472,26 +480,30 @@ internal fun ColumnScope.PlayerControls(
                             if (mediaMetadata.explicit) MIcon.Explicit()
 
                             if (mediaMetadata.artists.any { it.name.isNotBlank() }) {
-                                val annotatedString = buildAnnotatedString {
-                                    mediaMetadata.artists.forEachIndexed { index, artist ->
-                                        val tag = "artist_${artist.id.orEmpty()}"
-                                        pushStringAnnotation(tag = tag, annotation = artist.id.orEmpty())
-                                        withStyle(SpanStyle(color = TextBackgroundColor, fontSize = 16.sp)) {
-                                            append(artist.name)
+                                val annotatedString = remember(mediaMetadata.id, mediaMetadata.artists, TextBackgroundColor) {
+                                    buildAnnotatedString {
+                                        mediaMetadata.artists.forEachIndexed { index, artist ->
+                                            val tag = "artist_${artist.id.orEmpty()}"
+                                            pushStringAnnotation(tag = tag, annotation = artist.id.orEmpty())
+                                            withStyle(SpanStyle(color = TextBackgroundColor, fontSize = 16.sp)) {
+                                                append(artist.name)
+                                            }
+                                            pop()
+                                            if (index != mediaMetadata.artists.lastIndex) append(", ")
                                         }
-                                        pop()
-                                        if (index != mediaMetadata.artists.lastIndex) append(", ")
                                     }
+                                }
+                                val primaryArtistId = remember(mediaMetadata.artists) {
+                                    mediaMetadata.artists.firstOrNull { !it.id.isNullOrBlank() }?.id
                                 }
 
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .basicMarquee(iterations = 1, initialDelayMillis = 3000, velocity = 30.dp)
                                         .padding(end = 12.dp)
                                 ) {
-                                    var layoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
-                                    var clickOffset by remember { mutableStateOf<Offset?>(null) }
+                                    var layoutResult by remember(annotatedString) { mutableStateOf<TextLayoutResult?>(null) }
+                                    var clickOffset by remember(annotatedString) { mutableStateOf<Offset?>(null) }
                                     Text(
                                         text = annotatedString,
                                         style = MaterialTheme.typography.titleMedium.copy(color = TextBackgroundColor),
@@ -499,10 +511,10 @@ internal fun ColumnScope.PlayerControls(
                                         overflow = TextOverflow.Ellipsis,
                                         onTextLayout = { layoutResult = it },
                                         modifier = Modifier
-                                            .pointerInput(Unit) {
+                                            .pointerInput(annotatedString) {
                                                 awaitPointerEventScope {
                                                     while (true) {
-                                                        val event = awaitPointerEvent()
+                                                        val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
                                                         val tapPosition = event.changes.firstOrNull()?.position
                                                         if (tapPosition != null) {
                                                             clickOffset = tapPosition
@@ -517,18 +529,19 @@ internal fun ColumnScope.PlayerControls(
                                                 onClick = {
                                                     val tapPosition = clickOffset
                                                     val layout = layoutResult
-                                                    if (tapPosition != null && layout != null) {
+                                                    val tappedArtistId = if (tapPosition != null && layout != null) {
                                                         val offset = layout.getOffsetForPosition(tapPosition)
+                                                            .coerceIn(0, annotatedString.length.coerceAtLeast(0))
                                                         annotatedString
                                                             .getStringAnnotations(offset, offset)
                                                             .firstOrNull()
-                                                            ?.let { ann ->
-                                                                val artistId = ann.item
-                                                                if (artistId.isNotBlank()) {
-                                                                    navController.navigate("artist/$artistId")
-                                                                    state.collapseSoft()
-                                                                }
-                                                            }
+                                                            ?.item
+                                                            ?.takeIf { it.isNotBlank() }
+                                                    } else null
+                                                    val targetArtistId = tappedArtistId ?: primaryArtistId
+                                                    if (!targetArtistId.isNullOrBlank()) {
+                                                        navController.navigate("artist/$targetArtistId")
+                                                        state.collapseSoft()
                                                     }
                                                 },
                                                 onLongClick = {
@@ -547,6 +560,7 @@ internal fun ColumnScope.PlayerControls(
                                                         .show()
                                                 }
                                             )
+                                            .basicMarquee(iterations = 1, initialDelayMillis = 3000, velocity = 30.dp)
                                     )
                                 }
                             }
@@ -573,22 +587,31 @@ internal fun ColumnScope.PlayerControls(
                     ) {
                         if (playerStyle == PlayerStyle.DEFAULT) {
                             val useChrome = LocalDefaultChrome.current
-                            val defaultBtnTint = if (useChrome) defaultChromeWhite(0.88f) else Color.White
+                            val liked = currentSong?.song?.liked == true
+                            val defaultBtnTint = if (useChrome) Color.White else Color.White
                             val defaultBtnBg = Color.White.copy(alpha = 0.16f)
-                            FilledIconButton(
-                                onClick = playerConnection::toggleLike,
-                                shape = CircleShape,
-                                colors = IconButtonDefaults.filledIconButtonColors(
-                                    containerColor = defaultBtnBg,
-                                    contentColor = defaultBtnTint,
-                                ),
+                            Box(
+                                contentAlignment = Alignment.Center,
                                 modifier = Modifier
                                     .size(40.dp)
-                                    .additiveChrome(useChrome),
+                                    .clip(CircleShape)
+                                    .clickable(onClick = playerConnection::toggleLike),
                             ) {
+                                Box(
+                                    Modifier
+                                        .matchParentSize()
+                                        .vibrantChrome(useChrome)
+                                        .background(defaultDiscFill(useChrome, if (liked) 0.34f else 0.18f)),
+                                )
+                                Box(
+                                    Modifier
+                                        .matchParentSize()
+                                        .border(0.5.dp, Color.White.copy(alpha = 0.18f), CircleShape),
+                                )
                                 Icon(
-                                    imageVector = if (currentSong?.song?.liked == true) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                                    imageVector = if (liked) Icons.Rounded.Star else Icons.Rounded.StarOutline,
                                     contentDescription = null,
+                                    tint = defaultBtnTint,
                                     modifier = Modifier.size(22.dp)
                                 )
                             }
@@ -696,7 +719,7 @@ internal fun ColumnScope.PlayerControls(
                     val useChrome = LocalDefaultChrome.current
                     val seekValue = (sliderPosition ?: effectivePosition).toFloat()
                     val seekRange = 0f..(if (duration == C.TIME_UNSET) 0f else duration.toFloat())
-                    val effectiveSliderActiveColor = if (useChrome) defaultChromeWhite(0.92f) else textButtonColor
+                    val effectiveSliderActiveColor = if (useChrome) defaultSliderInk() else textButtonColor
                     val seekColors = PlayerSliderColors.getSliderColors(
                         activeColor = effectiveSliderActiveColor,
                         playerBackground = playerBackground,
@@ -716,7 +739,7 @@ internal fun ColumnScope.PlayerControls(
                         onSliderPositionChange(null)
                     }
 
-                    Box(modifier = Modifier.additiveChrome(useChrome)) {
+                    Box(modifier = Modifier.vibrantChrome(useChrome)) {
                     when (sliderStyle) {
                         SliderStyle.DEFAULT -> {
                             Slider(
@@ -858,14 +881,14 @@ internal fun ColumnScope.PlayerControls(
                 Spacer(Modifier.height(4.dp))
 
                 val useTimeChrome = LocalDefaultChrome.current
-                val timeColor = if (useTimeChrome) defaultChromeWhite(0.86f) else TextBackgroundColor
+                val timeColor = if (useTimeChrome) defaultBrightRowInk() else TextBackgroundColor
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier =
                         Modifier
                             .fillMaxWidth()
                             .padding(horizontal = PlayerHorizontalPadding + 4.dp)
-                            .additiveChrome(useTimeChrome),
+                            .vibrantChrome(useTimeChrome),
                 ) {
                     Text(
                         text = makeTimeString(sliderPosition ?: effectivePosition),

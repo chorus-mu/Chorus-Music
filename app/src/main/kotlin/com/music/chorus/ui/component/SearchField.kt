@@ -37,7 +37,7 @@ import androidx.compose.ui.unit.dp
 import pushkar.chorus.music.R
 
 @Composable
-fun BitChordSearchField(
+fun ChorusSearchField(
     query: TextFieldValue,
     onQueryChange: (TextFieldValue) -> Unit,
     onSubmit: () -> Unit,

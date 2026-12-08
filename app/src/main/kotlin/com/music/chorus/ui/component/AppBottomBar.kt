@@ -129,19 +129,16 @@ fun AppBottomBar(
                 (1f - (navigationBarHeight.coerceAtMost(NavigationBarHeight) / NavigationBarHeight)).coerceIn(0f, 1f)
             } else 1f
 
-            val slideOffset = navSlideDistance * playerBottomSheetState.progress.coerceIn(0f, 1f)
-            val hideOffset = navSlideDistance * hideFraction
-            val navOffsetY = slideOffset + hideOffset
-
             if (playerBottomSheetState.progress < 1f && (shouldShowNavigationBar || navigationBarHeight > 0.dp)) {
                 Box(
                     modifier = Modifier
                         .zIndex(navBarZIndex)
                         .align(Alignment.BottomCenter)
                         .height(bottomInset + FloatingToolbarBottomPadding + NavigationBarHeight)
-                        .offset(y = navOffsetY)
                         .graphicsLayer {
-                            val playerAlpha = (1f - playerBottomSheetState.progress * 3f).coerceIn(0f, 1f)
+                            val p = playerBottomSheetState.progress.coerceIn(0f, 1f)
+                            translationY = navSlideDistance.toPx() * (p + hideFraction)
+                            val playerAlpha = (1f - p * 3f).coerceIn(0f, 1f)
                             val navAlpha = (1f - hideFraction).coerceIn(0f, 1f)
                             alpha = playerAlpha * navAlpha
                         },
@@ -171,8 +168,8 @@ fun AppBottomBar(
                     .align(Alignment.BottomCenter)
                     .height(bottomInsetDp)
                     .graphicsLayer {
-                        val progress = playerBottomSheetState.progress
-                        alpha = if (progress > 0f || !shouldShowNavigationBar) 0f else 1f
+                        val progress = playerBottomSheetState.progress.coerceIn(0f, 1f)
+                        alpha = if (!shouldShowNavigationBar) 0f else (1f - progress * 3f).coerceIn(0f, 1f)
                     }
                     .background(baseBg)
             )

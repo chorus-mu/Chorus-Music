@@ -9,11 +9,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import pushkar.chorus.music.constants.DefaultPlayerTheme
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -21,6 +23,8 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.isSupported
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.platform.LocalContext
 import coil3.imageLoader
 import coil3.request.ImageRequest
@@ -37,12 +41,41 @@ import kotlin.math.min
  */
 val LocalDefaultChrome = compositionLocalOf { false }
 
+/**
+ * Softens ColorDodge ink over bright mesh backdrops (main view) and steps it back up
+ * when Lyrics or Queue crossfades to the darker pre-blurred cover backdrop.
+ */
+val LocalChromeSoftened = compositionLocalOf { false }
+
 val LocalDefaultGradientColors = compositionLocalOf<List<Color>> { emptyList() }
 
 const val DEFAULT_CHROME_FULL_ALPHA = 0.73f
 private const val DEFAULT_CHROME_ALPHA_DROP = 0.15f
+private const val VIBRANT_CHROME_FLOOR = 0.12f
+private const val CIRCLE_DISC_DODGE_GAIN = 2.5f
 
 val DefaultVibrantChromeInk = Color(0xFF999999)
+val BrightChromeInk = Color(0xFFAAAAAA)
+val SoftenedChromeInk = Color(0xFFA2A2A2)
+val SliderChromeInk = Color(0xFFB0B0B0)
+val SoftenedSliderInk = Color(0xFFA8A8A8)
+
+@Composable
+@ReadOnlyComposable
+fun defaultBrightRowInk(): Color =
+    if (LocalChromeSoftened.current) SoftenedChromeInk else BrightChromeInk
+
+@Composable
+@ReadOnlyComposable
+fun defaultSliderInk(): Color =
+    if (LocalChromeSoftened.current) SoftenedSliderInk else SliderChromeInk
+
+fun defaultDiscFill(chrome: Boolean, alpha: Float): Color =
+    if (chrome) {
+        DefaultVibrantChromeInk.copy(alpha = (alpha * CIRCLE_DISC_DODGE_GAIN).coerceAtMost(1f))
+    } else {
+        Color.White.copy(alpha = alpha)
+    }
 
 fun defaultChromeWhite(alpha: Float = DEFAULT_CHROME_FULL_ALPHA): Color =
     Color.White.copy(alpha = (alpha - DEFAULT_CHROME_ALPHA_DROP).coerceIn(0f, 1f))
@@ -51,19 +84,31 @@ fun Modifier.additiveChrome(enabled: Boolean): Modifier =
     if (!enabled) {
         this
     } else {
-        this.graphicsLayer {
-            compositingStrategy = CompositingStrategy.Offscreen
-            blendMode = BlendMode.Plus
+        drawWithCache {
+            val layer = obtainGraphicsLayer().apply { blendMode = BlendMode.Plus }
+            onDrawWithContent {
+                layer.record { this@onDrawWithContent.drawContent() }
+                drawLayer(layer)
+            }
         }
     }
 
 fun Modifier.vibrantChrome(enabled: Boolean): Modifier =
-    if (!enabled) {
-        this
+    if (!enabled || !BlendMode.ColorDodge.isSupported()) {
+        additiveChrome(enabled)
     } else {
-        this.graphicsLayer {
-            compositingStrategy = CompositingStrategy.Offscreen
-            blendMode = BlendMode.ColorDodge
+        drawWithCache {
+            val floor = obtainGraphicsLayer().apply {
+                blendMode = BlendMode.Plus
+                alpha = VIBRANT_CHROME_FLOOR
+            }
+            val dodge = obtainGraphicsLayer().apply { blendMode = BlendMode.ColorDodge }
+            onDrawWithContent {
+                floor.record { this@onDrawWithContent.drawContent() }
+                dodge.record { this@onDrawWithContent.drawContent() }
+                drawLayer(floor)
+                drawLayer(dodge)
+            }
         }
     }
 
@@ -117,12 +162,12 @@ fun rememberPreBlurredArtworkBackdrop(
 }
 
 /**
- * Default player backdrop matching BitChord's exact color & section transition rules:
+ * Default player backdrop with smooth color & section transition rules:
  * - [DefaultPlayerTheme.MESH]: Seam-anchored 32x32 [ArtworkMeshBackdrop] on main view,
  *   crossfading (`360ms`) to [FullArtworkBlurBackdrop] when Lyrics or Queue opens
  *   (if [blurOnOverlay] is true), holding the mesh at `alpha = 1f` until the blur
  *   reaches `1f` so there is no dark dip.
- * - [DefaultPlayerTheme.LEGACY]: BitChord-style 4-blob [MeshGradientBackground] across all views.
+ * - [DefaultPlayerTheme.LEGACY]: 4-blob [MeshGradientBackground] across all views.
  * - [DefaultPlayerTheme.SIMPLE]: Pre-blurred 128px [FullArtworkBlurBackdrop] across all views.
  */
 @Composable
@@ -138,6 +183,7 @@ fun DefaultPlayerBackdrop(
     fadeDurationMs: Int = 900,
     reduceMotion: Boolean = false,
     trackKey: Any? = artworkUrl,
+    canvasFrame: android.graphics.Bitmap? = null,
     modifier: Modifier = Modifier,
 ) {
     val shouldPrepareBlur = theme == DefaultPlayerTheme.SIMPLE ||
@@ -165,7 +211,7 @@ fun DefaultPlayerBackdrop(
             DefaultPlayerTheme.LEGACY -> {
                 val meshPalette = rememberArtworkMeshPalette(
                     imageUrl = artworkUrl,
-                    canvasFrame = null,
+                    canvasFrame = canvasFrame,
                 )
                 MeshGradientBackground(
                     palette = meshPalette,
@@ -184,6 +230,7 @@ fun DefaultPlayerBackdrop(
                 val mesh = rememberArtworkMesh(
                     artworkUrl = if (theme == DefaultPlayerTheme.MESH) artworkUrl else null,
                     vibranceMultiplier = vibranceMultiplier,
+                    canvasFrame = if (theme == DefaultPlayerTheme.MESH) canvasFrame else null,
                 )
                 if (theme == DefaultPlayerTheme.MESH) {
                     ArtworkMeshBackdrop(

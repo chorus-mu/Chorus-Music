@@ -1,6 +1,11 @@
 package pushkar.chorus.music.ui.player
 
 import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.Paint
+import android.graphics.RuntimeShader
+import android.graphics.Shader
+import android.os.Build
 import android.util.LruCache
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -12,11 +17,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
@@ -25,9 +34,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
@@ -38,9 +51,13 @@ import coil3.request.allowHardware
 import coil3.toBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
+import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sin
 import kotlin.random.Random
 
 internal val FallbackBackdropColor = Color(0xFF121212)
@@ -130,7 +147,7 @@ fun rememberArtworkMesh(
         val computed = withContext(Dispatchers.Default) {
             runCatching {
                 if (isLikelyBlackFrame(frame)) null
-                else meshOf(frame, artworkUrl?.hashCode() ?: 0, vibrance)
+                else meshOf(frame, artworkUrl?.hashCode() ?: 0, vibrance, scrambleRows = true)
             }.getOrNull()
         }
         if (computed != null) {
@@ -141,14 +158,60 @@ fun rememberArtworkMesh(
     return liveMesh ?: stillMesh
 }
 
+/**
+ * Computes a live `0f..1f` beat pulse synced to [BeatInfoEntity] (or a gentle
+ * 110 BPM fallback when [BeatInfoEntity] is unavailable) while [isPlaying] && [enabled].
+ */
+@Composable
+fun rememberBeatPulseState(
+    songId: String?,
+    isPlaying: Boolean,
+    enabled: Boolean,
+    positionProvider: () -> Long,
+    beatInfoLoader: suspend (String) -> pushkar.chorus.music.db.entities.BeatInfoEntity?,
+): State<Float> {
+    var beatInfo by remember(songId) {
+        mutableStateOf<pushkar.chorus.music.db.entities.BeatInfoEntity?>(null)
+    }
+    LaunchedEffect(songId, enabled) {
+        if (songId.isNullOrBlank() || !enabled) {
+            beatInfo = null
+            return@LaunchedEffect
+        }
+        beatInfo = withContext(Dispatchers.IO) {
+            runCatching { beatInfoLoader(songId) }.getOrNull()
+        }
+    }
+    val currentPositionProvider by rememberUpdatedState(positionProvider)
+    val pulse = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(isPlaying, enabled, beatInfo) {
+        if (!isPlaying || !enabled) {
+            pulse.floatValue = 0f
+            return@LaunchedEffect
+        }
+        val bpm = beatInfo?.bpm?.takeIf { it in 40f..220f } ?: 110f
+        val offsetMs = beatInfo?.firstBeatOffsetMs ?: 0L
+        val periodMs = 60_000f / bpm
+        val amplitude = if (beatInfo != null) 1f else 0.45f
+        while (isActive) {
+            withFrameMillis {
+                val posMs = currentPositionProvider().coerceAtLeast(0L) - offsetMs
+                val phase = (((posMs % periodMs) + periodMs) % periodMs) / periodMs
+                pulse.floatValue = exp(-phase * 4.2f) * amplitude
+            }
+        }
+    }
+    return pulse
+}
+
 private fun isLikelyBlackFrame(bitmap: Bitmap): Boolean {
     val w = bitmap.width
     val h = bitmap.height
     if (w <= 0 || h <= 0) return true
-    val stepX = (w / 8).coerceAtLeast(1)
-    val stepY = (h / 8).coerceAtLeast(1)
-    var sumLum = 0L
-    var samples = 0
+    val stepX = (w / 12).coerceAtLeast(1)
+    val stepY = (h / 12).coerceAtLeast(1)
+    var sumLuma = 0L
+    var count = 0
     var y = stepY / 2
     while (y < h) {
         var x = stepX / 2
@@ -157,62 +220,173 @@ private fun isLikelyBlackFrame(bitmap: Bitmap): Boolean {
             val r = (c shr 16) and 0xFF
             val g = (c shr 8) and 0xFF
             val b = c and 0xFF
-            sumLum += (r * 299 + g * 587 + b * 114) / 1000
-            samples++
+            sumLuma += (r * 77 + g * 150 + b * 29) shr 8
+            count++
             x += stepX
         }
         y += stepY
     }
-    return samples == 0 || (sumLum / samples) < 10L
+    if (count == 0) return true
+    return (sumLuma.toFloat() / count) < 8f
 }
 
+private const val AMBIENT_MESH_AGSL = """
+    uniform shader uTexA;
+    uniform shader uTexB;
+    uniform float2 uResolution;
+    uniform float uSeamY;
+    uniform float uTime;
+    uniform float uBlend;
+    uniform float uMotion;
+    uniform float uTexSize;
+    uniform float uBeat;
+
+    half4 main(float2 fragCoord) {
+        float2 res = max(uResolution, float2(1.0, 1.0));
+        float uvX = fragCoord.x / res.x;
+        float seam = clamp(uSeamY, 0.0, res.y);
+        float bodyH = max(res.y - seam, 1.0);
+        float bodyV = clamp((fragCoord.y - seam) / bodyH, 0.0, 1.0);
+        float seamMask = smoothstep(0.0, 0.24, bodyV);
+
+        float2 p = float2(uvX, bodyV);
+        float t = uTime;
+        float beat = clamp(uBeat, 0.0, 1.0) * uMotion;
+
+        // Subtle beat-driven breathing zoom below the seam
+        p = float2(0.5, 0.5) + (p - float2(0.5, 0.5)) * (1.0 - beat * 0.045 * seamMask);
+
+        float2 c1 = float2(0.32 + 0.14 * sin(t * 0.27), 0.36 + 0.14 * cos(t * 0.23));
+        float2 c2 = float2(0.68 + 0.14 * cos(t * 0.31), 0.68 + 0.14 * sin(t * 0.19));
+
+        float2 d1 = p - c1;
+        float r1 = length(d1);
+        float a1 = uMotion * seamMask * (0.55 + beat * 0.22) * exp(-r1 * 2.2) * sin(t * 0.35 + r1 * 2.0);
+        float s1 = sin(a1);
+        float co1 = cos(a1);
+        p = c1 + float2(d1.x * co1 - d1.y * s1, d1.x * s1 + d1.y * co1);
+
+        float2 d2 = p - c2;
+        float r2 = length(d2);
+        float a2 = -uMotion * seamMask * (0.50 + beat * 0.20) * exp(-r2 * 2.1) * cos(t * 0.29 + r2 * 2.2);
+        float s2 = sin(a2);
+        float co2 = cos(a2);
+        p = c2 + float2(d2.x * co2 - d2.y * s2, d2.x * s2 + d2.y * co2);
+
+        p.x += uMotion * (0.055 * sin(t * 0.41 + p.y * 3.2) + 0.03 * cos(t * 0.23));
+        p.y += uMotion * seamMask * (0.055 * cos(t * 0.37 + p.x * 3.1) + 0.03 * sin(t * 0.21));
+
+        float2 finalUV = clamp(p, float2(0.02, 0.02), float2(0.98, 0.98));
+        if (fragCoord.y < seam) {
+            finalUV.y = 0.015;
+        }
+        float2 samplePos = finalUV * uTexSize;
+        half4 colA = uTexA.eval(samplePos);
+        half4 colB = uTexB.eval(samplePos);
+        half4 col = mix(colA, colB, clamp(uBlend, 0.0, 1.0));
+        col.rgb *= (1.0 + beat * 0.16 * seamMask);
+        return col;
+    }
+"""
+
 /**
- * Renders the [ArtworkMesh] backdrop:
+ * Renders the [ArtworkMesh] backdrop with continuous ambient fluid motion:
  * - Row 0 (the artwork's bottom edge) is stretched from `y = 0` down to [seamY]
  *   so the background emerges seamlessly from the cover's bottom edge.
- * - Below [seamY], the full 32x32 mesh fills the remainder of the screen.
- * - Crossfades smoothly between tracks over [fadeDurationMs].
+ * - Below [seamY], the 32x32 mesh drifts, swirls organically, and pulses with
+ *   [beatPulse] (AGSL [RuntimeShader] on API 33+, smooth Canvas transform fallback below).
+ * - Smoothly blends between still artwork and Live Canvas / Video frames without stepping.
  */
 @Composable
 fun ArtworkMeshBackdrop(
     mesh: ImageBitmap?,
     seamY: () -> Float,
     fadeDurationMs: Int = 900,
+    isLiveCanvas: Boolean = false,
     reduceMotion: Boolean = false,
+    beatPulse: () -> Float = { 0f },
     alpha: () -> Float = { 1f },
     modifier: Modifier = Modifier,
 ) {
     var shown by remember { mutableStateOf<ImageBitmap?>(mesh) }
     var incoming by remember { mutableStateOf<ImageBitmap?>(null) }
     val fade = remember { Animatable(0f) }
+    val effectiveFadeMs = if (isLiveCanvas) minOf(fadeDurationMs, 650).coerceAtLeast(450) else fadeDurationMs
 
-    LaunchedEffect(mesh, reduceMotion, fadeDurationMs) {
+    var ambientTime by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(reduceMotion) {
+        if (reduceMotion) {
+            ambientTime = 0f
+            return@LaunchedEffect
+        }
+        var startNanos = -1L
+        while (isActive) {
+            withFrameNanos { frameNanos ->
+                if (startNanos < 0L) startNanos = frameNanos
+                ambientTime = (frameNanos - startNanos) / 1_000_000_000f
+            }
+        }
+    }
+
+    LaunchedEffect(mesh, reduceMotion, effectiveFadeMs) {
         if (mesh == null) {
             if (shown == null) return@LaunchedEffect
             incoming = null
             fade.snapTo(0f)
             return@LaunchedEffect
         }
-        if (shown == null || reduceMotion || fadeDurationMs <= 0) {
+        if (shown == null || reduceMotion || effectiveFadeMs <= 0) {
             shown = mesh
             incoming = null
             fade.snapTo(0f)
             return@LaunchedEffect
         }
         if (mesh === shown) return@LaunchedEffect
-        if (incoming != null) {
+        if (incoming != null && fade.value >= 0.5f) {
             shown = incoming
+            fade.snapTo(0f)
+        } else if (incoming != null) {
             fade.snapTo(0f)
         }
         incoming = mesh
-        fade.snapTo(0f)
         fade.animateTo(
             targetValue = 1f,
-            animationSpec = tween(durationMillis = fadeDurationMs, easing = FastOutSlowInEasing),
+            animationSpec = tween(durationMillis = effectiveFadeMs, easing = FastOutSlowInEasing),
         )
         shown = mesh
         incoming = null
         fade.snapTo(0f)
+    }
+
+    val runtimeShader = remember {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            runCatching { RuntimeShader(AMBIENT_MESH_AGSL) }.getOrNull()
+        } else {
+            null
+        }
+    }
+    val shaderPaint = remember {
+        Paint().apply {
+            isAntiAlias = true
+            isFilterBitmap = true
+        }
+    }
+
+    val baseImg = shown
+    val nextImg = incoming ?: baseImg
+    val shaderA = remember(baseImg) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && baseImg != null) {
+            BitmapShader(baseImg.asAndroidBitmap(), Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+        } else {
+            null
+        }
+    }
+    val shaderB = remember(nextImg) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && nextImg != null) {
+            BitmapShader(nextImg.asAndroidBitmap(), Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+        } else {
+            null
+        }
     }
 
     Canvas(
@@ -222,8 +396,33 @@ fun ArtworkMeshBackdrop(
             .background(FallbackBackdropColor),
     ) {
         val currentSeam = seamY().coerceIn(0f, size.height)
-        shown?.let { drawMeshImage(it, currentSeam, 1f) }
-        incoming?.let { drawMeshImage(it, currentSeam, fade.value) }
+        val currentBeat = if (reduceMotion) 0f else beatPulse().coerceIn(0f, 1f)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && runtimeShader != null && shaderA != null && shaderB != null) {
+            runtimeShader.setInputShader("uTexA", shaderA)
+            runtimeShader.setInputShader("uTexB", shaderB)
+            runtimeShader.setFloatUniform("uResolution", size.width.coerceAtLeast(1f), size.height.coerceAtLeast(1f))
+            runtimeShader.setFloatUniform("uSeamY", currentSeam)
+            runtimeShader.setFloatUniform("uTime", ambientTime)
+            runtimeShader.setFloatUniform("uBlend", if (incoming != null) fade.value else 0f)
+            runtimeShader.setFloatUniform("uMotion", if (reduceMotion) 0f else 1f)
+            runtimeShader.setFloatUniform("uTexSize", MESH_TEX.toFloat())
+            runtimeShader.setFloatUniform("uBeat", currentBeat)
+            shaderPaint.shader = runtimeShader
+            drawIntoCanvas { canvas ->
+                canvas.nativeCanvas.drawRect(0f, 0f, size.width, size.height, shaderPaint)
+            }
+        } else {
+            val driftX = if (reduceMotion) 0f else sin(ambientTime * 0.35f) * size.width * 0.035f
+            val driftY = if (reduceMotion) 0f else cos(ambientTime * 0.29f) * size.height * 0.025f
+            val driftScale = if (reduceMotion) 1f else 1.08f + currentBeat * 0.035f
+            withTransform({
+                scale(driftScale, driftScale, pivot = center)
+                translate(left = driftX, top = driftY)
+            }) {
+                shown?.let { drawMeshImage(it, currentSeam, 1f) }
+                incoming?.let { drawMeshImage(it, currentSeam, fade.value) }
+            }
+        }
         drawRect(
             brush = Brush.verticalGradient(
                 0f to Color.Black.copy(alpha = 0.06f),
@@ -250,7 +449,7 @@ private fun DrawScope.drawMeshImage(
             dstOffset = IntOffset.Zero,
             dstSize = IntSize(w, seamPx),
             alpha = alpha,
-            filterQuality = FilterQuality.Low,
+            filterQuality = FilterQuality.Medium,
         )
     }
     val bodyH = (h - seamPx).coerceAtLeast(0)
@@ -262,7 +461,7 @@ private fun DrawScope.drawMeshImage(
             dstOffset = IntOffset(0, seamPx),
             dstSize = IntSize(w, bodyH),
             alpha = alpha,
-            filterQuality = FilterQuality.Low,
+            filterQuality = FilterQuality.Medium,
         )
     }
 }
@@ -382,12 +581,17 @@ private fun smootherStep(t: Float): Float {
     return x * x * x * (x * (x * 6f - 15f) + 10f)
 }
 
-internal fun meshOf(bitmap: Bitmap, seed: Int, vibrance: Float = MESH_DEFAULT_VIBRANCE): ImageBitmap {
+internal fun meshOf(
+    bitmap: Bitmap,
+    seed: Int,
+    vibrance: Float = MESH_DEFAULT_VIBRANCE,
+    scrambleRows: Boolean = true,
+): ImageBitmap {
     val w = bitmap.width
     val h = bitmap.height
     val pixels = IntArray(w * h)
     bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
-    val (texPixels, texSize) = meshOfPixels(pixels, w, h, seed, vibrance)
+    val (texPixels, texSize) = meshOfPixels(pixels, w, h, seed, vibrance, scrambleRows)
     return Bitmap.createBitmap(texPixels, texSize, texSize, Bitmap.Config.ARGB_8888).asImageBitmap()
 }
 
@@ -397,6 +601,7 @@ internal fun meshOfPixels(
     height: Int,
     seed: Int,
     vibrance: Float = MESH_DEFAULT_VIBRANCE,
+    scrambleRows: Boolean = true,
 ): Pair<IntArray, Int> {
     val rows = min(MESH_GRID, height).coerceAtLeast(1)
     val cols = min(MESH_GRID, width).coerceAtLeast(1)
@@ -437,8 +642,8 @@ internal fun meshOfPixels(
         grid[i] = liftColor(argb, vibrance, hsl)
     }
 
-    val rotated = rotateBelowSeam(grid, rows, cols, seed)
-    val resampled = resampleSmoothstep(rotated, rows, cols, MESH_TEX)
+    val orderedGrid = if (scrambleRows) rotateBelowSeam(grid, rows, cols, seed) else grid
+    val resampled = resampleSmoothstep(orderedGrid, rows, cols, MESH_TEX)
     repeat(MESH_BLUR_PASSES) {
         boxBlurInts(resampled, MESH_TEX, MESH_TEX, MESH_BLUR_RADIUS, horizontal = true)
         boxBlurInts(resampled, MESH_TEX, MESH_TEX, MESH_BLUR_RADIUS, horizontal = false)
@@ -503,11 +708,12 @@ private fun hslToRgb(hsl: FloatArray): Int {
 }
 
 private fun rotateBelowSeam(grid: IntArray, rows: Int, cols: Int, seed: Int): IntArray {
+    if (rows <= 1) return grid
     val out = grid.copyOf()
     val rng = Random(seed)
+    val mirror = rng.nextBoolean()
+    val shift = rng.nextInt(cols)
     for (r in 1 until rows) {
-        val shift = rng.nextInt(cols)
-        val mirror = rng.nextBoolean()
         val rowStart = r * cols
         for (c in 0 until cols) {
             val srcCol = if (mirror) (cols - 1 - c) else c

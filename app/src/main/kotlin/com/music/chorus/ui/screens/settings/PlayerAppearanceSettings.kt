@@ -63,6 +63,7 @@ import pushkar.chorus.music.constants.CanvasSource
 import pushkar.chorus.music.constants.CanvasSourceKey
 import pushkar.chorus.music.constants.CanvasThumbnailAnimationKey
 import pushkar.chorus.music.constants.CropAlbumArtKey
+import pushkar.chorus.music.constants.ClassicFullBleedArtKey
 import pushkar.chorus.music.constants.DefaultBackdropCrossfadeMsKey
 import pushkar.chorus.music.constants.DefaultFullBleedArtKey
 import pushkar.chorus.music.constants.DefaultLyricsQueueBlurKey
@@ -135,6 +136,10 @@ fun PlayerAppearanceSettings(
     )
     val (defaultFullBleedArt, onDefaultFullBleedArtChange) = rememberPreference(
         DefaultFullBleedArtKey,
+        defaultValue = false,
+    )
+    val (classicFullBleedArt, onClassicFullBleedArtChange) = rememberPreference(
+        ClassicFullBleedArtKey,
         defaultValue = false,
     )
     val (defaultMeshIntensity, onDefaultMeshIntensityChange) = rememberPreference(
@@ -256,7 +261,6 @@ fun PlayerAppearanceSettings(
                 PlayerBackgroundStyle.BLUR,
                 PlayerBackgroundStyle.GLOW_ANIMATED,
                 PlayerBackgroundStyle.LIVE_MESH,
-                PlayerBackgroundStyle.FLUID_MESH,
                 PlayerBackgroundStyle.STATIC,
                 PlayerBackgroundStyle.CUSTOM_GRADIENT,
             )
@@ -265,7 +269,6 @@ fun PlayerAppearanceSettings(
                 PlayerBackgroundStyle.DEFAULT,
                 PlayerBackgroundStyle.GRADIENT,
                 PlayerBackgroundStyle.GLOW_ANIMATED,
-                PlayerBackgroundStyle.FLUID_MESH,
                 PlayerBackgroundStyle.STATIC,
                 PlayerBackgroundStyle.CUSTOM_GRADIENT,
             )
@@ -327,7 +330,6 @@ fun PlayerAppearanceSettings(
             valueText = {
                 when (it) {
                     DefaultPlayerTheme.MESH -> stringResource(R.string.default_player_theme_mesh)
-                    DefaultPlayerTheme.LEGACY -> stringResource(R.string.default_player_theme_legacy)
                     DefaultPlayerTheme.SIMPLE -> stringResource(R.string.default_player_theme_simple)
                 }
             },
@@ -351,7 +353,6 @@ fun PlayerAppearanceSettings(
                     PlayerBackgroundStyle.BLUR -> stringResource(R.string.player_background_blur)
                     PlayerBackgroundStyle.GLOW_ANIMATED -> stringResource(R.string.glow_animated)
                     PlayerBackgroundStyle.LIVE_MESH -> stringResource(R.string.live_mesh)
-                    PlayerBackgroundStyle.FLUID_MESH -> "Fluid Mesh"
                     PlayerBackgroundStyle.STATIC -> "Static Color"
                     PlayerBackgroundStyle.CUSTOM_GRADIENT -> "Custom Gradient"
                 }
@@ -857,11 +858,10 @@ fun PlayerAppearanceSettings(
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            if (playerStyle == PlayerStyle.DEFAULT) {
-                Material3SettingsGroup(
-                    scrollState = scrollState,
-                    title = stringResource(R.string.default_player_customization),
-                    items = listOfNotNull(
+            Material3SettingsGroup(
+                scrollState = scrollState,
+                title = stringResource(R.string.default_player_customization),
+                items = listOfNotNull(
                         Material3SettingsItem(
                             isHighlighted = (highlightKey == stringResource(R.string.player_background_style)),
                             icon = painterResource(R.drawable.gradient),
@@ -870,7 +870,6 @@ fun PlayerAppearanceSettings(
                                 Text(
                                     when (defaultPlayerTheme) {
                                         DefaultPlayerTheme.MESH -> stringResource(R.string.default_player_theme_mesh)
-                                        DefaultPlayerTheme.LEGACY -> stringResource(R.string.default_player_theme_legacy)
                                         DefaultPlayerTheme.SIMPLE -> stringResource(R.string.default_player_theme_simple)
                                     },
                                 )
@@ -974,31 +973,14 @@ fun PlayerAppearanceSettings(
                         ),
                     ),
                 )
-            } else {
+
+            if (playerStyle != PlayerStyle.DEFAULT) {
+                Spacer(modifier = Modifier.height(24.dp))
+
                 Material3SettingsGroup(
                     scrollState = scrollState,
                     title = stringResource(R.string.classic_player_customization),
                     items = listOfNotNull(
-                        Material3SettingsItem(
-                            isHighlighted = (highlightKey == stringResource(R.string.player_background_style)),
-                            icon = painterResource(R.drawable.gradient),
-                            title = { Text(stringResource(R.string.player_background_style)) },
-                            description = {
-                                Text(
-                                    when (playerBackground) {
-                                        PlayerBackgroundStyle.DEFAULT -> stringResource(R.string.follow_theme)
-                                        PlayerBackgroundStyle.GRADIENT -> stringResource(R.string.gradient)
-                                        PlayerBackgroundStyle.BLUR -> stringResource(R.string.player_background_blur)
-                                        PlayerBackgroundStyle.GLOW_ANIMATED -> stringResource(R.string.glow_animated)
-                                        PlayerBackgroundStyle.LIVE_MESH -> stringResource(R.string.live_mesh)
-                                        PlayerBackgroundStyle.FLUID_MESH -> "Fluid Mesh"
-                                        PlayerBackgroundStyle.STATIC -> "Static Color"
-                                        PlayerBackgroundStyle.CUSTOM_GRADIENT -> "Custom Gradient"
-                                    },
-                                )
-                            },
-                            onClick = { showPlayerBackgroundDialog = true },
-                        ),
                         Material3SettingsItem(
                             isHighlighted = (highlightKey == stringResource(R.string.player_buttons_style)),
                             icon = painterResource(R.drawable.palette),
@@ -1047,11 +1029,36 @@ fun PlayerAppearanceSettings(
 
             Spacer(modifier = Modifier.height(24.dp))
 
+            val isFullBleedActive = (playerStyle == PlayerStyle.DEFAULT && defaultFullBleedArt) ||
+                (playerStyle == PlayerStyle.CLASSIC && classicFullBleedArt)
             Material3SettingsGroup(
                 scrollState = scrollState,
                 title = stringResource(R.string.player),
                 items = listOfNotNull(
-                    if (!(playerStyle == PlayerStyle.DEFAULT && defaultFullBleedArt)) {
+                    if (playerStyle == PlayerStyle.CLASSIC) {
+                        Material3SettingsItem(
+                            icon = painterResource(R.drawable.fullscreen),
+                            title = { Text(stringResource(R.string.default_full_bleed_art)) },
+                            description = { Text(stringResource(R.string.default_full_bleed_art_desc)) },
+                            trailingContent = {
+                                Switch(
+                                    checked = classicFullBleedArt,
+                                    onCheckedChange = onClassicFullBleedArtChange,
+                                    thumbContent = {
+                                        Icon(
+                                            painter = painterResource(
+                                                id = if (classicFullBleedArt) R.drawable.check else R.drawable.close,
+                                            ),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(SwitchDefaults.IconSize),
+                                        )
+                                    },
+                                )
+                            },
+                            onClick = { onClassicFullBleedArtChange(!classicFullBleedArt) },
+                        )
+                    } else null,
+                    if (!isFullBleedActive) {
                         Material3SettingsItem(
                             isHighlighted = (highlightKey == stringResource(R.string.player_artwork_style)),
                             icon = painterResource(R.drawable.image),
@@ -1069,7 +1076,7 @@ fun PlayerAppearanceSettings(
                             onClick = { showArtworkStyleDialog = true },
                         )
                     } else null,
-                    if (playerStyle == PlayerStyle.CLASSIC && artworkStyle == PlayerArtworkStyle.VINYL) {
+                    if (playerStyle == PlayerStyle.CLASSIC && !classicFullBleedArt && artworkStyle == PlayerArtworkStyle.VINYL) {
                         Material3SettingsItem(
                             isHighlighted = (highlightKey == stringResource(R.string.vinyl_tonearm)),
                             icon = painterResource(R.drawable.album),
@@ -1093,7 +1100,7 @@ fun PlayerAppearanceSettings(
                             onClick = { onVinylTonearmChange(!vinylTonearm) },
                         )
                     } else null,
-                    if (!(playerStyle == PlayerStyle.DEFAULT && defaultFullBleedArt)) {
+                    if (!isFullBleedActive) {
                         Material3SettingsItem(
                             isHighlighted = (highlightKey == stringResource(R.string.hide_player_thumbnail)),
                             icon = painterResource(R.drawable.hide_image),
@@ -1209,46 +1216,6 @@ fun PlayerAppearanceSettings(
                                 )
                             },
                             onClick = { showSensitivityDialog = true },
-                        )
-                    } else null,
-                    Material3SettingsItem(
-                        isHighlighted = (highlightKey == stringResource(R.string.chorusmusic_canvas)),
-                        icon = painterResource(R.drawable.palette),
-                        title = { Text(stringResource(R.string.chorusmusic_canvas)) },
-                        description = { Text(stringResource(R.string.chorusmusic_canvas_desc)) },
-                        trailingContent = {
-                            Switch(
-                                checked = canvasThumbnailAnimation,
-                                onCheckedChange = onCanvasThumbnailAnimationChange,
-                                thumbContent = {
-                                    Icon(
-                                        painter = painterResource(
-                                            id = if (canvasThumbnailAnimation) R.drawable.check else R.drawable.close,
-                                        ),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(SwitchDefaults.IconSize),
-                                    )
-                                },
-                            )
-                        },
-                        onClick = { onCanvasThumbnailAnimationChange(!canvasThumbnailAnimation) },
-                    ),
-                    if (canvasThumbnailAnimation) {
-                        Material3SettingsItem(
-                            isHighlighted = (highlightKey == stringResource(R.string.canvas_source)),
-                            icon = painterResource(R.drawable.palette),
-                            title = { Text(stringResource(R.string.canvas_source)) },
-                            description = {
-                                Text(
-                                    when (canvasSource) {
-                                        CanvasSource.AUTO -> stringResource(R.string.canvas_source_auto)
-                                        CanvasSource.APPLE_MUSIC -> stringResource(R.string.canvas_source_apple)
-                                        CanvasSource.SPOTIFY -> stringResource(R.string.canvas_source_spotify)
-                                        else -> stringResource(R.string.canvas_source_auto)
-                                    },
-                                )
-                            },
-                            onClick = { showCanvasSourceDialog = true },
                         )
                     } else null,
                     Material3SettingsItem(

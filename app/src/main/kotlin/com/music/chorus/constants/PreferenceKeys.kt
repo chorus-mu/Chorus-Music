@@ -408,7 +408,6 @@ enum class PlayerStyle {
 
 enum class DefaultPlayerTheme {
     MESH,
-    LEGACY,
     SIMPLE,
 }
 
@@ -424,7 +423,6 @@ enum class PlayerBackgroundStyle {
     BLUR,
     GLOW_ANIMATED,
     LIVE_MESH,
-    FLUID_MESH,
     STATIC,
     CUSTOM_GRADIENT,
 }
@@ -450,6 +448,7 @@ val TopSize = stringPreferencesKey("topSize")
 val PlayerStyleKey = stringPreferencesKey("player_style")
 val DefaultPlayerThemeKey = stringPreferencesKey("default_player_theme")
 val DefaultFullBleedArtKey = booleanPreferencesKey("default_full_bleed_art")
+val ClassicFullBleedArtKey = booleanPreferencesKey("classic_full_bleed_art")
 val DefaultMeshIntensityKey = floatPreferencesKey("default_mesh_intensity")
 val DefaultLyricsQueueBlurKey = booleanPreferencesKey("default_lyrics_queue_blur")
 val DefaultBackdropCrossfadeMsKey = intPreferencesKey("default_backdrop_crossfade_ms")

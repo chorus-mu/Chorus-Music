@@ -880,7 +880,7 @@ object YTPlayerUtils {
 
     suspend fun resolveVideoStream(
         videoId: String,
-        maxHeight: Int = 1080,
+        maxHeight: Int = 480,
         skipClients: Set<String> = emptySet(),
     ): VideoStream? {
         val allClients = STREAM_FALLBACK_CLIENTS.toList() + MAIN_CLIENT

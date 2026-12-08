@@ -167,7 +167,6 @@ fun rememberPreBlurredArtworkBackdrop(
  *   crossfading (`360ms`) to [FullArtworkBlurBackdrop] when Lyrics or Queue opens
  *   (if [blurOnOverlay] is true), holding the mesh at `alpha = 1f` until the blur
  *   reaches `1f` so there is no dark dip.
- * - [DefaultPlayerTheme.LEGACY]: 4-blob [MeshGradientBackground] across all views.
  * - [DefaultPlayerTheme.SIMPLE]: Pre-blurred 128px [FullArtworkBlurBackdrop] across all views.
  */
 @Composable
@@ -184,6 +183,7 @@ fun DefaultPlayerBackdrop(
     reduceMotion: Boolean = false,
     trackKey: Any? = artworkUrl,
     canvasFrame: android.graphics.Bitmap? = null,
+    beatPulse: () -> Float = { 0f },
     modifier: Modifier = Modifier,
 ) {
     val shouldPrepareBlur = theme == DefaultPlayerTheme.SIMPLE ||
@@ -208,24 +208,6 @@ fun DefaultPlayerBackdrop(
             .background(FallbackBackdropColor),
     ) {
         when (theme) {
-            DefaultPlayerTheme.LEGACY -> {
-                val meshPalette = rememberArtworkMeshPalette(
-                    imageUrl = artworkUrl,
-                    canvasFrame = canvasFrame,
-                )
-                MeshGradientBackground(
-                    palette = meshPalette,
-                    trackKey = trackKey,
-                    modifier = Modifier.fillMaxSize(),
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer { alpha = p().coerceIn(0f, 1f) * 0.12f }
-                        .background(Color.Black),
-                )
-            }
-
             DefaultPlayerTheme.MESH, DefaultPlayerTheme.SIMPLE -> {
                 val mesh = rememberArtworkMesh(
                     artworkUrl = if (theme == DefaultPlayerTheme.MESH) artworkUrl else null,
@@ -237,7 +219,9 @@ fun DefaultPlayerBackdrop(
                         mesh = mesh,
                         seamY = seamY,
                         fadeDurationMs = fadeDurationMs,
+                        isLiveCanvas = canvasFrame != null,
                         reduceMotion = reduceMotion,
+                        beatPulse = beatPulse,
                         alpha = { if (fullArtworkBackdropAlpha >= 1f) 0f else 1f },
                         modifier = Modifier.fillMaxSize(),
                     )

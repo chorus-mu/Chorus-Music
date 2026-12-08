@@ -42,7 +42,9 @@ class ArtistViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
     val artistId = savedStateHandle.get<String>("artistId")!!
-    var artistPage by mutableStateOf<ArtistPage?>(null)
+    var artistPage by mutableStateOf<ArtistPage?>(
+        pushkar.chorus.music.ui.utils.MediaMetadataResolver.getCachedArtistPage(artistId)
+    )
 
     private val _artistVideoUrl = MutableStateFlow<String?>(null)
     val artistVideoUrl: StateFlow<String?> = _artistVideoUrl
@@ -99,6 +101,7 @@ class ArtistViewModel @Inject constructor(
                         .filter { section -> section.items.isNotEmpty() }
 
                     artistPage = page.copy(sections = filteredSections)
+                    pushkar.chorus.music.ui.utils.MediaMetadataResolver.putCachedArtistPage(artistId, page)
 
                     val topSongsSection = page.sections.find { it.items.firstOrNull() is com.music.innertube.models.SongItem }
                     topSongsSection?.items?.forEach { item ->

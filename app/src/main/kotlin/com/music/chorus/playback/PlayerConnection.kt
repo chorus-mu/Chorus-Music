@@ -550,6 +550,7 @@ class PlayerConnection(
 
     private val audioCounterparts = mutableMapOf<String, MediaMetadata>()
     private val videoCounterparts = mutableMapOf<String, MediaMetadata>()
+    private val videoStreamOffsets = mutableMapOf<String, Long>()
     private var switchingVideoMode = false
 
     private val _isSwitchingVideo = MutableStateFlow(false)
@@ -557,10 +558,46 @@ class PlayerConnection(
 
     fun audioCounterpartOf(videoId: String): MediaMetadata? = audioCounterparts[videoId]
 
+    private suspend fun computeStreamOffsetMs(
+        audioMeta: MediaMetadata,
+        videoMeta: MediaMetadata,
+        toVideo: Boolean,
+    ): Long {
+        val key = "${audioMeta.id}->${videoMeta.id}"
+        videoStreamOffsets[key]?.let { cached ->
+            return if (toVideo) cached else -cached
+        }
+        val sbIntroMs = runCatching {
+            sponsorBlockRepository.getSkipSegments(videoMeta.id)
+                .filter { (it.category == "music_offtopic" || it.category == "intro") && it.segment.size >= 2 && it.segment[0] < 15f }
+                .maxOfOrNull { (it.segment[1] * 1000f).toLong() }
+        }.getOrNull()?.takeIf { it > 0L }
+
+        val audioSbIntroMs = if (sbIntroMs != null) {
+            runCatching {
+                sponsorBlockRepository.getSkipSegments(audioMeta.id)
+                    .filter { (it.category == "music_offtopic" || it.category == "intro") && it.segment.size >= 2 && it.segment[0] < 15f }
+                    .maxOfOrNull { (it.segment[1] * 1000f).toLong() }
+            }.getOrNull() ?: 0L
+        } else 0L
+
+        val offsetMs = when {
+            sbIntroMs != null -> (sbIntroMs - audioSbIntroMs).coerceIn(-45_000L, 60_000L)
+            videoMeta.duration > 0 && audioMeta.duration > 0 -> {
+                val deltaSec = videoMeta.duration - audioMeta.duration
+                if (deltaSec in 2..60) deltaSec * 1000L else 0L
+            }
+            else -> 0L
+        }
+        videoStreamOffsets[key] = offsetMs
+        return if (toVideo) offsetMs else -offsetMs
+    }
+
     private suspend fun seamlessSwapMediaItem(
         expectedCurrentId: String,
         targetMeta: MediaMetadata,
         enableVideo: Boolean,
+        offsetMs: Long = 0L,
     ) {
         val index = player.currentMediaItemIndex
         if (index !in 0 until player.mediaItemCount || player.currentMediaItem?.mediaId != expectedCurrentId) {
@@ -576,10 +613,16 @@ class PlayerConnection(
             if (player.currentMediaItem?.mediaId != expectedCurrentId) return
             val currentIndex = player.currentMediaItemIndex
             if (currentIndex !in 0 until player.mediaItemCount) return
-            val pos = player.currentPosition.coerceAtLeast(0L)
+            val rawPos = player.currentPosition.coerceAtLeast(0L)
+            val shiftedPos = (rawPos + offsetMs).coerceAtLeast(0L)
+            val targetPos = if (targetMeta.duration > 0) {
+                shiftedPos.coerceAtMost((targetMeta.duration * 1000L - 500L).coerceAtLeast(0L))
+            } else {
+                shiftedPos
+            }
             val wasPlaying = player.playWhenReady
             player.replaceMediaItem(currentIndex, targetMeta.toMediaItem())
-            player.seekTo(currentIndex, pos)
+            player.seekTo(currentIndex, targetPos)
             player.playWhenReady = wasPlaying
             if (enableVideo) {
                 MusicVideoEngine.allowVideo(targetMeta.id)
@@ -669,11 +712,15 @@ class PlayerConnection(
 
                 if (videoMeta != null && videoMeta.id != currentId) {
                     // Pre-warm both the video's audio stream and video stream while current audio keeps playing
-                    withContext(Dispatchers.IO) {
+                    val streamOffsetMs = withContext(Dispatchers.IO) {
                         val audioWarm = async { service.prewarmAudioStream(videoMeta.id) }
                         val videoWarm = async { MusicVideoEngine.prewarmVideoStream(videoMeta.id) }
+                        val offsetAsync = async {
+                            computeStreamOffsetMs(audioMeta = currentMeta, videoMeta = videoMeta, toVideo = true)
+                        }
                         audioWarm.await()
                         videoWarm.await()
+                        offsetAsync.await()
                     }
                     if (player.currentMediaItem?.mediaId != currentId) return@launch
                     audioCounterparts[videoMeta.id] = currentMeta
@@ -682,6 +729,7 @@ class PlayerConnection(
                         expectedCurrentId = currentId,
                         targetMeta = videoMeta,
                         enableVideo = true,
+                        offsetMs = streamOffsetMs,
                     )
                     return@launch
                 }
@@ -709,8 +757,13 @@ class PlayerConnection(
                         ?.toMediaMetadata()
                 }
                 if (audioMeta != null && audioMeta.id != currentId) {
-                    withContext(Dispatchers.IO) {
-                        service.prewarmAudioStream(audioMeta.id)
+                    val streamOffsetMs = withContext(Dispatchers.IO) {
+                        val audioWarm = async { service.prewarmAudioStream(audioMeta.id) }
+                        val offsetAsync = async {
+                            computeStreamOffsetMs(audioMeta = audioMeta, videoMeta = currentMeta, toVideo = false)
+                        }
+                        audioWarm.await()
+                        offsetAsync.await()
                     }
                     if (player.currentMediaItem?.mediaId == currentId) {
                         videoCounterparts[audioMeta.id] = currentMeta
@@ -718,6 +771,7 @@ class PlayerConnection(
                             expectedCurrentId = currentId,
                             targetMeta = audioMeta,
                             enableVideo = false,
+                            offsetMs = streamOffsetMs,
                         )
                     }
                 }

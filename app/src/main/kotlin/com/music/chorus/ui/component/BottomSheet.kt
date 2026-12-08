@@ -60,17 +60,23 @@ fun BottomSheet(
 ) {
     val density = LocalDensity.current
 
-    if (state.progress > 0.005f) {
+    if (!state.isDismissed) {
         Box(
             modifier = modifier
                 .graphicsLayer {
-                    val t = ((state.progress - 0.06f) / 0.88f).coerceIn(0f, 1f)
-                    alpha = t * t * (3f - 2f * t)
+                    val p = state.progress.coerceIn(0f, 1f)
+                    alpha = if (p <= 0.001f) {
+                        0f
+                    } else {
+                        val t = ((p - 0.02f) / 0.78f).coerceIn(0f, 1f)
+                        t * t * (3f - 2f * t)
+                    }
                 }
                 .fillMaxSize(),
             content = background
         )
     }
+    val sheetShape = remember { RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp) }
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -101,9 +107,13 @@ fun BottomSheet(
                 )
             }
             .graphicsLayer {
-                val cornerRadius = ((1f - state.progress).coerceIn(0f, 1f) * 16f).dp.toPx()
-                shape = RoundedCornerShape(topStart = cornerRadius, topEnd = cornerRadius)
-                clip = true
+                val isSliding = state.progress < 0.995f
+                if (isSliding) {
+                    shape = sheetShape
+                    clip = true
+                } else {
+                    clip = false
+                }
             }
     ) {
         if (!state.isCollapsed && !state.isDismissed) {
@@ -115,7 +125,7 @@ fun BottomSheet(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        val t = ((state.progress - 0.16f) / 0.34f).coerceIn(0f, 1f)
+                        val t = ((state.progress - 0.02f) / 0.36f).coerceIn(0f, 1f)
                         alpha = t * t * (3f - 2f * t)
                     },
                 content = content
@@ -213,6 +223,15 @@ class BottomSheetState(
 
     fun collapseSoft() {
         collapse(spring(stiffness = Spring.StiffnessMediumLow))
+    }
+
+    fun collapseForNavigation() {
+        collapse(
+            androidx.compose.animation.core.tween(
+                durationMillis = 340,
+                easing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f),
+            )
+        )
     }
 
     fun expandSoft() {

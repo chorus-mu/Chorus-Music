@@ -274,13 +274,35 @@ fun OnlinePlaylistScreen(
             if (playlist == null || songs.isEmpty()) {
                 if (isLoading) {
                     item(key = "loading_placeholder") {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(32.dp),
-                            contentAlignment = Alignment.Center
+                        pushkar.chorus.music.ui.component.shimmer.ShimmerHost(
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            ContainedLoadingIndicator()
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 24.dp, vertical = 20.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(210.dp)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(MaterialTheme.colorScheme.onSurface)
+                                )
+                                Spacer(Modifier.height(16.dp))
+                                pushkar.chorus.music.ui.component.shimmer.TextPlaceholder(
+                                    height = 24.dp,
+                                    modifier = Modifier.fillMaxWidth(0.6f)
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                pushkar.chorus.music.ui.component.shimmer.TextPlaceholder(
+                                    height = 14.dp,
+                                    modifier = Modifier.fillMaxWidth(0.38f)
+                                )
+                            }
+                            repeat(7) {
+                                pushkar.chorus.music.ui.component.shimmer.ListItemPlaceHolder()
+                            }
                         }
                     }
                 }
@@ -365,13 +387,10 @@ fun OnlinePlaylistScreen(
 
                     if (isLoadingMore) {
                         item(key = "loading_more") {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(16.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                ContainedLoadingIndicator()
+                            pushkar.chorus.music.ui.component.shimmer.ShimmerHost {
+                                repeat(2) {
+                                    pushkar.chorus.music.ui.component.shimmer.ListItemPlaceHolder()
+                                }
                             }
                         }
                     }

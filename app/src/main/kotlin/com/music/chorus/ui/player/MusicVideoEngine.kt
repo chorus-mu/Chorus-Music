@@ -17,10 +17,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -86,7 +88,7 @@ object MusicVideoEngine {
     private const val SYNC_EVERY_MS = 250L
     private const val SEEK_COOLDOWN_MS = 1_500L
     private const val RELEASE_GRACE_MS = 4_000L
-    private const val DEFAULT_MAX_HEIGHT = 1080
+    private const val DEFAULT_MAX_HEIGHT = 480
     private const val STREAM_TTL_MS = 60 * 60 * 1000L
     private const val CHUNK_BYTES = 1L * 1024 * 1024
 
@@ -314,6 +316,7 @@ object MusicVideoEngine {
         .build()
         .apply {
             volume = 0f
+            videoChangeFrameRateStrategy = C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF
             trackSelectionParameters = trackSelectionParameters.buildUpon()
                 .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
                 .build()
@@ -475,6 +478,7 @@ internal fun MusicVideoSurface(
     videoId: String,
     priority: Int = 1,
     modifier: Modifier = Modifier,
+    onFrameSampled: ((android.graphics.Bitmap) -> Unit)? = null,
 ) {
     val shownVideoId by MusicVideoEngine.shownVideoId.collectAsState()
     val frameOn by MusicVideoEngine.frameOn.collectAsState()
@@ -482,6 +486,29 @@ internal fun MusicVideoSurface(
     var view by remember { mutableStateOf<TextureView?>(null) }
     val rendered = view != null && frameOn === view && shownVideoId == videoId
     val safeAspect = videoAspect.coerceIn(0.4f, 3.0f)
+    val currentOnFrameSampled by rememberUpdatedState(onFrameSampled)
+
+    LaunchedEffect(rendered, videoId, view, currentOnFrameSampled != null) {
+        val targetView = view ?: return@LaunchedEffect
+        val callback = currentOnFrameSampled ?: return@LaunchedEffect
+        if (!rendered) return@LaunchedEffect
+        var waits = 0
+        while (kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]?.isActive == true &&
+            !targetView.isAvailable && waits < 16
+        ) {
+            kotlinx.coroutines.delay(32L)
+            waits++
+        }
+        if (targetView.isAvailable) {
+            targetView.getBitmap(96, 96)?.let(callback)
+        }
+        while (kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]?.isActive == true) {
+            kotlinx.coroutines.delay(750L)
+            if (targetView.isAvailable) {
+                targetView.getBitmap(96, 96)?.let(callback)
+            }
+        }
+    }
 
     BoxWithConstraints(
         modifier = modifier.background(Color.Black),

@@ -167,7 +167,7 @@ fun PlayerMenu(
 
     val artists =
         remember(mediaMetadata.artists) {
-            mediaMetadata.artists.filter { it.id != null }
+            mediaMetadata.artists.filter { it.name.isNotBlank() }
         }
 
     var showChoosePlaylistDialog by rememberSaveable {
@@ -223,10 +223,18 @@ fun PlayerMenu(
                             .fillParentMaxWidth()
                             .height(ListItemHeight)
                             .clickable {
-                                navController.navigate("artist/${artist.id}")
-                                showSelectArtistDialog = false
-                                playerBottomSheetState.collapseSoft()
-                                onDismiss()
+                                pushkar.chorus.music.ui.utils.MediaMetadataResolver.navigateToArtist(
+                                    navController = navController,
+                                    bottomSheetState = playerBottomSheetState,
+                                    artistName = artist.name,
+                                    artistId = artist.id,
+                                    mediaMetadata = mediaMetadata,
+                                    coroutineScope = coroutineScope,
+                                    onBeforeNavigate = {
+                                        showSelectArtistDialog = false
+                                        onDismiss()
+                                    },
+                                )
                             }
                             .padding(horizontal = 24.dp),
                 ) {
@@ -365,7 +373,7 @@ fun PlayerMenu(
                                 title = { Text(text = stringResource(R.string.view_artist)) },
                                 description = {
                                     Text(
-                                        text = mediaMetadata.artists.joinToString { it.name },
+                                        text = artists.joinToString { it.name },
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -378,10 +386,17 @@ fun PlayerMenu(
                                     )
                                 },
                                 onClick = {
-                                    if (mediaMetadata.artists.size == 1) {
-                                        navController.navigate("artist/${mediaMetadata.artists[0].id}")
-                                        playerBottomSheetState.collapseSoft()
-                                        onDismiss()
+                                    if (artists.size == 1) {
+                                        val singleArtist = artists[0]
+                                        pushkar.chorus.music.ui.utils.MediaMetadataResolver.navigateToArtist(
+                                            navController = navController,
+                                            bottomSheetState = playerBottomSheetState,
+                                            artistName = singleArtist.name,
+                                            artistId = singleArtist.id,
+                                            mediaMetadata = mediaMetadata,
+                                            coroutineScope = coroutineScope,
+                                            onBeforeNavigate = { onDismiss() },
+                                        )
                                     } else {
                                         showSelectArtistDialog = true
                                     }
@@ -389,13 +404,13 @@ fun PlayerMenu(
                             )
                         )
                     }
-                    if (mediaMetadata.album != null) {
+                    if (mediaMetadata.album != null || mediaMetadata.title.isNotBlank()) {
                         add(
                             Material3MenuItemData(
                                 title = { Text(text = stringResource(R.string.view_album)) },
                                 description = {
                                     Text(
-                                        text = mediaMetadata.album.title,
+                                        text = mediaMetadata.album?.title?.takeIf { it.isNotBlank() } ?: mediaMetadata.title,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -408,9 +423,13 @@ fun PlayerMenu(
                                     )
                                 },
                                 onClick = {
-                                    navController.navigate("album/${mediaMetadata.album.id}")
-                                    playerBottomSheetState.collapseSoft()
-                                    onDismiss()
+                                    pushkar.chorus.music.ui.utils.MediaMetadataResolver.navigateToAlbum(
+                                        navController = navController,
+                                        bottomSheetState = playerBottomSheetState,
+                                        mediaMetadata = mediaMetadata,
+                                        coroutineScope = coroutineScope,
+                                        onBeforeNavigate = { onDismiss() },
+                                    )
                                 }
                             )
                         )

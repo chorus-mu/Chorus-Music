@@ -50,9 +50,10 @@ import java.util.Locale
 
 internal object CanvasVideoEngine {
     private const val CACHE_BYTES = 64L * 1024L * 1024L
-    private const val MAX_WARM_PLAYERS = 2
+    private const val MAX_WARM_PLAYERS = 6
 
     private class WarmSlot(
+        val key: String,
         val url: String,
         val player: ExoPlayer,
         var hasRenderedFirstFrame: Boolean = false,
@@ -64,7 +65,7 @@ internal object CanvasVideoEngine {
     private var sharedClient: OkHttpClient? = null
     private var sharedCache: SimpleCache? = null
     private var sharedMediaSourceFactory: DefaultMediaSourceFactory? = null
-    private val pool = LinkedHashMap<String, WarmSlot>(4, 0.75f, true)
+    private val pool = LinkedHashMap<String, WarmSlot>(8, 0.75f, true)
 
     private fun getMediaSourceFactory(context: Context): DefaultMediaSourceFactory {
         synchronized(lock) {
@@ -131,7 +132,7 @@ internal object CanvasVideoEngine {
     private fun buildPlayer(context: Context): ExoPlayer {
         val appContext = context.applicationContext
         val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(1_500, 8_000, 250, 500)
+            .setBufferDurationsMs(500, 4_000, 50, 150)
             .build()
         return ExoPlayer.Builder(appContext)
             .setMediaSourceFactory(getMediaSourceFactory(appContext))
@@ -151,6 +152,7 @@ internal object CanvasVideoEngine {
                     false,
                 )
                 videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
+                videoChangeFrameRateStrategy = C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF
                 volume = 0f
                 repeatMode = Player.REPEAT_MODE_ONE
             }
@@ -174,10 +176,12 @@ internal object CanvasVideoEngine {
         url: String,
         isPrimary: Boolean,
         isFallback: Boolean,
+        surfaceTag: String = "default",
     ): Pair<ExoPlayer, Boolean> {
         val normalized = url.trim()
+        val slotKey = "$normalized|$surfaceTag"
         synchronized(lock) {
-            pool[normalized]?.let { existing ->
+            pool[slotKey]?.let { existing ->
                 val ready = existing.hasRenderedFirstFrame &&
                     existing.player.playbackState == Player.STATE_READY
                 return existing.player to ready
@@ -188,8 +192,8 @@ internal object CanvasVideoEngine {
                 evicted?.player?.release()
             }
             val player = buildPlayer(context)
-            val slot = WarmSlot(url = normalized, player = player)
-            pool[normalized] = slot
+            val slot = WarmSlot(key = slotKey, url = normalized, player = player)
+            pool[slotKey] = slot
 
             val mediaItem = MediaItem.Builder()
                 .setUri(normalized)
@@ -197,13 +201,35 @@ internal object CanvasVideoEngine {
                 .build()
             player.setMediaItem(mediaItem)
             player.prepare()
+
+            // Sync playback position if another surface (e.g. AlbumScreen -> Player) is already playing this URL
+            val peerPosition = pool.values
+                .firstOrNull { it !== slot && it.url == normalized && it.player.playbackState == Player.STATE_READY }
+                ?.player?.currentPosition
+            if (peerPosition != null && peerPosition > 0L) {
+                player.seekTo(peerPosition)
+            }
             return player to false
         }
     }
 
-    fun markFirstFrame(url: String, aspectRatio: Float?) {
+    fun prewarm(
+        context: Context,
+        url: String,
+        isPrimary: Boolean,
+        isFallback: Boolean,
+        surfaceTag: String = "default",
+    ) {
+        val normalized = url.trim()
+        if (normalized.isBlank()) return
+        acquire(context, normalized, isPrimary, isFallback, surfaceTag)
+    }
+
+    fun markFirstFrame(url: String, aspectRatio: Float?, surfaceTag: String = "default") {
+        val normalized = url.trim()
+        val slotKey = "$normalized|$surfaceTag"
         synchronized(lock) {
-            pool[url.trim()]?.let { slot ->
+            pool[slotKey]?.let { slot ->
                 slot.hasRenderedFirstFrame = true
                 if (aspectRatio != null && aspectRatio > 0f) {
                     slot.aspectRatio = aspectRatio
@@ -212,24 +238,34 @@ internal object CanvasVideoEngine {
         }
     }
 
-    fun cachedAspectRatio(url: String): Float {
+    fun cachedAspectRatio(url: String, surfaceTag: String = "default"): Float {
+        val normalized = url.trim()
+        val slotKey = "$normalized|$surfaceTag"
         synchronized(lock) {
-            return pool[url.trim()]?.aspectRatio ?: 1f
+            return pool[slotKey]?.aspectRatio
+                ?: pool.values.firstOrNull { it.url == normalized && it.aspectRatio != 1f }?.aspectRatio
+                ?: 1f
         }
     }
 
-    fun attachView(url: String, textureView: TextureView) {
+    fun attachView(url: String, textureView: TextureView, surfaceTag: String = "default") {
+        val normalized = url.trim()
+        val slotKey = "$normalized|$surfaceTag"
         synchronized(lock) {
-            pool[url.trim()]?.let { slot ->
-                slot.activeView = textureView
-                slot.player.setVideoTextureView(textureView)
+            pool[slotKey]?.let { slot ->
+                if (slot.activeView !== textureView) {
+                    slot.activeView = textureView
+                    slot.player.setVideoTextureView(textureView)
+                }
             }
         }
     }
 
-    fun detachView(url: String, textureView: TextureView?) {
+    fun detachView(url: String, textureView: TextureView?, surfaceTag: String = "default") {
+        val normalized = url.trim()
+        val slotKey = "$normalized|$surfaceTag"
         synchronized(lock) {
-            pool[url.trim()]?.let { slot ->
+            pool[slotKey]?.let { slot ->
                 if (textureView == null || slot.activeView === textureView) {
                     slot.player.clearVideoTextureView(textureView)
                     slot.activeView = null
@@ -246,6 +282,7 @@ fun CanvasArtworkPlayer(
     fallbackUrl: String?,
     isPlaying: Boolean,
     modifier: Modifier = Modifier,
+    surfaceTag: String = "player",
     onFrameSampled: ((Bitmap) -> Unit)? = null,
 ) {
     val context = LocalContext.current
@@ -254,59 +291,88 @@ fun CanvasArtworkPlayer(
     val fallback = fallbackUrl?.takeIf { it.isNotBlank() }
     val initial = primary ?: fallback ?: return
     var currentUrl by remember(initial) { mutableStateOf(initial) }
-    var textureViewRef by remember { mutableStateOf<TextureView?>(null) }
-    var isAppForeground by remember { mutableStateOf(true) }
+    var textureViewRef by remember(currentUrl) { mutableStateOf<TextureView?>(null) }
+    var isAppForeground by remember(lifecycleOwner) {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            isAppForeground = event == Lifecycle.Event.ON_RESUME || event == Lifecycle.Event.ON_START
+            when (event) {
+                Lifecycle.Event.ON_START, Lifecycle.Event.ON_RESUME -> isAppForeground = true
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> isAppForeground = false
+                else -> Unit
+            }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val (exoPlayer, initiallyReady) = remember(currentUrl) {
+    val (exoPlayer, initiallyReady) = remember(currentUrl, surfaceTag) {
         CanvasVideoEngine.acquire(
             context = context,
             url = currentUrl,
             isPrimary = primary != null && currentUrl == primary,
             isFallback = fallback != null && currentUrl == fallback,
+            surfaceTag = surfaceTag,
         )
     }
-    var isVideoReady by remember(currentUrl) { mutableStateOf(initiallyReady) }
-    var videoAspectRatio by remember(currentUrl) {
-        mutableFloatStateOf(CanvasVideoEngine.cachedAspectRatio(currentUrl))
+    var isVideoReady by remember(currentUrl, surfaceTag) {
+        mutableStateOf(
+            initiallyReady ||
+                (exoPlayer.playbackState == Player.STATE_READY && exoPlayer.videoSize.width > 0)
+        )
+    }
+    var videoAspectRatio by remember(currentUrl, surfaceTag) {
+        mutableFloatStateOf(CanvasVideoEngine.cachedAspectRatio(currentUrl, surfaceTag))
     }
 
-    LaunchedEffect(exoPlayer, isPlaying, isAppForeground) {
+    LaunchedEffect(exoPlayer, currentUrl, surfaceTag, isPlaying, isAppForeground, textureViewRef) {
         val shouldPlay = isPlaying && isAppForeground
+        textureViewRef?.let { tv ->
+            CanvasVideoEngine.attachView(currentUrl, tv, surfaceTag)
+        }
         if (exoPlayer.playWhenReady != shouldPlay) {
             exoPlayer.playWhenReady = shouldPlay
         }
+        if (shouldPlay && exoPlayer.playbackState == Player.STATE_READY && !exoPlayer.isPlaying) {
+            exoPlayer.play()
+        } else if (shouldPlay && exoPlayer.playbackState == Player.STATE_IDLE) {
+            exoPlayer.prepare()
+            exoPlayer.play()
+        }
+        if (!isVideoReady && exoPlayer.playbackState == Player.STATE_READY && exoPlayer.videoSize.width > 0) {
+            isVideoReady = true
+        }
     }
 
-    // Immediate first sample + periodic live frame palette sampling
-    LaunchedEffect(isVideoReady, isPlaying, isAppForeground, onFrameSampled) {
-        if (!isVideoReady || !isPlaying || !isAppForeground || onFrameSampled == null) return@LaunchedEffect
+    val currentOnFrameSampled by androidx.compose.runtime.rememberUpdatedState(onFrameSampled)
+
+    // Immediate first sample (even when paused) + responsive live frame palette sampling
+    LaunchedEffect(isVideoReady, isPlaying, isAppForeground) {
+        if (!isVideoReady || !isAppForeground || currentOnFrameSampled == null) return@LaunchedEffect
+        var waits = 0
+        while (isActive && textureViewRef?.isAvailable != true && waits < 16) {
+            delay(32L)
+            waits++
+        }
         textureViewRef?.let { tv ->
             if (tv.isAvailable) {
-                tv.getBitmap(96, 96)?.let(onFrameSampled)
+                tv.getBitmap(128, 128)?.let { currentOnFrameSampled?.invoke(it) }
             }
         }
+        if (!isPlaying) return@LaunchedEffect
         while (isActive) {
-            delay(2000L)
+            delay(750L)
             textureViewRef?.let { tv ->
                 if (tv.isAvailable) {
-                    val frame = tv.getBitmap(96, 96)
-                    if (frame != null) {
-                        onFrameSampled(frame)
-                    }
+                    tv.getBitmap(128, 128)?.let { currentOnFrameSampled?.invoke(it) }
                 }
             }
         }
     }
 
-    DisposableEffect(exoPlayer, currentUrl, primary, fallback) {
+    DisposableEffect(exoPlayer, currentUrl, surfaceTag, primary, fallback) {
         val listener = object : Player.Listener {
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                 val next = if (currentUrl == primary) fallback else null
@@ -318,29 +384,33 @@ fun CanvasArtworkPlayer(
 
             override fun onRenderedFirstFrame() {
                 isVideoReady = true
-                CanvasVideoEngine.markFirstFrame(currentUrl, videoAspectRatio)
+                CanvasVideoEngine.markFirstFrame(currentUrl, videoAspectRatio, surfaceTag)
             }
 
             override fun onVideoSizeChanged(videoSize: VideoSize) {
                 if (videoSize.width > 0 && videoSize.height > 0) {
                     val ar = videoSize.width.toFloat() / videoSize.height
                     videoAspectRatio = ar
-                    CanvasVideoEngine.markFirstFrame(currentUrl, ar)
+                    CanvasVideoEngine.markFirstFrame(currentUrl, ar, surfaceTag)
                 }
             }
         }
         exoPlayer.addListener(listener)
-        exoPlayer.playWhenReady = isPlaying && isAppForeground
-        textureViewRef?.let { CanvasVideoEngine.attachView(currentUrl, it) }
+        val shouldPlay = isPlaying && isAppForeground
+        exoPlayer.playWhenReady = shouldPlay
+        if (shouldPlay && exoPlayer.playbackState == Player.STATE_READY && !exoPlayer.isPlaying) {
+            exoPlayer.play()
+        }
+        textureViewRef?.let { CanvasVideoEngine.attachView(currentUrl, it, surfaceTag) }
         onDispose {
             exoPlayer.removeListener(listener)
-            CanvasVideoEngine.detachView(currentUrl, textureViewRef)
+            CanvasVideoEngine.detachView(currentUrl, textureViewRef, surfaceTag)
         }
     }
 
     val alpha by animateFloatAsState(
         targetValue = if (isVideoReady) 1f else 0f,
-        animationSpec = tween(durationMillis = if (initiallyReady) 0 else 180),
+        animationSpec = tween(durationMillis = if (initiallyReady || isVideoReady) 0 else 40),
         label = "canvasAlpha"
     )
 
@@ -359,7 +429,12 @@ fun CanvasArtworkPlayer(
                 }
                 textureViewRef = textureView
                 addView(textureView)
-                CanvasVideoEngine.attachView(currentUrl, textureView)
+                CanvasVideoEngine.attachView(currentUrl, textureView, surfaceTag)
+                val shouldPlay = isPlaying && isAppForeground
+                exoPlayer.playWhenReady = shouldPlay
+                if (shouldPlay && exoPlayer.playbackState == Player.STATE_READY && !exoPlayer.isPlaying) {
+                    exoPlayer.play()
+                }
                 setBackgroundColor(android.graphics.Color.TRANSPARENT)
             }
         },

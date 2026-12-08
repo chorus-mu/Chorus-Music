@@ -666,7 +666,7 @@ fun HomeScreen(
     val scrollToTop =
         backStackEntry?.savedStateHandle?.getStateFlow("scrollToTop", false)?.collectAsState()
 
-    var randomSeed by rememberSaveable { mutableLongStateOf(System.currentTimeMillis()) }
+    var randomSeed by rememberSaveable { mutableLongStateOf(java.time.LocalDate.now().toEpochDay()) }
 
     LaunchedEffect(isRefreshing) {
         if (isRefreshing) {
@@ -930,14 +930,6 @@ fun HomeScreen(
                 }
             }
         }
-    }
-
-    LaunchedEffect(quickPicks) {
-        quickPicksLazyGridState.scrollToItem(0)
-    }
-
-    LaunchedEffect(forgottenFavorites) {
-        forgottenFavoritesLazyGridState.scrollToItem(0)
     }
 
     pushkar.chorus.music.BindTopRefreshOverlay(pullRefreshState = pullRefreshState, isRefreshing = isRefreshing)
@@ -2017,60 +2009,63 @@ fun HomeScreen(
                 if (isLoading || homePage?.continuation != null && homePage?.sections?.isNotEmpty() == true) {
                     item(key = "loading_shimmer") {
                         ShimmerHost {
-
+                            // Keep Listening / Album shelf skeleton
+                            TextPlaceholder(
+                                height = 22.dp,
+                                modifier = Modifier
+                                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                                    .width(160.dp),
+                            )
                             Row(
                                 modifier = Modifier
-                                    .horizontalScroll(rememberScrollState())
-                                    .padding(WindowInsets.systemBars.only(WindowInsetsSides.Horizontal).asPaddingValues())
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
                                 repeat(3) {
-                                    Spacer(
-                                        modifier = Modifier
-                                            .padding(horizontal = 8.dp, vertical = 12.dp)
-                                            .width(250.dp)
-                                            .height(290.dp)
-                                            .clip(MaterialTheme.shapes.extraLarge)
-                                            .background(MaterialTheme.colorScheme.onSurface)
+                                    GridItemPlaceHolder(
+                                        modifier = Modifier.weight(1f),
+                                        fillMaxWidth = true,
                                     )
                                 }
                             }
 
+                            Spacer(Modifier.height(14.dp))
+
+                            // Quick Picks / Song rows skeleton
                             TextPlaceholder(
-                                height = 36.dp,
+                                height = 22.dp,
                                 modifier = Modifier
-                                    .padding(12.dp)
-                                    .width(200.dp),
+                                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                                    .width(180.dp),
                             )
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp)
-                            ) {
-                                repeat(2) {
-                                    Row(modifier = Modifier.fillMaxWidth()) {
-                                        repeat(3) {
-                                            GridItemPlaceHolder(
-                                                modifier = Modifier.weight(1f),
-                                                fillMaxWidth = true
-                                            )
-                                        }
-                                    }
-                                }
+                            repeat(4) {
+                                pushkar.chorus.music.ui.component.shimmer.ListItemPlaceHolder()
                             }
 
+                            Spacer(Modifier.height(14.dp))
+
+                            // Daily Discover / Community cards skeleton
                             TextPlaceholder(
-                                height = 36.dp,
+                                height = 22.dp,
                                 modifier = Modifier
-                                    .padding(12.dp)
-                                    .width(250.dp),
+                                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                                    .width(150.dp),
                             )
                             Row(
                                 modifier = Modifier
                                     .horizontalScroll(rememberScrollState())
-                                    .padding(WindowInsets.systemBars.only(WindowInsetsSides.Horizontal).asPaddingValues())
+                                    .padding(horizontal = 12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                repeat(4) {
-                                    GridItemPlaceHolder()
+                                repeat(3) {
+                                    Spacer(
+                                        modifier = Modifier
+                                            .width(220.dp)
+                                            .height(180.dp)
+                                            .clip(RoundedCornerShape(18.dp))
+                                            .background(MaterialTheme.colorScheme.onSurface)
+                                    )
                                 }
                             }
                         }

@@ -276,13 +276,25 @@ private fun ExploreTabContent(
 
         if (moodAndGenresList == null) {
             item {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(200.dp),
-                    contentAlignment = Alignment.Center
+                pushkar.chorus.music.ui.component.shimmer.ShimmerHost(
+                    modifier = Modifier.fillMaxWidth().padding(16.dp)
                 ) {
-                    CircularWavyProgressIndicator()
+                    repeat(3) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            repeat(2) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(54.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(MaterialTheme.colorScheme.onSurface)
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -320,18 +332,51 @@ private fun AlbumsTabContent(
     }
 
     if (newReleaseAlbums == null) {
-        Box(
-            modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.Center
-        ) {
-            if (isOffline) {
+        if (isOffline) {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
                 Text(
                     text = "No internet connection",
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-            } else {
-                CircularWavyProgressIndicator()
+            }
+        } else {
+            pushkar.chorus.music.ui.component.shimmer.ShimmerHost(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 12.dp, vertical = 12.dp)
+            ) {
+                repeat(3) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        repeat(2) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .aspectRatio(1f)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(MaterialTheme.colorScheme.onSurface)
+                                )
+                                Spacer(Modifier.height(6.dp))
+                                pushkar.chorus.music.ui.component.shimmer.TextPlaceholder(
+                                    height = 14.dp,
+                                    modifier = Modifier.fillMaxWidth(0.75f)
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                pushkar.chorus.music.ui.component.shimmer.TextPlaceholder(
+                                    height = 12.dp,
+                                    modifier = Modifier.fillMaxWidth(0.50f)
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     } else {

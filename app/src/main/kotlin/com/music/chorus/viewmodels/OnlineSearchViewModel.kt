@@ -39,7 +39,9 @@ constructor(
         URLDecoder.decode(raw, "UTF-8")
     }.getOrDefault(savedStateHandle.get<String>("query").orEmpty())
     val filter = MutableStateFlow<YouTube.SearchFilter?>(null)
-    var summaryPage by mutableStateOf<SearchSummaryPage?>(null)
+    var summaryPage by mutableStateOf<SearchSummaryPage?>(
+        pushkar.chorus.music.ui.utils.MediaMetadataResolver.getCachedSearchSummary(query)
+    )
     val viewStateMap = mutableStateMapOf<String, ItemsPage?>()
 
     init {
@@ -53,36 +55,63 @@ constructor(
                                 val hideExplicit = context.dataStore.get(HideExplicitKey, false)
                                 val hideVideoSongs = context.dataStore.get(HideVideoSongsKey, false)
                                 val hideYoutubeShorts = context.dataStore.get(HideYoutubeShortsKey, false)
-                                summaryPage =
-                                    it.filterExplicit(
-                                        hideExplicit,
-                                    ).filterVideoSongs(hideVideoSongs).filterYoutubeShorts(hideYoutubeShorts)
+                                val filtered = it.filterExplicit(
+                                    hideExplicit,
+                                ).filterVideoSongs(hideVideoSongs).filterYoutubeShorts(hideYoutubeShorts)
+                                val cleaned = filtered.copy(
+                                    summaries = filtered.summaries.mapNotNull { summary ->
+                                        val valid = summary.items.filter { item ->
+                                            item.id.isNotBlank() && item.title.isNotBlank()
+                                        }
+                                        if (valid.isEmpty()) null else summary.copy(items = valid)
+                                    }
+                                )
+                                summaryPage = cleaned
+                                pushkar.chorus.music.ui.utils.MediaMetadataResolver.putCachedSearchSummary(query, cleaned)
+                                launch(kotlinx.coroutines.Dispatchers.IO) {
+                                    pushkar.chorus.music.ui.utils.MediaMetadataResolver.prewarmSearchResults(
+                                        cleaned.summaries.flatMap { s -> s.items }
+                                    )
+                                }
                             }.onFailure {
                                 reportException(it)
                             }
+                    } else {
+                        launch(kotlinx.coroutines.Dispatchers.IO) {
+                            pushkar.chorus.music.ui.utils.MediaMetadataResolver.prewarmSearchResults(
+                                summaryPage?.summaries?.flatMap { s -> s.items }.orEmpty()
+                            )
+                        }
                     }
                 } else {
                     if (viewStateMap[filter.value] == null) {
+                        pushkar.chorus.music.ui.utils.MediaMetadataResolver.getCachedSearchItems(query, filter.value)?.let { cached ->
+                            viewStateMap[filter.value] = cached
+                            return@collect
+                        }
                         YouTube
                             .search(query, filter)
                             .onSuccess { result ->
                                 val hideExplicit = context.dataStore.get(HideExplicitKey, false)
                                 val hideVideoSongs = context.dataStore.get(HideVideoSongsKey, false)
                                 val hideYoutubeShorts = context.dataStore.get(HideYoutubeShortsKey, false)
-                                viewStateMap[filter.value] =
-                                    ItemsPage(
-                                        result.items
-                                            .distinctBy { it.id }
-                                            .filterExplicit(
-                                                hideExplicit,
-                                            )
-                                            .let { items ->
-                                                if (filter.value == YouTube.SearchFilter.FILTER_VIDEO.value) items
-                                                else items.filterVideoSongs(hideVideoSongs)
-                                            }
-                                            .filterYoutubeShorts(hideYoutubeShorts),
-                                        result.continuation,
+                                val validItems = result.items
+                                    .filter { item -> item.id.isNotBlank() && item.title.isNotBlank() }
+                                    .distinctBy { it.id }
+                                    .filterExplicit(
+                                        hideExplicit,
                                     )
+                                    .let { items ->
+                                        if (filter.value == YouTube.SearchFilter.FILTER_VIDEO.value) items
+                                        else items.filterVideoSongs(hideVideoSongs)
+                                    }
+                                    .filterYoutubeShorts(hideYoutubeShorts)
+                                val page = ItemsPage(validItems, result.continuation)
+                                viewStateMap[filter.value] = page
+                                pushkar.chorus.music.ui.utils.MediaMetadataResolver.putCachedSearchItems(query, filter.value, page)
+                                launch(kotlinx.coroutines.Dispatchers.IO) {
+                                    pushkar.chorus.music.ui.utils.MediaMetadataResolver.prewarmSearchResults(validItems)
+                                }
                             }.onFailure {
                                 reportException(it)
                             }

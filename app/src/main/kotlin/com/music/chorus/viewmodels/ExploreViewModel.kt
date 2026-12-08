@@ -26,7 +26,9 @@ constructor(
     @ApplicationContext val context: Context,
     val database: MusicDatabase,
 ) : ViewModel() {
-    val explorePage = MutableStateFlow<ExplorePage?>(null)
+    val explorePage = MutableStateFlow<ExplorePage?>(
+        pushkar.chorus.music.ui.utils.MediaMetadataResolver.getCachedExplorePage()
+    )
 
     private suspend fun load() {
         YouTube
@@ -44,23 +46,23 @@ constructor(
                         }
                     }
                 }
-                explorePage.value =
-                    page.copy(
-                        newReleaseAlbums =
-                        page.newReleaseAlbums
-                            .sortedBy { album ->
-                                val artistIds = album.artists.orEmpty().mapNotNull { it.id }
-                                val firstArtistKey =
-                                    artistIds.firstNotNullOfOrNull { artistId ->
-                                        if (artistId in favouriteArtists.values) {
-                                            favouriteArtists.entries.firstOrNull { it.value == artistId }?.key
-                                        } else {
-                                            artists.entries.firstOrNull { it.value == artistId }?.key
-                                        }
-                                    } ?: Int.MAX_VALUE
-                                firstArtistKey
-                            }.filterExplicit(context.dataStore.get(HideExplicitKey, false)),
-                    )
+                val sortedPage = page.copy(
+                    newReleaseAlbums = page.newReleaseAlbums
+                        .sortedBy { album ->
+                            val artistIds = album.artists.orEmpty().mapNotNull { it.id }
+                            val firstArtistKey =
+                                artistIds.firstNotNullOfOrNull { artistId ->
+                                    if (artistId in favouriteArtists.values) {
+                                        favouriteArtists.entries.firstOrNull { it.value == artistId }?.key
+                                    } else {
+                                        artists.entries.firstOrNull { it.value == artistId }?.key
+                                    }
+                                } ?: Int.MAX_VALUE
+                            firstArtistKey
+                        }.filterExplicit(context.dataStore.get(HideExplicitKey, false)),
+                )
+                explorePage.value = sortedPage
+                pushkar.chorus.music.ui.utils.MediaMetadataResolver.putCachedExplorePage(sortedPage)
             }.onFailure {
                 reportException(it)
             }

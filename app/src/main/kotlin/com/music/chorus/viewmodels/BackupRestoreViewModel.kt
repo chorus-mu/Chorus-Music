@@ -69,6 +69,13 @@ class BackupRestoreViewModel @Inject constructor(
                         outputStream.putNextEntry(ZipEntry(InternalDatabase.DB_NAME))
                         inputStream.copyTo(outputStream)
                     }
+                    val thumbDir = java.io.File(context.filesDir, PLAYLIST_THUMBNAILS_DIR)
+                    thumbDir.listFiles()?.filter { it.isFile }?.forEach { thumbFile ->
+                        FileInputStream(thumbFile).use { inputStream ->
+                            outputStream.putNextEntry(ZipEntry("$PLAYLIST_THUMBNAILS_DIR/${thumbFile.name}"))
+                            inputStream.copyTo(outputStream)
+                        }
+                    }
                 }
             }
         }.onSuccess {
@@ -153,6 +160,34 @@ class BackupRestoreViewModel @Inject constructor(
 
                                     tempFile.copyTo(dbFile, overwrite = true)
                                     tempFile.delete()
+                                    runCatching {
+                                        val thumbDir = java.io.File(context.filesDir, PLAYLIST_THUMBNAILS_DIR)
+                                        android.database.sqlite.SQLiteDatabase.openDatabase(
+                                            dbFile.path,
+                                            null,
+                                            android.database.sqlite.SQLiteDatabase.OPEN_READWRITE
+                                        ).use { sqlite ->
+                                            sqlite.rawQuery(
+                                                "SELECT id, thumbnailUrl FROM playlist WHERE thumbnailUrl LIKE ?",
+                                                arrayOf("%/$PLAYLIST_THUMBNAILS_DIR/%")
+                                            ).use { cursor ->
+                                                while (cursor.moveToNext()) {
+                                                    val id = cursor.getString(0)
+                                                    val oldUrl = cursor.getString(1) ?: continue
+                                                    val fileName = oldUrl.substringAfterLast('/')
+                                                    val newUrl = Uri.fromFile(java.io.File(thumbDir, fileName)).toString()
+                                                    if (newUrl != oldUrl) {
+                                                        sqlite.execSQL(
+                                                            "UPDATE playlist SET thumbnailUrl = ? WHERE id = ?",
+                                                            arrayOf(newUrl, id)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }.onFailure { e ->
+                                        Timber.tag("RESTORE").w(e, "Failed to rewrite restored playlist thumbnail paths")
+                                    }
                                     Timber.tag("RESTORE").i("DB overwrite complete")
                                 } catch (e: Exception) {
                                     Timber.tag("RESTORE").e(e, "Due to new architecture this backup can't be restored")
@@ -164,7 +199,19 @@ class BackupRestoreViewModel @Inject constructor(
                                 }
                             }
                             else -> {
-                                Timber.tag("RESTORE").i("Skipping unexpected entry: ${entry.name}")
+                                if (entry.name.startsWith("$PLAYLIST_THUMBNAILS_DIR/") && !entry.isDirectory) {
+                                    val fileName = entry.name.removePrefix("$PLAYLIST_THUMBNAILS_DIR/").substringAfterLast('/')
+                                    if (fileName.isNotBlank()) {
+                                        foundAny = true
+                                        val thumbDir = java.io.File(context.filesDir, PLAYLIST_THUMBNAILS_DIR).apply { mkdirs() }
+                                        java.io.File(thumbDir, fileName).outputStream().use { outputStream ->
+                                            inputStream.copyTo(outputStream)
+                                        }
+                                        Timber.tag("RESTORE").i("Restored playlist thumbnail: $fileName")
+                                    }
+                                } else {
+                                    Timber.tag("RESTORE").i("Skipping unexpected entry: ${entry.name}")
+                                }
                             }
                         }
                         entry = tryOrNull { inputStream.nextEntry }
@@ -386,5 +433,6 @@ class BackupRestoreViewModel @Inject constructor(
 
     companion object {
         const val SETTINGS_FILENAME = "settings.preferences_pb"
+        const val PLAYLIST_THUMBNAILS_DIR = "playlist_thumbnails"
     }
 }

@@ -90,8 +90,12 @@ class HomeViewModel @Inject constructor(
     val keepListening = MutableStateFlow<List<LocalItem>?>(null)
     val similarRecommendations = MutableStateFlow<List<SimilarRecommendation>?>(null)
     val accountPlaylists = MutableStateFlow<List<PlaylistItem>?>(null)
-    val homePage = MutableStateFlow<HomePage?>(null)
-    val explorePage = MutableStateFlow<ExplorePage?>(null)
+    val homePage = MutableStateFlow<HomePage?>(
+        pushkar.chorus.music.ui.utils.MediaMetadataResolver.getCachedHomePage()
+    )
+    val explorePage = MutableStateFlow<ExplorePage?>(
+        pushkar.chorus.music.ui.utils.MediaMetadataResolver.getCachedExplorePage()
+    )
     val communityPlaylists = MutableStateFlow<List<CommunityPlaylistItem>?>(null)
     val selectedChip = MutableStateFlow<HomePage.Chip?>(null)
     private val previousHomePage = MutableStateFlow<HomePage?>(null)
@@ -105,33 +109,42 @@ class HomeViewModel @Inject constructor(
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
+            var lastCacheSignature: Pair<Set<String>, Set<String>>? = null
             while (true) {
                 try {
                     val cachedIds = playerCache.keys.toSet()
                     val downloadedIds = downloadCache.keys.toSet()
-                    val pureCacheIds = cachedIds.subtract(downloadedIds)
+                    val signature = cachedIds to downloadedIds
+                    if (signature != lastCacheSignature) {
+                        lastCacheSignature = signature
+                        val pureCacheIds = cachedIds.subtract(downloadedIds)
 
-                    val songs = if (pureCacheIds.isNotEmpty()) {
-                        database.getSongsByIds(pureCacheIds.toList())
-                    } else {
-                        emptyList()
+                        val songs = if (pureCacheIds.isNotEmpty()) {
+                            database.getSongsByIds(pureCacheIds.toList())
+                        } else {
+                            emptyList()
+                        }
+
+                        val completeSongs = songs.filter { song ->
+                            val contentLength = song.format?.contentLength
+                            if (contentLength != null && contentLength > 0L) {
+                                playerCache.isCached(song.song.id, 0, contentLength) ||
+                                    playerCache.getCachedBytes(song.song.id, 0, contentLength) >= (contentLength * 0.85).toLong()
+                            } else {
+                                playerCache.getCachedBytes(song.song.id, 0, Long.MAX_VALUE) >= 256 * 1024L
+                            }
+                        }
+
+                        _cachedSongs.value = completeSongs
+                            .sortedByDescending { it.song.dateDownload ?: it.song.inLibrary ?: java.time.LocalDateTime.MIN }
                     }
-
-                    val completeSongs = songs.filter {
-                        val contentLength = it.format?.contentLength
-                        contentLength != null && playerCache.isCached(it.song.id, 0, contentLength)
-                    }
-
-                    _cachedSongs.value = completeSongs
-                        .filter { it.song.dateDownload != null }
-                        .sortedByDescending { it.song.dateDownload }
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     reportException(e)
                 }
 
-                kotlinx.coroutines.delay(1000)
+                kotlinx.coroutines.delay(8000)
             }
         }
     }
@@ -228,7 +241,8 @@ class HomeViewModel @Inject constructor(
         val likedSongs = database.likedSongsByCreateDateAsc().first()
         if (likedSongs.isEmpty()) return
 
-        val seeds = likedSongs.shuffled().distinctBy { it.id }.take(5)
+        val dayRng = Random(LocalDate.now().toEpochDay())
+        val seeds = likedSongs.shuffled(dayRng).distinctBy { it.id }.take(5)
 
         val items = java.util.Collections.synchronizedList(mutableListOf<DailyDiscoverItem>())
 
@@ -265,7 +279,7 @@ class HomeViewModel @Inject constructor(
             }.forEach { it.join() }
         }
 
-        dailyDiscover.value = items.toList().distinctBy { it.recommendation.id }.shuffled()
+        dailyDiscover.value = items.toList().distinctBy { it.recommendation.id }.shuffled(Random(LocalDate.now().toEpochDay()))
     }
 
     private suspend fun getQuickPicks(usedIds: MutableSet<String> = mutableSetOf()) {
@@ -515,7 +529,7 @@ class HomeViewModel @Inject constructor(
                 }
 
             val results = (artistDeferreds + songDeferreds + albumDeferreds).awaitAll()
-            similarRecommendations.value = results.filterNotNull().shuffled()
+            similarRecommendations.value = results.filterNotNull().shuffled(Random(LocalDate.now().toEpochDay()))
         }
     }
 
@@ -530,7 +544,7 @@ class HomeViewModel @Inject constructor(
             launch(Dispatchers.IO) { loadSimilarRecommendations() }
             launch(Dispatchers.IO) {
                 YouTube.home().onSuccess { page ->
-                    homePage.value = page.copy(
+                    val filteredHome = page.copy(
                         sections = page.sections.mapNotNull { section ->
                             val filteredItems = section.items
                                 .filterExplicit(hideExplicit)
@@ -539,6 +553,8 @@ class HomeViewModel @Inject constructor(
                             if (filteredItems.isEmpty()) null else section.copy(items = filteredItems)
                         }
                     )
+                    homePage.value = filteredHome
+                    pushkar.chorus.music.ui.utils.MediaMetadataResolver.putCachedHomePage(filteredHome)
                 }.onFailure { reportException(it) }
             }
             launch(Dispatchers.IO) {

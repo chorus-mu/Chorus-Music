@@ -1291,6 +1291,62 @@ interface DatabaseDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     fun insert(playCountEntity: PlayCountEntity): Long
 
+    @Query("SELECT * FROM song WHERE id = :songId LIMIT 1")
+    fun songEntitySync(songId: String): SongEntity?
+
+    @Transaction
+    fun enrichSongMetadata(mediaMetadata: MediaMetadata) {
+        val existingSong = songEntitySync(mediaMetadata.id) ?: return
+        var updatedSong = existingSong
+        val resolvedAlbum = mediaMetadata.album
+        if (resolvedAlbum != null && resolvedAlbum.id.isNotBlank() && existingSong.albumId.isNullOrBlank()) {
+            updatedSong = updatedSong.copy(
+                albumId = resolvedAlbum.id,
+                albumName = resolvedAlbum.title.ifBlank { existingSong.albumName },
+            )
+            insert(
+                AlbumEntity(
+                    id = resolvedAlbum.id,
+                    title = resolvedAlbum.title,
+                    thumbnailUrl = mediaMetadata.thumbnailUrl,
+                    songCount = 0,
+                    duration = 0,
+                )
+            )
+        }
+        if (updatedSong != existingSong) {
+            update(updatedSong)
+        }
+
+        val realArtists = mediaMetadata.artists.filter { !it.id.isNullOrBlank() && !it.id.startsWith("LA") }
+        if (realArtists.isNotEmpty()) {
+            val existingMaps = songArtistMap(mediaMetadata.id)
+            val needsArtistFix = existingMaps.isEmpty() || existingMaps.any { it.artistId.isBlank() || it.artistId.startsWith("LA") }
+            if (needsArtistFix) {
+                deleteSongArtistMaps(mediaMetadata.id)
+                mediaMetadata.artists.forEachIndexed { index, artist ->
+                    val artistId = artist.id?.takeIf { it.isNotBlank() }
+                        ?: artistByName(artist.name)?.id?.takeIf { it.isNotBlank() }
+                        ?: ArtistEntity.generateArtistId()
+                    insert(
+                        ArtistEntity(
+                            id = artistId,
+                            name = artist.name,
+                            channelId = artist.id?.takeIf { it.isNotBlank() },
+                        )
+                    )
+                    insert(
+                        SongArtistMap(
+                            songId = mediaMetadata.id,
+                            artistId = artistId,
+                            position = index,
+                        )
+                    )
+                }
+            }
+        }
+    }
+
     @Transaction
     fun insert(
         mediaMetadata: MediaMetadata,
@@ -1496,11 +1552,17 @@ interface DatabaseDao {
 
     @Update
     fun update(playlistEntity: PlaylistEntity, playlistItem: PlaylistItem) {
+        val existingThumb = playlistEntity.thumbnailUrl
+        val hasLocalCustomThumb = existingThumb != null && (
+            existingThumb.contains("playlist_thumbnails") ||
+                existingThumb.startsWith("file://") ||
+                existingThumb.contains("FileProvider")
+            )
         update(
             playlistEntity.copy(
                 name = playlistItem.title,
                 browseId = playlistItem.id,
-                thumbnailUrl = playlistItem.thumbnail,
+                thumbnailUrl = if (hasLocalCustomThumb) existingThumb else playlistItem.thumbnail,
                 isEditable = playlistItem.isEditable,
                 remoteSongCount = playlistItem.songCountText?.let { Regex("""\d+""").find(it)?.value?.toIntOrNull() },
                 playEndpointParams = playlistItem.playEndpoint?.params,

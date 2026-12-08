@@ -7,7 +7,9 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -645,13 +647,18 @@ internal fun DefaultInlineQueue(
                             }
                         }
 
+                        val rowBgColor by animateColorAsState(
+                            targetValue = if (isCurrent) Color.White.copy(alpha = 0.16f) else Color.Transparent,
+                            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                            label = "queueRowHighlight",
+                        )
                         val rowContent: @Composable () -> Unit = {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(if (isCurrent) Color.White.copy(alpha = 0.16f) else Color.Transparent)
+                                    .background(rowBgColor)
                                     .combinedClickable(
                                         onClick = {
                                             if (inSelectMode) {
@@ -895,16 +902,22 @@ internal fun MorphingTrackHeaderRow(
             .padding(horizontal = PlayerHorizontalPadding, vertical = 8.dp)
     ) {
         if (showThumbnail) {
-            AsyncImage(
-                model = mediaMetadata.thumbnailUrl,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .width(if (isVideo) 64.dp else 48.dp)
-                    .height(if (isVideo) 36.dp else 48.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable(onClick = onReturnToArtwork)
-            )
+            Crossfade(
+                targetState = mediaMetadata.thumbnailUrl,
+                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                label = "morphHeaderThumb",
+            ) { thumbUrl ->
+                AsyncImage(
+                    model = thumbUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .width(if (isVideo) 64.dp else 48.dp)
+                        .height(if (isVideo) 36.dp else 48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(onClick = onReturnToArtwork)
+                )
+            }
             Spacer(Modifier.width(12.dp))
         }
         Column(
@@ -920,6 +933,8 @@ internal fun MorphingTrackHeaderRow(
                     if (isOverlayOpen) Modifier.clickable(onClick = onReturnToArtwork) else Modifier
                 )
         ) {
+            val metadataScope = rememberCoroutineScope()
+            val primaryArtist = mediaMetadata.artists.firstOrNull { it.name.isNotBlank() }
             Text(
                 text = mediaMetadata.title,
                 style = MaterialTheme.typography.titleLarge.copy(
@@ -927,7 +942,17 @@ internal fun MorphingTrackHeaderRow(
                 ),
                 color = textColor,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = if (!isOverlayOpen) {
+                    Modifier.clickable {
+                        pushkar.chorus.music.ui.utils.MediaMetadataResolver.navigateToAlbum(
+                            navController = navController,
+                            bottomSheetState = state,
+                            mediaMetadata = mediaMetadata,
+                            coroutineScope = metadataScope,
+                        )
+                    }
+                } else Modifier,
             )
             Text(
                 text = mediaMetadata.artists.joinToString { it.name },
@@ -937,7 +962,19 @@ internal fun MorphingTrackHeaderRow(
                 ),
                 color = textColor.copy(alpha = 0.55f),
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = if (!isOverlayOpen && (primaryArtist != null || mediaMetadata.title.isNotBlank())) {
+                    Modifier.clickable {
+                        pushkar.chorus.music.ui.utils.MediaMetadataResolver.navigateToArtist(
+                            navController = navController,
+                            bottomSheetState = state,
+                            artistName = primaryArtist?.name.orEmpty(),
+                            artistId = primaryArtist?.id,
+                            mediaMetadata = mediaMetadata,
+                            coroutineScope = metadataScope,
+                        )
+                    }
+                } else Modifier,
             )
         }
         Spacer(Modifier.width(8.dp))

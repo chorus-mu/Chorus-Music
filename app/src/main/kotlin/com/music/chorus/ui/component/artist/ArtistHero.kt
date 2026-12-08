@@ -1,6 +1,7 @@
 package pushkar.chorus.music.ui.component.artist
 
 import androidx.compose.foundation.BorderStroke
+import pushkar.chorus.music.ui.utils.fadingEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -76,6 +77,7 @@ fun ArtistHero(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(artSizeDp)
+                .fadingEdge(top = 18.dp)
         ) {
             if (backgroundVideoUrl != null && showArtistBackgroundVideo) {
                 ArtistVideo(
@@ -102,21 +104,6 @@ fun ArtistHero(
                     alignment = Alignment.Center
                 )
             }
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(64.dp)
-                    .align(Alignment.TopCenter)
-                    .background(
-                        brush = Brush.verticalGradient(
-                            colors = listOf(
-                                MaterialTheme.colorScheme.background.copy(alpha = 0.65f),
-                                Color.Transparent
-                            )
-                        )
-                    )
-            )
 
             Box(
                 modifier = Modifier

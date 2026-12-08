@@ -316,15 +316,18 @@ fun OnlineSearchResult(
             ) {
                 if (searchFilter == null) {
                     searchSummary?.summaries?.forEach { summary ->
-                        item {
-                            NavigationTitle(summary.title)
-                        }
+                        val validSummaryItems = summary.items.filter { it.id.isNotBlank() && it.title.isNotBlank() }
+                        if (validSummaryItems.isNotEmpty()) {
+                            item {
+                                NavigationTitle(summary.title)
+                            }
 
-                        itemsIndexed(
-                            items = summary.items,
-                            key = { index, item -> "${summary.title}/${item.id}/$index" },
-                        ) { index, item ->
-                            ytItemContent(item, index, summary.items.size)
+                            itemsIndexed(
+                                items = validSummaryItems,
+                                key = { index, item -> "${summary.title}/${item.id}/$index" },
+                            ) { index, item ->
+                                ytItemContent(item, index, validSummaryItems.size)
+                            }
                         }
                     }
 
@@ -337,11 +340,14 @@ fun OnlineSearchResult(
                         }
                     }
                 } else {
+                    val validFilteredItems = itemsPage?.items.orEmpty()
+                        .filter { it.id.isNotBlank() && it.title.isNotBlank() }
+                        .distinctBy { it.id }
                     itemsIndexed(
-                        items = itemsPage?.items.orEmpty().distinctBy { it.id },
+                        items = validFilteredItems,
                         key = { _, it -> "filtered_${it.id}" },
                     ) { index, item ->
-                        ytItemContent(item, index, itemsPage?.items.orEmpty().distinctBy { it.id }.size)
+                        ytItemContent(item, index, validFilteredItems.size)
                     }
 
                     if (itemsPage?.continuation != null) {

@@ -38,13 +38,28 @@ constructor(
 
     init {
         viewModelScope.launch {
-            val album = database.album(albumId).first()
-            if (album?.description != null) {
-                description.value = album.description
+            val cachedPage = pushkar.chorus.music.ui.utils.MediaMetadataResolver.getCachedAlbumPage(albumId)
+            val existingAlbum = database.album(albumId).first()
+            if (existingAlbum?.description != null) {
+                description.value = existingAlbum.description
             }
+            if (cachedPage != null) {
+                playlistId.value = cachedPage.album.playlistId
+                otherVersions.value = cachedPage.otherVersions
+                releasesForYou.value = cachedPage.releasesForYou
+                if (cachedPage.description != null) {
+                    description.value = cachedPage.description
+                }
+                descriptionRuns.value = cachedPage.descriptionRuns
+                if (existingAlbum == null) {
+                    database.transaction { insert(cachedPage) }
+                }
+            }
+            val album = existingAlbum ?: database.album(albumId).first()
             YouTube
                 .album(albumId)
                 .onSuccess {
+                    pushkar.chorus.music.ui.utils.MediaMetadataResolver.putCachedAlbumPage(albumId, it)
                     playlistId.value = it.album.playlistId
                     otherVersions.value = it.otherVersions
                     releasesForYou.value = it.releasesForYou

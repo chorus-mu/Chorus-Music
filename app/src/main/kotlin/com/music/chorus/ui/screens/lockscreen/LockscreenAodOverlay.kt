@@ -98,10 +98,14 @@ fun Modifier.burnInProtection(
     }
 
     this.offset {
-        val angle = step * (2.0 * PI / 12.0)
-        val xPx = (sin(angle) * maxPx).roundToInt()
-        val yPx = (cos(angle * 1.5) * maxPx).roundToInt()
-        IntOffset(xPx, yPx)
+        if (step == 0) {
+            IntOffset.Zero
+        } else {
+            val angle = step * (2.0 * PI / 12.0)
+            val xPx = (sin(angle) * maxPx).roundToInt()
+            val yPx = (sin(angle * 1.5) * maxPx).roundToInt()
+            IntOffset(xPx, yPx)
+        }
     }
 }
 
@@ -174,9 +178,11 @@ fun PureAmoledAodOverlay(
                 .burnInProtection(enabled = true)
                 .displayCutoutPadding()
                 .navigationBarsPadding()
-                .padding(horizontal = 28.dp, vertical = 28.dp)
+                .padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 28.dp)
         ) {
-            Spacer(Modifier.height(20.dp))
+            // Match the 38.dp AOD trigger band height in LockscreenPlayer so the clock
+            // stays at the exact same Y position during smooth Lockscreen <-> AOD transitions.
+            Spacer(Modifier.height(38.dp))
 
             // 1. Selected Lock Screen Clock
             LockscreenClock(
@@ -200,11 +206,12 @@ fun PureAmoledAodOverlay(
                 customColorMode = customColorMode,
                 customAccentColor = customAccentColor,
                 customAlignment = customAlignment,
-                customVerticalOffsetDp = customVerticalOffsetDp,
+                customVerticalOffsetDp = customVerticalOffsetDp.coerceAtLeast(0f),
                 customShowDate = customShowDate,
                 customShowSeconds = false,
                 colorOverride = elementColor,
                 isAodMode = true,
+                modifier = Modifier.padding(top = 4.dp),
             )
 
             Spacer(Modifier.weight(1f))

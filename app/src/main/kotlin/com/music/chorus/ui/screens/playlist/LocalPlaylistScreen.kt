@@ -962,8 +962,11 @@ fun LocalPlaylistHeader(
     val editable: Boolean = playlist.playlist.isEditable
 
     val overrideThumbnail = remember {mutableStateOf<String?>(null)}
-    var isCustomThumbnail: Boolean = playlist.thumbnails.firstOrNull()?.let {
-        it.contains("studio_square_thumbnail") || it.contains("content://com.chorusmusic.music")
+    var isCustomThumbnail: Boolean = (overrideThumbnail.value ?: playlist.thumbnails.firstOrNull())?.let {
+        it.contains("studio_square_thumbnail") ||
+            it.contains("playlist_thumbnails") ||
+            it.contains("content://${context.packageName}") ||
+            it.startsWith("file://")
     } ?: false
 
     val result = remember { mutableStateOf<Uri?>(null) }
@@ -1020,40 +1023,46 @@ fun LocalPlaylistHeader(
     LaunchedEffect(result.value) {
         val uri = result.value ?: return@LaunchedEffect
         withContext(Dispatchers.IO) {
-            when {
-                playlist.playlist.browseId == null -> {
-                    overrideThumbnail.value = uri.toString()
+            val bytes = uriToByteArray(context, uri)
+            val thumbDir = java.io.File(context.filesDir, "playlist_thumbnails").apply { mkdirs() }
+            thumbDir.listFiles()?.filter { it.name.startsWith("${playlist.id}_") }?.forEach { it.delete() }
+
+            val persistentUri = if (bytes != null) {
+                val destFile = java.io.File(thumbDir, "${playlist.id}_${System.currentTimeMillis()}.jpg")
+                destFile.writeBytes(bytes)
+                Uri.fromFile(destFile).toString()
+            } else {
+                uri.toString()
+            }
+
+            if (uri.toString().contains("playlist_cover_crop_")) {
+                uri.lastPathSegment?.let { seg ->
+                    java.io.File(context.cacheDir, seg).takeIf { it.exists() }?.delete()
+                }
+            }
+
+            overrideThumbnail.value = persistentUri
+            isCustomThumbnail = true
+            database.query {
+                update(playlist.playlist.copy(thumbnailUrl = persistentUri))
+            }
+
+            if (playlist.playlist.browseId != null && bytes != null) {
+                YouTube.uploadCustomThumbnailLink(
+                    playlist.playlist.browseId,
+                    bytes
+                ).onSuccess { newThumbnailUrl ->
+                    overrideThumbnail.value = newThumbnailUrl
                     isCustomThumbnail = true
 
                     database.query {
-                        update(playlist.playlist.copy(thumbnailUrl = uri.toString()))
+                        update(playlist.playlist.copy(thumbnailUrl = newThumbnailUrl))
                     }
-                }
-
-                else -> {
-                    val bytes = uriToByteArray(context, uri)
-                    YouTube.uploadCustomThumbnailLink(
-                        playlist.playlist.browseId,
-                        bytes!!
-                    ).onSuccess { newThumbnailUrl ->
-                        overrideThumbnail.value = newThumbnailUrl
-                        isCustomThumbnail = true
-
-                        database.query {
-                            update(playlist.playlist.copy(thumbnailUrl = newThumbnailUrl))
-                        }
-                    }.onFailure {
-                        if (it is ClientRequestException) {
-                            snackbarHostState.showSnackbar("Applied locally (${it.response.status.value} ${it.response.status.description})")
-                        }
-                        reportException(it)
-
-                        overrideThumbnail.value = uri.toString()
-                        isCustomThumbnail = true
-                        database.query {
-                            update(playlist.playlist.copy(thumbnailUrl = uri.toString()))
-                        }
+                }.onFailure {
+                    if (it is ClientRequestException) {
+                        snackbarHostState.showSnackbar("Applied locally (${it.response.status.value} ${it.response.status.description})")
                     }
+                    reportException(it)
                 }
             }
         }
@@ -1131,8 +1140,8 @@ fun LocalPlaylistHeader(
                     .size(if (LocalConfiguration.current.screenWidthDp > 600) 240.dp else 200.dp)
                     .clip(RoundedCornerShape(24.dp))
             ) {
-            when (playlist.thumbnails.size) {
-                0 -> Surface(
+            when {
+                playlist.thumbnails.isEmpty() && overrideThumbnail.value == null -> Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.surfaceVariant
                 ) {
@@ -1148,7 +1157,7 @@ fun LocalPlaylistHeader(
                         )
                     }
                 }
-                1 -> {
+                overrideThumbnail.value != null || playlist.thumbnails.size == 1 -> {
                     AsyncImage(
                         model = (overrideThumbnail.value ?: playlist.thumbnails[0]).resize(1200, 1200),
                         contentDescription = null,
@@ -1170,6 +1179,10 @@ fun LocalPlaylistHeader(
                                                     )
                                                 },
                                                 onRemove = {
+                                                    java.io.File(context.filesDir, "playlist_thumbnails")
+                                                        .listFiles()
+                                                        ?.filter { it.name.startsWith("${playlist.id}_") }
+                                                        ?.forEach { it.delete() }
                                                     when {
                                                         playlist.playlist.browseId == null -> {
                                                             overrideThumbnail.value = null
@@ -1239,6 +1252,10 @@ fun LocalPlaylistHeader(
                                                     )
                                                 },
                                                 onRemove = {
+                                                    java.io.File(context.filesDir, "playlist_thumbnails")
+                                                        .listFiles()
+                                                        ?.filter { it.name.startsWith("${playlist.id}_") }
+                                                        ?.forEach { it.delete() }
                                                     when {
                                                         playlist.playlist.browseId == null -> {
                                                             overrideThumbnail.value = null

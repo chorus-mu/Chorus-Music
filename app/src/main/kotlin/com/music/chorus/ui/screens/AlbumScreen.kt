@@ -4,6 +4,9 @@ import androidx.activity.compose.BackHandler
 import pushkar.chorus.music.ui.utils.resize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -132,6 +135,7 @@ import pushkar.chorus.music.ui.utils.backToMain
 import pushkar.chorus.music.ui.utils.fadingEdge
 import pushkar.chorus.music.ui.player.CanvasArtworkPlayer
 import pushkar.chorus.music.utils.listItemShape
+import pushkar.chorus.music.utils.rememberEnumPreference
 import pushkar.chorus.music.utils.rememberPreference
 import pushkar.chorus.music.viewmodels.AlbumViewModel
 
@@ -166,7 +170,10 @@ fun AlbumScreen(
     )
     val hideVideoSongsPref by rememberPreference(key = HideVideoSongsKey, defaultValue = false)
     val hideVideoSongs = if (dataSaverEnabled) true else hideVideoSongsPref
-    val albumCanvasEnabledPref by rememberPreference(key = AlbumCanvasEnabledKey, defaultValue = false)
+    val albumCanvasEnabledPref by rememberPreference(
+        key = pushkar.chorus.music.constants.CanvasThumbnailAnimationKey,
+        defaultValue = true,
+    )
     val albumCanvasEnabled = if (dataSaverEnabled) false else albumCanvasEnabledPref
 
     val canvasArtwork = rememberAlbumCanvas(
@@ -174,6 +181,58 @@ fun AlbumScreen(
         artistName = albumWithSongs?.artists?.firstOrNull()?.name,
         firstSongTitle = albumWithSongs?.songs?.firstOrNull()?.song?.title
     )
+    val albumCanvasSource by rememberEnumPreference(
+        key = pushkar.chorus.music.constants.CanvasSourceKey,
+        defaultValue = pushkar.chorus.music.constants.CanvasSource.AUTO,
+    )
+    LaunchedEffect(canvasArtwork?.animated, canvasArtwork?.videoUrl, albumCanvasEnabled) {
+        if (!albumCanvasEnabled) return@LaunchedEffect
+        val primary = canvasArtwork?.animated?.takeIf { it.isNotBlank() }
+        val fallback = canvasArtwork?.videoUrl?.takeIf { it.isNotBlank() }
+        val url = primary ?: fallback ?: return@LaunchedEffect
+        pushkar.chorus.music.ui.player.CanvasVideoEngine.prewarm(
+            context = context,
+            url = url,
+            isPrimary = primary != null && url == primary,
+            isFallback = fallback != null && url == fallback,
+            surfaceTag = "album",
+        )
+        pushkar.chorus.music.ui.player.CanvasVideoEngine.prewarm(
+            context = context,
+            url = url,
+            isPrimary = primary != null && url == primary,
+            isFallback = fallback != null && url == fallback,
+            surfaceTag = "player",
+        )
+    }
+    LaunchedEffect(albumWithSongs?.album?.id, albumCanvasEnabled, albumCanvasSource) {
+        val albumData = albumWithSongs ?: return@LaunchedEffect
+        if (!albumCanvasEnabled) return@LaunchedEffect
+        val albumTitle = albumData.album.title
+        val albumArtist = albumData.artists.firstOrNull()?.name
+        albumData.songs.take(6).forEach { song ->
+            val resolved = pushkar.chorus.music.ui.player.CanvasArtworkResolver.resolveTrackCanvas(
+                mediaId = song.id,
+                songTitle = song.song.title,
+                artistName = song.artists.joinToString(", ") { it.name },
+                albumName = albumTitle,
+                albumArtistName = albumArtist,
+                canvasSource = albumCanvasSource,
+            )
+            val primary = resolved?.animated?.takeIf { it.isNotBlank() }
+            val fallback = resolved?.videoUrl?.takeIf { it.isNotBlank() }
+            val url = primary ?: fallback
+            if (url != null) {
+                pushkar.chorus.music.ui.player.CanvasVideoEngine.prewarm(
+                    context = context,
+                    url = url,
+                    isPrimary = primary != null && url == primary,
+                    isFallback = fallback != null && url == fallback,
+                    surfaceTag = "player",
+                )
+            }
+        }
+    }
 
     val filteredSongs = remember(albumWithSongs, hideExplicit, hideVideoSongs) {
         var songs = albumWithSongs?.songs ?: emptyList()
@@ -248,14 +307,58 @@ fun AlbumScreen(
 
     val hazeState = remember { HazeState() }
     val statusBarTop = WindowInsets.systemBars.only(WindowInsetsSides.Top).asPaddingValues().calculateTopPadding()
+    val albumThumbnail = albumWithSongs?.album?.thumbnailUrl?.takeIf { it.isNotBlank() }
+    val baseInsets = LocalPlayerAwareWindowInsets.current
+        .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+        .asPaddingValues()
 
-    LazyColumn(
-        state = lazyListState,
-        modifier = Modifier.hazeSource(state = hazeState),
-        contentPadding = LocalPlayerAwareWindowInsets.current
-            .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
-            .asPaddingValues(),
-    ) {
+    Box(modifier = Modifier.fillMaxSize().hazeSource(state = hazeState)) {
+        if (albumThumbnail != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(statusBarTop + AppBarHeight + 210.dp)
+                    .clipToBounds()
+                    .graphicsLayer {
+                        alpha = if (lazyListState.firstVisibleItemIndex > 0) {
+                            0f
+                        } else {
+                            (1f - lazyListState.firstVisibleItemScrollOffset / 360f).coerceIn(0f, 1f)
+                        }
+                    }
+            ) {
+                AsyncImage(
+                    model = albumThumbnail,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    alignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .blur(55.dp, BlurredEdgeTreatment.Unbounded)
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                0f to Color.Transparent,
+                                0.72f to Color.Transparent,
+                                1f to MaterialTheme.colorScheme.background,
+                            )
+                        )
+                )
+            }
+        }
+
+        LazyColumn(
+            state = lazyListState,
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                start = baseInsets.calculateLeftPadding(androidx.compose.ui.platform.LocalLayoutDirection.current),
+                top = statusBarTop + AppBarHeight * 0.45f,
+                end = baseInsets.calculateRightPadding(androidx.compose.ui.platform.LocalLayoutDirection.current),
+                bottom = baseInsets.calculateBottomPadding(),
+            ),
+        ) {
         val albumWithSongs = albumWithSongs
         if (albumWithSongs != null && albumWithSongs.songs.isNotEmpty()) {
             item(key = "album_header") {
@@ -284,53 +387,68 @@ fun AlbumScreen(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
 
+                    val isAlbumLiveCanvasActive = albumCanvasEnabled && canvasArtwork != null
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(artSizeDp)
+                            .then(if (isAlbumLiveCanvasActive) Modifier else Modifier.fadingEdge(top = 18.dp))
                     ) {
                         Box(
                             modifier = Modifier.fillMaxSize()
                         ) {
-                            AsyncImage(
-                                model = albumWithSongs.album.thumbnailUrl?.resize(1200, 1200),
-                                contentDescription = null,
-                                modifier = Modifier.fillMaxSize().blur(50.dp),
-                                contentScale = ContentScale.Crop,
-                                alignment = Alignment.Center
-                            )
+                            if (!isAlbumLiveCanvasActive) {
+                                AsyncImage(
+                                    model = albumWithSongs.album.thumbnailUrl?.resize(1200, 1200),
+                                    contentDescription = null,
+                                    modifier = Modifier.fillMaxSize().blur(50.dp),
+                                    contentScale = ContentScale.Crop,
+                                    alignment = Alignment.Center
+                                )
 
-                            AsyncImage(
-                                model = albumWithSongs.album.thumbnailUrl?.resize(1200, 1200),
-                                contentDescription = null,
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Fit,
-                                alignment = Alignment.Center
-                            )
+                                AsyncImage(
+                                    model = albumWithSongs.album.thumbnailUrl?.resize(1200, 1200),
+                                    contentDescription = null,
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentScale = ContentScale.Fit,
+                                    alignment = Alignment.Center
+                                )
+                            } else {
+                                AsyncImage(
+                                    model = albumWithSongs.album.thumbnailUrl?.resize(1200, 1200),
+                                    contentDescription = null,
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentScale = ContentScale.Crop,
+                                    alignment = Alignment.Center
+                                )
+                            }
 
-                            if (albumCanvasEnabled && canvasArtwork != null) {
+                            if (isAlbumLiveCanvasActive) {
                                 CanvasArtworkPlayer(
                                     primaryUrl = canvasArtwork.animated,
                                     fallbackUrl = canvasArtwork.videoUrl,
                                     isPlaying = true,
+                                    surfaceTag = "album",
                                     modifier = Modifier.fillMaxSize()
                                 )
                             }
 
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(64.dp)
-                                    .align(Alignment.TopCenter)
-                                    .background(
-                                        brush = Brush.verticalGradient(
-                                            colors = listOf(
-                                                MaterialTheme.colorScheme.background.copy(alpha = 0.65f),
-                                                Color.Transparent
+                            if (!isAlbumLiveCanvasActive) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(64.dp)
+                                        .align(Alignment.TopCenter)
+                                        .background(
+                                            brush = Brush.verticalGradient(
+                                                colors = listOf(
+                                                    MaterialTheme.colorScheme.background.copy(alpha = 0.65f),
+                                                    Color.Transparent
+                                                )
                                             )
                                         )
-                                    )
-                            )
+                                )
+                            }
 
                             Box(
                                 modifier = Modifier
@@ -827,21 +945,91 @@ fun AlbumScreen(
             }
         } else {
             item(key = "loading") {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(32.dp),
-                    contentAlignment = Alignment.Center
+                pushkar.chorus.music.ui.component.shimmer.ShimmerHost(
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    ContainedLoadingIndicator()
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp, vertical = 20.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(220.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(MaterialTheme.colorScheme.onSurface)
+                                .fadingEdge(bottom = 32.dp)
+                        )
+                        Spacer(Modifier.height(18.dp))
+                        pushkar.chorus.music.ui.component.shimmer.TextPlaceholder(
+                            height = 26.dp,
+                            modifier = Modifier.fillMaxWidth(0.65f)
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        pushkar.chorus.music.ui.component.shimmer.TextPlaceholder(
+                            height = 16.dp,
+                            modifier = Modifier.fillMaxWidth(0.42f)
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        pushkar.chorus.music.ui.component.shimmer.TextPlaceholder(
+                            height = 13.dp,
+                            modifier = Modifier.fillMaxWidth(0.32f)
+                        )
+                    }
+                    repeat(7) {
+                        pushkar.chorus.music.ui.component.shimmer.ListItemPlaceHolder()
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    pushkar.chorus.music.ui.component.shimmer.TextPlaceholder(
+                        height = 20.dp,
+                        modifier = Modifier
+                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                            .fillMaxWidth(0.4f)
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        repeat(3) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .aspectRatio(1f)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(MaterialTheme.colorScheme.onSurface)
+                                )
+                                Spacer(Modifier.height(6.dp))
+                                pushkar.chorus.music.ui.component.shimmer.TextPlaceholder(
+                                    height = 14.dp,
+                                    modifier = Modifier.fillMaxWidth(0.8f)
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
     }
+    }
+
+    val isAtAlbumTop by remember {
+        androidx.compose.runtime.derivedStateOf {
+            lazyListState.firstVisibleItemIndex == 0 && lazyListState.firstVisibleItemScrollOffset == 0
+        }
+    }
+    val topBlurColor by androidx.compose.animation.animateColorAsState(
+        targetValue = if (isAtAlbumTop && albumThumbnail != null) Color.Transparent else MaterialTheme.colorScheme.background,
+        animationSpec = androidx.compose.animation.core.tween(durationMillis = 220),
+        label = "albumTopBlurColor",
+    )
 
     TopFadeBlur(
         hazeState = hazeState,
-        pageColor = MaterialTheme.colorScheme.background,
+        pageColor = topBlurColor,
         modifier = Modifier
             .fillMaxWidth()
             .height(statusBarTop + AppBarHeight + 16.dp),

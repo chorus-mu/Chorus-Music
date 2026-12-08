@@ -188,10 +188,11 @@ fun OnlineSearchScreen(
                 }
             }
 
-            itemsIndexed(playedHistory, key = { _, it -> "played_history_${it.id}_${it.entityId}" }) { index, history ->
+            val validPlayedHistory = playedHistory.filter { !it.entityId.isNullOrBlank() && !it.title.isNullOrBlank() }
+            itemsIndexed(validPlayedHistory, key = { _, it -> "played_history_${it.id}_${it.entityId}" }) { index, history ->
                 RecentSearchEntityItem(
                     history = history,
-                    shape = getGroupedShape(index, playedHistory.size),
+                    shape = getGroupedShape(index, validPlayedHistory.size),
                     pureBlack = pureBlack,
                     onClick = {
                         if (!pauseSearchHistory) {

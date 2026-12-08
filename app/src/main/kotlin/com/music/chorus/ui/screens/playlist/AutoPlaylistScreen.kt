@@ -495,8 +495,11 @@ fun AutoPlaylistScreen(
             headerItems = 2
         )
 
+        val isScrolled by remember {
+            androidx.compose.runtime.derivedStateOf { state.firstVisibleItemIndex > 0 || state.firstVisibleItemScrollOffset > 0 }
+        }
         val topBlurAlpha by androidx.compose.animation.core.animateFloatAsState(
-            targetValue = if (showCollapsedTitle || isSearching) 1f else 0f,
+            targetValue = if (isScrolled || isSearching) 1f else 0f,
             animationSpec = androidx.compose.animation.core.tween(durationMillis = 220),
             label = "autoPlaylistTopBlurAlpha",
         )
@@ -545,16 +548,7 @@ fun AutoPlaylistScreen(
                                 .focusRequester(focusRequester)
                         )
                     }
-                    else -> {
-                        if (showCollapsedTitle) {
-                            Text(
-                                text = playlist,
-                                style = MaterialTheme.typography.titleLarge,
-                                maxLines = 1,
-                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
+                    else -> Unit
                 }
             },
             navigationIcon = {

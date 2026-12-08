@@ -269,6 +269,38 @@ fun AppearanceSettings(
         mutableStateOf(false)
     }
 
+    val (liveCanvasEnabled, onLiveCanvasEnabledChange) = rememberPreference(
+        CanvasThumbnailAnimationKey,
+        defaultValue = true,
+    )
+    val (canvasSource, onCanvasSourceChange) = rememberEnumPreference(
+        CanvasSourceKey,
+        defaultValue = CanvasSource.AUTO,
+    )
+    var showCanvasSourceDialog by rememberSaveable {
+        mutableStateOf(false)
+    }
+    if (showCanvasSourceDialog) {
+        EnumDialog(
+            onDismiss = { showCanvasSourceDialog = false },
+            onSelect = {
+                onCanvasSourceChange(it)
+                showCanvasSourceDialog = false
+            },
+            title = stringResource(R.string.canvas_source),
+            current = canvasSource,
+            values = listOf(CanvasSource.AUTO, CanvasSource.APPLE_MUSIC, CanvasSource.SPOTIFY),
+            valueText = {
+                when (it) {
+                    CanvasSource.AUTO -> stringResource(R.string.canvas_source_auto)
+                    CanvasSource.APPLE_MUSIC -> stringResource(R.string.canvas_source_apple)
+                    CanvasSource.SPOTIFY -> stringResource(R.string.canvas_source_spotify)
+                    else -> stringResource(R.string.canvas_source_auto)
+                }
+            },
+        )
+    }
+
     if (showDefaultChipDialog) {
         EnumDialog(
             onDismiss = { showDefaultChipDialog = false },
@@ -486,7 +518,7 @@ fun AppearanceSettings(
         Material3SettingsGroup(
             scrollState = scrollState,
             title = stringResource(R.string.player),
-            items = listOf(
+            items = listOfNotNull(
                 Material3SettingsItem(
                     isHighlighted = (highlightKey == stringResource(R.string.player)),
                     icon = painterResource(R.drawable.play),
@@ -495,7 +527,47 @@ fun AppearanceSettings(
                         Text(stringResource(R.string.player_appearance_desc))
                     },
                     onClick = { navController.navigate("settings/appearance/player") }
-                )
+                ),
+                Material3SettingsItem(
+                    isHighlighted = (highlightKey == "Live Canvas"),
+                    icon = painterResource(R.drawable.slow_motion_video),
+                    title = { Text("Live Canvas") },
+                    description = { Text("Show animated Live Canvas on player and album screens") },
+                    trailingContent = {
+                        Switch(
+                            checked = liveCanvasEnabled,
+                            onCheckedChange = onLiveCanvasEnabledChange,
+                            thumbContent = {
+                                Icon(
+                                    painter = painterResource(
+                                        id = if (liveCanvasEnabled) R.drawable.check else R.drawable.close,
+                                    ),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(SwitchDefaults.IconSize),
+                                )
+                            },
+                        )
+                    },
+                    onClick = { onLiveCanvasEnabledChange(!liveCanvasEnabled) },
+                ),
+                if (liveCanvasEnabled) {
+                    Material3SettingsItem(
+                        isHighlighted = (highlightKey == stringResource(R.string.canvas_source)),
+                        icon = painterResource(R.drawable.palette),
+                        title = { Text(stringResource(R.string.canvas_source)) },
+                        description = {
+                            Text(
+                                when (canvasSource) {
+                                    CanvasSource.AUTO -> stringResource(R.string.canvas_source_auto)
+                                    CanvasSource.APPLE_MUSIC -> stringResource(R.string.canvas_source_apple)
+                                    CanvasSource.SPOTIFY -> stringResource(R.string.canvas_source_spotify)
+                                    else -> stringResource(R.string.canvas_source_auto)
+                                }
+                            )
+                        },
+                        onClick = { showCanvasSourceDialog = true },
+                    )
+                } else null,
             )
         )
 

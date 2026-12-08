@@ -4,6 +4,7 @@ import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.Indication
 import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -137,7 +138,17 @@ fun TopBarIconButton(
             ),
         contentAlignment = Alignment.Center,
     ) {
-        CompositionLocalProvider(LocalContentColor provides defaultColors.contentColor, content = content)
+        CompositionLocalProvider(LocalContentColor provides defaultColors.contentColor) {
+            Box(
+                modifier = Modifier.graphicsLayer {
+                    scaleX = 1.10f
+                    scaleY = 1.10f
+                },
+                contentAlignment = Alignment.Center,
+            ) {
+                content()
+            }
+        }
     }
 }
 
@@ -150,7 +161,7 @@ fun TopBarIconButton(
     onLongClick: (() -> Unit)? = null,
     enabled: Boolean = true,
     colors: IconButtonColors? = null,
-    iconSize: androidx.compose.ui.unit.Dp = 26.dp,
+    iconSize: androidx.compose.ui.unit.Dp = 28.dp,
 ) {
     TopBarIconButton(
         onClick = onClick,
@@ -176,7 +187,7 @@ fun TopBarIconButton(
     onLongClick: (() -> Unit)? = null,
     enabled: Boolean = true,
     colors: IconButtonColors? = null,
-    iconSize: androidx.compose.ui.unit.Dp = 26.dp,
+    iconSize: androidx.compose.ui.unit.Dp = 28.dp,
 ) {
     TopBarIconButton(
         onClick = onClick,
@@ -202,7 +213,7 @@ fun TopBarIconButton(
     onLongClick: (() -> Unit)? = null,
     enabled: Boolean = true,
     colors: IconButtonColors? = null,
-    iconSize: androidx.compose.ui.unit.Dp = 26.dp,
+    iconSize: androidx.compose.ui.unit.Dp = 28.dp,
 ) {
     TopBarIconButton(
         onClick = onClick,
@@ -232,7 +243,7 @@ fun TopBarActionGroup(
 
     Row(
         modifier = modifier
-            .height(44.dp)
+            .height(48.dp)
             .clip(CircleShape)
             .background(color = defaultColors.containerColor)
             .border(
@@ -262,7 +273,7 @@ fun TopBarActionGroupItem(
 ) {
     Box(
         modifier = modifier
-            .size(38.dp)
+            .size(42.dp)
             .clip(CircleShape)
             .combinedClickable(
                 onClick = onClick,
@@ -272,11 +283,21 @@ fun TopBarActionGroupItem(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = ripple(
                     bounded = false,
-                    radius = 19.dp,
+                    radius = 21.dp,
                 ),
             ),
         contentAlignment = Alignment.Center,
-        content = { content() },
+        content = {
+            Box(
+                modifier = Modifier.graphicsLayer {
+                    scaleX = 1.08f
+                    scaleY = 1.08f
+                },
+                contentAlignment = Alignment.Center,
+            ) {
+                content()
+            }
+        },
     )
 }
 
@@ -288,7 +309,7 @@ fun TopBarActionGroupItem(
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
     enabled: Boolean = true,
-    iconSize: androidx.compose.ui.unit.Dp = 22.dp,
+    iconSize: androidx.compose.ui.unit.Dp = 25.dp,
 ) {
     TopBarActionGroupItem(
         onClick = onClick,
@@ -312,7 +333,7 @@ fun TopBarActionGroupItem(
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
     enabled: Boolean = true,
-    iconSize: androidx.compose.ui.unit.Dp = 22.dp,
+    iconSize: androidx.compose.ui.unit.Dp = 25.dp,
 ) {
     TopBarActionGroupItem(
         onClick = onClick,
@@ -341,7 +362,7 @@ fun TopBarBackButton(
         Icon(
             painter = painterResource(R.drawable.arrow_back),
             contentDescription = null,
-            modifier = Modifier.size(26.dp),
+            modifier = Modifier.size(28.dp),
         )
     }
 }
@@ -360,7 +381,7 @@ fun TopBarBackButton(
         Icon(
             painter = painterResource(R.drawable.arrow_back),
             contentDescription = null,
-            modifier = Modifier.size(26.dp),
+            modifier = Modifier.size(28.dp),
         )
     }
 }

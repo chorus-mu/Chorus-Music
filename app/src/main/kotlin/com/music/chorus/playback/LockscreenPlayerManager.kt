@@ -32,6 +32,7 @@ class LockscreenPlayerManager(
 ) {
     private var isReceiverRegistered = false
     private var preferenceJob: Job? = null
+    private var lastLaunchAtMs = 0L
     var isEnabled: Boolean = false
         private set
     var preferredStyle: LockscreenPlayerStyle = LockscreenPlayerStyle.ONE_UI
@@ -50,12 +51,14 @@ class LockscreenPlayerManager(
             when (intent.action) {
                 Intent.ACTION_SCREEN_OFF -> {
                     Timber.tag(TAG).d("ACTION_SCREEN_OFF received - pre-launching lockscreen player")
-                    tryLaunchLockscreenPlayer()
+                    tryLaunchLockscreenPlayer(fromScreenOff = true)
                 }
                 Intent.ACTION_SCREEN_ON -> {
                     Timber.tag(TAG).d("ACTION_SCREEN_ON received")
                     if (keyguardManager?.isKeyguardLocked == true) {
                         tryLaunchLockscreenPlayer()
+                    } else {
+                        dismissLockscreenPlayer()
                     }
                 }
                 Intent.ACTION_USER_PRESENT -> {
@@ -170,9 +173,14 @@ class LockscreenPlayerManager(
         }
     }
 
-    fun tryLaunchLockscreenPlayer() {
+    fun tryLaunchLockscreenPlayer(fromScreenOff: Boolean = false) {
         if (!isEnabled) return
         if (!MusicService.isRunning) return
+        if (!fromScreenOff && keyguardManager?.isKeyguardLocked != true) return
+
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (!fromScreenOff && now - lastLaunchAtMs < 400L) return
+
         val player = try {
             service.player
         } catch (_: Exception) {
@@ -185,13 +193,16 @@ class LockscreenPlayerManager(
             player.playbackState == androidx.media3.common.Player.STATE_BUFFERING
         if (!player.isPlaying && !activeState) return
 
+        lastLaunchAtMs = now
+
         try {
             val intent = Intent(service, LockscreenActivity::class.java).apply {
                 action = Intent.ACTION_MAIN
                 addFlags(
                     Intent.FLAG_ACTIVITY_NEW_TASK or
                     Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                    Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_NO_ANIMATION
                 )
             }
 
@@ -207,47 +218,55 @@ class LockscreenPlayerManager(
             } else true
 
             // 1. Direct startActivity (unrestricted if overlay permission is granted or allowed by OEM)
+            var directStarted = false
             try {
                 service.startActivity(intent)
+                directStarted = true
                 Timber.tag(TAG).d("Started LockscreenActivity directly (hasOverlay=$hasOverlay)")
             } catch (e: Exception) {
                 Timber.tag(TAG).d("Direct startActivity failed: ${e.message}")
             }
 
-            // 2. PendingIntent.send fallback with background launch options (Android 14+ and below)
-            try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                    val options = android.app.ActivityOptions.makeBasic().apply {
-                        @Suppress("DEPRECATION")
-                        setPendingIntentBackgroundActivityStartMode(
-                            android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
-                        )
+            if (!directStarted) {
+                // 2. PendingIntent.send fallback with background launch options (Android 14+ and below)
+                var pendingSent = false
+                try {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        val options = android.app.ActivityOptions.makeBasic().apply {
+                            @Suppress("DEPRECATION")
+                            setPendingIntentBackgroundActivityStartMode(
+                                android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                            )
+                        }
+                        pendingIntent.send(service, 0, null, null, null, null, options.toBundle())
+                    } else {
+                        pendingIntent.send()
                     }
-                    pendingIntent.send(service, 0, null, null, null, null, options.toBundle())
-                } else {
-                    pendingIntent.send()
+                    pendingSent = true
+                } catch (_: Exception) {}
+
+                // 3. Full-Screen Intent fallback only when direct/PendingIntent launch could not run
+                if (!pendingSent) {
+                    val currentMediaItem = player.currentMediaItem
+                    val songTitle = currentMediaItem?.mediaMetadata?.title?.toString() ?: "Chorus Music"
+                    val songArtist = currentMediaItem?.mediaMetadata?.artist?.toString() ?: "Now Playing"
+
+                    val notification = NotificationCompat.Builder(service, LOCKSCREEN_CHANNEL_ID)
+                        .setSmallIcon(R.drawable.chorus_music_icon)
+                        .setContentTitle(songTitle)
+                        .setContentText(songArtist)
+                        .setPriority(NotificationCompat.PRIORITY_MAX)
+                        .setCategory(NotificationCompat.CATEGORY_ALARM)
+                        .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                        .setFullScreenIntent(pendingIntent, true)
+                        .setAutoCancel(true)
+                        .setOngoing(false)
+                        .build()
+
+                    notificationManager?.notify(LOCKSCREEN_NOTIFICATION_ID, notification)
+                    Timber.tag(TAG).d("Dispatched lockscreen launch via fullScreenIntent notification")
                 }
-            } catch (_: Exception) {}
-
-            // 3. Full-Screen Intent via High-Priority Notification with ALARM category (standard Android Keyguard wake)
-            val currentMediaItem = player.currentMediaItem
-            val songTitle = currentMediaItem?.mediaMetadata?.title?.toString() ?: "Chorus Music"
-            val songArtist = currentMediaItem?.mediaMetadata?.artist?.toString() ?: "Now Playing"
-
-            val notification = NotificationCompat.Builder(service, LOCKSCREEN_CHANNEL_ID)
-                .setSmallIcon(R.drawable.chorus_music_icon)
-                .setContentTitle(songTitle)
-                .setContentText(songArtist)
-                .setPriority(NotificationCompat.PRIORITY_MAX)
-                .setCategory(NotificationCompat.CATEGORY_ALARM)
-                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-                .setFullScreenIntent(pendingIntent, true)
-                .setAutoCancel(true)
-                .setOngoing(false)
-                .build()
-
-            notificationManager?.notify(LOCKSCREEN_NOTIFICATION_ID, notification)
-            Timber.tag(TAG).d("Dispatched lockscreen launch via fullScreenIntent notification")
+            }
         } catch (e: Exception) {
             Timber.tag(TAG).e(e, "Failed to start LockscreenActivity")
         }
@@ -259,6 +278,15 @@ class LockscreenPlayerManager(
                 Intent(LockscreenActivity.ACTION_DISMISS).setPackage(service.packageName)
             )
             notificationManager?.cancel(LOCKSCREEN_NOTIFICATION_ID)
+            val intent = Intent(service, LockscreenActivity::class.java).apply {
+                action = Intent.ACTION_MAIN
+            }
+            PendingIntent.getActivity(
+                service,
+                LOCKSCREEN_NOTIFICATION_ID,
+                intent,
+                PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+            )?.cancel()
         } catch (e: Exception) {
             Timber.tag(TAG).e(e, "Error dismissing lockscreen player")
         }

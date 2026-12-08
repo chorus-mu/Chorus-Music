@@ -61,13 +61,23 @@ class OnlinePlaylistViewModel @Inject constructor(
 
     private fun fetchInitialPlaylistData() {
         viewModelScope.launch(Dispatchers.IO) {
-            _isLoading.value = true
+            val cached = pushkar.chorus.music.ui.utils.MediaMetadataResolver.getCachedPlaylistPage(playlistId)
+            if (cached != null) {
+                playlist.value = cached.playlist
+                playlistSongs.value = applySongFilters(cached.songs)
+                relatedItems.value = cached.related ?: emptyList()
+                continuation = cached.songsContinuation
+                _isLoading.value = false
+            } else {
+                _isLoading.value = true
+            }
             _error.value = null
             continuation = null
             proactiveLoadJob?.cancel()
 
             YouTube.playlist(playlistId)
                 .onSuccess { playlistPage ->
+                    pushkar.chorus.music.ui.utils.MediaMetadataResolver.putCachedPlaylistPage(playlistId, playlistPage)
                     playlist.value = playlistPage.playlist
                     playlistSongs.value = applySongFilters(playlistPage.songs)
                     relatedItems.value = playlistPage.related ?: emptyList()

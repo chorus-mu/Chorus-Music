@@ -108,26 +108,19 @@ data class LibraryPage(
                     println("[UPLOAD_DEBUG] LibraryPage.parse: videoId=$videoId, title=$title, artistRuns=${artistRuns?.map { "${it.text}(browseId=${it.navigationEndpoint?.browseEndpoint?.browseId})" }}")
 
                     val artists = artistRuns?.mapNotNull {
-                        val browseId = it.navigationEndpoint?.browseEndpoint?.browseId
-                        if (browseId == null) {
-                            println("[UPLOAD_DEBUG] LibraryPage.parse: Artist '${it.text}' has no browseId, using empty string")
-
-                            Artist(name = it.text, id = "")
-                        } else {
-                            Artist(name = it.text, id = browseId)
-                        }
+                        val browseId = it.navigationEndpoint?.browseEndpoint?.browseId?.takeIf { id -> id.isNotBlank() }
+                        Artist(name = it.text, id = browseId)
                     } ?: emptyList()
 
                     val albumRun = renderer.flexColumns.getOrNull(2)?.musicResponsiveListItemFlexColumnRenderer?.text?.runs?.firstOrNull()
                     println("[UPLOAD_DEBUG] LibraryPage.parse: albumRun=${albumRun?.text}, albumBrowseId=${albumRun?.navigationEndpoint?.browseEndpoint?.browseId}")
 
                     val album = albumRun?.let {
-                        val albumBrowseId = it.navigationEndpoint?.browseEndpoint?.browseId
-                        if (albumBrowseId == null) {
-                            println("[UPLOAD_DEBUG] LibraryPage.parse: Album '${it.text}' has no browseId, using empty string")
-                            Album(name = it.text, id = "")
-                        } else {
+                        val albumBrowseId = it.navigationEndpoint?.browseEndpoint?.browseId?.takeIf { id -> id.isNotBlank() }
+                        if (albumBrowseId != null) {
                             Album(name = it.text, id = albumBrowseId)
+                        } else {
+                            null
                         }
                     }
 

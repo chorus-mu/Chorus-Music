@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
@@ -30,6 +31,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
@@ -41,6 +43,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextGeometricTransform
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -218,7 +221,7 @@ fun LockscreenClock(
                     fontFamily = iosFont,
                     fontWeight = mappedNumeralWeight(FontWeight.Bold, clampedIosNumWidth),
                     fontSize = iosFontSize,
-                    lineHeight = iosFontSize * 1.03f,
+                    lineHeight = iosFontSize * 1.18f,
                     letterSpacing = (clampedIosSpacing * previewScaleFactor).sp,
                 )
 
@@ -637,6 +640,12 @@ private fun IosLiquidGlassClockText(
                 0f
             }
         }
+        val bleedHorizontalDp = remember(extraStrokePx, previewScaleFactor, density) {
+            with(density) { (extraStrokePx * 1.25f).toDp() } + (36f * previewScaleFactor).dp
+        }
+        val bleedVerticalDp = remember(extraStrokePx, previewScaleFactor, density) {
+            with(density) { (extraStrokePx * 1.25f).toDp() } + (28f * previewScaleFactor).dp
+        }
         Box(contentAlignment = Alignment.Center) {
             // Soft drop shadow rendered behind the shader layer so translucent glass interior stays clear
             Text(
@@ -649,7 +658,10 @@ private fun IosLiquidGlassClockText(
                     )
                 ),
                 textAlign = textAlign,
+                softWrap = false,
+                maxLines = 1,
                 modifier = Modifier.graphicsLayer {
+                    clip = false
                     scaleX = scaleXFactor
                     scaleY = scaleYFactor
                     transformOrigin = TransformOrigin(0.5f, 0.5f)
@@ -658,14 +670,33 @@ private fun IosLiquidGlassClockText(
 
             Box(
                 contentAlignment = Alignment.Center,
-                modifier = Modifier.iosLiquidGlassClock(
-                    enabled = true,
-                    isAodMode = false,
-                    intensity = clampedIntensity,
-                    scaleXFactor = scaleXFactor,
-                    scaleYFactor = scaleYFactor,
-                    palette = palette,
-                ),
+                modifier = Modifier
+                    .layout { measurable, constraints ->
+                        val bleedXPx = bleedHorizontalDp.roundToPx()
+                        val bleedYPx = bleedVerticalDp.roundToPx()
+                        val placeable = measurable.measure(
+                            Constraints(
+                                minWidth = 0,
+                                maxWidth = Constraints.Infinity,
+                                minHeight = 0,
+                                maxHeight = Constraints.Infinity,
+                            )
+                        )
+                        val reportedW = (placeable.width - bleedXPx * 2).coerceIn(constraints.minWidth, constraints.maxWidth)
+                        val reportedH = (placeable.height - bleedYPx * 2).coerceIn(constraints.minHeight, constraints.maxHeight)
+                        layout(reportedW, reportedH) {
+                            placeable.placeRelative(-bleedXPx, -bleedYPx)
+                        }
+                    }
+                    .iosLiquidGlassClock(
+                        enabled = true,
+                        isAodMode = false,
+                        intensity = clampedIntensity,
+                        scaleXFactor = scaleXFactor,
+                        scaleYFactor = scaleYFactor,
+                        palette = palette,
+                    )
+                    .padding(horizontal = bleedHorizontalDp, vertical = bleedVerticalDp),
             ) {
                 if (extraStrokePx > 0.5f) {
                     Text(
@@ -674,12 +705,16 @@ private fun IosLiquidGlassClockText(
                             drawStyle = Stroke(width = extraStrokePx, join = StrokeJoin.Round)
                         ),
                         textAlign = textAlign,
+                        softWrap = false,
+                        maxLines = 1,
                     )
                 }
                 Text(
                     text = annotatedGlassText,
                     style = baseStyle,
                     textAlign = textAlign,
+                    softWrap = false,
+                    maxLines = 1,
                 )
             }
         }

@@ -220,8 +220,6 @@ import pushkar.chorus.music.ui.theme.decodeGradientStops
 import pushkar.chorus.music.ui.theme.tiltedGradient
 import pushkar.chorus.music.ui.component.BottomSheet
 import pushkar.chorus.music.ui.component.BottomSheetState
-import pushkar.chorus.music.ui.player.MeshGradientBackground
-import pushkar.chorus.music.ui.player.rememberArtworkMeshPalette
 import pushkar.chorus.music.ui.component.CapsuleSlider
 import pushkar.chorus.music.ui.component.CastButton
 import pushkar.chorus.music.ui.component.ChorusSlider
@@ -376,6 +374,10 @@ fun BottomSheetPlayer(
         key = pushkar.chorus.music.constants.DefaultFullBleedArtKey,
         defaultValue = false
     )
+    val classicFullBleedArt by rememberPreference(
+        key = pushkar.chorus.music.constants.ClassicFullBleedArtKey,
+        defaultValue = false
+    )
     val defaultMeshIntensity by rememberPreference(
         key = pushkar.chorus.music.constants.DefaultMeshIntensityKey,
         defaultValue = 1.0f
@@ -409,15 +411,71 @@ fun BottomSheetPlayer(
     )
     val enableCanvasPref by rememberPreference(CanvasThumbnailAnimationKey, true)
     val enableCanvas = if (dataSaverEnabled) false else enableCanvasPref
-
-    val shouldUseDarkButtonColors = remember(playerBackground, useDarkTheme) {
-        when (playerBackground) {
-            PlayerBackgroundStyle.BLUR, PlayerBackgroundStyle.GRADIENT, PlayerBackgroundStyle.GLOW_ANIMATED,
-            PlayerBackgroundStyle.LIVE_MESH, PlayerBackgroundStyle.FLUID_MESH,
-            PlayerBackgroundStyle.STATIC, PlayerBackgroundStyle.CUSTOM_GRADIENT -> true
-            PlayerBackgroundStyle.DEFAULT -> useDarkTheme
+    val globalCanvasSource by rememberEnumPreference(
+        pushkar.chorus.music.constants.CanvasSourceKey,
+        pushkar.chorus.music.constants.CanvasSource.AUTO,
+    )
+    val prewarmedAlbumArtist = mediaMetadata?.album?.id?.let {
+        pushkar.chorus.music.ui.utils.MediaMetadataResolver.getCachedAlbumPage(it)
+            ?.album?.artists?.firstOrNull()?.name
+    }
+    val prewarmedCanvas = rememberTrackCanvasArtwork(
+        mediaId = mediaMetadata?.id,
+        songTitle = mediaMetadata?.title,
+        artistName = mediaMetadata?.artists?.joinToString(", ") { it.name },
+        albumName = mediaMetadata?.album?.title,
+        canvasSource = globalCanvasSource,
+        enabled = enableCanvas,
+        albumArtistName = prewarmedAlbumArtist,
+    )
+    LaunchedEffect(mediaMetadata?.id, enableCanvas) {
+        liveCanvasFrame = null
+    }
+    LaunchedEffect(prewarmedCanvas?.animated, prewarmedCanvas?.videoUrl, enableCanvas) {
+        if (!enableCanvas) return@LaunchedEffect
+        val primary = prewarmedCanvas?.animated?.takeIf { it.isNotBlank() }
+        val fallback = prewarmedCanvas?.videoUrl?.takeIf { it.isNotBlank() }
+        val url = primary ?: fallback ?: return@LaunchedEffect
+        CanvasVideoEngine.prewarm(
+            context = context,
+            url = url,
+            isPrimary = primary != null && url == primary,
+            isFallback = fallback != null && url == fallback,
+            surfaceTag = "player",
+        )
+    }
+    LaunchedEffect(mediaMetadata?.id, enableCanvas, globalCanvasSource) {
+        if (!enableCanvas) return@LaunchedEffect
+        val player = playerConnection.player
+        val currentIdx = player.currentMediaItemIndex
+        val neighborIndices = listOf(currentIdx + 1, currentIdx - 1)
+            .filter { it in 0 until player.mediaItemCount }
+        for (idx in neighborIndices) {
+            val item = player.getMediaItemAt(idx)
+            val meta = item.metadata ?: continue
+            val resolved = CanvasArtworkResolver.resolveTrackCanvas(
+                mediaId = meta.id,
+                songTitle = meta.title,
+                artistName = meta.artists.joinToString(", ") { it.name },
+                albumName = meta.album?.title,
+                canvasSource = globalCanvasSource,
+            )
+            val primary = resolved?.animated?.takeIf { it.isNotBlank() }
+            val fallback = resolved?.videoUrl?.takeIf { it.isNotBlank() }
+            val url = primary ?: fallback
+            if (url != null) {
+                CanvasVideoEngine.prewarm(
+                    context = context,
+                    url = url,
+                    isPrimary = primary != null && url == primary,
+                    isFallback = fallback != null && url == fallback,
+                    surfaceTag = "player",
+                )
+            }
         }
     }
+
+    val shouldUseDarkButtonColors = true
     val isPlaying by playerConnection.isPlaying.collectAsState()
 
     var currentAudioFormat by remember { mutableStateOf<androidx.media3.common.Format?>(null) }
@@ -1051,410 +1109,66 @@ fun BottomSheetPlayer(
         MusicVideoEngine.setEnabled(enableMusicVideoPref && !dataSaverEnabled)
     }
 
+    val backgroundThumbnailUrl = mediaMetadata?.thumbnailUrl
+        ?: playerConnection.player.currentMediaItem?.mediaMetadata?.artworkUri?.toString()
+    val heroDensity = LocalDensity.current
+    val isBgLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val activeFullBleedArt = if (playerStyle == PlayerStyle.DEFAULT) defaultFullBleedArt else classicFullBleedArt
+    val songFullBleedMode = activeFullBleedArt && !isBgLandscape && !videoMode
+    LaunchedEffect(songFullBleedMode, videoMode, enableCanvas) {
+        if (videoMode) {
+            // Clear stale canvas frame once when shifting to video; MusicVideoSurface will sample fresh frames
+            liveCanvasFrame = null
+        } else if (!enableCanvas || !songFullBleedMode) {
+            liveCanvasFrame = null
+        }
+    }
+    val statusTopPx = with(heroDensity) { WindowInsets.systemBars.getTop(heroDensity).toFloat() }
+    val heroHeightPx = statusTopPx + (restingUpperBoxHeightPx.takeIf { it > 0 }?.toFloat() ?: 900f) * 0.92f
+
     BottomSheet(
         state = state,
         modifier = modifier,
         background = {
-            val backgroundThumbnailUrl = mediaMetadata?.thumbnailUrl
-                ?: playerConnection.player.currentMediaItem?.mediaMetadata?.artworkUri?.toString()
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(bottomSheetBackgroundColor)
             ) {
-                if (playerStyle == PlayerStyle.DEFAULT) {
-                    val density = LocalDensity.current
-                    val isBgLandscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-                    val defaultHeroMode = defaultFullBleedArt && !isBgLandscape && !videoMode
-                    val statusTopPx = with(density) { WindowInsets.systemBars.getTop(density).toFloat() }
-                    val heroHeightPx = statusTopPx + (restingUpperBoxHeightPx.takeIf { it > 0 }?.toFloat() ?: 900f) * 0.92f
-                    DefaultPlayerBackdrop(
-                        artworkUrl = backgroundThumbnailUrl,
-                        gradientColors = gradientColors,
-                        p = defaultCollapseProgress,
-                        theme = defaultPlayerTheme,
-                        seamY = {
-                            if (defaultHeroMode) {
-                                // Start the 2D mesh inside the middle of the hero bottom fade
-                                // so Row-0 never meets the mesh at a visible horizontal line.
-                                heroHeightPx * (1f - HERO_FADE_FRACTION * 0.55f)
-                            } else {
-                                // Card mode: full 2D mesh fills the entire backdrop with no seam line.
-                                0f
-                            }
-                        },
-                        overlayOpen = isDefaultOverlayOpen,
-                        blurOnOverlay = defaultLyricsQueueBlur,
-                        vibranceMultiplier = defaultMeshIntensity,
-                        fadeDurationMs = defaultBackdropCrossfadeMs,
-                        reduceMotion = reduceDynamicBlur,
-                        trackKey = mediaMetadata?.id,
-                        canvasFrame = liveCanvasFrame,
-                        modifier = Modifier
-                    )
-                    if (defaultHeroMode && backgroundThumbnailUrl != null && backgroundAlpha > 0.01f) {
-                        val heroAlpha = (1f - defaultCollapseProgress() * 1.4f).coerceIn(0f, 1f)
-                        if (heroAlpha > 0.01f) {
-                            val heroCanvasSource by rememberEnumPreference(
-                                pushkar.chorus.music.constants.CanvasSourceKey,
-                                pushkar.chorus.music.constants.CanvasSource.APPLE_MUSIC,
-                            )
-                            val heroCanvas = rememberTrackCanvasArtwork(
-                                mediaId = mediaMetadata?.id,
-                                songTitle = mediaMetadata?.title,
-                                artistName = mediaMetadata?.artists?.joinToString(", ") { it.name },
-                                albumName = mediaMetadata?.album?.title,
-                                canvasSource = heroCanvasSource,
-                                enabled = enableCanvasPref,
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(with(density) { heroHeightPx.toDp() })
-                                    .graphicsLayer { alpha = heroAlpha }
-                                    .artworkBottomFade { HERO_FADE_FRACTION }
-                            ) {
-                                AsyncImage(
-                                    model = ImageRequest.Builder(context)
-                                        .data(backgroundThumbnailUrl)
-                                        .size(CoilSize.ORIGINAL)
-                                        .build(),
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                                if (heroCanvas != null) {
-                                    CanvasArtworkPlayer(
-                                        primaryUrl = heroCanvas.animated,
-                                        fallbackUrl = heroCanvas.videoUrl,
-                                        isPlaying = isPlaying,
-                                        onFrameSampled = { liveCanvasFrame = it },
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                }
-                            }
+                val beatPulseState = pushkar.chorus.music.ui.player.rememberBeatPulseState(
+                    songId = mediaMetadata?.id,
+                    isPlaying = isPlaying,
+                    enabled = !reduceDynamicBlur &&
+                        !state.isDismissed &&
+                        defaultPlayerTheme == pushkar.chorus.music.constants.DefaultPlayerTheme.MESH,
+                    positionProvider = { playerConnection.player.currentPosition },
+                    beatInfoLoader = { database.beatInfo(it) },
+                )
+                DefaultPlayerBackdrop(
+                    artworkUrl = backgroundThumbnailUrl,
+                    gradientColors = gradientColors,
+                    p = defaultCollapseProgress,
+                    theme = defaultPlayerTheme,
+                    seamY = {
+                        if (songFullBleedMode) {
+                            // Start the 2D mesh inside the middle of the hero bottom fade
+                            // so Row-0 never meets the mesh at a visible horizontal line.
+                            heroHeightPx * (1f - HERO_FADE_FRACTION * 0.55f)
+                        } else {
+                            // Card mode: full 2D mesh fills the entire backdrop with no seam line.
+                            0f
                         }
-                    }
-                } else {
-                when (playerBackground) {
-                    PlayerBackgroundStyle.BLUR -> {
-                        AnimatedContent(
-                            targetState = backgroundThumbnailUrl,
-                            transitionSpec = {
-                                fadeIn(tween(800)).togetherWith(fadeOut(tween(800)))
-                            },
-                            label = "blurBackground"
-                        ) { thumbnailUrl ->
-                            if (thumbnailUrl != null) {
-                                Box(modifier = Modifier.alpha(backgroundAlpha)) {
-                                    AsyncImage(
-                                        model = ImageRequest.Builder(context)
-                                            .data(thumbnailUrl)
-                                            .size(100, 100)
-                                            .allowHardware(false)
-                                            .build(),
-                                        contentDescription = null,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .blur(if (useDarkTheme) 150.dp else 100.dp)
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .background(Color.Black.copy(alpha = 0.3f))
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    PlayerBackgroundStyle.GRADIENT -> {
-                        AnimatedContent(
-                            targetState = gradientColors,
-                            transitionSpec = {
-                                fadeIn(tween(800)).togetherWith(fadeOut(tween(800)))
-                            },
-                            label = "gradientBackground"
-                        ) { colors ->
-                            if (colors.isNotEmpty()) {
-                                val gradientColorStops = if (colors.size >= 3) {
-                                    arrayOf(
-                                        0.0f to colors[0],
-                                        0.5f to colors[1],
-                                        1.0f to colors[2]
-                                    )
-                                } else {
-                                    val secondColor = if (colors.size > 1) colors[1] else colors[0].copy(alpha = 0.75f)
-                                    arrayOf(
-                                        0.0f to colors[0],
-                                        0.55f to secondColor,
-                                        1.0f to Color.Black
-                                    )
-                                }
-                                Box(
-                                    Modifier
-                                        .fillMaxSize()
-                                        .alpha(backgroundAlpha)
-                                        .background(Brush.verticalGradient(colorStops = gradientColorStops))
-                                        .background(Color.Black.copy(alpha = 0.2f))
-                                )
-                            }
-                        }
-                    }
-
-                    PlayerBackgroundStyle.GLOW_ANIMATED -> {
-                        AnimatedContent(
-                            targetState = gradientColors,
-                            transitionSpec = {
-                                fadeIn(tween(1200)) togetherWith fadeOut(tween(1200))
-                            },
-                            label = "GlowAnimatedContent"
-                        ) { colors ->
-                            if (colors.isNotEmpty()) {
-                                val infiniteTransition =
-                                    rememberInfiniteTransition(label = "GlowAnimation")
-
-                                val progress by infiniteTransition.animateFloat(
-                                    initialValue = 0f,
-                                    targetValue = 1f,
-                                    animationSpec = infiniteRepeatable(
-                                        animation = tween(20000, easing = LinearEasing),
-                                        repeatMode = RepeatMode.Restart
-                                    ),
-                                    label = "glowProgress"
-                                )
-
-                                fun rotatedColorAt(index: Int): Color {
-                                    val size = colors.size
-                                    val idx = index.toFloat() + progress * size
-                                    val a = kotlin.math.floor(idx).toInt() % size
-                                    val b = (a + 1) % size
-                                    val frac = idx - kotlin.math.floor(idx)
-                                    return androidx.compose.ui.graphics.lerp(
-                                        colors.getOrElse(a) { Color.DarkGray },
-                                        colors.getOrElse(b) { Color.DarkGray },
-                                        frac
-                                    )
-                                }
-
-                                fun oscillate(
-                                    min: Float,
-                                    max: Float,
-                                    phase: Float,
-                                    speed: Float = 1f
-                                ): Float {
-                                    val v = kotlin.math.sin(
-                                        2f * kotlin.math.PI.toFloat() * (progress * speed + phase)
-                                    )
-                                    return min + (max - min) * ((v + 1f) * 0.5f)
-                                }
-
-                                val color1 = rotatedColorAt(0)
-                                val color2 = rotatedColorAt(1)
-                                val color3 = rotatedColorAt(2)
-                                val color4 = rotatedColorAt(3)
-                                val color5 = rotatedColorAt(4)
-                                val color6 = rotatedColorAt(5)
-
-                                val o1x = oscillate(0.0f, 1.0f, 0.00f, 1.0f)
-                                val o1y = oscillate(0.0f, 0.5f, 0.07f, 1.0f)
-                                val r1 = oscillate(0.8f, 1.6f, 0.12f, 1.0f)
-
-                                val o2x = oscillate(1.0f, 0.0f, 0.2f, 1.0f)
-                                val o2y = oscillate(0.5f, 1.0f, 0.25f, 1.0f)
-                                val r2 = oscillate(0.7f, 1.5f, 0.18f, 1.0f)
-
-                                val o3x = oscillate(0.2f, 0.8f, 0.33f, 1.0f)
-                                val o3y = oscillate(0.8f, 0.2f, 0.36f, 1.0f)
-                                val r3 = oscillate(0.6f, 1.4f, 0.29f, 1.0f)
-
-                                val o4x = oscillate(0.3f, 0.7f, 0.44f, 1.0f)
-                                val o4y = oscillate(0.2f, 0.8f, 0.41f, 1.0f)
-                                val r4 = oscillate(0.9f, 1.7f, 0.47f, 1.0f)
-
-                                val o5x = oscillate(0.4f, 0.6f, 0.55f, 1.0f)
-                                val o5y = oscillate(0.0f, 1.0f, 0.51f, 1.0f)
-                                val r5 = oscillate(0.7f, 1.5f, 0.58f, 1.0f)
-
-                                val o6x = oscillate(0.0f, 1.0f, 0.66f, 1.0f)
-                                val o6y = oscillate(0.5f, 0.7f, 0.62f, 1.0f)
-                                val r6 = oscillate(0.8f, 1.8f, 0.69f, 1.0f)
-
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .alpha(backgroundAlpha)
-                                        .drawWithCache {
-                                            val width = size.width
-                                            val height = size.height
-                                            val baseColor = Color(0xFF050505)
-
-                                            val brush1 = Brush.radialGradient(
-                                                colors = listOf(
-                                                    color1.copy(alpha = 0.85f),
-                                                    color1.copy(alpha = 0.5f),
-                                                    Color.Transparent
-                                                ),
-                                                center = Offset(width * o1x, height * o1y),
-                                                radius = width * r1
-                                            )
-                                            val brush2 = Brush.radialGradient(
-                                                colors = listOf(
-                                                    color2.copy(alpha = 0.8f),
-                                                    color2.copy(alpha = 0.45f),
-                                                    Color.Transparent
-                                                ),
-                                                center = Offset(width * o2x, height * o2y),
-                                                radius = width * r2
-                                            )
-                                            val brush3 = Brush.radialGradient(
-                                                colors = listOf(
-                                                    color3.copy(alpha = 0.75f),
-                                                    color3.copy(alpha = 0.4f),
-                                                    Color.Transparent
-                                                ),
-                                                center = Offset(width * o3x, height * o3y),
-                                                radius = width * r3
-                                            )
-                                            val brush4 = Brush.radialGradient(
-                                                colors = listOf(
-                                                    color4.copy(alpha = 0.7f),
-                                                    color4.copy(alpha = 0.35f),
-                                                    Color.Transparent
-                                                ),
-                                                center = Offset(width * o4x, height * o4y),
-                                                radius = width * r4
-                                            )
-                                            val brush5 = Brush.radialGradient(
-                                                colors = listOf(
-                                                    color5.copy(alpha = 0.65f),
-                                                    color5.copy(alpha = 0.3f),
-                                                    Color.Transparent
-                                                ),
-                                                center = Offset(width * o5x, height * o5y),
-                                                radius = width * r5
-                                            )
-                                            val brush6 = Brush.radialGradient(
-                                                colors = listOf(
-                                                    color6.copy(alpha = 0.6f),
-                                                    color6.copy(alpha = 0.25f),
-                                                    Color.Transparent
-                                                ),
-                                                center = Offset(width * o6x, height * o6y),
-                                                radius = width * r6
-                                            )
-
-                                            onDrawBehind {
-                                                drawRect(color = baseColor)
-                                                drawRect(brush = brush1)
-                                                drawRect(brush = brush2)
-                                                drawRect(brush = brush3)
-                                                drawRect(brush = brush4)
-                                                drawRect(brush = brush5)
-                                                drawRect(brush = brush6)
-                                            }
-                                        }
-                                )
-                            }
-                        }
-                    }
-
-                    PlayerBackgroundStyle.LIVE_MESH -> {
-                        val infiniteTransition = rememberInfiniteTransition(label = "playerLiveMesh")
-                        val rotation by infiniteTransition.animateFloat(
-                            initialValue = 0f,
-                            targetValue = 360f,
-                            animationSpec = infiniteRepeatable(
-                                animation = tween(60000, easing = LinearEasing),
-                                repeatMode = RepeatMode.Restart
-                            ),
-                            label = "playerLiveMeshRotation"
-                        )
-
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .alpha(backgroundAlpha)
-                                .graphicsLayer {
-                                    scaleX = 1.5f
-                                    scaleY = 1.5f
-                                }
-                        ) {
-                            val matrix = remember { ColorMatrix().apply { setToSaturation(1.6f) } }
-                            val activeCanvasFrame = liveCanvasFrame?.takeUnless { it.isRecycled }
-                            if (activeCanvasFrame != null) {
-                                androidx.compose.foundation.Image(
-                                    bitmap = activeCanvasFrame.asImageBitmap(),
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
-                                    colorFilter = ColorFilter.colorMatrix(matrix),
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .blur(40.dp)
-                                        .graphicsLayer { rotationZ = rotation }
-                                )
-                            } else {
-                                AsyncImage(
-                                    model = ImageRequest.Builder(context)
-                                        .data(backgroundThumbnailUrl)
-                                        .size(128, 128)
-                                        .allowHardware(false)
-                                        .build(),
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
-                                    colorFilter = ColorFilter.colorMatrix(matrix),
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .blur(40.dp)
-                                        .graphicsLayer { rotationZ = rotation }
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(Color.Black.copy(alpha = 0.3f))
-                            )
-                        }
-                    }
-
-                    PlayerBackgroundStyle.FLUID_MESH -> {
-                        val palette = rememberArtworkMeshPalette(
-                            imageUrl = backgroundThumbnailUrl,
-                            canvasFrame = liveCanvasFrame
-                        )
-                        MeshGradientBackground(
-                            palette = palette,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .alpha(backgroundAlpha),
-                            driftMillis = 20_000
-                        )
-                    }
-
-                    PlayerBackgroundStyle.STATIC -> {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .alpha(backgroundAlpha)
-                                .background(Color(staticColor))
-                        )
-                    }
-
-                    PlayerBackgroundStyle.CUSTOM_GRADIENT -> {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .alpha(backgroundAlpha)
-                                .tiltedGradient(gradientStops, gradientAngle)
-                        )
-                    }
-
-                    PlayerBackgroundStyle.DEFAULT -> {
-
-                    }
-                }
-                }
+                    },
+                    overlayOpen = isDefaultOverlayOpen,
+                    blurOnOverlay = defaultLyricsQueueBlur,
+                    vibranceMultiplier = defaultMeshIntensity,
+                    fadeDurationMs = if (videoMode) minOf(defaultBackdropCrossfadeMs, 260) else defaultBackdropCrossfadeMs,
+                    reduceMotion = reduceDynamicBlur,
+                    trackKey = mediaMetadata?.id,
+                    canvasFrame = liveCanvasFrame,
+                    beatPulse = { beatPulseState.value },
+                    modifier = if (playerStyle == PlayerStyle.DEFAULT) Modifier else Modifier.alpha(backgroundAlpha)
+                )
             }
         },
         onDismiss = {
@@ -1481,8 +1195,7 @@ fun BottomSheetPlayer(
         LocalChromeSoftened provides (
             playerStyle == PlayerStyle.DEFAULT &&
                 !isDefaultOverlayOpen &&
-                (defaultPlayerTheme == pushkar.chorus.music.constants.DefaultPlayerTheme.MESH ||
-                    defaultPlayerTheme == pushkar.chorus.music.constants.DefaultPlayerTheme.LEGACY)
+                defaultPlayerTheme == pushkar.chorus.music.constants.DefaultPlayerTheme.MESH
             ),
         LocalDefaultGradientColors provides gradientColors,
     ) {
@@ -1646,7 +1359,7 @@ fun BottomSheetPlayer(
                                         isPlayerExpanded = isExpandedProvider,
                                         isLandscape = true,
                                         onFrameSampled = { liveCanvasFrame = it },
-                                        enableMusicVideoSurface = musicVideoEnabled && state.isExpanded,
+                                        enableMusicVideoSurface = musicVideoEnabled && !state.isDismissed,
                                         onToggleVideoFullscreen = { MusicVideoEngine.setFullscreen(true) },
                                         onOpenVideoQuality = { showVideoQualitySheet = true },
                                         artScale = artScale,
@@ -1796,6 +1509,41 @@ fun BottomSheetPlayer(
                             }
                         } else {
                             deckReveal.animateTo(0f, tween(320, easing = FastOutSlowInEasing))
+                        }
+                    }
+
+                    if (songFullBleedMode && backgroundThumbnailUrl != null && !state.isDismissed) {
+                        val heroCanvas = if (enableCanvas) prewarmedCanvas else null
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(with(heroDensity) { heroHeightPx.toDp() })
+                                .graphicsLayer {
+                                    val sheetAlpha = state.progress.coerceIn(0f, 1f)
+                                    val overlayAlpha = (1f - defaultCollapseProgress() * 1.15f).coerceIn(0f, 1f)
+                                    alpha = sheetAlpha * overlayAlpha
+                                }
+                                .artworkBottomFade { HERO_FADE_FRACTION }
+                        ) {
+                            AsyncImage(
+                                model = ImageRequest.Builder(context)
+                                    .data(backgroundThumbnailUrl)
+                                    .size(720)
+                                    .build(),
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            if (heroCanvas != null && state.progress > 0.001f) {
+                                CanvasArtworkPlayer(
+                                    primaryUrl = heroCanvas.animated,
+                                    fallbackUrl = heroCanvas.videoUrl,
+                                    isPlaying = isPlaying && state.progress > 0.05f,
+                                    surfaceTag = "player",
+                                    onFrameSampled = { liveCanvasFrame = it },
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
                         }
                     }
 
@@ -1986,7 +1734,7 @@ fun BottomSheetPlayer(
                                 val targetCenterY = with(density) { (6.dp + 24.dp).toPx() }
                                 val targetThumbPx = with(density) { (if (videoMode) thumbWidthDp else 48.dp).toPx() }
                                 val effectiveCardScale = if (videoMode) 1f else artScale + (1f - artScale) * defaultCollapseProgress()
-                                val heroHideInResting = playerStyle == PlayerStyle.DEFAULT && defaultFullBleedArt && !videoMode
+                                val heroHideInResting = (if (playerStyle == PlayerStyle.DEFAULT) defaultFullBleedArt else classicFullBleedArt) && !videoMode
                                 val reservedBottomDp = with(density) { headerRowHeightPx.toDp() } + 14.dp
                                 val topPadPx = with(density) { 8.dp.toPx() }
                                 Box(
@@ -2007,7 +1755,7 @@ fun BottomSheetPlayer(
                                             translationX = (targetCenterX - size.width / 2f) * p
                                             translationY = (targetCenterY - (topPadPx + size.height / 2f)) * p
                                             if (heroHideInResting) {
-                                                alpha = ((p - 0.15f) / 0.45f).coerceIn(0f, 1f)
+                                                alpha = ((p - 0.08f) / 0.32f).coerceIn(0f, 1f)
                                             }
                                         }
                                         .then(
@@ -2027,11 +1775,12 @@ fun BottomSheetPlayer(
                                         modifier = Modifier.nestedScroll(state.preUpPostDownNestedScrollConnection),
                                         isPlayerExpanded = isExpandedProvider,
                                         onFrameSampled = { liveCanvasFrame = it },
-                                        enableMusicVideoSurface = musicVideoEnabled && state.isExpanded,
+                                        enableMusicVideoSurface = musicVideoEnabled && !state.isDismissed,
                                         onToggleVideoFullscreen = { MusicVideoEngine.setFullscreen(true) },
                                         onOpenVideoQuality = { showVideoQualitySheet = true },
                                         artScale = 1f,
                                         horizontalPadding = 20.dp,
+                                        suppressCanvas = songFullBleedMode && !isDefaultOverlayOpen,
                                         trailingHeaderContent = {}
                                     )
                                 }

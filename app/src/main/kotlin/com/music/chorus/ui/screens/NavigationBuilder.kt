@@ -1,9 +1,11 @@
 package pushkar.chorus.music.ui.screens
 
 import android.app.Activity
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -185,6 +187,12 @@ fun NavGraphBuilder.navigationBuilder(
                 type = NavType.StringType
             },
         ),
+        enterTransition = {
+            fadeIn(tween(340, easing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f)))
+        },
+        exitTransition = { fadeOut(tween(220)) },
+        popEnterTransition = { fadeIn(tween(260, easing = FastOutSlowInEasing)) },
+        popExitTransition = { fadeOut(tween(200)) },
     ) {
         AlbumScreen(navController, scrollBehavior)
     }
@@ -196,6 +204,12 @@ fun NavGraphBuilder.navigationBuilder(
                 type = NavType.StringType
             },
         ),
+        enterTransition = {
+            fadeIn(tween(340, easing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f)))
+        },
+        exitTransition = { fadeOut(tween(220)) },
+        popEnterTransition = { fadeIn(tween(260, easing = FastOutSlowInEasing)) },
+        popExitTransition = { fadeOut(tween(200)) },
     ) {
         ArtistScreen(navController, scrollBehavior)
     }
@@ -207,6 +221,10 @@ fun NavGraphBuilder.navigationBuilder(
                 type = NavType.StringType
             },
         ),
+        enterTransition = { fadeIn(tween(240, easing = FastOutSlowInEasing)) },
+        exitTransition = { fadeOut(tween(180)) },
+        popEnterTransition = { fadeIn(tween(220, easing = FastOutSlowInEasing)) },
+        popExitTransition = { fadeOut(tween(180)) },
     ) {
         ArtistSongsScreen(navController, scrollBehavior)
     }
@@ -217,7 +235,11 @@ fun NavGraphBuilder.navigationBuilder(
             navArgument("artistId") {
                 type = NavType.StringType
             }
-        )
+        ),
+        enterTransition = { fadeIn(tween(240, easing = FastOutSlowInEasing)) },
+        exitTransition = { fadeOut(tween(180)) },
+        popEnterTransition = { fadeIn(tween(220, easing = FastOutSlowInEasing)) },
+        popExitTransition = { fadeOut(tween(180)) },
     ) {
         ArtistAlbumsScreen(navController, scrollBehavior)
     }

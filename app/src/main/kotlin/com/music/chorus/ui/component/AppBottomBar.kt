@@ -110,13 +110,31 @@ fun AppBottomBar(
             }
         }
 
-    if (!showRail && shouldShowMiniPlayer) {
+    val miniPlayerVisibility by animateFloatAsState(
+        targetValue = if (shouldShowMiniPlayer) 1f else 0f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "miniPlayerVisibility",
+    )
+
+    if (!showRail && (shouldShowMiniPlayer || miniPlayerVisibility > 0.001f)) {
         Box(modifier = modifier) {
             val isPlayerExpandingOrExpanded = playerBottomSheetState.progress > 0.05f
             val navBarZIndex = if (isPlayerExpandingOrExpanded) 1f else 3f
             val playerZIndex = 2f
+            val chromeSlideDistance = bottomInset + FloatingToolbarBottomPadding + NavigationBarHeight + 84.dp
 
-            Box(modifier = Modifier.zIndex(playerZIndex)) {
+            Box(
+                modifier = Modifier
+                    .zIndex(playerZIndex)
+                    .graphicsLayer {
+                        val hide = 1f - miniPlayerVisibility
+                        translationY = chromeSlideDistance.toPx() * hide
+                        alpha = miniPlayerVisibility
+                    }
+            ) {
                 BottomSheetPlayer(
                     state = playerBottomSheetState,
                     navController = navController,

@@ -144,6 +144,7 @@ fun Modifier.iosLiquidGlassClock(
 
     if (!enabled || isAodMode || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
         return@composed this.graphicsLayer {
+            clip = false
             scaleX = clampedScaleX
             scaleY = clampedScaleY
             transformOrigin = TransformOrigin(0.5f, 0.5f)
@@ -161,6 +162,7 @@ fun Modifier.iosLiquidGlassClock(
     var cachedBackdropShader by remember { mutableStateOf<Shader?>(null) }
 
     this.graphicsLayer {
+        clip = false
         scaleX = clampedScaleX
         scaleY = clampedScaleY
         transformOrigin = TransformOrigin(0.5f, 0.5f)

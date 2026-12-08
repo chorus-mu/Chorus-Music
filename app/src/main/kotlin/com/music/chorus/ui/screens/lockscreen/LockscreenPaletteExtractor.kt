@@ -143,6 +143,7 @@ fun rememberLockscreenPalette(
     trackId: String?,
     artworkUrl: String?,
     isAodActive: Boolean = false,
+    canvasFrame: Bitmap? = null,
 ): LockscreenArtworkPalette {
     val context = LocalContext.current
     val colorScheme = MaterialTheme.colorScheme
@@ -197,9 +198,39 @@ fun rememberLockscreenPalette(
 
         if (extracted != null) {
             lockscreenPaletteCache.put(key, extracted)
-            targetPalette = extracted
-        } else if (hit != null) {
+            if (canvasFrame == null || canvasFrame.isRecycled || isAodActive) {
+                targetPalette = extracted
+            }
+        } else if (hit != null && (canvasFrame == null || canvasFrame.isRecycled || isAodActive)) {
             targetPalette = hit
+        }
+    }
+
+    LaunchedEffect(key, canvasFrame, isAodActive) {
+        if (key == null || isAodActive || canvasFrame == null || canvasFrame.isRecycled) {
+            if (key != null) {
+                lockscreenPaletteCache.get(key)?.let { targetPalette = it }
+            }
+            return@LaunchedEffect
+        }
+        val liveExtracted = withContext(Dispatchers.Default) {
+            runCatching {
+                val w = canvasFrame.width
+                val h = canvasFrame.height
+                if (w <= 0 || h <= 0) return@runCatching null
+                val c = canvasFrame.getPixel(w / 2, h / 2)
+                val maxCh = maxOf((c shr 16) and 0xFF, (c shr 8) and 0xFF, c and 0xFF)
+                val corner = canvasFrame.getPixel(0, 0)
+                val maxCorner = maxOf((corner shr 16) and 0xFF, (corner shr 8) and 0xFF, corner and 0xFF)
+                if (maxCh <= 2 && maxCorner <= 2) return@runCatching null
+                val liveKey = "${key}_live"
+                val frostedBackdrop = createSmoothFrostedBackdrop(canvasFrame)
+                lockscreenBackdropBitmapCache.put(liveKey, frostedBackdrop)
+                extractLockscreenPaletteFromBitmap(canvasFrame).copy(backdropKey = liveKey)
+            }.getOrNull()
+        }
+        if (liveExtracted != null) {
+            targetPalette = liveExtracted
         }
     }
 

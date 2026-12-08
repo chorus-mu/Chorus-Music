@@ -23,19 +23,17 @@ All lyrics providers implement `LyricsProvider` (`app/src/main/kotlin/com/music/
 | 3 | `Musixmatch` | `MusixmatchLyricsProvider` | `lyrics/musixmatch/MusixmatchClient.kt` (HMAC-SHA256 signed API) | Ktor OkHttp | Synced LRC / Plain |
 | 4 | `YouLyPlus` | `YouLyPlusLyricsProvider` | `:youlyplus` (`com.music.youlyplus.YouLyPlus`, races 6 servers) | Ktor OkHttp | Rich-Sync LRC (`[mm:ss.SSS]<mm:ss.SSS>word`) |
 | 5 | `YouTubeSubtitle` | `YouTubeSubtitleLyricsProvider` | `:innertube` (`YouTube.transcript(id)`) | Ktor OkHttp | Plain / Timed captions |
-| 6 | `LrcRed` | `LrcRedLyricsProvider` | `lyrics/bitchord/LrcRed.kt` (`lrc.red`) | OkHttp | TTML -> Chorus LRC |
-| 7 | `BiniLyrics` | `BiniLyricsProvider` | `lyrics/bitchord/BiniLyrics.kt` (`lyrics-api.binimum.org`) | OkHttp | TTML -> Chorus LRC |
+| 6 | `LrcRed` | `LrcRedLyricsProvider` | `lyrics/synced/LrcRed.kt` (`lrc.red`) | OkHttp | TTML -> Chorus LRC |
+| 7 | `BiniLyrics` | `BiniLyricsProvider` | `lyrics/synced/BiniLyrics.kt` (`lyrics-api.binimum.org`) | OkHttp | TTML -> Chorus LRC |
 | 8 | `Paxsenix` | `PaxSenixLyricsProvider` | `:paxsenixlyrics` (`com.music.paxsenix.Paxsenix`) | Ktor CIO | TTML / Syllable JSON -> LRC + `<word:start:end\|...>` |
 | 9 | `Unison` | `UnisonLyricsProvider` | `:unison` (`com.music.chorus.unison.Unison`) | Ktor OkHttp | LRC / TTML -> Chorus LRC |
 | 10 | `BetterLyrics` | `BetterLyricsProvider` | `:betterlyrics` (`com.music.chorus.betterlyrics.BetterLyrics`) | Ktor CIO | TTML -> LRC + `<word:start:end\|...>` |
 | 11 | `SimpMusic` | `SimpMusicLyricsProvider` | `:simpmusic` (`com.music.simpmusic.SimpMusicLyrics`) | Ktor CIO | LRC / Plain |
 | 12 | `YouTubeMusic` | `YouTubeLyricsProvider` | `:innertube` (`YouTube.next` + `YouTube.lyrics`) | Ktor OkHttp | Plain |
-| 13 | `Megalobiz` | `MegalobizLyricsProvider` | `lyrics/bitchord/Megalobiz.kt` (HTML scrape) | OkHttp | LRC |
-| 14 | `Genius` | `GeniusLyricsProvider` | `lyrics/bitchord/Genius.kt` (HTML scrape + Jsoup) | OkHttp | Plain |
+| 13 | `Megalobiz` | `MegalobizLyricsProvider` | `lyrics/synced/Megalobiz.kt` (HTML scrape) | OkHttp | LRC |
+| 14 | `Genius` | `GeniusLyricsProvider` | `lyrics/synced/Genius.kt` (HTML scrape + Jsoup) | OkHttp | Plain |
 
 > **Note on unused catalog entries**: `gradle/libs.versions.toml` declares `accompanist-lyrics-core` (`0.4.7`) and `accompanist-lyrics-ui` (`1.0.19`), but neither is imported in `app/build.gradle.kts` or referenced in Kotlin source.
-
-> **Note on duplicate provider files**: `app/src/main/kotlin/com/music/chorus/lyrics/bitchord/` contains unreferenced provider files (`BetterLyrics.kt`, `KuGou.kt`, `LyricsPlus.kt`, `Musixmatch.kt`, `PaxSenix.kt`, `SimpMusicLyrics.kt`, `Unison.kt`) that duplicate the separate Gradle modules and `MusixmatchClient.kt`. Only `LrcRed`, `BiniLyrics`, `Genius`, `Megalobiz`, and shared parsing/HTTP helpers (`LyricLine`, `TtmlLyrics`, `EnhancedLrc`, `LrcLib`, `LyricsHttp`, `ProviderHttpClient`, `LyricsQuery`) are invoked by `BitChordLyricsProvider.kt`.
 
 ### Provider Selection, Concurrency & Upgrade Policy
 Orchestrated by `LyricsHelper.getLyrics(...)` (`app/src/main/kotlin/com/music/chorus/lyrics/LyricsHelper.kt`):
@@ -72,13 +70,13 @@ Implemented in `app/src/main/kotlin/com/music/chorus/lyrics/LyricsUtils.kt`:
 ### 2. TTML Parsers
 - **`:betterlyrics` `TTMLParser.parseTTML(ttml: String)`** (`betterlyrics/src/main/kotlin/com/music/chorus/betterlyrics/TTMLParser.kt`):
   - Uses DOM (`DocumentBuilderFactory`), parses `<p begin="...">` and child `<span>` nodes, recognizes `ttm:role="x-bg"` (background) and `ttm:agent`, skips `x-translation` and `x-roman`, merges contiguous spans without whitespace into words (`mergeSpansIntoWords`), and emits LRC + `<word:start:end|...>` via `TTMLParser.toLRC`. Used by `BetterLyrics`, `Paxsenix`, and `UnisonLyricsProvider`.
-- **`bitchord/TtmlLyrics.kt` `TtmlLyrics.parse(ttml: String)`**:
-  - Hardened `DocumentBuilderFactory` (disables DOCTYPE/external entities), parses `<p>`, `ttm:agent`, `x-bg`, and syllables (`LyricSyllable`), inserts instrumental gaps (`withInstrumentalGaps()`), and converts to Chorus's Rich-Sync LRC format via `List<LyricLine>.toChorusLyrics()` in `BitChordLyricsProvider.kt`. Used by `LrcRed` and `BiniLyrics`.
+- **`synced/TtmlLyrics.kt` `TtmlLyrics.parse(ttml: String)`**:
+  - Hardened `DocumentBuilderFactory` (disables DOCTYPE/external entities), parses `<p>`, `ttm:agent`, `x-bg`, and syllables (`LyricSyllable`), inserts instrumental gaps (`withInstrumentalGaps()`), and converts to Chorus's Rich-Sync LRC format via `List<LyricLine>.toChorusLyrics()` in `SyncedLyricsProvider.kt`. Used by `LrcRed` and `BiniLyrics`.
 
 ### 3. Provider-Specific & Plain Text Parsers
 - **Musixmatch**: `MusixmatchClient.subtitleToLrc` converts `MxmSubtitleLine` JSON to `[mm:ss.SSS]text`.
 - **YouLyPlus**: `YouLyPlus.convertToLrc` converts `LyricsItem` + `syllabus` to `[mm:ss.SSS]<mm:ss.SSS>word`.
-- **BitChord helpers**: `EnhancedLrc.parse` and `LrcLib.parseLrc` (used by `Megalobiz`).
+- **Synced helpers**: `EnhancedLrc.parse` and `LrcLib.parseLrc` (used by `Megalobiz`).
 - **Plain text**: Handled in `Lyrics.kt` when `!lyrics.startsWith("[")` by splitting `lyrics.lines()` into `LyricsEntry(index * 100L, line)`.
 
 ---
@@ -94,7 +92,7 @@ Implemented in `app/src/main/kotlin/com/music/chorus/lyrics/LyricsUtils.kt`:
 | `LyricsWithProvider` | `app/src/main/kotlin/com/music/chorus/lyrics/LyricsHelper.kt` | `lyrics: String`, `provider: String`. |
 | `LyricsSyncLevel` | `app/src/main/kotlin/com/music/chorus/lyrics/LyricsSyncLevel.kt` | Enum: `PLAIN`, `LINE`, `WORD` + `LyricsUpgradePolicy`. |
 | `LyricsAvailability` | `app/src/main/kotlin/com/music/chorus/playback/PlayerConnection.kt` | Sealed state: `Idle`, `Checking`, `Available(isSynced, syncLevel)`, `Unavailable`. |
-| `LyricLine` / `LyricWord` / `LyricSyllable` | `app/src/main/kotlin/com/music/chorus/lyrics/bitchord/LyricLine.kt` | Intermediate models used by BitChord providers before `toChorusLyrics()`. |
+| `LyricLine` / `LyricWord` / `LyricSyllable` | `app/src/main/kotlin/com/music/chorus/lyrics/synced/LyricLine.kt` | Intermediate models used by synced providers before `toChorusLyrics()`. |
 
 ---
 
@@ -177,7 +175,7 @@ flowchart TD
     LH --> MEM["In-Memory LruCache (50 entries)"]
     LH --> REG["LyricsProviderRegistry (14 providers)"]
     REG --> MODS["Submodules: :lrclib, :kugou, :youlyplus, :paxsenixlyrics, :unison, :betterlyrics, :simpmusic, :innertube"]
-    REG --> BC["BitChord & MusixmatchClient (LrcRed, BiniLyrics, Genius, Megalobiz, Musixmatch)"]
+    REG --> BC["Synced & MusixmatchClient (LrcRed, BiniLyrics, Genius, Megalobiz, Musixmatch)"]
     MODS --> POL["LyricsUpgradePolicy (WORD > LINE > PLAIN, 20s deadline)"]
     BC --> POL
     POL --> DB["Room Database (LyricsEntity)"]
@@ -193,7 +191,7 @@ flowchart TD
 
 - **Orchestration & Registry**: `app/src/main/kotlin/com/music/chorus/lyrics/LyricsHelper.kt`, `LyricsProviderRegistry.kt`, `LyricsProvider.kt`, `LyricsSyncLevel.kt`
 - **Parsing & Models**: `app/src/main/kotlin/com/music/chorus/lyrics/LyricsUtils.kt`, `LyricsEntry.kt`, `app/src/main/kotlin/com/music/chorus/db/entities/LyricsEntity.kt`
-- **App Providers**: `LrcLibLyricsProvider.kt`, `KuGouLyricsProvider.kt`, `MusixmatchLyricsProvider.kt`, `YouLyPlusLyricsProvider.kt`, `YouTubeSubtitleLyricsProvider.kt`, `BitChordLyricsProvider.kt`, `PaxSenixLyricsProvider.kt`, `UnisonLyricsProvider.kt`, `BetterLyricsProvider.kt`, `SimpMusicLyricsProvider.kt`, `YouTubeLyricsProvider.kt`
+- **App Providers**: `LrcLibLyricsProvider.kt`, `KuGouLyricsProvider.kt`, `MusixmatchLyricsProvider.kt`, `YouLyPlusLyricsProvider.kt`, `YouTubeSubtitleLyricsProvider.kt`, `SyncedLyricsProvider.kt`, `PaxSenixLyricsProvider.kt`, `UnisonLyricsProvider.kt`, `BetterLyricsProvider.kt`, `SimpMusicLyricsProvider.kt`, `YouTubeLyricsProvider.kt`
 - **Submodules**: `:lrclib`, `:kugou`, `:betterlyrics` (`TTMLParser.kt`), `:simpmusic`, `:youlyplus`, `:paxsenixlyrics`, `:unison`, `:innertube`
 - **UI & Animation**: `app/src/main/kotlin/com/music/chorus/ui/component/Lyrics.kt`, `ChorusMusicLyrics.kt`, `MetroLyrics.kt`, `LyricsV2.kt`, `LyricsImageCard.kt`, `app/src/main/kotlin/com/music/chorus/ui/menu/LyricsMenu.kt`, `app/src/main/kotlin/com/music/chorus/viewmodels/LyricsMenuViewModel.kt`, `app/src/main/kotlin/com/music/chorus/ui/player/Player.kt`
 
@@ -207,6 +205,5 @@ flowchart TD
 | **LRC / Rich-Sync / TTML parsing** | `LyricsUtils`, `TTMLParser`, `TtmlLyrics` | Mostly works | Parse and apply `[offset:...]` instead of stripping it; deduplicate overlapping TTML/LRC helpers later |
 | **Per-frame `withFrameMillis` + O(n) scan in `Lyrics.kt`** | Updates `State` every frame even when paused; 2× O(n) scan | Inefficient | Pause frame loop when `!isPlaying`; use binary search (`findCurrentLineIndex`); defer position reads to draw/graphicsLayer where possible |
 | **`LyricsMenuViewModel.refetchLyrics`** | `runBlocking` inside `database.query` | Bug / blocking | Use `viewModelScope.launch(Dispatchers.IO)` and invalidate `LyricsHelper.cache` entry |
-| **Duplicate `bitchord/` provider files** | 7 unused provider files (`BetterLyrics.kt`, `KuGou.kt`, `LyricsPlus.kt`, `Musixmatch.kt`, `PaxSenix.kt`, `SimpMusicLyrics.kt`, `Unison.kt`) | Dead code | Remove unused files after verifying zero references |
 | **Unused `accompanist-lyrics-*` in catalog** | Declared in `libs.versions.toml`, not used | Unused catalog entry | Remove from `libs.versions.toml` |
 | **`kuromoji-ipadic` (~31.5 MB uncompressed in APK)** | Used in `LyricsUtils.kt` for Japanese romaji | Active feature, heavy footprint | Retain by default (preserves Japanese romaji); only remove/replace if user explicitly opts to trade Japanese kanji-to-romaji accuracy for ~13 MB compressed APK savings |

@@ -505,10 +505,12 @@ class MainActivity : ComponentActivity() {
             val window = this@MainActivity.window
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 val layoutParams = window.attributes
+                val modes = this@MainActivity.display?.supportedModes
+                    ?: window.windowManager.defaultDisplay.supportedModes
                 if (enableHighRefreshRate) {
-                    layoutParams.preferredDisplayModeId = 0
+                    val maxMode = modes.maxByOrNull { it.refreshRate }
+                    layoutParams.preferredDisplayModeId = maxMode?.modeId ?: 0
                 } else {
-                    val modes = window.windowManager.defaultDisplay.supportedModes
                     val mode60 = modes.firstOrNull { kotlin.math.abs(it.refreshRate - 60f) < 1f }
                         ?: modes.minByOrNull { kotlin.math.abs(it.refreshRate - 60f) }
 
@@ -519,8 +521,10 @@ class MainActivity : ComponentActivity() {
                 window.attributes = layoutParams
             } else {
                 val params = window.attributes
+                @Suppress("DEPRECATION")
+                val modes = window.windowManager.defaultDisplay.supportedModes
                 if (enableHighRefreshRate) {
-                    params.preferredRefreshRate = 0f
+                    params.preferredRefreshRate = modes.maxOfOrNull { it.refreshRate } ?: 0f
                 } else {
                     params.preferredRefreshRate = 60f
                 }

@@ -43,6 +43,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -164,6 +165,7 @@ private fun ToolbarItemsContainer(
     val haptics = LocalHapticFeedback.current
     val layoutDirection = LocalLayoutDirection.current
     var rowWidthPx by remember { mutableIntStateOf(0) }
+    var isDragging by remember { mutableStateOf(false) }
     val activeIndex = items.indexOfFirst { isSelected(it) }.coerceAtLeast(0)
     val tabWidthPx = if (rowWidthPx > 0 && items.isNotEmpty()) {
         rowWidthPx.toFloat() / items.size
@@ -184,18 +186,29 @@ private fun ToolbarItemsContainer(
     val currentOnItemClick by rememberUpdatedState(onItemClick)
     val currentIsRtl by rememberUpdatedState(layoutDirection == LayoutDirection.Rtl)
 
-    val targetOffsetPx = activeIndex * tabWidthPx + dragOffsetPx
+    val maxOffsetPx = (currentLastIndex * tabWidthPx).coerceAtLeast(0f)
+    val targetOffsetPx = (activeIndex * tabWidthPx + dragOffsetPx).coerceIn(0f, maxOffsetPx)
 
-    val animatedPillOffsetPx by animateFloatAsState(
-        targetValue = targetOffsetPx,
-        animationSpec = spring(
-            dampingRatio = 0.72f,
-            stiffness = 320f,
-        ),
-        label = "pillOffsetPx"
-    )
+    val pillOffsetAnim = remember { androidx.compose.animation.core.Animatable(0f) }
+    var hasSnappedInitial by remember { mutableStateOf(false) }
+    LaunchedEffect(targetOffsetPx, tabWidthPx, isDragging) {
+        if (tabWidthPx <= 0f) return@LaunchedEffect
+        if (!hasSnappedInitial || isDragging) {
+            pillOffsetAnim.snapTo(targetOffsetPx)
+            hasSnappedInitial = true
+        } else {
+            pillOffsetAnim.animateTo(
+                targetValue = targetOffsetPx,
+                animationSpec = spring(
+                    dampingRatio = 0.78f,
+                    stiffness = 380f,
+                ),
+            )
+        }
+    }
+    val animatedPillOffsetPx = pillOffsetAnim.value
 
-    val lag = if (tabWidthPx > 0f) {
+    val lag = if (tabWidthPx > 0f && !isDragging) {
         (abs(targetOffsetPx - animatedPillOffsetPx) / tabWidthPx).coerceIn(0f, 1f)
     } else 0f
 
@@ -231,13 +244,16 @@ private fun ToolbarItemsContainer(
                     var dragStartIndex = currentActiveIndex
                     detectHorizontalDragGestures(
                         onDragStart = {
+                            isDragging = true
                             totalDrag = 0f
                             dragStartIndex = currentActiveIndex
                         },
                         onDragCancel = {
+                            isDragging = false
                             dragOffsetPx = 0f
                         },
                         onDragEnd = {
+                            isDragging = false
                             val step = currentTabWidthPx
                             val lastIndex = currentLastIndex
                             if (step > 0f && lastIndex > 0) {

@@ -5,6 +5,9 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -282,26 +285,70 @@ fun ArtistScreen(
             }
         }
 
-        LazyColumn(
-            state = lazyListState,
-            modifier = Modifier.hazeSource(state = hazeState),
-            contentPadding = LocalPlayerAwareWindowInsets.current
-                .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
-                .asPaddingValues(),
-        ) {
+        val heroThumbnail = artistPage?.artist?.thumbnail?.takeIf { it.isNotBlank() }
+            ?: libraryArtist?.artist?.thumbnailUrl?.takeIf { it.isNotBlank() }
+        val isAtHeroTop by remember {
+            androidx.compose.runtime.derivedStateOf {
+                lazyListState.firstVisibleItemIndex == 0 && lazyListState.firstVisibleItemScrollOffset == 0
+            }
+        }
+        val baseInsets = LocalPlayerAwareWindowInsets.current
+            .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+            .asPaddingValues()
+        Box(modifier = Modifier.fillMaxSize().hazeSource(state = hazeState)) {
+            if (heroThumbnail != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(statusBarTop + AppBarHeight + 210.dp)
+                        .clipToBounds()
+                        .graphicsLayer {
+                            alpha = if (lazyListState.firstVisibleItemIndex > 0) {
+                                0f
+                            } else {
+                                (1f - lazyListState.firstVisibleItemScrollOffset / 360f).coerceIn(0f, 1f)
+                            }
+                        }
+                ) {
+                    AsyncImage(
+                        model = heroThumbnail.resize(400, 400),
+                        contentDescription = null,
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                        alignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .blur(55.dp, BlurredEdgeTreatment.Unbounded)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    0f to Color.Transparent,
+                                    0.72f to Color.Transparent,
+                                    1f to MaterialTheme.colorScheme.background,
+                                )
+                            )
+                    )
+                }
+            }
+
+            LazyColumn(
+                state = lazyListState,
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                    start = baseInsets.calculateLeftPadding(androidx.compose.ui.platform.LocalLayoutDirection.current),
+                    top = statusBarTop + AppBarHeight * 0.45f,
+                    end = baseInsets.calculateRightPadding(androidx.compose.ui.platform.LocalLayoutDirection.current),
+                    bottom = baseInsets.calculateBottomPadding(),
+                ),
+            ) {
             if (artistPage == null && !showLocal) {
                 item(key = "shimmer") {
-                    ShimmerHost(
-                        modifier = Modifier
-                            .offset {
-                                IntOffset(x = 0, y = headerOffset)
-                            }
-                    ) {
-
+                    ShimmerHost {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(300.dp),
+                                .height(290.dp),
                         ) {
                             Spacer(
                                 modifier = Modifier
@@ -309,8 +356,8 @@ fun ArtistScreen(
                                     .shimmer()
                                     .background(MaterialTheme.colorScheme.onSurface)
                                     .fadingEdge(
-                                        top = systemBarsTopPadding + AppBarHeight,
-                                        bottom = 200.dp,
+                                        top = 28.dp,
+                                        bottom = 180.dp,
                                     ),
                             )
                         }
@@ -318,55 +365,98 @@ fun ArtistScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(16.dp)
+                                .padding(horizontal = 16.dp, vertical = 12.dp)
                         ) {
-
                             TextPlaceholder(
-                                height = 36.dp,
+                                height = 34.dp,
                                 modifier = Modifier
-                                    .fillMaxWidth(0.7f)
-                                    .padding(bottom = 16.dp)
+                                    .fillMaxWidth(0.62f)
+                                    .padding(bottom = 8.dp)
                             )
+                            TextPlaceholder(
+                                height = 15.dp,
+                                modifier = Modifier
+                                    .fillMaxWidth(0.36f)
+                                    .padding(bottom = 12.dp)
+                            )
+                        }
 
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
+                        // Top Songs section placeholder
+                        TextPlaceholder(
+                            height = 20.dp,
+                            modifier = Modifier
+                                .padding(horizontal = 16.dp, vertical = 8.dp)
+                                .fillMaxWidth(0.32f)
+                        )
+                        repeat(5) {
+                            ListItemPlaceHolder()
+                        }
 
-                                ButtonPlaceholder(
-                                    modifier = Modifier
-                                        .width(120.dp)
-                                        .height(52.dp)
-                                )
-
-                                Spacer(modifier = Modifier.weight(1f))
-
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-
-                                    ButtonPlaceholder(
-                                        modifier = Modifier
-                                            .width(100.dp)
-                                            .height(52.dp)
-                                    )
-
+                        // Albums / Singles horizontal shelf placeholder
+                        Spacer(Modifier.height(14.dp))
+                        TextPlaceholder(
+                            height = 20.dp,
+                            modifier = Modifier
+                                .padding(horizontal = 16.dp, vertical = 8.dp)
+                                .fillMaxWidth(0.28f)
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            repeat(3) {
+                                Column(modifier = Modifier.weight(1f)) {
                                     Box(
                                         modifier = Modifier
-                                            .size(52.dp)
-                                            .shimmer()
-                                            .background(
-                                                MaterialTheme.colorScheme.onSurface,
-                                                RoundedCornerShape(26.dp)
-                                            )
+                                            .fillMaxWidth()
+                                            .aspectRatio(1f)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(MaterialTheme.colorScheme.onSurface)
+                                    )
+                                    Spacer(Modifier.height(6.dp))
+                                    TextPlaceholder(
+                                        height = 14.dp,
+                                        modifier = Modifier.fillMaxWidth(0.75f)
                                     )
                                 }
                             }
                         }
 
-                        repeat(6) {
-                            ListItemPlaceHolder()
+                        // Related Artists circular shelf placeholder
+                        Spacer(Modifier.height(18.dp))
+                        TextPlaceholder(
+                            height = 20.dp,
+                            modifier = Modifier
+                                .padding(horizontal = 16.dp, vertical = 8.dp)
+                                .fillMaxWidth(0.38f)
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            repeat(3) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .aspectRatio(1f)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.onSurface)
+                                    )
+                                    Spacer(Modifier.height(6.dp))
+                                    TextPlaceholder(
+                                        height = 13.dp,
+                                        modifier = Modifier.fillMaxWidth(0.65f)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -780,6 +870,7 @@ fun ArtistScreen(
                 }
             }
         }
+        }
 
         val isScrollingUp = lazyListState.isScrollingUp()
         val showLocalFab = librarySongs.isNotEmpty() && libraryArtist?.artist?.isLocal != true
@@ -802,9 +893,22 @@ fun ArtistScreen(
         )
     }
 
+    val heroThumbnailForBar = artistPage?.artist?.thumbnail?.takeIf { it.isNotBlank() }
+        ?: libraryArtist?.artist?.thumbnailUrl?.takeIf { it.isNotBlank() }
+    val isAtHeroTopForBar by remember {
+        androidx.compose.runtime.derivedStateOf {
+            lazyListState.firstVisibleItemIndex == 0 && lazyListState.firstVisibleItemScrollOffset == 0
+        }
+    }
+    val topBlurColor by androidx.compose.animation.animateColorAsState(
+        targetValue = if (isAtHeroTopForBar && heroThumbnailForBar != null) Color.Transparent else MaterialTheme.colorScheme.background,
+        animationSpec = androidx.compose.animation.core.tween(durationMillis = 220),
+        label = "artistTopBlurColor",
+    )
+
     TopFadeBlur(
         hazeState = hazeState,
-        pageColor = MaterialTheme.colorScheme.background,
+        pageColor = topBlurColor,
         modifier = Modifier
             .fillMaxWidth()
             .height(statusBarTop + AppBarHeight + 16.dp),

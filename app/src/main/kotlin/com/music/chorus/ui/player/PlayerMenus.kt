@@ -3,6 +3,12 @@
 package pushkar.chorus.music.ui.player
 
 import android.content.Intent
+import android.os.Build
+import android.view.WindowManager
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -23,6 +29,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,7 +44,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -196,20 +208,51 @@ internal fun PlayerMoreMenuButton(
             val useChrome = LocalDefaultChrome.current
             val meshColors = LocalDefaultGradientColors.current
             val rowContentColor = if (useChrome) defaultChromeWhite(0.95f) else popoverContentColor
-            val effectiveSurfaceColor = if (useChrome) Color(0xFF141418).copy(alpha = 0.72f) else popoverSurfaceColor
-            val effectiveBorderColor = if (useChrome) Color.White.copy(alpha = 0.14f) else popoverBorderColor
+            val effectiveSurfaceColor = if (useChrome) Color(0xFF16161B).copy(alpha = 0.78f) else popoverSurfaceColor
+            val scaleAnim = remember { Animatable(0.72f) }
+            val alphaAnim = remember { Animatable(0f) }
+            LaunchedEffect(Unit) {
+                scaleAnim.animateTo(
+                    targetValue = 1f,
+                    animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
+                )
+            }
+            LaunchedEffect(Unit) {
+                alphaAnim.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing),
+                )
+            }
             Popup(
                 alignment = Alignment.TopEnd,
                 onDismissRequest = { showPopover = false },
                 properties = PopupProperties(focusable = true)
             ) {
+                val popupView = LocalView.current
+                SideEffect {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        val lp = popupView.rootView.layoutParams as? WindowManager.LayoutParams
+                        if (lp != null && lp.blurBehindRadius != 56) {
+                            lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+                            lp.blurBehindRadius = 56
+                            val wm = popupView.context.getSystemService(android.content.Context.WINDOW_SERVICE) as? WindowManager
+                            runCatching { wm?.updateViewLayout(popupView.rootView, lp) }
+                        }
+                    }
+                }
                 Surface(
                     shape = shape,
                     color = effectiveSurfaceColor,
                     shadowElevation = 18.dp,
                     modifier = Modifier
                         .width(240.dp)
-                        .border(0.5.dp, effectiveBorderColor, shape)
+                        .graphicsLayer {
+                            val s = scaleAnim.value
+                            scaleX = s
+                            scaleY = s
+                            alpha = alphaAnim.value
+                            transformOrigin = TransformOrigin(0.90f, 0f)
+                        }
                 ) {
                     Box(
                         modifier = Modifier.drawBehind {
@@ -220,9 +263,9 @@ internal fun PlayerMoreMenuButton(
                                 drawRect(
                                     brush = Brush.verticalGradient(
                                         colors = listOf(
-                                            c0.copy(alpha = 0.24f),
-                                            c1.copy(alpha = 0.18f),
-                                            c2.copy(alpha = 0.26f),
+                                            c0.copy(alpha = 0.22f),
+                                            c1.copy(alpha = 0.16f),
+                                            c2.copy(alpha = 0.24f),
                                         )
                                     )
                                 )

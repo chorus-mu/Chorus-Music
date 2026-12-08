@@ -1246,10 +1246,43 @@ class MusicService :
                 }
             }
         }
+        val nextResult = if (!isOfflinePlayback) {
+            YouTube.next(WatchEndpoint(videoId = mediaId)).getOrNull()
+        } else {
+            null
+        }
+
+        val effectiveMetadata = if (!isOfflinePlayback && pushkar.chorus.music.ui.utils.MediaMetadataResolver.needsEnrichment(mediaMetadata)) {
+            val enriched = pushkar.chorus.music.ui.utils.MediaMetadataResolver.resolveCompleteMetadata(
+                meta = mediaMetadata,
+                preloadedNextItems = nextResult?.items,
+            )
+            if (enriched != mediaMetadata) {
+                database.query { enrichSongMetadata(enriched) }
+                if (currentMediaMetadata.value?.id == mediaId) {
+                    currentMediaMetadata.value = enriched
+                }
+            }
+            enriched
+        } else {
+            mediaMetadata
+        }
+
+        if (!isOfflinePlayback) {
+            val dataSaverEnabled = dataStore.get(pushkar.chorus.music.constants.DataSaverEnabledKey, false)
+            val canvasEnabled = !dataSaverEnabled && dataStore.get(pushkar.chorus.music.constants.CanvasThumbnailAnimationKey, true)
+            val canvasSource = dataStore.get(pushkar.chorus.music.constants.CanvasSourceKey).toEnum(pushkar.chorus.music.constants.CanvasSource.AUTO)
+            pushkar.chorus.music.ui.utils.MediaMetadataResolver.prefetchForMetadata(
+                meta = effectiveMetadata,
+                context = this,
+                canvasEnabled = canvasEnabled,
+                canvasSource = canvasSource,
+            )
+            pushkar.chorus.music.ui.utils.MediaMetadataResolver.prewarmExplore()
+        }
+
         if (!isOfflinePlayback && !database.hasRelatedSongs(mediaId)) {
-            val relatedEndpoint =
-                YouTube.next(WatchEndpoint(videoId = mediaId)).getOrNull()?.relatedEndpoint
-                    ?: return
+            val relatedEndpoint = nextResult?.relatedEndpoint ?: return
             val relatedPage = YouTube.related(relatedEndpoint).getOrNull() ?: return
             database.query {
                 relatedPage.songs

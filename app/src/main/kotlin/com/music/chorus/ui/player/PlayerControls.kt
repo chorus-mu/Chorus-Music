@@ -198,8 +198,6 @@ import pushkar.chorus.music.ui.theme.decodeGradientStops
 import pushkar.chorus.music.ui.theme.tiltedGradient
 import pushkar.chorus.music.ui.component.BottomSheet
 import pushkar.chorus.music.ui.component.BottomSheetState
-import pushkar.chorus.music.ui.player.MeshGradientBackground
-import pushkar.chorus.music.ui.player.rememberArtworkMeshPalette
 import pushkar.chorus.music.ui.component.CapsuleSlider
 import pushkar.chorus.music.ui.component.CastButton
 import pushkar.chorus.music.ui.component.ChorusSlider
@@ -419,6 +417,7 @@ internal fun ColumnScope.PlayerControls(
                                 onSwipeLeft = { playerConnection.seekToNext() }
                             )
                     ) {
+                        val playerScope = rememberCoroutineScope()
                         AnimatedContent(
                             targetState = mediaMetadata.title,
                             transitionSpec = { fadeIn() togetherWith fadeOut() },
@@ -440,16 +439,12 @@ internal fun ColumnScope.PlayerControls(
                                             indication = null,
                                             interactionSource = remember { MutableInteractionSource() },
                                             onClick = {
-                                                when {
-                                                    !albumId.isNullOrBlank() -> {
-                                                        navController.navigate("album/$albumId")
-                                                        state.collapseSoft()
-                                                    }
-                                                    !fallbackArtistId.isNullOrBlank() -> {
-                                                        navController.navigate("artist/$fallbackArtistId")
-                                                        state.collapseSoft()
-                                                    }
-                                                }
+                                                pushkar.chorus.music.ui.utils.MediaMetadataResolver.navigateToAlbum(
+                                                    navController = navController,
+                                                    bottomSheetState = state,
+                                                    mediaMetadata = mediaMetadata,
+                                                    coroutineScope = playerScope,
+                                                )
                                             },
                                             onLongClick = {
                                                 val clip =
@@ -529,20 +524,30 @@ internal fun ColumnScope.PlayerControls(
                                                 onClick = {
                                                     val tapPosition = clickOffset
                                                     val layout = layoutResult
-                                                    val tappedArtistId = if (tapPosition != null && layout != null) {
+                                                    val tappedTag = if (tapPosition != null && layout != null) {
                                                         val offset = layout.getOffsetForPosition(tapPosition)
                                                             .coerceIn(0, annotatedString.length.coerceAtLeast(0))
                                                         annotatedString
                                                             .getStringAnnotations(offset, offset)
                                                             .firstOrNull()
-                                                            ?.item
-                                                            ?.takeIf { it.isNotBlank() }
                                                     } else null
-                                                    val targetArtistId = tappedArtistId ?: primaryArtistId
-                                                    if (!targetArtistId.isNullOrBlank()) {
-                                                        navController.navigate("artist/$targetArtistId")
-                                                        state.collapseSoft()
+                                                    val tappedArtistId = tappedTag?.item?.takeIf { it.isNotBlank() }
+                                                    val tappedArtistName = if (tappedTag != null) {
+                                                        annotatedString.text.substring(
+                                                            tappedTag.start.coerceIn(0, annotatedString.length),
+                                                            tappedTag.end.coerceIn(0, annotatedString.length),
+                                                        ).trim()
+                                                    } else {
+                                                        mediaMetadata.artists.firstOrNull()?.name.orEmpty()
                                                     }
+                                                    pushkar.chorus.music.ui.utils.MediaMetadataResolver.navigateToArtist(
+                                                        navController = navController,
+                                                        bottomSheetState = state,
+                                                        artistName = tappedArtistName,
+                                                        artistId = tappedArtistId ?: primaryArtistId,
+                                                        mediaMetadata = mediaMetadata,
+                                                        coroutineScope = playerScope,
+                                                    )
                                                 },
                                                 onLongClick = {
                                                     val clip =

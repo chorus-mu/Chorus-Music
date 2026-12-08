@@ -372,12 +372,46 @@ fun AudioDeviceBottomSheet(onDismiss: () -> Unit, modifier: Modifier = Modifier)
                             .padding(bottom = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Text(
-                            text = stringResource(R.string.audio_devices),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = stringResource(R.string.audio_devices),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            if (activeDevice?.type == AudioDeviceType.BLUETOOTH && activeDevice.batteryLevel != null) {
+                                val density = LocalDensity.current
+                                val strokeWidthPx = with(density) { 3.dp.toPx() }
+                                val wavyStroke = remember(strokeWidthPx) {
+                                    Stroke(width = strokeWidthPx, cap = StrokeCap.Round)
+                                }
+                                Box(
+                                    modifier = Modifier.size(38.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    CircularWavyProgressIndicator(
+                                        progress = { activeDevice.batteryLevel.toFloat() / 100f },
+                                        modifier = Modifier.fillMaxSize(),
+                                        color = MaterialTheme.colorScheme.primary,
+                                        trackColor = MaterialTheme.colorScheme.primaryContainer,
+                                        stroke = wavyStroke,
+                                        trackStroke = wavyStroke,
+                                        gapSize = 2.dp
+                                    )
+                                    Text(
+                                        text = "${activeDevice.batteryLevel}%",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+                            }
+                        }
 
                         Column(
                             modifier = Modifier.fillMaxWidth(),
@@ -489,39 +523,6 @@ fun AudioDeviceBottomSheet(onDismiss: () -> Unit, modifier: Modifier = Modifier)
                         onDragStart = { isUserDragging = true },
                         onDragEnd = { isUserDragging = false }
                     )
-
-                    if (activeDevice?.type == AudioDeviceType.BLUETOOTH && activeDevice.batteryLevel != null) {
-                        Spacer(modifier = Modifier.height(16.dp))
-                        val density = LocalDensity.current
-                        val strokeWidthPx = with(density) { 4.dp.toPx() }
-                        val wavyStroke = remember(strokeWidthPx) {
-                            Stroke(width = strokeWidthPx, cap = StrokeCap.Round)
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .padding(start = 8.dp)
-                                .size(56.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            CircularWavyProgressIndicator(
-                                progress = { activeDevice.batteryLevel.toFloat() / 100f },
-                                modifier = Modifier.fillMaxSize(),
-                                color = MaterialTheme.colorScheme.primary,
-                                trackColor = MaterialTheme.colorScheme.primaryContainer,
-                                stroke = wavyStroke,
-                                trackStroke = wavyStroke,
-                                gapSize = 3.dp
-                            )
-                            Text(
-                                text = "${activeDevice.batteryLevel}%",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                textAlign = TextAlign.Center
-                            )
-                        }
-                    }
                 }
             }
         }
@@ -583,7 +584,7 @@ fun VolumeControlRow(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .height(72.dp),
+            .height(52.dp),
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         tonalElevation = 1.dp
@@ -642,14 +643,14 @@ fun VolumeControlRow(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    modifier = Modifier.padding(start = 24.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.padding(start = 20.dp)
                 ) {
                     Icon(
                         imageVector = if (currentValue > 0) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
                         contentDescription = null,
                         tint = if (currentValue / maxVolume > 0.2f) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(24.dp)
+                        modifier = Modifier.size(22.dp)
                     )
                     Text(
                         text = label,

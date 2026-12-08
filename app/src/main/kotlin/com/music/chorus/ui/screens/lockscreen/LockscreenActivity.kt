@@ -81,12 +81,15 @@ class LockscreenActivity : ComponentActivity() {
 
     private var playerConnection by mutableStateOf<PlayerConnection?>(null)
     private var isBound = false
+    private val keyguardManager by lazy {
+        getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+    }
 
     private val userPresentReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == Intent.ACTION_USER_PRESENT) {
-                Timber.tag(TAG).d("ACTION_USER_PRESENT received, finishing LockscreenActivity")
-                finish()
+                Timber.tag(TAG).d("ACTION_USER_PRESENT received, dismissing LockscreenActivity")
+                dismissImmediately()
             }
         }
     }
@@ -94,8 +97,8 @@ class LockscreenActivity : ComponentActivity() {
     private val dismissReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == ACTION_DISMISS) {
-                Timber.tag(TAG).d("ACTION_DISMISS received, finishing LockscreenActivity")
-                finish()
+                Timber.tag(TAG).d("ACTION_DISMISS received, dismissing LockscreenActivity")
+                dismissImmediately()
             }
         }
     }
@@ -124,6 +127,17 @@ class LockscreenActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0)
+            overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
+        } else {
+            @Suppress("DEPRECATION")
+            overridePendingTransition(0, 0)
+        }
+
+        if (finishImmediatelyIfUnlocked()) {
+            return
+        }
 
         // Show over keyguard (do NOT force screen on automatically so sleep and lock work properly)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
@@ -177,9 +191,12 @@ class LockscreenActivity : ComponentActivity() {
                 }
         }
 
-        // Monitor player state: dismiss immediately if song is removed or playback is idle
+        // Monitor player state & keyguard unlock state: dismiss immediately on unlock or idle
         lifecycleScope.launch {
             while (isActive) {
+                if (finishImmediatelyIfUnlocked()) {
+                    break
+                }
                 val pc = playerConnection
                 if (pc != null) {
                     val metadata = pc.mediaMetadata.value
@@ -187,11 +204,11 @@ class LockscreenActivity : ComponentActivity() {
                     val hasMedia = pc.player.currentMediaItem != null || pc.player.mediaItemCount > 0
                     if ((metadata == null && !hasMedia) || (isIdle && !hasMedia)) {
                         Timber.tag(TAG).d("No song playing/loaded in player, auto-finishing LockscreenActivity")
-                        finish()
+                        dismissImmediately()
                         break
                     }
                 }
-                delay(600)
+                delay(250)
             }
         }
 
@@ -306,15 +323,14 @@ class LockscreenActivity : ComponentActivity() {
 
     private fun unlockAndDismiss() {
         applyAodWindowState(false)
-        val keyguardManager = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             keyguardManager?.requestDismissKeyguard(this, object : KeyguardManager.KeyguardDismissCallback() {
                 override fun onDismissSucceeded() {
-                    finish()
+                    dismissImmediately()
                 }
 
                 override fun onDismissError() {
-                    finish()
+                    dismissImmediately()
                 }
 
                 override fun onDismissCancelled() {
@@ -322,8 +338,44 @@ class LockscreenActivity : ComponentActivity() {
                 }
             })
         } else {
-            finish()
+            dismissImmediately()
         }
+    }
+
+    private fun finishImmediatelyIfUnlocked(): Boolean {
+        if (keyguardManager?.isKeyguardLocked == false) {
+            Timber.tag(TAG).d("Keyguard is already unlocked, dismissing LockscreenActivity")
+            dismissImmediately()
+            return true
+        }
+        return false
+    }
+
+    private fun dismissImmediately() {
+        applyAodWindowState(false)
+        getSystemService(NotificationManager::class.java)
+            ?.cancel(LockscreenPlayerManager.LOCKSCREEN_NOTIFICATION_ID)
+        if (!isFinishing && !isDestroyed) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                finishAndRemoveTask()
+            } else {
+                finish()
+            }
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            @Suppress("DEPRECATION")
+            overridePendingTransition(0, 0)
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        finishImmediatelyIfUnlocked()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        finishImmediatelyIfUnlocked()
     }
 
     private fun hideLockscreenStatusBar() {
@@ -336,15 +388,28 @@ class LockscreenActivity : ComponentActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
-            hideLockscreenStatusBar()
+            if (!finishImmediatelyIfUnlocked()) {
+                hideLockscreenStatusBar()
+            }
         }
     }
 
     override fun onResume() {
         super.onResume()
+        if (finishImmediatelyIfUnlocked()) {
+            return
+        }
         hideLockscreenStatusBar()
         val nm = getSystemService(NotificationManager::class.java)
         nm?.cancel(LockscreenPlayerManager.LOCKSCREEN_NOTIFICATION_ID)
+    }
+
+    override fun finish() {
+        super.finish()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            @Suppress("DEPRECATION")
+            overridePendingTransition(0, 0)
+        }
     }
 
     override fun onDestroy() {

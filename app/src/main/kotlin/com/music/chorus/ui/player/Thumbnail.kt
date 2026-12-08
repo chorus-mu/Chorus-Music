@@ -807,7 +807,7 @@ private fun ThumbnailItem(
                 .width(sleeveSize)
                 .aspectRatio(animatedAspect)
                 .graphicsLayer {
-                    rotationZ = if (videoActive || !shapeSpins) 0f else rotation.value
+                    rotationZ = if (videoActive || !shapeSpins || !coverStyle.spins) 0f else rotation.value
                 }
                 .clip(if (videoActive) RoundedCornerShape(16.dp) else coverStyle.shape(dimensions.cornerRadius))
                 .then(
@@ -820,7 +820,7 @@ private fun ThumbnailItem(
                     } else Modifier
                 )
                 .graphicsLayer {
-                    rotationZ = if (videoActive || coverStyle.artSpinsWithShape || !shapeSpins) 0f else -rotation.value
+                    rotationZ = if (videoActive || coverStyle.artSpinsWithShape || !shapeSpins || !coverStyle.spins) 0f else -rotation.value
                 }
         ) {
             if (videoAlpha < 0.99f) {

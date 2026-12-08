@@ -1092,7 +1092,7 @@ fun BottomSheetPlayer(
                         canvasFrame = liveCanvasFrame,
                         modifier = Modifier
                     )
-                    if (defaultHeroMode && backgroundThumbnailUrl != null) {
+                    if (defaultHeroMode && backgroundThumbnailUrl != null && backgroundAlpha > 0.01f) {
                         val heroAlpha = (1f - defaultCollapseProgress() * 1.4f).coerceIn(0f, 1f)
                         if (heroAlpha > 0.01f) {
                             val heroCanvasSource by rememberEnumPreference(

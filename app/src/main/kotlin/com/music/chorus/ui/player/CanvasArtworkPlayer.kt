@@ -349,9 +349,13 @@ fun CanvasArtworkPlayer(
             AspectRatioFrameLayout(viewContext).apply {
                 layoutParams = ViewGroup.LayoutParams(MATCH_PARENT, MATCH_PARENT)
                 resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                isClickable = false
+                isFocusable = false
 
                 val textureView = TextureView(viewContext).apply {
                     layoutParams = ViewGroup.LayoutParams(MATCH_PARENT, MATCH_PARENT)
+                    isClickable = false
+                    isFocusable = false
                 }
                 textureViewRef = textureView
                 addView(textureView)

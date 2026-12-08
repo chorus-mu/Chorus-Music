@@ -60,15 +60,17 @@ fun BottomSheet(
 ) {
     val density = LocalDensity.current
 
-    Box(
-        modifier = modifier
-            .graphicsLayer {
-                val t = ((state.progress - 0.06f) / 0.88f).coerceIn(0f, 1f)
-                alpha = t * t * (3f - 2f * t)
-            }
-            .fillMaxSize(),
-        content = background
-    )
+    if (state.progress > 0.005f) {
+        Box(
+            modifier = modifier
+                .graphicsLayer {
+                    val t = ((state.progress - 0.06f) / 0.88f).coerceIn(0f, 1f)
+                    alpha = t * t * (3f - 2f * t)
+                }
+                .fillMaxSize(),
+            content = background
+        )
+    }
     Box(
         modifier = modifier
             .fillMaxSize()

@@ -468,7 +468,11 @@ private const val CoverRotationMillis = 20_000L
 internal fun rememberCoverRotation(style: PlayerCoverStyle, isPlaying: Boolean): State<Float> {
     val angle = remember { mutableFloatStateOf(0f) }
     LaunchedEffect(style.spins, isPlaying) {
-        if (!style.spins || !isPlaying) return@LaunchedEffect
+        if (!style.spins) {
+            angle.floatValue = 0f
+            return@LaunchedEffect
+        }
+        if (!isPlaying) return@LaunchedEffect
         var lastFrameMs = withFrameMillis { it }
         while (true) {
             withFrameMillis { frameMs ->

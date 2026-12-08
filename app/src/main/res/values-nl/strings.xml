@@ -317,7 +317,6 @@
     <string name="theme_mode">Themamodus</string>
     <string name="color_palette">Kleurenpalet</string>
     <string name="use_system_colors">Systeemkleuren gebruiken</string>
-    <string name="apple_music">Apple Music</string>
     <string name="show_audio_quality_badge">Toon geluidskwaliteitsbadge</string>
     <string name="network_ip_version">Netwerk-IP-versie</string>
     <string name="ip_version_auto">Automatisch</string>

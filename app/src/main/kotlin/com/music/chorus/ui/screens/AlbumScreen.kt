@@ -110,8 +110,14 @@ import pushkar.chorus.music.playback.ExoDownloadService
 import pushkar.chorus.music.playback.queues.LocalAlbumRadio
 import pushkar.chorus.music.ui.component.AlbumGradient
 import pushkar.chorus.music.ui.component.ExpandableText
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
+import pushkar.chorus.music.constants.AppBarHeight
+import pushkar.chorus.music.ui.component.TopFadeBlur
 import pushkar.chorus.music.ui.component.IconButton
 import pushkar.chorus.music.ui.component.TopBarBackButton
+import pushkar.chorus.music.ui.component.TopBarActionGroup
+import pushkar.chorus.music.ui.component.TopBarActionGroupItem
 import pushkar.chorus.music.ui.component.TopBarIconButton
 import pushkar.chorus.music.ui.component.LinkSegment
 import pushkar.chorus.music.ui.component.LocalMenuState
@@ -240,23 +246,38 @@ fun AlbumScreen(
         }
     }
 
+    val hazeState = remember { HazeState() }
+    val statusBarTop = WindowInsets.systemBars.only(WindowInsetsSides.Top).asPaddingValues().calculateTopPadding()
+
     LazyColumn(
         state = lazyListState,
-        contentPadding = LocalPlayerAwareWindowInsets.current.asPaddingValues(),
+        modifier = Modifier.hazeSource(state = hazeState),
+        contentPadding = LocalPlayerAwareWindowInsets.current
+            .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+            .asPaddingValues(),
     ) {
         val albumWithSongs = albumWithSongs
         if (albumWithSongs != null && albumWithSongs.songs.isNotEmpty()) {
             item(key = "album_header") {
-                val systemBarsTopPadding = WindowInsets.systemBars.asPaddingValues().calculateTopPadding()
-                val density = LocalDensity.current
-                val headerOffset = with(density) {
-                    -(systemBarsTopPadding + AppBarHeight).roundToPx()
-                }
-
                 val configuration = LocalConfiguration.current
                 val isTablet = configuration.screenWidthDp > 600
                 val artSizeDp = if (isTablet) 300.dp else configuration.screenWidthDp.dp
-                val artSizePx = with(density) { artSizeDp.toPx() }
+
+                val albumInfoText = buildString {
+                    append(stringResource(R.string.album_text))
+                    if (albumWithSongs.album.year != null) {
+                        append(" \u2022 ${albumWithSongs.album.year}")
+                    }
+                    append(" \u2022 ${albumWithSongs.songs.size} Tracks")
+                    val totalDuration = albumWithSongs.songs.sumOf { it.song.duration }
+                    val hours = totalDuration / 3600
+                    val minutes = (totalDuration % 3600) / 60
+                    if (hours > 0) {
+                        append(" \u2022 ${hours}h ${minutes}m")
+                    } else {
+                        append(" \u2022 ${minutes}m")
+                    }
+                }
 
                 Column(
                     modifier = Modifier.fillMaxWidth(),
@@ -267,9 +288,6 @@ fun AlbumScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(artSizeDp)
-                            .offset {
-                                IntOffset(x = 0, y = headerOffset)
-                            }
                     ) {
                         Box(
                             modifier = Modifier.fillMaxSize()
@@ -302,12 +320,12 @@ fun AlbumScreen(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(160.dp)
+                                    .height(64.dp)
                                     .align(Alignment.TopCenter)
                                     .background(
                                         brush = Brush.verticalGradient(
                                             colors = listOf(
-                                                MaterialTheme.colorScheme.background,
+                                                MaterialTheme.colorScheme.background.copy(alpha = 0.65f),
                                                 Color.Transparent
                                             )
                                         )
@@ -317,68 +335,57 @@ fun AlbumScreen(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(200.dp)
+                                    .height(160.dp)
                                     .align(Alignment.BottomCenter)
                                     .background(
                                         brush = Brush.verticalGradient(
                                             colors = listOf(
                                                 Color.Transparent,
-                                                MaterialTheme.colorScheme.background
+                                                Color.Black.copy(alpha = 0.55f),
+                                                Color.Black.copy(alpha = 0.80f)
                                             )
                                         )
                                     )
                             )
-                        }
-                    }
 
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 32.dp)
-                                .padding(bottom = 16.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            val albumInfoText = buildString {
-                                append(stringResource(R.string.album_text))
-                                if (albumWithSongs.album.year != null) {
-                                    append(" \u2022 ${albumWithSongs.album.year}")
-                                }
-                                append(" \u2022 ${albumWithSongs.songs.size} Tracks")
-                                val totalDuration = albumWithSongs.songs.sumOf { it.song.duration }
-                                val hours = totalDuration / 3600
-                                val minutes = (totalDuration % 3600) / 60
-                                if (hours > 0) {
-                                    append(" \u2022 ${hours}h ${minutes}m")
-                                } else {
-                                    append(" \u2022 ${minutes}m")
-                                }
-                            }
-
-                            if (albumWithSongs.artists.size == 1) {
-                                val artist = albumWithSongs.artists.first()
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Text(
-                                        text = albumWithSongs.album.title,
-                                        style = MaterialTheme.typography.headlineMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 30.sp,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        textAlign = TextAlign.Center,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.fillMaxWidth()
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(24.dp)
+                                    .align(Alignment.BottomCenter)
+                                    .background(
+                                        brush = Brush.verticalGradient(
+                                            colors = listOf(
+                                                Color.Transparent,
+                                                MaterialTheme.colorScheme.background.copy(alpha = 0.85f)
+                                            )
+                                        )
                                     )
+                            )
 
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .align(Alignment.BottomCenter)
+                                    .padding(horizontal = 24.dp)
+                                    .padding(bottom = 18.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = albumWithSongs.album.title,
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 30.sp,
+                                    color = Color.White,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+
+                                if (albumWithSongs.artists.size == 1) {
+                                    val artist = albumWithSongs.artists.first()
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.Center,
@@ -393,7 +400,7 @@ fun AlbumScreen(
                                             model = artist.thumbnailUrl,
                                             contentDescription = null,
                                             modifier = Modifier
-                                                .size(28.dp)
+                                                .size(26.dp)
                                                 .clip(CircleShape),
                                             contentScale = ContentScale.Crop
                                         )
@@ -402,99 +409,66 @@ fun AlbumScreen(
                                             text = artist.name,
                                             style = MaterialTheme.typography.titleMedium,
                                             fontWeight = FontWeight.Medium,
-                                            color = MaterialTheme.colorScheme.onSurface
+                                            color = Color.White.copy(alpha = 0.92f)
                                         )
-                                    }
-
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.Center,
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Text(
-                                            text = albumInfoText,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            textAlign = TextAlign.Center
-                                        )
-                                        if (hasExplicitContent) {
-                                            Text(
-                                                text = " \u2022 ",
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                            Icon(
-                                                painter = painterResource(R.drawable.explicit),
-                                                contentDescription = stringResource(R.string.explicit),
-                                                modifier = Modifier.size(14.dp),
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                            Spacer(Modifier.width(4.dp))
-                                            Text(
-                                                text = stringResource(R.string.explicit),
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
                                     }
                                 }
-                            } else {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+
+                                androidx.compose.material3.Surface(
+                                    shape = CircleShape,
+                                    color = Color.White.copy(alpha = 0.16f),
+                                    border = androidx.compose.foundation.BorderStroke(
+                                        0.75.dp,
+                                        Color.White.copy(alpha = 0.25f)
+                                    )
                                 ) {
-
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.Center,
-                                        modifier = Modifier
-                                    ) {
-                                        Text(
-                                            text = albumWithSongs.album.title,
-                                            style = MaterialTheme.typography.headlineMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f, fill = false)
-                                        )
-                                    }
-
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.Center,
-                                        modifier = Modifier.fillMaxWidth()
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
                                     ) {
                                         Text(
                                             text = albumInfoText,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            textAlign = TextAlign.Center
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Medium,
+                                            color = Color.White,
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                         if (hasExplicitContent) {
                                             Text(
                                                 text = " \u2022 ",
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = Color.White
                                             )
                                             Icon(
                                                 painter = painterResource(R.drawable.explicit),
                                                 contentDescription = stringResource(R.string.explicit),
-                                                modifier = Modifier.size(14.dp),
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                            Spacer(Modifier.width(4.dp))
-                                            Text(
-                                                text = stringResource(R.string.explicit),
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                modifier = Modifier.size(13.dp),
+                                                tint = Color.White
                                             )
                                         }
                                     }
                                 }
                             }
+                        }
+                    }
 
-                            Spacer(Modifier.height(24.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 12.dp, bottom = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 32.dp)
+                                .padding(bottom = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
 
                             Row(
                                 modifier = Modifier
@@ -865,6 +839,14 @@ fun AlbumScreen(
         }
     }
 
+    TopFadeBlur(
+        hazeState = hazeState,
+        pageColor = MaterialTheme.colorScheme.background,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(statusBarTop + AppBarHeight + 16.dp),
+    )
+
     TopAppBar(
         title = {
             if (inSelectMode) {
@@ -917,11 +899,8 @@ fun AlbumScreen(
                 }
             } else {
                 albumWithSongs?.let { albumWithSongs ->
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        TopBarIconButton(
+                    TopBarActionGroup {
+                        TopBarActionGroupItem(
                             onClick = {
                                 val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
                                     type = "text/plain"
@@ -945,7 +924,7 @@ fun AlbumScreen(
                             )
                         }
 
-                        TopBarIconButton(
+                        TopBarActionGroupItem(
                             onClick = {
                                 menuState.show {
                                     AlbumMenu(

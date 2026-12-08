@@ -27,6 +27,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import pushkar.chorus.music.utils.lineHeightDp
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -105,9 +106,7 @@ fun LazyGridScope.GridMenuItem(
                 maxLines = 2,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(with(LocalDensity.current) {
-                        MaterialTheme.typography.labelLarge.lineHeight.toDp() * 2
-                    })
+                    .height(MaterialTheme.typography.labelLarge.lineHeightDp(LocalDensity.current) * 2)
             )
         }
     }

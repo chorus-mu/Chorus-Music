@@ -430,39 +430,6 @@ fun LyricsMenu(
                             }
                         )
                     )
-
-                    add(
-                        Material3MenuItemData(
-                            title = { Text(text = stringResource(R.string.romanize_current_track)) },
-                            icon = {
-                                Icon(
-                                    painter = painterResource(R.drawable.language_korean_latin),
-                                    contentDescription = null,
-                                )
-                            },
-                            onClick = {
-                                isChecked = !isChecked
-                                songProvider()?.let { song ->
-                                    database.query {
-                                        upsert(song.copy(romanizeLyrics = isChecked))
-                                    }
-                                }
-                            },
-                            trailingContent = {
-                                Switch(
-                                    checked = isChecked,
-                                    onCheckedChange = { newCheckedState ->
-                                        isChecked = newCheckedState
-                                        songProvider()?.let { song ->
-                                            database.query {
-                                                upsert(song.copy(romanizeLyrics = newCheckedState))
-                                            }
-                                        }
-                                    }
-                                )
-                            }
-                        )
-                    )
                 }
             )
         }

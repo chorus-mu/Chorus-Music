@@ -861,6 +861,7 @@
     <string name="songs_count">%s songs</string>
     <string name="repeat">Repeat</string>
     <string name="monthly_listeners">Monthly</string>
+    <string name="monthly_listeners_count">%1$s monthly listeners</string>
     <string name="unlock_queue">Unlock Queue</string>
     <string name="lock_queue">Lock Queue</string>
 

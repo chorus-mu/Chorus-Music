@@ -15,10 +15,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.zIndex
@@ -28,6 +32,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
+import androidx.navigation.NavGraph.Companion.findStartDestination
 import pushkar.chorus.music.ui.player.BottomSheetPlayer
 import kotlinx.coroutines.launch
 import pushkar.chorus.music.R
@@ -60,41 +65,51 @@ fun AppBottomBar(
     val baseBg = if (pureBlack) Color.Black else MaterialTheme.colorScheme.surfaceContainer
 
     val navigationBarHeight by animateDpAsState(
-        targetValue = if (shouldShowNavigationBar && !showRail && !isOffline) NavigationBarHeight else 0.dp,
+        targetValue = if (shouldShowNavigationBar && !showRail) NavigationBarHeight else 0.dp,
         animationSpec = NavigationBarAnimationSpec,
         label = "navBarHeight",
     )
 
     val scrollHideOffset = 0f
 
+    var activeMainTabRoute by rememberSaveable { mutableStateOf(Screens.Home.route) }
+    LaunchedEffect(currentRoute, navigationItems) {
+        when {
+            currentRoute != null && navigationItems.any { it.route == currentRoute } -> {
+                activeMainTabRoute = currentRoute
+            }
+            currentRoute?.startsWith("search/") == true -> {
+                activeMainTabRoute = Screens.Search.route
+            }
+        }
+    }
+
     val onNavItemClick: (Screens, Boolean) -> Unit =
-        remember(navController, coroutineScope, topAppBarScrollBehavior, playerBottomSheetState) {
-            { screen: Screens, isSelected: Boolean ->
+        remember(navController, currentRoute, coroutineScope, topAppBarScrollBehavior, playerBottomSheetState) {
+            { screen: Screens, _ ->
                 if (playerBottomSheetState.isExpanded) {
                     playerBottomSheetState.collapseSoft()
                 }
 
-                if (isSelected) {
+                if (currentRoute == screen.route) {
                     navController.currentBackStackEntry?.savedStateHandle?.set("scrollToTop", true)
                     coroutineScope.launch {
                         topAppBarScrollBehavior.state.resetHeightOffset()
                     }
                 } else {
                     navController.navigate(screen.route) {
-                        popUpTo(navController.graph.startDestinationId) {
-                            saveState = true
+                        popUpTo(navController.graph.findStartDestination().id) {
+                            inclusive = false
+                            saveState = false
                         }
                         launchSingleTop = true
-                        restoreState = true
+                        restoreState = false
                     }
                 }
             }
         }
 
-    if (!showRail && currentRoute != "update" && currentRoute != "ambient_mode" && currentRoute != "uptime" && currentRoute?.startsWith(
-            "settings"
-        ) != true
-    ) {
+    if (!showRail && currentRoute != "ambient_mode") {
         Box(modifier = modifier) {
             val isPlayerExpandingOrExpanded = playerBottomSheetState.progress > 0.05f
             val navBarZIndex = if (isPlayerExpandingOrExpanded) 1f else 3f
@@ -117,7 +132,7 @@ fun AppBottomBar(
             val hideOffset = navSlideDistance * hideFraction
             val navOffsetY = slideOffset + hideOffset
 
-            if (!isOffline && playerBottomSheetState.progress < 1f && (shouldShowNavigationBar || navigationBarHeight > 0.dp)) {
+            if (playerBottomSheetState.progress < 1f && (shouldShowNavigationBar || navigationBarHeight > 0.dp)) {
                 Box(
                     modifier = Modifier
                         .zIndex(navBarZIndex)
@@ -134,7 +149,7 @@ fun AppBottomBar(
                         items = navigationItems,
                         pureBlack = pureBlack,
                         isSelected = { screen ->
-                            currentRoute == screen.route || currentRoute?.startsWith("${screen.route}/") == true
+                            activeMainTabRoute == screen.route
                         },
                         onItemClick = onNavItemClick,
                         modifier = Modifier
@@ -162,10 +177,7 @@ fun AppBottomBar(
             )
         }
     } else {
-    if (currentRoute != "update" && currentRoute != "ambient_mode" && currentRoute != "uptime" && currentRoute?.startsWith(
-            "settings"
-        ) != true
-    ) {
+    if (currentRoute != "ambient_mode") {
         BottomSheetPlayer(
             state = playerBottomSheetState,
             navController = navController,

@@ -26,12 +26,14 @@ object EnhancedLrc {
                 return@mapIndexedNotNull if (text.isEmpty()) null else LyricLine(row.timeMs, text)
             }
 
-            val lineEnd = rows.getOrNull(index + 1)?.timeMs
+            val rawEnd = rows.getOrNull(index + 1)?.timeMs
                 ?: (stamp(row.words.last()) + TAIL_MS)
+            val lineEnd = minOf(rawEnd, stamp(row.words.last()) + MAX_TAIL_MS)
 
             val runs = row.words.mapIndexed { i, match ->
                 val wordStart = stamp(match)
-                val wordEnd = row.words.getOrNull(i + 1)?.let { stamp(it) } ?: lineEnd
+                val wordEnd = (row.words.getOrNull(i + 1)?.let { stamp(it) } ?: lineEnd)
+                    .coerceAtLeast(wordStart + 120L)
                 TimedRun(wordStart, wordEnd, decodeEntities(match.groupValues[4]))
             }
             val words = wordsFromRuns(runs)
@@ -70,4 +72,5 @@ object EnhancedLrc {
     }
 
     private const val TAIL_MS = 800L
+    private const val MAX_TAIL_MS = 1_500L
 }

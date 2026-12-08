@@ -266,7 +266,6 @@
     <string name="right">Right</string>
     <string name="player_slider_style">Player slider style</string>
     <string name="default_">Default</string>
-    <string name="apple_music">Apple Music</string>
     <string name="squiggly">Squiggly</string>
     <string name="misc">Misc</string>
     <string name="enable_haptics">Enable haptics</string>
@@ -493,4 +492,24 @@
     <string name="canvas_source_chorus">Chorus Music</string>
     <string name="canvas_source_tidal">Tidal</string>
     <string name="canvas_source_spotify">Spotify</string>
+    <string name="player_appearance_desc">Customize player style, artwork, colors, gradients, and lyrics view</string>
+    <string name="player_style">Player style</string>
+    <string name="player_style_default">Default</string>
+    <string name="player_style_default_desc">BitChord-inspired artwork mesh, smooth blur transitions, and optional full-bleed cover</string>
+    <string name="player_style_classic">Classic</string>
+    <string name="player_style_classic_desc">Classic Chorus layout with Card, Vinyl, Clover, and custom gradient backgrounds</string>
+    <string name="default_player_customization">Default Player Customization</string>
+    <string name="classic_player_customization">Classic Player Customization</string>
+    <string name="default_player_theme">Backdrop style</string>
+    <string name="default_player_theme_mesh">Mesh (Default)</string>
+    <string name="default_player_theme_legacy">Legacy Blobs</string>
+    <string name="default_player_theme_simple">Simple Blur</string>
+    <string name="default_full_bleed_art">Full-screen cover art</string>
+    <string name="default_full_bleed_art_desc">Expand cover art edge-to-edge at the top and feather it into the mesh (off keeps rounded box)</string>
+    <string name="default_mesh_intensity">Artwork color vibrance</string>
+    <string name="default_mesh_intensity_desc">Controls how strongly artwork colors carry into the mesh backdrop</string>
+    <string name="default_lyrics_queue_blur">Blur backdrop in Lyrics &amp; Queue</string>
+    <string name="default_lyrics_queue_blur_desc">Crossfade from the artwork mesh to a soft blurred cover when opening Lyrics or Queue</string>
+    <string name="default_backdrop_crossfade">Color transition speed</string>
+    <string name="default_backdrop_crossfade_desc">Duration of the mesh crossfade when changing tracks</string>
 </resources>

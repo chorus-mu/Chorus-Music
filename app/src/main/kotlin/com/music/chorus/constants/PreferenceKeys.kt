@@ -105,13 +105,17 @@ val AudioQualityKey = stringPreferencesKey("audioQuality")
 val IpVersionKey = stringPreferencesKey("ipVersion")
 
 enum class AudioQuality {
-    OPUS
+    AUTO,
+    HIGH,
+    LOW,
 }
 
 val DownloadQualityKey = stringPreferencesKey("downloadQuality")
 
 enum class DownloadQuality {
-    YOUTUBE
+    AUTO,
+    HIGH,
+    LOW,
 }
 
 val AudioOffload = booleanPreferencesKey("enableOffload")
@@ -402,6 +406,12 @@ enum class PlayerStyle {
     CLASSIC
 }
 
+enum class DefaultPlayerTheme {
+    MESH,
+    LEGACY,
+    SIMPLE,
+}
+
 enum class PlayerButtonsStyle {
     DEFAULT,
     PRIMARY,
@@ -413,7 +423,6 @@ enum class PlayerBackgroundStyle {
     GRADIENT,
     BLUR,
     GLOW_ANIMATED,
-    APPLE_MUSIC,
     LIVE_MESH,
     FLUID_MESH,
     STATIC,
@@ -423,6 +432,7 @@ enum class PlayerBackgroundStyle {
 enum class PlayerArtworkStyle {
     CARD,
     VINYL,
+    VINYL_SLEEVE,
     CLOVER,
 }
 
@@ -438,16 +448,25 @@ val PlayerGradientAngleKey = floatPreferencesKey("playerGradientAngle")
 val TopSize = stringPreferencesKey("topSize")
 
 val PlayerStyleKey = stringPreferencesKey("player_style")
+val DefaultPlayerThemeKey = stringPreferencesKey("default_player_theme")
+val DefaultFullBleedArtKey = booleanPreferencesKey("default_full_bleed_art")
+val DefaultMeshIntensityKey = floatPreferencesKey("default_mesh_intensity")
+val DefaultLyricsQueueBlurKey = booleanPreferencesKey("default_lyrics_queue_blur")
+val DefaultBackdropCrossfadeMsKey = intPreferencesKey("default_backdrop_crossfade_ms")
 val PlayerButtonsStyleKey = stringPreferencesKey("player_buttons_style")
 val PlayerBackgroundStyleKey = stringPreferencesKey("playerBackgroundStyle")
-val ReduceDynamicBlurKey = booleanPreferencesKey("reduce_dynamic_blur")
 val MiniPlayerBackgroundStyleKey = stringPreferencesKey("miniPlayerBackgroundStyle")
+val ReduceDynamicBlurKey = booleanPreferencesKey("reduce_dynamic_blur")
 val ShowLyricsKey = booleanPreferencesKey("showLyrics")
+val LyricsLineToWordSyncKey = booleanPreferencesKey("lyricsLineToWordSync")
+val NeuralForcedAlignmentKey = booleanPreferencesKey("neuralForcedAlignment")
+val FullScreenLyricsKey = booleanPreferencesKey("fullScreenLyrics")
 val SwipeLyricsKey = booleanPreferencesKey("swipeLyrics")
 val EnableLyricsThumbnailPlayPauseKey = booleanPreferencesKey("enableLyricsThumbnailPlayPause")
 val LyricsTextPositionKey = stringPreferencesKey("lyricsTextPosition")
 val LyricsClickKey = booleanPreferencesKey("lyricsClick")
 val LyricsScrollKey = booleanPreferencesKey("lyricsScrollKey")
+val LyricsRomanizeEnabledKey = booleanPreferencesKey("lyricsRomanizeEnabled")
 val LyricsRomanizeJapaneseKey = booleanPreferencesKey("lyricsRomanizeJapanese")
 val LyricsRomanizeKoreanKey = booleanPreferencesKey("lyricsRomanizeKorean")
 val LyricsRomanizeChineseKey = booleanPreferencesKey("lyricsRomanizeChinese")
@@ -913,6 +932,10 @@ val KuGouLyricsEnabledKey = booleanPreferencesKey("kugou_lyrics_enabled")
 val UnisonLyricsEnabledKey = booleanPreferencesKey("unison_lyrics_enabled")
 val YouTubeSubtitleLyricsEnabledKey = booleanPreferencesKey("youtube_subtitle_lyrics_enabled")
 val PreloadLyricsEnabledKey = booleanPreferencesKey("preload_lyrics_enabled")
+val PreloadQueueDepthKey = intPreferencesKey("preload_queue_depth")
+val PrioritizeSyllableSyncKey = booleanPreferencesKey("prioritize_syllable_sync")
+val EnableMusicVideoKey = booleanPreferencesKey("enable_music_video")
+val MusicVideoQualityKey = intPreferencesKey("music_video_quality")
 
 val CipherLastUpdatedKey = longPreferencesKey("CipherLastUpdatedKey")
 val CipherManualUpdate1Key = longPreferencesKey("CipherManualUpdate1Key")

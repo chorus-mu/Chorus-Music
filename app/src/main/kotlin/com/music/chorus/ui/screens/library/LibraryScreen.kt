@@ -88,8 +88,8 @@ fun LibraryScreen(navController: NavController) {
     val currentInsets = LocalPlayerAwareWindowInsets.current
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
-    val fabHeightPlusSpacing = 140.dp
-    val newInsets = remember(currentInsets, density, layoutDirection) {
+    val fabHeightPlusSpacing = if (filterType == LibraryFilter.PLAYLISTS) 140.dp else 0.dp
+    val newInsets = remember(currentInsets, density, layoutDirection, fabHeightPlusSpacing) {
         object : WindowInsets {
             override fun getLeft(density: Density, layoutDirection: LayoutDirection) = currentInsets.getLeft(density, layoutDirection)
             override fun getTop(density: Density) = currentInsets.getTop(density)
@@ -146,8 +146,8 @@ fun LibraryScreen(navController: NavController) {
                     icon = { Icon(painter = painterResource(R.drawable.add), contentDescription = "Create playlist") },
                     onClick = { showCreatePlaylistDialog = true },
                     shape = androidx.compose.foundation.shape.CircleShape,
-                    containerColor = androidx.compose.ui.graphics.Color(0xFFE91E63),
-                    contentColor = androidx.compose.ui.graphics.Color.White
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                 )
 
                 Box {
@@ -156,8 +156,8 @@ fun LibraryScreen(navController: NavController) {
                         icon = { Icon(painter = painterResource(R.drawable.download), contentDescription = "Import playlist") },
                         onClick = { showImportMenu = true },
                         shape = androidx.compose.foundation.shape.CircleShape,
-                        containerColor = androidx.compose.ui.graphics.Color(0xFF2196F3),
-                        contentColor = androidx.compose.ui.graphics.Color.White
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
                     )
 
                     DropdownMenu(

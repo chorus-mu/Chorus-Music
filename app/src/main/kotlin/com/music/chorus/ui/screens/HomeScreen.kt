@@ -147,7 +147,6 @@ import pushkar.chorus.music.ui.component.HideOnScrollFAB
 import pushkar.chorus.music.ui.component.LocalBottomSheetPageState
 import pushkar.chorus.music.ui.component.LocalMenuState
 import pushkar.chorus.music.ui.component.NavigationTitle
-import pushkar.chorus.music.ui.component.OfflineModeCard
 import pushkar.chorus.music.ui.component.RandomizeGridItem
 import pushkar.chorus.music.ui.component.shimmer.GridItemPlaceHolder
 import pushkar.chorus.music.ui.component.shimmer.ShimmerHost
@@ -166,6 +165,7 @@ import pushkar.chorus.music.ui.menu.YouTubePlaylistMenu
 import pushkar.chorus.music.ui.menu.YouTubeSongMenu
 import pushkar.chorus.music.ui.utils.SnapLayoutInfoProvider
 import pushkar.chorus.music.ui.utils.resize
+import pushkar.chorus.music.utils.lineHeightDp
 import pushkar.chorus.music.utils.listItemShape
 import pushkar.chorus.music.utils.rememberEnumPreference
 import pushkar.chorus.music.utils.rememberPreference
@@ -629,6 +629,36 @@ fun HomeScreen(
     val isOffline = !isOnline
     var randomizeJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
+    val showOfflinePopup: () -> Unit = remember(scope, snackbarHostState) {
+        {
+            scope.launch {
+                snackbarHostState.currentSnackbarData?.dismiss()
+                snackbarHostState.showSnackbar("You need an internet connection")
+            }
+        }
+    }
+
+    val playSongOfflineAware: (Song, String, List<Song>) -> Unit = remember(isOffline, playerConnection, viewModel, showOfflinePopup) {
+        { song, queueTitle, fallbackList ->
+            if (!isOffline) {
+                playerConnection.playQueue(YouTubeQueue.radio(song.toMediaMetadata()))
+            } else if (viewModel.isSongAvailableOffline(song.id)) {
+                val offlineItems = fallbackList.filter { viewModel.isSongAvailableOffline(it.id) }
+                val queueItems = (if (offlineItems.isNotEmpty()) offlineItems else listOf(song)).map { it.toMediaItem() }
+                val startIndex = queueItems.indexOfFirst { it.mediaId == song.id }.coerceAtLeast(0)
+                playerConnection.playQueue(
+                    ListQueue(
+                        title = queueTitle,
+                        items = queueItems,
+                        startIndex = startIndex,
+                    )
+                )
+            } else {
+                showOfflinePopup()
+            }
+        }
+    }
+
     val lazylistState = rememberLazyListState()
     val gridItemSize by rememberEnumPreference(GridItemsSizeKey, GridItemSize.BIG)
     val currentGridHeight = if (gridItemSize == GridItemSize.BIG) GridThumbnailHeight else SmallGridThumbnailHeight
@@ -685,9 +715,7 @@ fun HomeScreen(
                             if (it.id == mediaMetadata?.id) {
                                 playerConnection.togglePlayPause()
                             } else {
-                                playerConnection.playQueue(
-                                    YouTubeQueue.radio(it.toMediaMetadata()),
-                                )
+                                playSongOfflineAware(it, it.title, listOf(it))
                             }
                         },
                         onLongClick = {
@@ -912,19 +940,13 @@ fun HomeScreen(
         forgottenFavoritesLazyGridState.scrollToItem(0)
     }
 
+    pushkar.chorus.music.BindTopRefreshOverlay(pullRefreshState = pullRefreshState, isRefreshing = isRefreshing)
+
     PullToRefreshBox(
         state = pullRefreshState,
         isRefreshing = isRefreshing,
         onRefresh = viewModel::refresh,
-        indicator = {
-            PullToRefreshDefaults.LoadingIndicator(
-                state = pullRefreshState,
-                isRefreshing = isRefreshing,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(LocalPlayerAwareWindowInsets.current.asPaddingValues()),
-            )
-        }
+        indicator = {},
     ) {
         BoxWithConstraints(
             modifier = Modifier.fillMaxSize(),
@@ -954,10 +976,6 @@ fun HomeScreen(
                 contentPadding = LocalPlayerAwareWindowInsets.current.asPaddingValues()
             ) {
                 if (isOffline) {
-                    item(key = "offline_mode_card") {
-                        OfflineModeCard(navController = navController)
-                    }
-
                     if (downloadedSongs.isNotEmpty()) {
                         item(key = "offline_downloads_title") {
                             NavigationTitle(title = "Downloads")
@@ -1075,7 +1093,7 @@ fun HomeScreen(
                         }
                     }
 
-                    if (downloadedSongs.isEmpty() && cachedSongs.isEmpty()) {
+                    if (downloadedSongs.isEmpty() && cachedSongs.isEmpty() && speedDialItems.isEmpty() && quickPicks.isNullOrEmpty() && keepListening.isNullOrEmpty() && forgottenFavorites.isNullOrEmpty()) {
                         item(key = "offline_empty_state") {
                             androidx.compose.material3.Surface(
                                 shape = androidx.compose.foundation.shape.RoundedCornerShape(28.dp),
@@ -1111,7 +1129,8 @@ fun HomeScreen(
                             }
                         }
                     }
-                } else {
+                }
+                if (!isOffline) {
                 item {
                     ChipsRow(
                         chips = homePage?.chips?.filter {
@@ -1145,8 +1164,20 @@ fun HomeScreen(
                         }
                     }
                 }
+                }
 
-                homeSections.forEach { section ->
+                val visibleSections = if (isOffline) {
+                    homeSections.filter {
+                        it is HomeSection.SpeedDial ||
+                            it is HomeSection.QuickPicks ||
+                            it is HomeSection.KeepListening ||
+                            it is HomeSection.ForgottenFavorites
+                    }
+                } else {
+                    homeSections
+                }
+
+                visibleSections.forEach { section ->
                     when (section) {
                         HomeSection.SpeedDial -> {
                             speedDialItems.takeIf { it.size >= 3 }?.let { items ->
@@ -1244,12 +1275,25 @@ fun HomeScreen(
                                                                             .combinedBounceClick(
                                                                                 onClick = {
                                                                                     when (item) {
-                                                                                        is SongItem -> playerConnection.playQueue(
-                                                                                            YouTubeQueue(
-                                                                                                item.endpoint ?: WatchEndpoint(videoId = item.id),
-                                                                                                item.toMediaMetadata()
-                                                                                            )
-                                                                                        )
+                                                                                        is SongItem -> if (!isOffline || viewModel.isSongAvailableOffline(item.id)) {
+                                                                                            if (isOffline) {
+                                                                                                val offlineSong = (downloadedSongs + cachedSongs).firstOrNull { it.id == item.id }
+                                                                                                if (offlineSong != null) {
+                                                                                                    playSongOfflineAware(offlineSong, item.title, downloadedSongs + cachedSongs)
+                                                                                                } else {
+                                                                                                    showOfflinePopup()
+                                                                                                }
+                                                                                            } else {
+                                                                                                playerConnection.playQueue(
+                                                                                                    YouTubeQueue(
+                                                                                                        item.endpoint ?: WatchEndpoint(videoId = item.id),
+                                                                                                        item.toMediaMetadata()
+                                                                                                    )
+                                                                                                )
+                                                                                            }
+                                                                                        } else {
+                                                                                            showOfflinePopup()
+                                                                                        }
                                                                                         is AlbumItem -> navController.navigate("album/${item.id}")
                                                                                         is ArtistItem -> navController.navigate("artist/${item.id}")
 
@@ -1398,7 +1442,7 @@ fun HomeScreen(
                                                         if (isActive) {
                                                             playerConnection.togglePlayPause()
                                                         } else {
-                                                            playerConnection.playQueue(YouTubeQueue.radio(song!!.toMediaMetadata()))
+                                                            playSongOfflineAware(song!!, "Quick Picks", distinctQuickPicks)
                                                         }
                                                     },
                                                     onLongClick = {
@@ -1597,9 +1641,10 @@ fun HomeScreen(
                                             .asPaddingValues(),
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .height((currentGridHeight + with(LocalDensity.current) {
-                                                MaterialTheme.typography.bodyLarge.lineHeight.toDp() * 2 +
-                                                        MaterialTheme.typography.bodyMedium.lineHeight.toDp() * 2
+                                            .height((currentGridHeight + run {
+                                                val density = LocalDensity.current
+                                                MaterialTheme.typography.bodyLarge.lineHeightDp(density) * 2 +
+                                                    MaterialTheme.typography.bodyMedium.lineHeightDp(density) * 2
                                             }) * rows)
                                     ) {
                                         items(keepListening, key = { it.id }) {
@@ -1735,11 +1780,7 @@ fun HomeScreen(
                                                             if (song!!.id == mediaMetadata?.id) {
                                                                 playerConnection.togglePlayPause()
                                                             } else {
-                                                                playerConnection.playQueue(
-                                                                    YouTubeQueue.radio(
-                                                                        song!!.toMediaMetadata()
-                                                                    )
-                                                                )
+                                                                playSongOfflineAware(song!!, context.getString(R.string.forgotten_favorites), forgottenFavorites)
                                                             }
                                                         },
                                                         onLongClick = {
@@ -2034,7 +2075,6 @@ fun HomeScreen(
                             }
                         }
                     }
-                }
                 }
 
                 item(key = "bottom_spacer") {

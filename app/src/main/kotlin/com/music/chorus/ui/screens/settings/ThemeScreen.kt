@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.materialkolor.PaletteStyle
 import com.materialkolor.rememberDynamicColorScheme
+import dev.chrisbanes.haze.hazeSource
 import pushkar.chorus.music.R
 import pushkar.chorus.music.constants.DarkModeKey
 import pushkar.chorus.music.constants.DynamicThemeKey
@@ -129,24 +130,29 @@ highlightKey: String? = null) {
         onSelectedThemeColorChange(color.toArgb())
         onDynamicThemeChange(color == DefaultThemeColor)
     }
+    val hazeState = remember { dev.chrisbanes.haze.HazeState() }
 
     Scaffold(
         topBar = {
-            CenterAlignedTopAppBar(
-                title = { Text(stringResource(R.string.theme_colors), fontWeight = FontWeight.Bold) },
-                navigationIcon = {
-                    TopBarBackButton(navController = navController)
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color.Transparent,
-                    scrolledContainerColor = Color.Transparent,
+            Box(modifier = Modifier.fillMaxWidth()) {
+                pushkar.chorus.music.ui.component.TopBarHazeOverlay(hazeState = hazeState)
+                CenterAlignedTopAppBar(
+                    title = { pushkar.chorus.music.ui.component.AppTopBarTitle(stringResource(R.string.theme_colors)) },
+                    navigationIcon = {
+                        TopBarBackButton(navController = navController)
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.Transparent,
+                        scrolledContainerColor = Color.Transparent,
+                    )
                 )
-            )
+            }
         }
     ) { innerPadding ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
+                .hazeSource(state = hazeState)
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
@@ -154,9 +160,13 @@ highlightKey: String? = null) {
                             MaterialTheme.colorScheme.surface
                         )
                     )
-                )
-                .padding(innerPadding),
-            contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 120.dp),
+                ),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                top = innerPadding.calculateTopPadding() + 16.dp,
+                end = 16.dp,
+                bottom = innerPadding.calculateBottomPadding() + 120.dp,
+            ),
             verticalArrangement = Arrangement.spacedBy(24.dp)
         ) {
             item {

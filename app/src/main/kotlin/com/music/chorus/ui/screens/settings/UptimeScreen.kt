@@ -19,6 +19,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
+import dev.chrisbanes.haze.hazeSource
 import pushkar.chorus.music.R
 import pushkar.chorus.music.LocalPlayerAwareWindowInsets
 import androidx.compose.material3.CenterAlignedTopAppBar
@@ -133,25 +134,29 @@ highlightKey: String? = null) {
         }
     }
 
+    val hazeState = remember { dev.chrisbanes.haze.HazeState() }
+
     Scaffold(
         topBar = {
-            CenterAlignedTopAppBar(
-                title = {
-                    Text(
-                        text = stringResource(R.string.service_uptime),
-                        fontWeight = FontWeight.Bold,
-                    )
-                },
-                navigationIcon = {
-                    TopBarBackButton(navController = navController)
-                },
-                colors =
-                    TopAppBarDefaults.topAppBarColors(
-                        containerColor = Color.Transparent,
-                        scrolledContainerColor = Color.Transparent,
-                    ),
-                scrollBehavior = scrollBehavior,
-            )
+            Box(modifier = Modifier.fillMaxWidth()) {
+                pushkar.chorus.music.ui.component.TopBarHazeOverlay(hazeState = hazeState)
+                CenterAlignedTopAppBar(
+                    title = {
+                        pushkar.chorus.music.ui.component.AppTopBarTitle(
+                            text = stringResource(R.string.service_uptime),
+                        )
+                    },
+                    navigationIcon = {
+                        TopBarBackButton(navController = navController)
+                    },
+                    colors =
+                        TopAppBarDefaults.topAppBarColors(
+                            containerColor = Color.Transparent,
+                            scrolledContainerColor = Color.Transparent,
+                        ),
+                    scrollBehavior = scrollBehavior,
+                )
+            }
         },
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         contentWindowInsets = WindowInsets.systemBars
@@ -159,8 +164,13 @@ highlightKey: String? = null) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
-            contentPadding = PaddingValues(16.dp),
+                .hazeSource(state = hazeState),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                top = innerPadding.calculateTopPadding() + 16.dp,
+                end = 16.dp,
+                bottom = innerPadding.calculateBottomPadding() + 16.dp,
+            ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {

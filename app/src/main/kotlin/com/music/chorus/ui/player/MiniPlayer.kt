@@ -107,14 +107,14 @@ import pushkar.chorus.music.LocalPlayerConnection
 import pushkar.chorus.music.R
 import pushkar.chorus.music.constants.CropAlbumArtKey
 import pushkar.chorus.music.constants.DarkModeKey
+import pushkar.chorus.music.constants.DataSaverEnabledKey
+import pushkar.chorus.music.constants.EnableMusicVideoKey
+import pushkar.chorus.music.constants.FloatingToolbarHorizontalPadding
 import pushkar.chorus.music.constants.MiniPlayerBackgroundStyleKey
 import pushkar.chorus.music.constants.MiniPlayerHeight
 import pushkar.chorus.music.constants.PlayerBackgroundStyle
 import pushkar.chorus.music.constants.PlayerStyle
 import pushkar.chorus.music.constants.PlayerStyleKey
-import pushkar.chorus.music.constants.PlayerGradientAngleKey
-import pushkar.chorus.music.constants.PlayerGradientStopsKey
-import pushkar.chorus.music.constants.PlayerStaticColorKey
 import pushkar.chorus.music.constants.PureBlackMiniPlayerKey
 import pushkar.chorus.music.constants.SwipeSensitivityKey
 import pushkar.chorus.music.constants.SwipeThumbnailKey
@@ -132,6 +132,7 @@ import pushkar.chorus.music.utils.rememberEnumPreference
 import pushkar.chorus.music.utils.OfflineArtworkPlaceholder
 import pushkar.chorus.music.utils.rememberEmbeddedAudioArtwork
 import pushkar.chorus.music.utils.rememberPreference
+import pushkar.chorus.music.utils.isLocalMediaId
 import pushkar.chorus.music.chorusmusic.AudioDeviceBottomSheet
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -229,14 +230,20 @@ private fun NewMiniPlayer(
         if (darkTheme == DarkMode.AUTO) isSystemInDarkTheme else darkTheme == DarkMode.ON
     }
 
-    val miniPlayerBackground by rememberEnumPreference(
-        MiniPlayerBackgroundStyleKey,
-        defaultValue = PlayerBackgroundStyle.DEFAULT
-    )
     val playerStyle by rememberEnumPreference(
         PlayerStyleKey,
         defaultValue = PlayerStyle.DEFAULT
     )
+    val miniPlayerBackgroundPref by rememberEnumPreference(
+        MiniPlayerBackgroundStyleKey,
+        defaultValue = PlayerBackgroundStyle.DEFAULT
+    )
+    val miniPlayerBackground = if (playerStyle == PlayerStyle.CLASSIC) {
+        miniPlayerBackgroundPref
+    } else {
+        PlayerBackgroundStyle.DEFAULT
+    }
+    var gradientColors by remember { mutableStateOf<List<Color>>(emptyList()) }
 
     val playbackState by playerConnection.playbackState.collectAsState()
     val mediaMetadata by playerConnection.mediaMetadata.collectAsState()
@@ -281,43 +288,35 @@ private fun NewMiniPlayer(
         (600 / (1f + kotlin.math.exp(-(-11.44748 * swipeSensitivity + 9.04945)))).roundToInt()
     }
 
-    val (gradientColors, onGradientColorsChange) = remember { mutableStateOf<List<Color>>(emptyList()) }
-
-    MiniPlayerColorExtractor(
-        mediaMetadata = mediaMetadata,
-        miniPlayerBackground = miniPlayerBackground,
-        onGradientColorsChange = onGradientColorsChange
-    )
-
-    val isDynamicBackground = miniPlayerBackground != PlayerBackgroundStyle.DEFAULT
-
-    val backgroundColor = if (useDarkTheme) {
+    val backgroundColor = if (playerStyle == PlayerStyle.DEFAULT && useDarkTheme) {
+        Color.Black
+    } else if (pureBlack && useDarkTheme) {
         Color.Black
     } else {
         MaterialTheme.colorScheme.surfaceContainer
     }
 
+    MiniPlayerColorExtractor(
+        mediaMetadata = mediaMetadata,
+        miniPlayerBackground = miniPlayerBackground,
+        onGradientColorsChange = { gradientColors = it }
+    )
+
+    val isDynamicBackground = playerStyle == PlayerStyle.CLASSIC && miniPlayerBackground != PlayerBackgroundStyle.DEFAULT
+
     val primaryColor = if (isDynamicBackground) Color.White else MaterialTheme.colorScheme.primary
     val onPrimaryColor = if (isDynamicBackground) Color.Black else MaterialTheme.colorScheme.onPrimary
-    val outlineColor = if (isDynamicBackground) Color.White.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outline
+    val outlineColor = if (isDynamicBackground) Color.White else MaterialTheme.colorScheme.outline
     val onSurfaceColor = if (isDynamicBackground) Color.White else MaterialTheme.colorScheme.onSurface
     val errorColor = MaterialTheme.colorScheme.error
 
     Box(
+        contentAlignment = Alignment.Center,
         modifier = modifier
             .fillMaxWidth()
-            .then(
-                if (playerStyle == PlayerStyle.CLASSIC) {
-                    Modifier
-                        .wrapContentWidth(Alignment.CenterHorizontally)
-                        .widthIn(max = 340.dp)
-                } else {
-                    Modifier
-                }
-            )
             .height(MiniPlayerHeight)
             .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Horizontal))
-            .padding(horizontal = 12.dp)
+            .padding(horizontal = FloatingToolbarHorizontalPadding)
             .let { baseModifier ->
                 if (swipeThumbnail) {
                     baseModifier.pointerInput(Unit) {
@@ -379,28 +378,39 @@ private fun NewMiniPlayer(
                 } else baseModifier
             }
     ) {
-        val miniPlayerShape = RoundedCornerShape(32.dp)
+        val miniPlayerShape = CircleShape
 
         Box(
             modifier = Modifier
-                .then(
-                    if (isTabletLandscape) Modifier.width(480.dp).align(Alignment.Center) else Modifier.fillMaxWidth()
-                )
+                .widthIn(max = 420.dp)
+                .fillMaxWidth()
                 .height(MiniPlayerHeight)
                 .offset { IntOffset(offsetXAnimatable.value.roundToInt(), 0) }
                 .clip(miniPlayerShape)
                 .background(color = backgroundColor)
-                .border(1.dp, outlineColor.copy(alpha = 0.3f), miniPlayerShape)
+                .border(
+                    width = 0.75.dp,
+                    color = if (useDarkTheme) Color.White.copy(alpha = 0.14f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                    shape = miniPlayerShape,
+                )
         ) {
-            MiniPlayerBackgroundLayer(
-                style = miniPlayerBackground,
-                mediaMetadata = mediaMetadata,
-                gradientColors = gradientColors
-            )
-
+            if (isDynamicBackground) {
+                MiniPlayerBackgroundLayer(
+                    style = miniPlayerBackground,
+                    mediaMetadata = mediaMetadata,
+                    gradientColors = gradientColors,
+                )
+            }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 8.dp),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(
+                        start = if (playerStyle == PlayerStyle.DEFAULT) 18.dp else 8.dp,
+                        end = 8.dp,
+                        top = 8.dp,
+                        bottom = 8.dp,
+                    ),
             ) {
 
                 NewMiniPlayerThumbnail(
@@ -411,7 +421,7 @@ private fun NewMiniPlayer(
                     playerStyle = playerStyle,
                 )
 
-                Spacer(modifier = Modifier.width(16.dp))
+                Spacer(modifier = Modifier.width(if (playerStyle == PlayerStyle.DEFAULT) 12.dp else 16.dp))
 
                 NewMiniPlayerSongInfo(
                     mediaMetadata = mediaMetadata,
@@ -464,14 +474,27 @@ private fun NewMiniPlayerThumbnail(
     val trackColor = outlineColor.copy(alpha = 0.2f)
     val strokeWidth = 3.dp
     val isDefaultStyle = playerStyle == PlayerStyle.DEFAULT
-    val artShape = if (isDefaultStyle) RoundedCornerShape(10.dp) else CircleShape
+    val enableMusicVideo by rememberPreference(EnableMusicVideoKey, false)
+    val dataSaver by rememberPreference(DataSaverEnabledKey, false)
+    val manualVideoIds by MusicVideoEngine.manualVideoIds.collectAsState()
+    val manualAudioIds by MusicVideoEngine.manualAudioIds.collectAsState()
+    val mediaId = mediaMetadata?.id
+    val videoMode = !dataSaver &&
+        mediaId != null &&
+        !mediaId.isLocalMediaId() &&
+        mediaId !in manualAudioIds &&
+        (enableMusicVideo || mediaId in manualVideoIds)
+    val artShape = if (videoMode || isDefaultStyle) RoundedCornerShape(10.dp) else CircleShape
 
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(if (isDefaultStyle) 44.dp else 48.dp)
             .then(
-                if (isDefaultStyle) {
+                if (videoMode) Modifier.size(width = 68.dp, height = 38.dp)
+                else Modifier.size(if (isDefaultStyle) 40.dp else 48.dp)
+            )
+            .then(
+                if (videoMode || isDefaultStyle) {
                     Modifier
                 } else {
                     Modifier.drawWithContent {
@@ -511,10 +534,13 @@ private fun NewMiniPlayerThumbnail(
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
-                .size(if (isDefaultStyle) 44.dp else 40.dp)
+                .then(
+                    if (videoMode) Modifier.size(width = 68.dp, height = 38.dp)
+                    else Modifier.size(40.dp)
+                )
                 .clip(artShape)
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                .border(1.dp, outlineColor.copy(alpha = 0.3f), artShape)
+                .then(if (videoMode || isDefaultStyle) Modifier else Modifier.border(1.dp, outlineColor.copy(alpha = 0.3f), artShape))
         ) {
             if (mediaMetadata != null) {
                 var loadFailed by remember(mediaMetadata.id, mediaMetadata.thumbnailUrl) {
@@ -538,7 +564,7 @@ private fun NewMiniPlayerThumbnail(
                         onError = { loadFailed = true },
                         modifier = Modifier
                             .fillMaxSize()
-                            .clip(CircleShape)
+                            .clip(artShape)
                     )
                 } else if (embeddedArtwork != null) {
                     Image(
@@ -547,11 +573,11 @@ private fun NewMiniPlayerThumbnail(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .fillMaxSize()
-                            .clip(CircleShape)
+                            .clip(artShape)
                     )
                 } else {
                     OfflineArtworkPlaceholder(
-                        shape = CircleShape,
+                        shape = artShape,
                         iconRes = R.drawable.music_note,
                         iconSize = 18.dp,
                     )
@@ -648,6 +674,199 @@ private fun FavoriteButton(
             tint = if (isLiked) errorColor else onSurfaceColor.copy(alpha = 0.7f),
             modifier = Modifier.size(20.dp)
         )
+    }
+}
+
+@Composable
+private fun MiniPlayerControls(
+    playerConnection: PlayerConnection,
+    playbackState: Int,
+    isCasting: Boolean,
+    castHandler: CastConnectionHandler?,
+    canSkipPrevious: Boolean,
+    canSkipNext: Boolean,
+    onSurfaceColor: Color,
+    primaryColor: Color,
+    onPrimaryColor: Color,
+    playerStyle: PlayerStyle
+) {
+    val isPlaying by playerConnection.isPlaying.collectAsState()
+    val castIsPlaying by castHandler?.castIsPlaying?.collectAsState() ?: remember { mutableStateOf(false) }
+    val effectiveIsPlaying = if (isCasting) castIsPlaying else isPlaying
+    val isMuted by playerConnection.isMuted.collectAsState()
+
+    val secondaryChromeTint = onSurfaceColor
+
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        IconButton(
+            enabled = canSkipPrevious,
+            onClick = { playerConnection.player.seekToPreviousMediaItem() },
+            modifier = Modifier.size(32.dp)
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.skip_previous),
+                contentDescription = null,
+                tint = secondaryChromeTint,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+
+        Spacer(modifier = Modifier.width(12.dp))
+
+        val cookieIndent by androidx.compose.animation.core.animateFloatAsState(
+            targetValue = if (effectiveIsPlaying) 0.08f else 0f,
+            animationSpec = androidx.compose.animation.core.tween(
+                durationMillis = 300,
+                easing = androidx.compose.animation.core.LinearEasing
+            ),
+            label = "cookieIndent",
+        )
+
+        val infiniteTransition = androidx.compose.animation.core.rememberInfiniteTransition(label = "rotation")
+        val rotation by infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+                animation = androidx.compose.animation.core.tween(
+                    8000,
+                    easing = androidx.compose.animation.core.LinearEasing
+                ),
+                repeatMode = androidx.compose.animation.core.RepeatMode.Restart
+            ),
+            label = "rotation"
+        )
+
+        val playPauseAction: () -> Unit = {
+            if (isCasting) {
+                if (castIsPlaying) castHandler?.pause() else castHandler?.play()
+            } else if (playbackState == Player.STATE_ENDED) {
+                playerConnection.player.seekTo(0, 0)
+                playerConnection.player.playWhenReady = true
+            } else {
+                playerConnection.togglePlayPause()
+            }
+        }
+
+        if (playerStyle == PlayerStyle.DEFAULT) {
+            val morphPhase = remember { Animatable(if (effectiveIsPlaying) 1f else 0f, visibilityThreshold = 0.0001f) }
+            androidx.compose.runtime.LaunchedEffect(effectiveIsPlaying) {
+                morphPhase.animateTo(
+                    targetValue = if (effectiveIsPlaying) 1f else 0f,
+                    animationSpec = spring(
+                        dampingRatio = 0.68f,
+                        stiffness = 170f,
+                        visibilityThreshold = 0.0001f
+                    )
+                )
+            }
+            val interactionSource = remember { MutableInteractionSource() }
+            val isPressed by interactionSource.collectIsPressedAsState()
+            val pressScale by androidx.compose.animation.core.animateFloatAsState(
+                targetValue = if (isPressed) 0.90f else 1f,
+                animationSpec = tween(durationMillis = 100),
+                label = "miniDefaultPlayPausePress"
+            )
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(44.dp)
+                    .graphicsLayer {
+                        scaleX = pressScale
+                        scaleY = pressScale
+                    }
+                    .clickable(
+                        interactionSource = interactionSource,
+                        indication = null,
+                        onClick = playPauseAction
+                    )
+            ) {
+                if (playbackState == Player.STATE_BUFFERING && effectiveIsPlaying) {
+                    androidx.compose.material3.CircularProgressIndicator(
+                        color = onSurfaceColor,
+                        modifier = Modifier.size(22.dp),
+                        strokeWidth = 2.dp
+                    )
+                } else {
+                    val p = morphPhase.value.coerceIn(0f, 1f)
+                    for (isPauseIcon in listOf(false, true)) {
+                        val w = if (isPauseIcon) p else 1f - p
+                        val smoothAlpha = w * w * (3f - 2f * w)
+                        val iconScale = w.coerceIn(0.35f, 1.08f)
+                        if (smoothAlpha > 0.01f) {
+                            Icon(
+                                painter = painterResource(
+                                    if (isPauseIcon) R.drawable.pause else R.drawable.play
+                                ),
+                                contentDescription = null,
+                                tint = onSurfaceColor,
+                                modifier = Modifier
+                                    .size(26.dp)
+                                    .graphicsLayer {
+                                        alpha = smoothAlpha
+                                        scaleX = iconScale
+                                        scaleY = iconScale
+                                    }
+                            )
+                        }
+                    }
+                }
+            }
+        } else {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .clickable(onClick = playPauseAction)
+        ) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .graphicsLayer {
+                        rotationZ = rotation
+                        clip = true
+                        shape = PolygonCookieShape(sides = 9, indent = cookieIndent)
+                    }
+                    .background(primaryColor)
+            )
+
+            if (playbackState == Player.STATE_BUFFERING && effectiveIsPlaying) {
+                androidx.compose.material3.CircularProgressIndicator(
+                    color = onPrimaryColor,
+                    modifier = Modifier.size(24.dp),
+                    strokeWidth = 2.dp
+                )
+            } else {
+                Icon(
+                    painter = painterResource(
+                        when {
+                            playbackState == Player.STATE_ENDED -> R.drawable.replay
+                            effectiveIsPlaying -> R.drawable.pause
+                            else -> R.drawable.play
+                        }
+                    ),
+                    contentDescription = null,
+                    tint = onPrimaryColor,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+        }
+        }
+
+        Spacer(modifier = Modifier.width(12.dp))
+
+        IconButton(
+            enabled = canSkipNext,
+            onClick = { playerConnection.player.seekToNext() },
+            modifier = Modifier.size(32.dp)
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.skip_next),
+                contentDescription = null,
+                tint = onSurfaceColor,
+                modifier = Modifier.size(20.dp)
+            )
+        }
     }
 }
 
@@ -851,229 +1070,6 @@ private fun MiniPlayerBackgroundLayer(
             }
         }
 
-        PlayerBackgroundStyle.FLUID_MESH -> {
-            val palette = rememberArtworkMeshPalette(
-                imageUrl = mediaMetadata?.thumbnailUrl,
-                canvasFrame = null
-            )
-            MeshGradientBackground(
-                palette = palette,
-                modifier = Modifier.fillMaxSize(),
-                driftMillis = 20_000
-            )
-        }
-
-        PlayerBackgroundStyle.STATIC -> {
-            val staticColor by rememberPreference(PlayerStaticColorKey, defaultValue = 0xFF1A1A1A.toInt())
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color(staticColor))
-            )
-        }
-
-        PlayerBackgroundStyle.CUSTOM_GRADIENT -> {
-            val gradientStopsRaw by rememberPreference(PlayerGradientStopsKey, defaultValue = "")
-            val gradientStops = remember(gradientStopsRaw) { decodeGradientStops(gradientStopsRaw) }
-            val gradientAngle by rememberPreference(PlayerGradientAngleKey, defaultValue = 90f)
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .tiltedGradient(gradientStops, gradientAngle)
-            )
-        }
-
         else -> {}
-    }
-}
-
-@Composable
-private fun MiniPlayerControls(
-    playerConnection: PlayerConnection,
-    playbackState: Int,
-    isCasting: Boolean,
-    castHandler: CastConnectionHandler?,
-    canSkipPrevious: Boolean,
-    canSkipNext: Boolean,
-    onSurfaceColor: Color,
-    primaryColor: Color,
-    onPrimaryColor: Color,
-    playerStyle: PlayerStyle
-) {
-    val isPlaying by playerConnection.isPlaying.collectAsState()
-    val castIsPlaying by castHandler?.castIsPlaying?.collectAsState() ?: remember { mutableStateOf(false) }
-    val effectiveIsPlaying = if (isCasting) castIsPlaying else isPlaying
-    val isMuted by playerConnection.isMuted.collectAsState()
-
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        IconButton(
-            enabled = canSkipPrevious,
-            onClick = { playerConnection.player.seekToPreviousMediaItem() },
-            modifier = Modifier.size(32.dp)
-        ) {
-            Icon(
-                painter = painterResource(R.drawable.skip_previous),
-                contentDescription = null,
-                tint = onSurfaceColor,
-                modifier = Modifier.size(20.dp)
-            )
-        }
-
-        Spacer(modifier = Modifier.width(12.dp))
-
-        val cookieIndent by androidx.compose.animation.core.animateFloatAsState(
-            targetValue = if (effectiveIsPlaying) 0.08f else 0f,
-            animationSpec = androidx.compose.animation.core.tween(
-                durationMillis = 300,
-                easing = androidx.compose.animation.core.LinearEasing
-            ),
-            label = "cookieIndent",
-        )
-
-        val infiniteTransition = androidx.compose.animation.core.rememberInfiniteTransition(label = "rotation")
-        val rotation by infiniteTransition.animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
-            animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-                animation = androidx.compose.animation.core.tween(
-                    8000,
-                    easing = androidx.compose.animation.core.LinearEasing
-                ),
-                repeatMode = androidx.compose.animation.core.RepeatMode.Restart
-            ),
-            label = "rotation"
-        )
-
-        val playPauseAction: () -> Unit = {
-            if (isCasting) {
-                if (castIsPlaying) castHandler?.pause() else castHandler?.play()
-            } else if (playbackState == Player.STATE_ENDED) {
-                playerConnection.player.seekTo(0, 0)
-                playerConnection.player.playWhenReady = true
-            } else {
-                playerConnection.togglePlayPause()
-            }
-        }
-
-        if (playerStyle == PlayerStyle.DEFAULT) {
-            val morphPhase = remember { Animatable(if (effectiveIsPlaying) 1f else 0f, visibilityThreshold = 0.0001f) }
-            androidx.compose.runtime.LaunchedEffect(effectiveIsPlaying) {
-                morphPhase.animateTo(
-                    targetValue = if (effectiveIsPlaying) 1f else 0f,
-                    animationSpec = spring(
-                        dampingRatio = 0.68f,
-                        stiffness = 170f,
-                        visibilityThreshold = 0.0001f
-                    )
-                )
-            }
-            val interactionSource = remember { MutableInteractionSource() }
-            val isPressed by interactionSource.collectIsPressedAsState()
-            val pressScale by androidx.compose.animation.core.animateFloatAsState(
-                targetValue = if (isPressed) 0.90f else 1f,
-                animationSpec = tween(durationMillis = 100),
-                label = "miniDefaultPlayPausePress"
-            )
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(44.dp)
-                    .graphicsLayer {
-                        scaleX = pressScale
-                        scaleY = pressScale
-                    }
-                    .clickable(
-                        interactionSource = interactionSource,
-                        indication = null,
-                        onClick = playPauseAction
-                    )
-            ) {
-                if (playbackState == Player.STATE_BUFFERING && effectiveIsPlaying) {
-                    androidx.compose.material3.CircularProgressIndicator(
-                        color = onSurfaceColor,
-                        modifier = Modifier.size(22.dp),
-                        strokeWidth = 2.dp
-                    )
-                } else {
-                    val p = morphPhase.value.coerceIn(0f, 1f)
-                    for (isPauseIcon in listOf(false, true)) {
-                        val w = if (isPauseIcon) p else 1f - p
-                        val smoothAlpha = w * w * (3f - 2f * w)
-                        val iconScale = w.coerceIn(0.35f, 1.08f)
-                        if (smoothAlpha > 0.01f) {
-                            Icon(
-                                painter = painterResource(
-                                    if (isPauseIcon) R.drawable.pause else R.drawable.play
-                                ),
-                                contentDescription = null,
-                                tint = onSurfaceColor,
-                                modifier = Modifier
-                                    .size(26.dp)
-                                    .graphicsLayer {
-                                        alpha = smoothAlpha
-                                        scaleX = iconScale
-                                        scaleY = iconScale
-                                    }
-                            )
-                        }
-                    }
-                }
-            }
-        } else {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .size(48.dp)
-                .clip(CircleShape)
-                .clickable(onClick = playPauseAction)
-        ) {
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .graphicsLayer {
-                        rotationZ = rotation
-                        clip = true
-                        shape = PolygonCookieShape(sides = 9, indent = cookieIndent)
-                    }
-                    .background(primaryColor)
-            )
-
-            if (playbackState == Player.STATE_BUFFERING && effectiveIsPlaying) {
-                androidx.compose.material3.CircularProgressIndicator(
-                    color = onPrimaryColor,
-                    modifier = Modifier.size(24.dp),
-                    strokeWidth = 2.dp
-                )
-            } else {
-                Icon(
-                    painter = painterResource(
-                        when {
-                            playbackState == Player.STATE_ENDED -> R.drawable.replay
-                            effectiveIsPlaying -> R.drawable.pause
-                            else -> R.drawable.play
-                        }
-                    ),
-                    contentDescription = null,
-                    tint = onPrimaryColor,
-                    modifier = Modifier.size(24.dp)
-                )
-            }
-        }
-        }
-
-        Spacer(modifier = Modifier.width(12.dp))
-
-        IconButton(
-            enabled = canSkipNext,
-            onClick = { playerConnection.player.seekToNext() },
-            modifier = Modifier.size(32.dp)
-        ) {
-            Icon(
-                painter = painterResource(R.drawable.skip_next),
-                contentDescription = null,
-                tint = onSurfaceColor,
-                modifier = Modifier.size(20.dp)
-            )
-        }
     }
 }

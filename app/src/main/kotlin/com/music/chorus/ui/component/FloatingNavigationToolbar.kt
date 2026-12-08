@@ -13,7 +13,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -37,9 +39,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,14 +52,21 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import pushkar.chorus.music.ui.screens.Screens
 
 @Composable
@@ -81,9 +93,15 @@ fun FloatingNavigationToolbar(
     )
     val hasFabAction = onFabClick != null && fabIconRes != null
     val toolbarShape = RoundedCornerShape(32.dp)
+    val toolbarBorderColor = if (pureBlack) {
+        Color.White.copy(alpha = 0.14f)
+    } else {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+    }
     val toolbarModifier = Modifier
         .widthIn(max = 420.dp)
         .fillMaxWidth()
+        .border(width = 0.75.dp, color = toolbarBorderColor, shape = toolbarShape)
 
     BoxWithConstraints(
         modifier = modifier.fillMaxWidth(),
@@ -143,21 +161,43 @@ private fun ToolbarItemsContainer(
     onItemClick: (Screens, Boolean) -> Unit
 ) {
     val density = LocalDensity.current
+    val haptics = LocalHapticFeedback.current
+    val layoutDirection = LocalLayoutDirection.current
     var rowWidthPx by remember { mutableIntStateOf(0) }
     val activeIndex = items.indexOfFirst { isSelected(it) }.coerceAtLeast(0)
     val tabWidthPx = if (rowWidthPx > 0 && items.isNotEmpty()) {
         rowWidthPx.toFloat() / items.size
     } else 0f
-    val targetOffsetPx = activeIndex * tabWidthPx
+
+    var dragOffsetPx by remember { mutableFloatStateOf(0f) }
+    var lastHapticTab by remember { mutableIntStateOf(activeIndex) }
+
+    LaunchedEffect(activeIndex) {
+        dragOffsetPx = 0f
+        lastHapticTab = activeIndex
+    }
+
+    val currentActiveIndex by rememberUpdatedState(activeIndex)
+    val currentTabWidthPx by rememberUpdatedState(tabWidthPx)
+    val currentLastIndex by rememberUpdatedState(items.lastIndex.coerceAtLeast(0))
+    val currentItems by rememberUpdatedState(items)
+    val currentOnItemClick by rememberUpdatedState(onItemClick)
+    val currentIsRtl by rememberUpdatedState(layoutDirection == LayoutDirection.Rtl)
+
+    val targetOffsetPx = activeIndex * tabWidthPx + dragOffsetPx
 
     val animatedPillOffsetPx by animateFloatAsState(
         targetValue = targetOffsetPx,
         animationSpec = spring(
-            dampingRatio = 0.82f,
-            stiffness = 380f,
+            dampingRatio = 0.72f,
+            stiffness = 320f,
         ),
         label = "pillOffsetPx"
     )
+
+    val lag = if (tabWidthPx > 0f) {
+        (abs(targetOffsetPx - animatedPillOffsetPx) / tabWidthPx).coerceIn(0f, 1f)
+    } else 0f
 
     Box(
         modifier = Modifier
@@ -172,6 +212,8 @@ private fun ToolbarItemsContainer(
                     .fillMaxHeight()
                     .graphicsLayer {
                         translationX = animatedPillOffsetPx
+                        scaleX = 1f + lag * 0.16f
+                        scaleY = 1f - lag * 0.08f
                     }
                     .background(
                         color = floatingToolbarSelectedItemContainerColor(pureBlack),
@@ -181,7 +223,51 @@ private fun ToolbarItemsContainer(
         }
 
         Row(
-            modifier = Modifier.fillMaxWidth().fillMaxHeight(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight()
+                .pointerInput(Unit) {
+                    var totalDrag = 0f
+                    var dragStartIndex = currentActiveIndex
+                    detectHorizontalDragGestures(
+                        onDragStart = {
+                            totalDrag = 0f
+                            dragStartIndex = currentActiveIndex
+                        },
+                        onDragCancel = {
+                            dragOffsetPx = 0f
+                        },
+                        onDragEnd = {
+                            val step = currentTabWidthPx
+                            val lastIndex = currentLastIndex
+                            if (step > 0f && lastIndex > 0) {
+                                val absoluteIndexFloat = (dragStartIndex + totalDrag / step)
+                                    .coerceIn(0f, lastIndex.toFloat())
+                                val newIndex = absoluteIndexFloat.roundToInt()
+                                if (newIndex != currentActiveIndex) {
+                                    currentOnItemClick(currentItems[newIndex], false)
+                                }
+                            }
+                            dragOffsetPx = 0f
+                        },
+                        onHorizontalDrag = { _, delta ->
+                            val step = currentTabWidthPx
+                            val lastIndex = currentLastIndex
+                            if (step <= 0f || lastIndex <= 0) return@detectHorizontalDragGestures
+                            val adjustedDelta = if (currentIsRtl) -delta else delta
+                            totalDrag += adjustedDelta
+                            val absoluteIndexFloat = (dragStartIndex + totalDrag / step)
+                                .coerceIn(0f, lastIndex.toFloat())
+                            dragOffsetPx = absoluteIndexFloat * step - currentActiveIndex * step
+
+                            val approxTab = absoluteIndexFloat.roundToInt()
+                            if (approxTab != lastHapticTab) {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                lastHapticTab = approxTab
+                            }
+                        },
+                    )
+                },
             verticalAlignment = Alignment.CenterVertically
         ) {
             items.forEach { screen ->

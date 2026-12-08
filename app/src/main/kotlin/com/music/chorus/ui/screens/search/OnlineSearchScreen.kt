@@ -34,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -97,6 +98,7 @@ fun OnlineSearchScreen(
     onSearch: (String) -> Unit,
     onDismiss: () -> Unit,
     pureBlack: Boolean,
+    topPadding: androidx.compose.ui.unit.Dp = 0.dp,
     viewModel: OnlineSearchSuggestionViewModel = hiltViewModel(),
 ) {
     val database = LocalDatabase.current
@@ -135,15 +137,30 @@ fun OnlineSearchScreen(
         }
     }
 
+    val playedHistory = remember(viewState.history) {
+        viewState.history.filter { it.entityId != null && it.title != null }
+    }
+    val queryHistory = remember(viewState.history) {
+        viewState.history.filter { it.entityId == null || it.title == null }
+    }
+
+    val bottomInset = LocalPlayerAwareWindowInsets.current
+        .only(WindowInsetsSides.Bottom)
+        .asPaddingValues()
+        .calculateBottomPadding()
+
     LazyColumn(
         state = lazyListState,
-        contentPadding = LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Bottom).asPaddingValues(),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+            top = topPadding,
+            bottom = bottomInset,
+        ),
         modifier = Modifier
             .fillMaxSize()
             .background(if (pureBlack) Color.Black else MaterialTheme.colorScheme.background)
     ) {
-        if (viewState.history.isNotEmpty()) {
-            item(key = "history_header") {
+        if (playedHistory.isNotEmpty()) {
+            item(key = "played_history_header") {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -151,7 +168,7 @@ fun OnlineSearchScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = stringResource(R.string.search_history),
+                        text = "Played from search",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary,
@@ -161,7 +178,7 @@ fun OnlineSearchScreen(
                         TextButton(
                             onClick = {
                                 database.query {
-                                    clearSearchHistory()
+                                    playedHistory.forEach { delete(it) }
                                 }
                             },
                         ) {
@@ -170,13 +187,11 @@ fun OnlineSearchScreen(
                     }
                 }
             }
-        }
 
-        itemsIndexed(viewState.history, key = { _, it -> "history_${it.id}_${it.query}" }) { index, history ->
-            if (history.entityId != null && history.title != null) {
+            itemsIndexed(playedHistory, key = { _, it -> "played_history_${it.id}_${it.entityId}" }) { index, history ->
                 RecentSearchEntityItem(
                     history = history,
-                    shape = getGroupedShape(index, viewState.history.size),
+                    shape = getGroupedShape(index, playedHistory.size),
                     pureBlack = pureBlack,
                     onClick = {
                         if (!pauseSearchHistory) {
@@ -186,7 +201,7 @@ fun OnlineSearchScreen(
                         }
                         when (history.entityType) {
                             "SONG" -> {
-                                val entityId = history.entityId
+                                val entityId = history.entityId!!
                                 if (entityId == mediaMetadata?.id) {
                                     playerConnection.togglePlayPause()
                                 } else {
@@ -195,7 +210,7 @@ fun OnlineSearchScreen(
                                             endpoint = WatchEndpoint(videoId = entityId),
                                             preloadItem = MediaMetadata(
                                                 id = entityId,
-                                                title = history.title,
+                                                title = history.title!!,
                                                 artists = history.subtitle
                                                     ?.split(", ")
                                                     ?.filter { it.isNotBlank() }
@@ -220,11 +235,49 @@ fun OnlineSearchScreen(
                         }
                     },
                 )
-            } else {
+            }
+        }
+
+        if (playedHistory.isNotEmpty() && queryHistory.isNotEmpty()) {
+            item(key = "played_query_spacer") {
+                Spacer(modifier = Modifier.height(12.dp))
+            }
+        }
+
+        if (queryHistory.isNotEmpty()) {
+            item(key = "query_history_header") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 8.dp, top = 16.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.search_history),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (query.isEmpty()) {
+                        TextButton(
+                            onClick = {
+                                database.query {
+                                    queryHistory.forEach { delete(it) }
+                                }
+                            },
+                        ) {
+                            Text(text = stringResource(R.string.spotify_clear_selection))
+                        }
+                    }
+                }
+            }
+
+            itemsIndexed(queryHistory, key = { _, it -> "query_history_${it.id}_${it.query}" }) { index, history ->
                 SuggestionItem(
                     query = history.query,
                     online = false,
-                    shape = getGroupedShape(index, viewState.history.size),
+                    shape = getGroupedShape(index, queryHistory.size),
                     onClick = {
                         onSearch(history.query)
                         onDismiss()

@@ -27,10 +27,10 @@ fun AppNavHost(
     snackbarHostState: SnackbarHostState,
     modifier: Modifier = Modifier,
 ) {
-    val tabFadeSpec = tween<Float>(durationMillis = 220, easing = FastOutSlowInEasing)
-    val tabSlideSpec = tween<IntOffset>(durationMillis = 220, easing = FastOutSlowInEasing)
-    val detailFadeSpec = tween<Float>(durationMillis = 260, easing = FastOutSlowInEasing)
-    val detailSlideSpec = tween<IntOffset>(durationMillis = 260, easing = FastOutSlowInEasing)
+    val tabFadeSpec = tween<Float>(durationMillis = 160, easing = FastOutSlowInEasing)
+    val tabSlideSpec = tween<IntOffset>(durationMillis = 180, easing = FastOutSlowInEasing)
+    val detailFadeSpec = tween<Float>(durationMillis = 220, easing = FastOutSlowInEasing)
+    val detailSlideSpec = tween<IntOffset>(durationMillis = 220, easing = FastOutSlowInEasing)
 
     NavHost(
         navController = navController,

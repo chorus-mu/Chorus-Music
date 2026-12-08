@@ -18,6 +18,8 @@ import pushkar.chorus.music.ui.menu.AlbumMenu
 import pushkar.chorus.music.ui.menu.ArtistMenu
 import pushkar.chorus.music.ui.menu.PlaylistMenu
 import pushkar.chorus.music.ui.menu.YouTubePlaylistMenu
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
 import kotlinx.coroutines.CoroutineScope
 
 @Composable
@@ -26,9 +28,11 @@ fun LibraryArtistListItem(
     menuState: MenuState,
     coroutineScope: CoroutineScope,
     artist: Artist,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    shape: Shape = RectangleShape,
 ) = ArtistListItem(
     artist = artist,
+    shape = shape,
     trailingContent = {
         androidx.compose.material3.IconButton(
             onClick = {
@@ -89,11 +93,13 @@ fun LibraryAlbumListItem(
     menuState: MenuState,
     album: Album,
     isActive: Boolean = false,
-    isPlaying: Boolean = false
+    isPlaying: Boolean = false,
+    shape: Shape = RectangleShape,
 ) = AlbumListItem(
     album = album,
     isActive = isActive,
     isPlaying = isPlaying,
+    shape = shape,
     trailingContent = {
         androidx.compose.material3.IconButton(
             onClick = {
@@ -158,9 +164,11 @@ fun LibraryPlaylistListItem(
     menuState: MenuState,
     coroutineScope: CoroutineScope,
     playlist: Playlist,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    shape: Shape = RectangleShape,
 ) = PlaylistListItem(
     playlist = playlist,
+    shape = shape,
     trailingContent = {
         androidx.compose.material3.IconButton(
             onClick = {

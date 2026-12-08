@@ -2,6 +2,8 @@
 
 package pushkar.chorus.music.ui.screens.settings
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import android.content.Intent
 
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -57,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.navigation.NavController
 import pushkar.chorus.music.LocalPlayerAwareWindowInsets
+import dev.chrisbanes.haze.hazeSource
 import pushkar.chorus.music.R
 import pushkar.chorus.music.constants.AppLanguageKey
 import pushkar.chorus.music.constants.ContentCountryKey
@@ -135,7 +138,7 @@ highlightKey: String? = null) {
     val (hideVideoSongs, onHideVideoSongsChange) = rememberPreference(key = HideVideoSongsKey, defaultValue = false)
 
     val (hideYoutubeShorts, onHideYoutubeShortsChange) = rememberPreference(key = HideYoutubeShortsKey, defaultValue = false)
-    val (sponsorBlockEnabled, onSponsorBlockEnabledChange) = rememberPreference(key = SponsorBlockEnabledKey, defaultValue = false)
+    val (sponsorBlockEnabled, onSponsorBlockEnabledChange) = rememberPreference(key = SponsorBlockEnabledKey, defaultValue = true)
     val (showArtistDescription, onShowArtistDescriptionChange) = rememberPreference(key = ShowArtistDescriptionKey, defaultValue = true)
     val (showArtistSubscriberCount, onShowArtistSubscriberCountChange) = rememberPreference(key = ShowArtistSubscriberCountKey, defaultValue = true)
     val (showMonthlyListeners, onShowMonthlyListenersChange) = rememberPreference(key = ShowMonthlyListenersKey, defaultValue = true)
@@ -599,8 +602,13 @@ highlightKey: String? = null) {
         )
     }
 
+    val hazeState = remember { dev.chrisbanes.haze.HazeState() }
+
+    Box(modifier = Modifier.fillMaxSize()) {
     Column(
         Modifier
+            .fillMaxSize()
+            .hazeSource(state = hazeState)
             .windowInsetsPadding(LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Horizontal))
             .verticalScroll(scrollState)
             .padding(horizontal = 16.dp),
@@ -1227,11 +1235,12 @@ highlightKey: String? = null) {
         Spacer(Modifier.windowInsetsPadding(LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Bottom)))
     }
 
+    pushkar.chorus.music.ui.component.TopBarHazeOverlay(hazeState = hazeState)
+
     androidx.compose.material3.CenterAlignedTopAppBar(
         title = {
-            Text(
+            pushkar.chorus.music.ui.component.AppTopBarTitle(
                 text = stringResource(R.string.content),
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
             )
         },
         navigationIcon = {
@@ -1243,4 +1252,5 @@ highlightKey: String? = null) {
             scrolledContainerColor = androidx.compose.ui.graphics.Color.Transparent,
         )
     )
+    }
 }

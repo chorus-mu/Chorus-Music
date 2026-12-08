@@ -1,5 +1,8 @@
 package pushkar.chorus.music.ui.screens.artist
 
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.asPaddingValues
@@ -41,6 +44,7 @@ import com.music.innertube.models.SongItem
 import com.music.innertube.models.WatchEndpoint
 import pushkar.chorus.music.LocalPlayerAwareWindowInsets
 import pushkar.chorus.music.LocalPlayerConnection
+import dev.chrisbanes.haze.hazeSource
 import pushkar.chorus.music.R
 import pushkar.chorus.music.constants.GridItemSize
 import pushkar.chorus.music.constants.GridItemsSizeKey
@@ -101,6 +105,9 @@ fun ArtistItemsScreen(
         }
     }
 
+    val hazeState = remember { dev.chrisbanes.haze.HazeState() }
+
+    Box(modifier = Modifier.fillMaxSize()) {
     if (itemsPage == null) {
         ShimmerHost(
             modifier = Modifier.windowInsetsPadding(LocalPlayerAwareWindowInsets.current),
@@ -115,6 +122,7 @@ fun ArtistItemsScreen(
         LazyColumn(
             state = lazyListState,
             contentPadding = LocalPlayerAwareWindowInsets.current.asPaddingValues(),
+            modifier = Modifier.hazeSource(state = hazeState),
         ) {
             itemsIndexed(
                 items = itemsPage?.items.orEmpty().distinctBy { it.id },
@@ -210,7 +218,8 @@ fun ArtistItemsScreen(
         LazyVerticalGrid(
             state = lazyGridState,
             columns = GridCells.Adaptive(minSize = GridThumbnailHeight + if (gridItemSize == GridItemSize.BIG) 24.dp else (-24).dp),
-            contentPadding = LocalPlayerAwareWindowInsets.current.asPaddingValues()
+            contentPadding = LocalPlayerAwareWindowInsets.current.asPaddingValues(),
+            modifier = Modifier.hazeSource(state = hazeState),
         ) {
             items(
                 items = itemsPage?.items.orEmpty().distinctBy { it.id },
@@ -286,13 +295,12 @@ fun ArtistItemsScreen(
         }
     }
 
+    pushkar.chorus.music.ui.component.TopBarHazeOverlay(hazeState = hazeState)
+
     CenterAlignedTopAppBar(
         title = {
-            Text(
+            pushkar.chorus.music.ui.component.AppTopBarTitle(
                 text = title,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
             )
         },
         navigationIcon = {
@@ -304,4 +312,5 @@ fun ArtistItemsScreen(
         ),
         scrollBehavior = scrollBehavior
     )
+    }
 }

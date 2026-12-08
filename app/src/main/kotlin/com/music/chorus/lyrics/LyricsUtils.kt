@@ -1,11 +1,30 @@
 package pushkar.chorus.music.lyrics
 
 import android.text.format.DateUtils
-import com.atilika.kuromoji.ipadic.Tokenizer
-import com.github.promeg.pinyinhelper.Pinyin
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.util.Locale
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.io.IOException
+import java.io.OutputStreamWriter
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.security.MessageDigest
+import java.util.zip.GZIPInputStream
+import java.util.zip.GZIPOutputStream
 
 @Suppress("RegExpRedundantEscape")
 object LyricsUtils {
@@ -17,300 +36,6 @@ object LyricsUtils {
 
     private val AGENT_REGEX = "\\{agent:([^}]+)\\}".toRegex()
     private val BACKGROUND_REGEX = "^\\{bg\\}".toRegex()
-
-    private val KANA_ROMAJI_MAP: Map<String, String> = mapOf(
-
-        "キャ" to "kya", "キュ" to "kyu", "キョ" to "kyo",
-        "シャ" to "sha", "シュ" to "shu", "ショ" to "sho",
-        "チャ" to "cha", "チュ" to "chu", "チョ" to "cho",
-        "ニャ" to "nya", "ニュ" to "nyu", "ニョ" to "nyo",
-        "ヒャ" to "hya", "ヒュ" to "hyu", "ヒョ" to "hyo",
-        "ミャ" to "mya", "ミュ" to "myu", "ミョ" to "myo",
-        "リャ" to "rya", "リュ" to "ryu", "リョ" to "ryo",
-        "ギャ" to "gya", "ギュ" to "gyu", "ギョ" to "gyo",
-        "ジャ" to "ja", "ジュ" to "ju", "ジョ" to "jo",
-        "ヂャ" to "ja", "ヂュ" to "ju", "ヂョ" to "jo",
-        "ビャ" to "bya", "ビュ" to "byu", "ビョ" to "byo",
-        "ピャ" to "pya", "ピュ" to "pyu", "ピョ" to "pyo",
-
-        "ア" to "a", "イ" to "i", "ウ" to "u", "エ" to "e", "オ" to "o",
-        "カ" to "ka", "キ" to "ki", "ク" to "ku", "ケ" to "ke", "コ" to "ko",
-        "サ" to "sa", "シ" to "shi", "ス" to "su", "セ" to "se", "ソ" to "so",
-        "タ" to "ta", "チ" to "chi", "ツ" to "tsu", "テ" to "te", "ト" to "to",
-        "ナ" to "na", "ニ" to "ni", "ヌ" to "nu", "ネ" to "ne", "ノ" to "no",
-        "ハ" to "ha", "ヒ" to "hi", "フ" to "fu", "ヘ" to "he", "ホ" to "ho",
-        "マ" to "ma", "ミ" to "mi", "ム" to "mu", "メ" to "me", "モ" to "mo",
-        "ヤ" to "ya", "ユ" to "yu", "ヨ" to "yo",
-        "ラ" to "ra", "リ" to "ri", "ル" to "ru", "レ" to "re", "ロ" to "ro",
-        "ワ" to "wa", "ヲ" to "o", "ン" to "n",
-
-        "ガ" to "ga", "ギ" to "gi", "グ" to "gu", "ゲ" to "ge", "ゴ" to "go",
-        "ザ" to "za", "ジ" to "ji", "ズ" to "zu", "ゼ" to "ze", "ゾ" to "zo",
-        "ダ" to "da", "ヂ" to "ji", "ヅ" to "zu", "デ" to "de", "ド" to "do",
-
-        "バ" to "ba", "ビ" to "bi", "ブ" to "bu", "ベ" to "be", "ボ" to "bo",
-        "パ" to "pa", "ピ" to "pi", "プ" to "pu", "ペ" to "pe", "ポ" to "po",
-
-        "ー" to ""
-    )
-
-    private val HANGUL_ROMAJA_MAP: Map<String, Map<String, String>> = mapOf(
-        "cho" to mapOf(
-            "ᄀ" to "g", "ᄁ" to "kk", "ᄂ" to "n", "ᄃ" to "d",
-            "ᄄ" to "tt", "ᄅ" to "r", "ᄆ" to "m", "ᄇ" to "b",
-            "ᄈ" to "pp", "ᄉ" to "s", "ᄊ" to "ss", "ᄋ" to "",
-            "ᄌ" to "j", "ᄍ" to "jj", "ᄎ" to "ch", "ᄏ" to "k",
-            "ᄐ" to "t", "ᄑ" to "p", "ᄒ" to "h"
-        ),
-        "jung" to mapOf(
-            "ᅡ" to "a", "ᅢ" to "ae", "ᅣ" to "ya", "ᅤ" to "yae",
-            "ᅥ" to "eo", "ᅦ" to "e", "ᅧ" to "yeo", "ᅨ" to "ye",
-            "ᅩ" to "o", "ᅪ" to "wa", "ᅫ" to "wae", "ᅬ" to "oe",
-            "ᅭ" to "yo", "ᅮ" to "u", "ᅯ" to "wo", "ᅰ" to "we",
-            "ᅱ" to "wi", "ᅲ" to "yu", "ᅳ" to "eu", "ᅴ" to "eui",
-            "ᅵ" to "i"
-        ),
-        "jong" to mapOf(
-            "ᆨ" to "k", "ᆨᄋ" to "g", "ᆨᄂ" to "ngn", "ᆨᄅ" to "ngn", "ᆨᄆ" to "ngm", "ᆨᄒ" to "kh",
-            "ᆩ" to "kk", "ᆩᄋ" to "kg", "ᆩᄂ" to "ngn", "ᆩᄅ" to "ngn", "ᆩᄆ" to "ngm", "ᆩᄒ" to "kh",
-            "ᆪ" to "k", "ᆪᄋ" to "ks", "ᆪᄂ" to "ngn", "ᆪᄅ" to "ngn", "ᆪᄆ" to "ngm", "ᆪᄒ" to "kch",
-            "ᆫ" to "n", "ᆫᄅ" to "ll", "ᆬ" to "n", "ᆬᄋ" to "nj", "ᆬᄂ" to "nn", "ᆬᄅ" to "nn",
-            "ᆬᄆ" to "nm", "ᆬㅎ" to "nch", "ᆭ" to "n", "ᆭᄋ" to "nh", "ᆭᄅ" to "nn", "ᆮ" to "t",
-            "ᆮᄋ" to "d", "ᆮᄂ" to "nn", "ᆮᄅ" to "nn", "ᆮᄆ" to "nm", "ᆮᄒ" to "th", "ᆯ" to "l",
-            "ᆯᄋ" to "r", "ᆯᄂ" to "ll", "ᆯᄅ" to "ll", "ᆰ" to "k", "ᆰᄋ" to "lg", "ᆰᄂ" to "ngn",
-            "ᆰᄅ" to "ngn", "ᆰᄆ" to "ngm", "ᆰᄒ" to "lkh", "ᆱ" to "m", "ᆱᄋ" to "lm", "ᆱᄂ" to "mn",
-            "ᆱᄅ" to "mn", "ᆱᄆ" to "mm", "ᆱᄒ" to "lmh", "ᆲ" to "p", "ᆲᄋ" to "lb", "ᆲᄂ" to "mn",
-            "ᆲᄅ" to "mn", "ᆲᄆ" to "mm", "ᆲᄒ" to "lph", "ᆳ" to "t", "ᆳᄋ" to "ls", "ᆳᄂ" to "nn",
-            "ᆳᄅ" to "nn", "ᆳᄆ" to "nm", "ᆳᄒ" to "lsh", "ᆴ" to "t", "ᆴᄋ" to "lt", "ᆴᄂ" to "nn",
-            "ᆴᄅ" to "nn", "ᆴᄆ" to "nm", "ᆴᄒ" to "lth", "ᆵ" to "p", "ᆵᄋ" to "lp", "ᆵᄂ" to "mn",
-            "ᆵᄅ" to "mn", "ᆵᄆ" to "mm", "ᆵᄒ" to "lph", "ᆶ" to "l", "ᆶᄋ" to "lh", "ᆶᄂ" to "ll",
-            "ᆶᄅ" to "ll", "ᆶᄆ" to "lm", "ᆶᄒ" to "lh", "ᆷ" to "m", "ᆷᄅ" to "mn", "ᆸ" to "p",
-            "ᆸᄋ" to "b", "ᆸᄂ" to "mn", "ᆸᄅ" to "mn", "ᆸᄆ" to "mm", "ᆸᄒ" to "ph", "ᆹ" to "p",
-            "ᆹᄋ" to "ps", "ᆹᄂ" to "mn", "ᆹᄅ" to "mn", "ᆹᄆ" to "mm", "ᆹᄒ" to "psh", "ᆺ" to "t",
-            "ᆺᄋ" to "s", "ᆺᄂ" to "nn", "ᆺᄅ" to "nn", "ᆺᄆ" to "nm", "ᆺᄒ" to "sh", "ᆻ" to "t",
-            "ᆻᄋ" to "ss", "ᆻᄂ" to "tn", "ᆻᄅ" to "tn", "ᆻᄆ" to "nm", "ᆻᄒ" to "th", "ᆼ" to "ng",
-            "ᆽ" to "t", "ᆽᄋ" to "j", "ᆽᄂ" to "nn", "ᆽᄅ" to "nn", "ᆽᄆ" to "nm", "ᆽᄒ" to "ch",
-            "ᆾ" to "t", "ᆾᄋ" to "ch", "ᆾᄂ" to "nn", "ᆾᄅ" to "nn", "ᆾᄆ" to "nm", "ᆾᄒ" to "ch",
-            "ᆿ" to "k", "ᆿᄋ" to "k", "ᆿᄂ" to "ngn", "ᆿᄅ" to "ngn", "ᆿᄆ" to "ngm", "ᆿᄒ" to "kh",
-            "ᇀ" to "t", "ᇀᄋ" to "t", "ᇀᄂ" to "nn", "ᇀᄅ" to "nn", "ᇀᄆ" to "nm", "ᇀᄒ" to "th",
-            "ᇁ" to "p", "ᇁᄋ" to "p", "ᇁᄂ" to "mn", "ᇁᄅ" to "mn", "ᇁᄆ" to "mm", "ᇁᄒ" to "ph",
-            "ᇂ" to "t", "ᇂᄋ" to "h", "ᇂᄂ" to "nn", "ᇂᄅ" to "nn", "ᇂᄆ" to "mm", "ᇂᄒ" to "t",
-            "ᇂᄀ" to "k"
-        )
-    )
-
-    private val DEVANAGARI_ROMAJI_MAP: Map<String, String> = mapOf(
-        "अ" to "a", "आ" to "aa", "इ" to "i", "ई" to "ee", "उ" to "u", "ऊ" to "oo",
-        "ऋ" to "ri", "ए" to "e", "ऐ" to "ai", "ओ" to "o", "औ" to "au",
-        "क" to "k", "ख" to "kh", "ग" to "g", "घ" to "gh", "ङ" to "ng",
-        "च" to "ch", "छ" to "chh", "ज" to "j", "झ" to "jh", "ञ" to "ny",
-        "ट" to "t", "ठ" to "th", "ड" to "d", "ढ" to "dh", "ण" to "n",
-        "त" to "t", "थ" to "th", "द" to "d", "ध" to "dh", "न" to "n",
-        "प" to "p", "फ" to "ph", "ब" to "b", "भ" to "bh", "म" to "m",
-        "य" to "y", "र" to "r", "ल" to "l", "व" to "v",
-        "श" to "sh", "ष" to "sh", "स" to "s", "ह" to "h",
-        "क्ष" to "ksh", "त्र" to "tr", "ज्ञ" to "gy", "श्र" to "shr",
-        "ा" to "aa", "ि" to "i", "ी" to "ee", "ु" to "u", "ू" to "oo",
-        "ृ" to "ri", "े" to "e", "ै" to "ai", "ो" to "o", "ौ" to "au",
-        "ं" to "n", "ः" to "h", "ँ" to "n", "़" to "", "्" to "",
-        "०" to "0", "१" to "1", "२" to "2", "३" to "3", "४" to "4",
-        "५" to "5", "६" to "6", "७" to "7", "८" to "8", "९" to "9",
-        "ॐ" to "Om", "ऽ" to "",
-        "क़" to "q", "ख़" to "kh", "ग़" to "g", "ज़" to "z", "ड़" to "r", "ढ़" to "rh", "फ़" to "f", "य़" to "y",
-
-        "क\u093C" to "q", "ख\u093C" to "kh", "ग\u093C" to "g", "ज\u093C" to "z", "ड\u093C" to "r", "ढ\u093C" to "rh", "फ\u093C" to "f", "य\u093C" to "y"
-    )
-
-    private val GURMUKHI_ROMAJI_MAP: Map<String, String> = mapOf(
-        "ੳ" to "o", "ਅ" to "a", "ੲ" to "e", "ਸ" to "s", "ਹ" to "h",
-        "ਕ" to "k", "ਖ" to "kh", "ਗ" to "g", "ਘ" to "gh", "ਙ" to "ng",
-        "ਚ" to "ch", "ਛ" to "chh", "ਜ" to "j", "ਝ" to "jh", "ਞ" to "ny",
-        "ਟ" to "t", "ਠ" to "th", "ਡ" to "d", "ਢ" to "dh", "ਣ" to "n",
-        "ਤ" to "t", "ਥ" to "th", "ਦ" to "d", "ਧ" to "dh", "ਨ" to "n",
-        "ਪ" to "p", "ਫ" to "ph", "ਬ" to "b", "ਭ" to "bh", "ਮ" to "m",
-        "ਯ" to "y", "ਰ" to "r", "ਲ" to "l", "ਵ" to "v", "ੜ" to "r",
-        "ਸ਼" to "sh", "ਖ਼" to "kh", "ਗ਼" to "g", "ਜ਼" to "z", "ਫ਼" to "f", "ਲ਼" to "l",
-        "ਾ" to "aa", "ਿ" to "i", "ੀ" to "ee", "ੁ" to "u", "ੂ" to "oo",
-        "ੇ" to "e", "ੈ" to "ai", "ੋ" to "o", "ੌ" to "au",
-        "ੰ" to "n", "ਂ" to "n", "ੱ" to "", "੍" to "", "਼" to "",
-        "ੴ" to "Ek Onkar",
-        "੦" to "0", "੧" to "1", "੨" to "2", "੩" to "3", "੪" to "4",
-        "੫" to "5", "੬" to "6", "੭" to "7", "੮" to "8", "੯" to "9"
-    )
-
-    private val GENERAL_CYRILLIC_ROMAJI_MAP: Map<String, String> = mapOf(
-        "А" to "A", "Б" to "B", "В" to "V", "Г" to "G", "Ґ" to "G", "Д" to "D",
-        "Ѓ" to "Ǵ", "Ђ" to "Đ", "Е" to "E", "Ё" to "Yo", "Є" to "Ye", "Ж" to "Zh",
-        "З" to "Z", "Ѕ" to "Dz", "И" to "I", "І" to "I", "Ї" to "Yi", "Й" to "Y",
-        "Ј" to "Y", "К" to "K", "Л" to "L", "Љ" to "Ly", "М" to "M", "Н" to "N",
-        "Њ" to "Ny", "О" to "O", "П" to "P", "Р" to "R", "С" to "S", "Т" to "T",
-        "Ћ" to "Ć", "У" to "U", "Ў" to "Ŭ", "Ф" to "F", "Х" to "Kh", "Ц" to "Ts",
-        "Ч" to "Ch", "Џ" to "Dž", "Ш" to "Sh", "Щ" to "Shch", "Ъ" to "ʺ", "Ы" to "Y",
-        "Ь" to "ʹ", "Э" to "E", "Ю" to "Yu", "Я" to "Ya",
-        "Ѡ" to "O", "Ѣ" to "Ya", "Ѥ" to "Ye", "Ѧ" to "Ya", "Ѩ" to "Ya",
-        "Ѫ" to "U", "Ѭ" to "Yu", "Ѯ" to "Ks", "Ѱ" to "Ps", "Ѳ" to "F",
-        "Ѵ" to "I", "Ѷ" to "I", "Ғ" to "Gh", "Ҕ" to "G", "Җ" to "Zh",
-        "Ҙ" to "Dz", "Қ" to "Q", "Ҝ" to "K", "Ҟ" to "K", "Ҡ" to "K",
-        "Ң" to "Ng", "Ҥ" to "Ng", "Ҧ" to "P", "Ҩ" to "O", "Ҫ" to "S",
-        "Ҭ" to "T", "Ү" to "U", "Ұ" to "U", "Ҳ" to "Kh", "Ҵ" to "Ts",
-        "Ҷ" to "Ch", "Ҹ" to "Ch", "Һ" to "H", "Ҽ" to "Ch", "Ҿ" to "Ch",
-        "Ќ" to "Ḱ", "Ө" to "Ö",
-
-        "а" to "a", "б" to "b", "в" to "v", "г" to "g", "ґ" to "g", "д" to "d",
-        "ѓ" to "ǵ", "ђ" to "đ", "е" to "e", "ё" to "yo", "є" to "ye", "ж" to "zh",
-        "з" to "z", "ѕ" to "dz", "и" to "i", "і" to "i", "ї" to "yi", "й" to "y",
-        "ј" to "y", "к" to "k", "л" to "l", "љ" to "ly", "м" to "m", "н" to "n",
-        "њ" to "ny", "о" to "o", "п" to "p", "р" to "r", "с" to "s", "т" to "t",
-        "ћ" to "ć", "у" to "u", "ў" to "ŭ", "ф" to "f", "х" to "kh", "ц" to "ts",
-        "ч" to "ch", "џ" to "dž", "ш" to "sh", "щ" to "shch", "ъ" to "ʺ", "ы" to "y",
-        "ь" to "ʹ", "э" to "e", "ю" to "yu", "я" to "ya",
-        "ѡ" to "o", "ѣ" to "ya", "ѥ" to "ye", "ѧ" to "ya", "ѩ" to "ya",
-        "ѫ" to "u", "ѭ" to "yu", "ѯ" to "ks", "ѱ" to "ps", "ѳ" to "f",
-        "ѵ" to "i", "ѷ" to "i", "ғ" to "gh", "ҕ" to "g", "җ" to "zh",
-        "ҙ" to "dz", "қ" to "q", "ҝ" to "k", "ҟ" to "k", "ҡ" to "k",
-        "ң" to "ng", "ҥ" to "ng", "ҧ" to "p", "ҩ" to "o", "ҫ" to "s",
-        "ҭ" to "t", "ү" to "u", "ұ" to "u", "ҳ" to "kh", "ҵ" to "ts",
-        "ҷ" to "ch", "ҹ" to "ch", "һ" to "h", "ҽ" to "ch", "ҿ" to "ch",
-        "ќ" to "ḱ", "ө" to "ö"
-    )
-
-    private val RUSSIAN_ROMAJI_MAP: Map<String, String> = mapOf(
-        "ого" to "ovo", "Ого" to "Ovo", "его" to "evo", "Его" to "Evo"
-    )
-
-    private val UKRAINIAN_ROMAJI_MAP: Map<String, String> = mapOf(
-        "Г" to "H", "г" to "h",
-        "Ґ" to "G", "ґ" to "g",
-        "Є" to "Ye", "є" to "ye",
-        "І" to "I", "і" to "i",
-        "Ї" to "Yi", "ї" to "yi"
-    )
-
-    private val SERBIAN_ROMAJI_MAP: Map<String, String> = mapOf(
-        "Ж" to "Ž", "Љ" to "Lj", "Њ" to "Nj", "Ц" to "C", "Ч" to "Č",
-        "Џ" to "Dž", "Ш" to "Š", "Х" to "H",
-
-        "ж" to "ž", "љ" to "lj", "њ" to "nj", "ц" to "c", "ч" to "č",
-        "џ" to "dž", "ш" to "š", "х" to "h"
-    )
-
-    private val BULGARIAN_ROMAJI_MAP: Map<String, String> = mapOf(
-        "Ж" to "Zh", "Ц" to "Ts", "Ч" to "Ch", "Ш" to "Sh", "Щ" to "Sht",
-        "Ъ" to "A", "Ь" to "Y", "Ю" to "Yu", "Я" to "Ya",
-
-        "ж" to "zh", "ц" to "ts", "ч" to "ch", "ш" to "sh", "щ" to "sht",
-        "ъ" to "a", "ь" to "y", "ю" to "yu", "я" to "ya"
-    )
-
-    private val BELARUSIAN_ROMAJI_MAP: Map<String, String> = mapOf(
-        "Г" to "H", "г" to "h", "Ў" to "W", "ў" to "w"
-    )
-
-    private val KYRGYZ_ROMAJI_MAP: Map<String, String> = mapOf(
-        "Ү" to "Ü", "ү" to "ü", "Ы" to "Y", "ы" to "y"
-    )
-
-    private val MACEDONIAN_ROMAJI_MAP: Map<String, String> = mapOf(
-        "Ѓ" to "Gj", "Ѕ" to "Dz", "И" to "I", "Ј" to "J", "Љ" to "Lj",
-        "Њ" to "Nj", "Ќ" to "Kj", "Џ" to "Dž", "Ч" to "Č", "Ш" to "Sh",
-        "Ж" to "Zh", "Ц" to "C", "Х" to "H",
-
-        "ѓ" to "gj", "ѕ" to "dz", "и" to "i", "ј" to "j", "љ" to "lj",
-        "њ" to "nj", "ќ" to "kj", "џ" to "dž", "ч" to "č", "ш" to "sh",
-        "ж" to "zh", "ц" to "c", "х" to "h"
-    )
-
-    private val RUSSIAN_CYRILLIC_LETTERS = setOf(
-        "А", "Б", "В", "Г", "Д", "Е", "Ё", "Ж", "З", "И", "Й", "К", "Л", "М", "Н",
-        "О", "П", "Р", "С", "Т", "У", "Ф", "Х", "Ц", "Ч", "Ш", "Щ", "Ъ", "Ы", "Ь",
-        "Э", "Ю", "Я",
-
-        "а", "б", "в", "г", "д", "е", "ё", "ж", "з", "и", "й", "к", "л", "м", "н",
-        "о", "п", "р", "с", "т", "у", "ф", "х", "ц", "ч", "ш", "щ", "ъ", "ы", "ь",
-        "э", "ю", "я"
-    )
-
-    private val UKRAINIAN_CYRILLIC_LETTERS = setOf(
-       "А", "Б", "В", "Г", "Ґ", "Д", "Е", "Є", "Ж", "З", "И", "І", "Ї", "Й",
-        "К", "Л", "М", "Н", "О", "П", "Р", "С", "Т", "У", "Ф", "Х", "Ц", "Ч",
-        "Ш", "Щ", "Ь", "Ю", "Я",
-
-        "а", "б", "в", "г", "ґ", "д", "е", "є", "ж", "з", "и", "і", "ї", "й",
-        "к", "л", "м", "н", "о", "п", "р", "с", "т", "у", "ф", "х", "ц", "ч",
-        "ш", "щ", "ь", "ю", "я"
-    )
-
-    private val SERBIAN_CYRILLIC_LETTERS = setOf(
-        "А", "Б", "В", "Г", "Д", "Ђ", "Е", "Ж", "З", "И", "Ј", "К", "Л", "Љ", "М",
-        "Н", "Њ", "О", "П", "Р", "С", "Т", "Ћ", "У", "Ф", "Х", "Ц", "Ч", "Џ", "Ш",
-
-        "а", "б", "в", "г", "д", "ђ", "е", "ж", "з", "и", "ј", "к", "л", "љ", "м",
-        "н", "њ", "о", "п", "р", "с", "т", "ћ", "у", "ф", "х", "ц", "ч", "џ", "ш"
-    )
-
-    private val BULGARIAN_CYRILLIC_LETTERS = setOf(
-        "А", "Б", "В", "Г", "Д", "Е", "Ж", "З", "И", "Й", "К", "Л", "М",
-        "Н", "О", "П", "Р", "С", "Т", "У", "Ф", "Х", "Ц", "Ч", "Ш", "Щ",
-        "Ъ", "Ь", "Ю", "Я",
-
-        "а", "б", "в", "г", "д", "е", "ж", "з", "и", "й", "к", "л", "м",
-        "н", "о", "п", "р", "с", "т", "у", "ф", "х", "ц", "ч", "ш", "щ",
-        "ъ", "ь", "ю", "я"
-    )
-
-    private val BELARUSIAN_CYRILLIC_LETTERS = setOf(
-        "А", "Б", "В", "Г", "Д", "Е", "Ё", "Ж", "З", "І", "Й", "К", "Л", "М", "Н",
-        "О", "П", "Р", "С", "Т", "У", "Ў", "Ф", "Х", "Ц", "Ч", "Ш", "Ь", "Ю", "Я",
-        "Ы", "Э",
-
-        "а", "б", "в", "г", "д", "е", "ё", "ж", "з", "і", "й", "к", "л", "м", "н",
-        "о", "п", "р", "с", "т", "у", "ў", "ф", "х", "ц", "ч", "ш", "ь", "ю", "я",
-        "ы", "э"
-    )
-
-    private val KYRGYZ_CYRILLIC_LETTERS = setOf(
-        "А", "Б", "В", "Г", "Д", "Е", "Ё", "Ж", "З", "И", "Й", "К", "Л", "М", "Н",
-        "Ң", "О", "Ө", "П", "Р", "С", "Т", "У", "Ү", "Ф", "Х", "Ц", "Ч", "Ш", "Щ",
-        "Ъ", "Ы", "Ь", "Э", "Ю", "Я",
-
-        "а", "б", "в", "г", "д", "е", "ё", "ж", "з", "и", "й", "к", "л", "м", "н",
-        "ң", "о", "ө", "п", "р", "с", "т", "у", "ү", "ф", "х", "ц", "ч", "ш", "щ",
-        "ъ", "ы", "ь", "э", "ю", "я"
-    )
-
-    private val MACEDONIAN_CYRILLIC_LETTERS = setOf(
-        "А", "Б", "В", "Г", "Д", "Ѓ", "Е", "Ж", "З", "Ѕ", "И", "Ј", "К", "Л",
-        "Љ", "М", "Н", "Њ", "О", "П", "Р", "С", "Т", "Ќ", "У", "Ф", "Х",
-        "Ц", "Ч", "Џ", "Ш",
-
-        "а", "б", "в", "г", "д", "ѓ", "е", "ж", "з", "ѕ", "и", "ј", "к", "л",
-        "љ", "м", "н", "њ", "о", "п", "р", "с", "т", "ќ", "у", "ф", "х",
-        "ц", "ч", "џ", "ш"
-    )
-
-    private val UKRAINIAN_SPECIFIC_CYRILLIC_LETTERS = setOf(
-        "Ґ", "ґ", "Є", "є", "І", "і", "Ї", "ї"
-    )
-
-    private val SERBIAN_SPECIFIC_CYRILLIC_LETTERS = setOf(
-        "Ђ", "ђ", "Ј", "ј", "Љ", "љ", "Њ", "њ", "Ћ", "ћ", "Џ", "џ"
-    )
-
-    private val BELARUSIAN_SPECIFIC_CYRILLIC_LETTERS = setOf(
-        "Ў", "ў", "І", "і"
-    )
-
-    private val KYRGYZ_SPECIFIC_CYRILLIC_LETTERS = setOf(
-        "Ң", "ң", "Ө", "ө", "Ү", "ү"
-    )
-
-    private val MACEDONIAN_SPECIFIC_CYRILLIC_LETTERS = setOf(
-        "Ѓ", "ѓ", "Ѕ", "ѕ", "Ќ", "ќ"
-    )
-
-    private val kuromojiTokenizer: Tokenizer by lazy {
-        Tokenizer()
-    }
 
     private val HEX_ENTITY_REGEX = "&#x([0-9a-fA-F]+);".toRegex()
     private val DEC_ENTITY_REGEX = "&#(\\d+);".toRegex()
@@ -337,7 +62,6 @@ object LyricsUtils {
             .replace("&amp;", "&")
 
     fun parseLyrics(lyrics: String): List<LyricsEntry> {
-
         val unescapedLyrics = lyrics
             .trim()
             .removePrefix("\"")
@@ -354,7 +78,7 @@ object LyricsUtils {
 
         val isRichSync = lines.any { line ->
             RICH_SYNC_LINE_REGEX.matches(line.trim()) &&
-            RICH_SYNC_WORD_REGEX.containsMatchIn(line)
+                RICH_SYNC_WORD_REGEX.containsMatchIn(line)
         }
 
         return if (isRichSync) {
@@ -377,7 +101,7 @@ object LyricsUtils {
                 val millisPart = if (matchResult.groupValues[3].length == 3) centiseconds else centiseconds * 10
                 val lineTimeMs = minutes * DateUtils.MINUTE_IN_MILLIS + seconds * DateUtils.SECOND_IN_MILLIS + millisPart
 
-                var content = matchResult.groupValues[4].trimStart()
+                var content = matchResult.groupValues[4]
 
                 val agentMatch = AGENT_REGEX.find(content)
                 val agent = agentMatch?.groupValues?.get(1)
@@ -394,7 +118,7 @@ object LyricsUtils {
 
                 val plainText = content.replace(Regex("<\\d{1,2}:\\d{2}\\.\\d{2,3}(?:\\|[^>]+)?>\\s*"), "").trim()
 
-                if (plainText.isNotBlank()) {
+                if (plainText.isNotEmpty()) {
                     result.add(LyricsEntry(lineTimeMs, plainText, wordTimings, agent = agent, isBackground = isBackground))
                 }
             }
@@ -405,7 +129,6 @@ object LyricsUtils {
 
     private fun parseRichSyncWords(content: String, currentIndex: Int, allLines: List<String>): List<WordTimestamp>? {
         val wordMatches = RICH_SYNC_WORD_REGEX.findAll(content).toList()
-
         if (wordMatches.isEmpty()) return null
 
         val wordTimings = mutableListOf<WordTimestamp>()
@@ -428,17 +151,20 @@ object LyricsUtils {
                 val nextFractionPart = if (nextMatch.groupValues[3].length == 3) nextFraction / 1000.0 else nextFraction / 100.0
                 nextMinutes * 60.0 + nextSeconds + nextFractionPart
             } else {
-
                 val nextLineTime = getNextLineStartTime(currentIndex, allLines)
-                nextLineTime ?: (startTimeSeconds + 0.5)
+                if (nextLineTime != null && nextLineTime > startTimeSeconds) {
+                    minOf(startTimeSeconds + 0.8, nextLineTime - 0.1)
+                } else {
+                    startTimeSeconds + 0.5
+                }
             }
 
-            if (wordText.isNotBlank()) {
+            if (wordText.isNotEmpty()) {
                 wordTimings.add(WordTimestamp(wordText, startTimeSeconds, endTimeSeconds))
             }
         }
 
-        return if (wordTimings.isNotEmpty()) wordTimings else null
+        return wordTimings.takeIf { it.isNotEmpty() }
     }
 
     private fun getNextLineStartTime(currentIndex: Int, allLines: List<String>): Double? {
@@ -549,553 +275,12 @@ object LyricsUtils {
         return lines.lastIndex
     }
 
-    fun cleanSongTitleForLyrics(title: String): String {
-        return title
-            .replace(Regex("\\(.*?\\)"), "")
-            .replace(Regex("\\[.*?\\]"), "")
-            .replace(Regex(" - Title Track.*", RegexOption.IGNORE_CASE), "")
-            .replace(Regex(" - Instrumental.*", RegexOption.IGNORE_CASE), "")
-            .replace(Regex(" - From .*?", RegexOption.IGNORE_CASE), "")
-            .replace(Regex("(?i) feat\\..*"), "")
-            .substringBefore(" - ")
-            .trim()
-    }
-
-    fun katakanaToRomaji(katakana: String?): String {
-        if (katakana.isNullOrEmpty()) return ""
-
-        val romajiBuilder = StringBuilder(katakana.length)
-        var i = 0
-        val n = katakana.length
-        while (i < n) {
-            var consumed = false
-            if (i + 1 < n) {
-                val twoCharCandidate = katakana.substring(i, i + 2)
-                val mappedTwoChar = KANA_ROMAJI_MAP[twoCharCandidate]
-                if (mappedTwoChar != null) {
-                    romajiBuilder.append(mappedTwoChar)
-                    i += 2
-                    consumed = true
-                }
-            }
-
-            if (!consumed) {
-                val oneCharCandidate = katakana[i].toString()
-                val mappedOneChar = KANA_ROMAJI_MAP[oneCharCandidate]
-                if (mappedOneChar != null) {
-                    romajiBuilder.append(mappedOneChar)
-                } else {
-                    romajiBuilder.append(oneCharCandidate)
-                }
-                i += 1
-            }
-        }
-        return romajiBuilder.toString().lowercase()
-    }
-
-    suspend fun romanizeJapanese(text: String): String = withContext(Dispatchers.Default) {
-        val tokens = kuromojiTokenizer.tokenize(text)
-        val romanizedTokens = tokens.mapIndexed { index, token ->
-            val currentReading = if (token.reading.isNullOrEmpty() || token.reading == "*") {
-                token.surface
-            } else {
-                token.reading
-            }
-            val nextTokenReading = if (index + 1 < tokens.size) {
-                tokens[index + 1].reading?.takeIf { it.isNotEmpty() && it != "*" } ?: tokens[index + 1].surface
-            } else {
-                null
-            }
-            katakanaToRomaji(currentReading, nextTokenReading)
-        }
-        romanizedTokens.joinToString(" ")
-    }
-
-    fun katakanaToRomaji(katakana: String?, nextKatakana: String? = null): String {
-        if (katakana.isNullOrEmpty()) return ""
-
-        val romajiBuilder = StringBuilder(katakana.length)
-        var i = 0
-        val n = katakana.length
-        while (i < n) {
-            var consumed = false
-            if (i + 1 < n) {
-                val twoCharCandidate = katakana.substring(i, i + 2)
-                val mappedTwoChar = KANA_ROMAJI_MAP[twoCharCandidate]
-                if (mappedTwoChar != null) {
-                    romajiBuilder.append(mappedTwoChar)
-                    i += 2
-                    consumed = true
-                }
-            }
-
-            if (!consumed && katakana[i] == 'ッ') {
-                val nextCharToDouble = nextKatakana?.getOrNull(0)
-                if (nextCharToDouble != null) {
-                    val nextCharRomaji = KANA_ROMAJI_MAP[nextCharToDouble.toString()]?.getOrNull(0)?.toString()
-                        ?: nextCharToDouble.toString()
-                    romajiBuilder.append(nextCharRomaji.lowercase().trim())
-                }
-                i += 1
-                consumed = true
-            }
-
-            if (!consumed) {
-                val oneCharCandidate = katakana[i].toString()
-                val mappedOneChar = KANA_ROMAJI_MAP[oneCharCandidate]
-                if (mappedOneChar != null) {
-                    romajiBuilder.append(mappedOneChar)
-                } else {
-                    romajiBuilder.append(oneCharCandidate)
-                }
-                i += 1
-            }
-        }
-        return romajiBuilder.toString().lowercase()
-    }
-
-    suspend fun romanizeKorean(text: String): String = withContext(Dispatchers.Default) {
-        val romajaBuilder = StringBuilder()
-        var prevFinal: String? = null
-
-        for (i in text.indices) {
-            val char = text[i]
-            if (char in '\uAC00'..'\uD7A3') {
-                val syllableIndex = char.code - 0xAC00
-                val choIndex = syllableIndex / (21 * 28)
-                val jungIndex = (syllableIndex % (21 * 28)) / 28
-                val jongIndex = syllableIndex % 28
-
-                val choChar = (0x1100 + choIndex).toChar().toString()
-                val jungChar = (0x1161 + jungIndex).toChar().toString()
-                val jongChar = if (jongIndex == 0) null else (0x11A7 + jongIndex).toChar().toString()
-
-                if (prevFinal != null) {
-                    val contextKey = prevFinal + choChar
-                    val jong = HANGUL_ROMAJA_MAP["jong"]?.get(contextKey)
-                        ?: HANGUL_ROMAJA_MAP["jong"]?.get(prevFinal)
-                        ?: prevFinal
-                    romajaBuilder.append(jong)
-                }
-
-                val cho = HANGUL_ROMAJA_MAP["cho"]?.get(choChar) ?: choChar
-                val jung = HANGUL_ROMAJA_MAP["jung"]?.get(jungChar) ?: jungChar
-                romajaBuilder.append(cho).append(jung)
-                prevFinal = jongChar
-            } else {
-                if (prevFinal != null) {
-                    val jong = HANGUL_ROMAJA_MAP["jong"]?.get(prevFinal) ?: prevFinal
-                    romajaBuilder.append(jong)
-                    prevFinal = null
-                }
-                romajaBuilder.append(char)
-            }
-        }
-
-        if (prevFinal != null) {
-            val jong = HANGUL_ROMAJA_MAP["jong"]?.get(prevFinal) ?: prevFinal
-            romajaBuilder.append(jong)
-        }
-
-        romajaBuilder.toString()
-    }
-
-    suspend fun romanizeChinese(text: String): String = withContext(Dispatchers.Default) {
-        if (text.isEmpty()) return@withContext ""
-        val builder = StringBuilder(text.length * 2)
-        for (ch in text) {
-            if (ch in '\u4E00'..'\u9FFF') {
-                val py = Pinyin.toPinyin(ch).lowercase(Locale.getDefault())
-                builder.append(py).append(' ')
-            } else {
-                builder.append(ch)
-            }
-        }
-
-        builder.toString()
-            .replace(Regex("\\s+([,.!?;:])"), "$1")
-            .replace(Regex("\\s+([，。！？；：、（）《》〈〉【】『』「」])"), "$1")
-            .trim()
-    }
-
-    suspend fun romanizeCyrillic(text: String): String? = withContext(Dispatchers.Default) {
-        if (text.isEmpty()) return@withContext null
-
-        val cyrillicChars = text.filter { it in '\u0400'..'\u04FF' }
-
-        if (cyrillicChars.isEmpty() ||
-            (cyrillicChars.length == 1 && (cyrillicChars[0] == 'е' || cyrillicChars[0] == 'Е'))) {
-            return@withContext null
-        }
-
-        when {
-            isRussian(text) -> romanizeRussianInternal(text)
-            isUkrainian(text) -> romanizeUkrainianInternal(text)
-            isSerbian(text) -> romanizeSerbianInternal(text)
-            isBulgarian(text) -> romanizeBulgarianInternal(text)
-            isBelarusian(text) -> romanizeBelarusianInternal(text)
-            isKyrgyz(text) -> romanizeKyrgyzInternal(text)
-            isMacedonian(text) -> romanizeMacedonianInternal(text)
-            else -> null
-        }
-    }
-
-    private fun romanizeRussianInternal(text: String): String {
-        val romajiBuilder = StringBuilder(text.length)
-        val words = text.split("((?<=\\s|[.,!?;])|(?=\\s|[.,!?;]))".toRegex())
-            .filter { it.isNotEmpty() }
-
-        words.forEachIndexed { _, word ->
-            if (word.matches("[.,!?;]".toRegex()) || word.isBlank()) {
-                romajiBuilder.append(word)
-            } else {
-                var charIndex = 0
-                while (charIndex < word.length) {
-                    var consumed = false
-
-                    if (charIndex + 2 < word.length) {
-                        val threeCharCandidate = word.substring(charIndex, charIndex + 3)
-                        if (RUSSIAN_ROMAJI_MAP.containsKey(threeCharCandidate)) {
-                            romajiBuilder.append(RUSSIAN_ROMAJI_MAP[threeCharCandidate])
-                            charIndex += 3
-                            consumed = true
-                        }
-                    }
-
-                    if (!consumed) {
-                        val charStr = word[charIndex].toString()
-
-                        if ((charStr == "е" || charStr == "Е") && (charIndex == 0 || word[charIndex - 1].isWhitespace())) {
-                            romajiBuilder.append(if (charStr == "е") "ye" else "Ye")
-                        } else {
-
-                            val romanizedChar = GENERAL_CYRILLIC_ROMAJI_MAP[charStr] ?: charStr
-                            romajiBuilder.append(romanizedChar)
-                        }
-                        charIndex += 1
-                    }
-                }
-            }
-        }
-        return romajiBuilder.toString()
-    }
-
-    private fun romanizeUkrainianInternal(text: String): String {
-        val romajiBuilder = StringBuilder(text.length)
-        val words = text.split("((?<=\\s|[.,!?;])|(?=\\s|[.,!?;]))".toRegex())
-            .filter { it.isNotEmpty() }
-
-        words.forEachIndexed { _, word ->
-            if (word.matches("[.,!?;]".toRegex()) || word.isBlank()) {
-                romajiBuilder.append(word)
-            } else {
-                var charIndex = 0
-                while (charIndex < word.length) {
-                    val charStr = word[charIndex].toString()
-                    var processed = false
-
-                    if (charIndex > 0 && word[charIndex - 1].isLetter() && !isCyrillicVowel(word[charIndex - 1])) {
-
-                        if (charStr == "Ю") {
-                            romajiBuilder.append("Iu")
-                            processed = true
-                        } else if (charStr == "ю") {
-                            romajiBuilder.append("iu")
-                            processed = true
-                        } else if (charStr == "Я") {
-                            romajiBuilder.append("Ia")
-                            processed = true
-                        } else if (charStr == "я") {
-                            romajiBuilder.append("ia")
-                            processed = true
-                        }
-                    }
-
-                    if (!processed) {
-                        romajiBuilder.append(UKRAINIAN_ROMAJI_MAP[charStr] ?: GENERAL_CYRILLIC_ROMAJI_MAP[charStr] ?: charStr)
-                    }
-                    charIndex++
-                }
-            }
-        }
-        return romajiBuilder.toString()
-    }
-
-    private fun romanizeSerbianInternal(text: String): String {
-        val romajiBuilder = StringBuilder(text.length)
-        val words = text.split("((?<=\\s|[.,!?;])|(?=\\s|[.,!?;]))".toRegex())
-            .filter { it.isNotEmpty() }
-
-        words.forEachIndexed { _, word ->
-            if (word.matches("[.,!?;]".toRegex()) || word.isBlank()) {
-                romajiBuilder.append(word)
-            } else {
-                var charIndex = 0
-                while (charIndex < word.length) {
-                    val charStr = word[charIndex].toString()
-                    val romanizedChar = SERBIAN_ROMAJI_MAP[charStr] ?: GENERAL_CYRILLIC_ROMAJI_MAP[charStr] ?: charStr
-                    romajiBuilder.append(romanizedChar)
-                    charIndex++
-                }
-            }
-        }
-        return romajiBuilder.toString()
-    }
-
-    private fun romanizeBulgarianInternal(text: String): String {
-        val romajiBuilder = StringBuilder(text.length)
-        val words = text.split("((?<=\\s|[.,!?;])|(?=\\s|[.,!?;]))".toRegex())
-            .filter { it.isNotEmpty() }
-
-        words.forEachIndexed { _, word ->
-            if (word.matches("[.,!?;]".toRegex()) || word.isBlank()) {
-                romajiBuilder.append(word)
-            } else {
-                var charIndex = 0
-                while (charIndex < word.length) {
-                    val charStr = word[charIndex].toString()
-                    val romanizedChar = BULGARIAN_ROMAJI_MAP[charStr] ?: GENERAL_CYRILLIC_ROMAJI_MAP[charStr] ?: charStr
-                    romajiBuilder.append(romanizedChar)
-                    charIndex++
-                }
-            }
-        }
-        return romajiBuilder.toString()
-    }
-
-    private fun romanizeBelarusianInternal(text: String): String {
-        val romajiBuilder = StringBuilder(text.length)
-        val words = text.split("((?<=\\s|[.,!?;])|(?=\\s|[.,!?;]))".toRegex())
-            .filter { it.isNotEmpty() }
-
-        words.forEach { word ->
-            if (word.matches("[.,!?;]".toRegex()) || word.isBlank()) {
-                romajiBuilder.append(word)
-            } else {
-                var charIndex = 0
-                while (charIndex < word.length) {
-                    val charStr = word[charIndex].toString()
-
-                    if ((charStr == "е" || charStr == "Е") && (charIndex == 0 || word[charIndex - 1].isWhitespace())) {
-                        romajiBuilder.append(if (charStr == "е") "ye" else "Ye")
-                    } else {
-
-                        val romanizedChar = BELARUSIAN_ROMAJI_MAP[charStr] ?: GENERAL_CYRILLIC_ROMAJI_MAP[charStr] ?: charStr
-                        romajiBuilder.append(romanizedChar)
-                    }
-                    charIndex += 1
-                }
-            }
-        }
-
-        return romajiBuilder.toString()
-    }
-
-    private fun romanizeKyrgyzInternal(text: String): String {
-        val romajiBuilder = StringBuilder(text.length)
-        val words = text.split("((?<=\\s|[.,!?;])|(?=\\s|[.,!?;]))".toRegex())
-            .filter { it.isNotEmpty() }
-
-        words.forEachIndexed { _, word ->
-            if (word.matches("[.,!?;]".toRegex()) || word.isBlank()) {
-                romajiBuilder.append(word)
-            } else {
-                var charIndex = 0
-                while (charIndex < word.length) {
-                    val charStr = word[charIndex].toString()
-                    val romanizedChar = KYRGYZ_ROMAJI_MAP[charStr] ?: GENERAL_CYRILLIC_ROMAJI_MAP[charStr] ?: charStr
-                    romajiBuilder.append(romanizedChar)
-                    charIndex++
-                }
-            }
-        }
-        return romajiBuilder.toString()
-    }
-
-    private fun romanizeMacedonianInternal(text: String): String {
-        val romajiBuilder = StringBuilder(text.length)
-        val words = text.split("((?<=\\s|[.,!?;])|(?=\\s|[.,!?;]))".toRegex())
-            .filter { it.isNotEmpty() }
-
-        words.forEachIndexed { _, word ->
-            if (word.matches("[.,!?;]".toRegex()) || word.isBlank()) {
-                romajiBuilder.append(word)
-            } else {
-                var charIndex = 0
-                while (charIndex < word.length) {
-                    val charStr = word[charIndex].toString()
-                    val romanizedChar = MACEDONIAN_ROMAJI_MAP[charStr] ?: GENERAL_CYRILLIC_ROMAJI_MAP[charStr] ?: charStr
-                    romajiBuilder.append(romanizedChar)
-                    charIndex++
-                }
-            }
-        }
-        return romajiBuilder.toString()
-    }
-
-    fun isRussian(text: String): Boolean {
-        return text.any { char ->
-            RUSSIAN_CYRILLIC_LETTERS.contains(char.toString())
-        } && text.all { char ->
-            val charStr = char.toString()
-            RUSSIAN_CYRILLIC_LETTERS.contains(charStr) || !charStr.matches("[\\u0400-\\u04FF]".toRegex())
-        }
-    }
-
-    fun isUkrainian(text: String): Boolean {
-        return text.any { char ->
-            UKRAINIAN_CYRILLIC_LETTERS.contains(char.toString()) || UKRAINIAN_SPECIFIC_CYRILLIC_LETTERS.contains(char.toString())
-        } && text.all { char ->
-            UKRAINIAN_CYRILLIC_LETTERS.contains(char.toString()) || UKRAINIAN_SPECIFIC_CYRILLIC_LETTERS.contains(char.toString()) || !char.toString().matches("[\\u0400-\\u04FF]".toRegex())
-        }
-    }
-
-    fun isSerbian(text: String): Boolean {
-        return text.any { char ->
-            SERBIAN_CYRILLIC_LETTERS.contains(char.toString()) || SERBIAN_SPECIFIC_CYRILLIC_LETTERS.contains(char.toString())
-        } && text.all { char ->
-            SERBIAN_CYRILLIC_LETTERS.contains(char.toString()) || SERBIAN_SPECIFIC_CYRILLIC_LETTERS.contains(char.toString()) || !char.toString().matches("[\\u0400-\\u04FF]".toRegex())
-        }
-    }
-
-    fun isBulgarian(text: String): Boolean {
-        return text.any { char ->
-            BULGARIAN_CYRILLIC_LETTERS.contains(char.toString())
-        } && text.all { char ->
-            BULGARIAN_CYRILLIC_LETTERS.contains(char.toString()) || !char.toString().matches("[\\u0400-\\u04FF]".toRegex())
-        }
-    }
-
-    fun isBelarusian(text: String): Boolean {
-        return text.any { char ->
-            BELARUSIAN_CYRILLIC_LETTERS.contains(char.toString()) || BELARUSIAN_SPECIFIC_CYRILLIC_LETTERS.contains(char.toString())
-        } && text.all { char ->
-            BELARUSIAN_CYRILLIC_LETTERS.contains(char.toString()) || BELARUSIAN_SPECIFIC_CYRILLIC_LETTERS.contains(char.toString()) || !char.toString().matches("[\\u0400-\\u04FF]".toRegex())
-        }
-    }
-
-    fun isKyrgyz(text: String): Boolean {
-        return text.any { char ->
-            KYRGYZ_CYRILLIC_LETTERS.contains(char.toString()) || KYRGYZ_SPECIFIC_CYRILLIC_LETTERS.contains(char.toString())
-        } && text.all { char ->
-            KYRGYZ_CYRILLIC_LETTERS.contains(char.toString()) || KYRGYZ_SPECIFIC_CYRILLIC_LETTERS.contains(char.toString()) || !char.toString().matches("[\\u0400-\\u04FF]".toRegex())
-        }
-    }
-
-    fun isMacedonian(text: String): Boolean {
-        return text.any { char ->
-            MACEDONIAN_CYRILLIC_LETTERS.contains(char.toString()) || MACEDONIAN_SPECIFIC_CYRILLIC_LETTERS.contains(char.toString())
-        } && text.all { char ->
-            MACEDONIAN_CYRILLIC_LETTERS.contains(char.toString()) || MACEDONIAN_SPECIFIC_CYRILLIC_LETTERS.contains(char.toString()) || !char.toString().matches("[\\u0400-\\u04FF]".toRegex())
-        }
-    }
-
-    fun isJapanese(text: String): Boolean {
-        return text.any { char ->
-            (char in '\u3040'..'\u309F') ||
-                    (char in '\u30A0'..'\u30FF') ||
-                    (char in '\u4E00'..'\u9FFF')
-        }
-    }
-
-    fun isKorean(text: String): Boolean {
-        return text.any { char ->
-            (char in '\uAC00'..'\uD7A3')
-        }
-    }
-
-    fun isChinese(text: String): Boolean {
-        if (text.isEmpty()) return false
-        val cjkCharCount = text.count { char -> char in '\u4E00'..'\u9FFF' }
-        val hiraganaKatakanaCount = text.count { char -> (char in '\u3040'..'\u309F') || (char in '\u30A0'..'\u30FF') }
-        return cjkCharCount > 0 && (hiraganaKatakanaCount.toDouble() / text.length.toDouble()) < 0.1
-    }
-
-    fun isHindi(text: String): Boolean {
-        return text.any { char ->
-            char in '\u0900'..'\u097F'
-        }
-    }
-
-    suspend fun romanizeHindi(text: String): String = withContext(Dispatchers.Default) {
-        val sb = StringBuilder(text.length)
-        var i = 0
-        while (i < text.length) {
-            var consumed = false
-
-            if (i + 1 < text.length) {
-                val twoCharCandidate = text.substring(i, i + 2)
-                val mappedTwoChar = DEVANAGARI_ROMAJI_MAP[twoCharCandidate]
-                if (mappedTwoChar != null) {
-                    sb.append(mappedTwoChar)
-                    i += 2
-                    consumed = true
-                }
-            }
-
-            if (!consumed) {
-                val charStr = text[i].toString()
-                sb.append(DEVANAGARI_ROMAJI_MAP[charStr] ?: charStr)
-                i += 1
-            }
-        }
-        sb.toString()
-    }
-
-    fun isPunjabi(text: String): Boolean {
-        return text.any { char ->
-            char in '\u0A00'..'\u0A7F'
-        }
-    }
-
-    suspend fun romanizePunjabi(text: String): String = withContext(Dispatchers.Default) {
-        val sb = StringBuilder(text.length)
-        var i = 0
-        while (i < text.length) {
-            val char = text[i]
-            var consumed = false
-
-            if (char == '\u0A71') {
-
-                 if (i + 1 < text.length) {
-                     val nextCharStr = text[i+1].toString()
-                     val nextMapped = GURMUKHI_ROMAJI_MAP[nextCharStr]
-                     if (nextMapped != null && nextMapped.isNotEmpty()) {
-                         sb.append(nextMapped[0])
-                     }
-                 }
-                 i++
-                 continue
-            }
-
-            if (i + 1 < text.length) {
-                val twoCharCandidate = text.substring(i, i + 2)
-                val mappedTwoChar = GURMUKHI_ROMAJI_MAP[twoCharCandidate]
-                if (mappedTwoChar != null) {
-                    sb.append(mappedTwoChar)
-                    i += 2
-                    consumed = true
-                }
-            }
-
-            if (!consumed) {
-                val str = char.toString()
-                sb.append(GURMUKHI_ROMAJI_MAP[str] ?: str)
-                i++
-            }
-        }
-        sb.toString()
-    }
-
-    private fun isCyrillicVowel(char: Char): Boolean {
-        return "АаЕеЄєИиІіЇїОоУуЮюЯяЫыЭэ".contains(char)
-    }
-
     fun isValidLyrics(lyrics: String, expectedTitle: String): Boolean {
         val lower = lyrics.lowercase()
         if (lower.contains("lyrics not available") ||
             lower.contains("instrumental") ||
-            lower.contains("no lyrics")) {
+            lower.contains("no lyrics")
+        ) {
             return false
         }
 
@@ -1110,5 +295,377 @@ object LyricsUtils {
             }
         }
         return true
+    }
+
+    fun containsNonLatinLetters(text: String): Boolean {
+        for (ch in text) {
+            if (!ch.isLetter()) continue
+            if (ch.code > 0x024F) return true
+        }
+        return false
+    }
+
+    fun hasJapaneseKana(text: String): Boolean =
+        text.any { it in '\u3040'..'\u30FF' }
+
+    data class RomanizationOptions(
+        val allowJapanese: Boolean = true,
+        val allowKorean: Boolean = true,
+        val allowChinese: Boolean = true,
+        val allowHindi: Boolean = true,
+        val allowPunjabi: Boolean = true,
+        val allowRussian: Boolean = true,
+        val allowUkrainian: Boolean = true,
+        val allowSerbian: Boolean = true,
+        val allowBulgarian: Boolean = true,
+        val allowBelarusian: Boolean = true,
+        val allowKyrgyz: Boolean = true,
+        val allowMacedonian: Boolean = true,
+    )
+
+    data class RomanizeSlot(
+        val lineIndex: Int,
+        val background: Boolean,
+        val text: String,
+    )
+
+    data class RomanizedBatchResult(
+        val mainLines: Map<Int, String>,
+        val backings: Map<Int, String>,
+        val sourceLanguage: String,
+    )
+
+    private data class CachedRomanization(
+        val sourceLanguage: String,
+        val texts: List<String>,
+    )
+
+    private data class Batch(
+        val slots: List<RomanizeSlot>,
+        val payload: String,
+    )
+
+    private data class BatchAnswer(
+        val texts: List<String>,
+        val sourceLanguage: String,
+        val weight: Int,
+    )
+
+    private const val ROMANIZE_ENDPOINT = "https://translate.googleapis.com/translate_a/single"
+    private const val CACHE_VERSION = 1
+    private const val CACHE_DIR_NAME = "lyrics_romanization_v1"
+    private const val MAX_CACHE_BYTES = 2L * 1024L * 1024L
+    private const val MAX_BATCH_CHARS = 3_500
+    private const val MAX_PARALLEL_REQUESTS = 2
+    private val markerRegex = Regex("\\uE000[^\\uE000\\uE001]*[\\uE000\\uE001]")
+    private val diskMutex = Mutex()
+
+    @Volatile
+    var romanizationCacheDir: File? = null
+
+    var activeTranslationSongId by mutableStateOf<String?>(null)
+
+    private val memory = object {
+        private val entries = object : LinkedHashMap<String, CachedRomanization>(16, 0.75f, true) {
+            override fun removeEldestEntry(eldest: Map.Entry<String, CachedRomanization>) = size > 12
+        }
+
+        @Synchronized
+        fun get(key: String): CachedRomanization? = entries[key]
+
+        @Synchronized
+        fun put(key: String, value: CachedRomanization) {
+            entries[key] = value
+        }
+    }
+
+    internal fun splitMarked(body: String): List<String> = body.split(markerRegex).map(String::trim)
+
+    internal fun buildBatchesForTest(texts: List<String>): List<String> =
+        batches(texts.mapIndexed { idx, t -> RomanizeSlot(idx, false, t) }).map { it.payload }
+
+    fun isLanguageAllowed(sourceLanguage: String, options: RomanizationOptions): Boolean {
+        val base = sourceLanguage.lowercase().substringBefore('-').substringBefore('_')
+        return when (base) {
+            "ja" -> options.allowJapanese
+            "ko" -> options.allowKorean
+            "zh" -> options.allowChinese
+            "hi" -> options.allowHindi
+            "pa" -> options.allowPunjabi
+            "ru" -> options.allowRussian
+            "uk" -> options.allowUkrainian
+            "sr" -> options.allowSerbian
+            "bg" -> options.allowBulgarian
+            "be" -> options.allowBelarusian
+            "ky" -> options.allowKyrgyz
+            "mk" -> options.allowMacedonian
+            else -> true
+        }
+    }
+
+    fun getCachedRomanizedLines(slots: List<RomanizeSlot>): RomanizedBatchResult? =
+        getCachedBatch(slots, "romanize")
+
+    fun getCachedTranslatedLines(slots: List<RomanizeSlot>, targetLanguage: String): RomanizedBatchResult? =
+        getCachedBatch(slots, "translate:${targetLanguage.trim().ifBlank { "en" }}")
+
+    private fun getCachedBatch(slots: List<RomanizeSlot>, modeKey: String): RomanizedBatchResult? {
+        if (slots.isEmpty()) return null
+        val key = cacheKey(slots, modeKey)
+        val cached = memory.get(key) ?: return null
+        if (cached.texts.size != slots.size) return null
+        return buildResult(slots, cached.texts, cached.sourceLanguage)
+    }
+
+    suspend fun romanizeBatch(slots: List<RomanizeSlot>): RomanizedBatchResult? {
+        if (slots.isEmpty() || slots.none { containsNonLatinLetters(it.text) }) return null
+        return executeBatch(slots, modeKey = "romanize", targetLanguage = "en", dt = "rm", segmentIndex = 3)
+    }
+
+    suspend fun translateBatch(slots: List<RomanizeSlot>, targetLanguage: String): RomanizedBatchResult? {
+        val target = targetLanguage.trim().ifBlank { "en" }
+        if (slots.isEmpty()) return null
+        return executeBatch(slots, modeKey = "translate:$target", targetLanguage = target, dt = "t", segmentIndex = 0)
+    }
+
+    fun isSameLanguage(sourceLanguage: String, targetLanguage: String): Boolean {
+        val s = canonicalLang(sourceLanguage)
+        val t = canonicalLang(targetLanguage)
+        return s.isNotBlank() && s == t
+    }
+
+    private fun canonicalLang(tag: String): String {
+        val base = tag.trim().lowercase().substringBefore('-').substringBefore('_')
+        return when (base) {
+            "iw" -> "he"
+            "in" -> "id"
+            else -> base
+        }
+    }
+
+    private suspend fun executeBatch(
+        slots: List<RomanizeSlot>,
+        modeKey: String,
+        targetLanguage: String,
+        dt: String,
+        segmentIndex: Int,
+    ): RomanizedBatchResult? {
+        val key = cacheKey(slots, modeKey)
+        val cached = memory.get(key) ?: readCache(key)?.also { memory.put(key, it) }
+        if (cached != null && cached.texts.size == slots.size) {
+            return buildResult(slots, cached.texts, cached.sourceLanguage)
+        }
+
+        val batches = batches(slots)
+        val answers = coroutineScope {
+            batches.chunked(MAX_PARALLEL_REQUESTS).flatMap { group ->
+                group.map { batch ->
+                    async(Dispatchers.IO) { requestGoogleBatch(batch, targetLanguage, dt, segmentIndex) }
+                }.awaitAll()
+            }
+        }
+        if (answers.any { it == null }) return null
+        val complete = answers.filterNotNull()
+        val source = complete
+            .groupBy { canonicalLang(it.sourceLanguage) }
+            .maxByOrNull { (_, values) -> values.sumOf { it.weight } }
+            ?.key
+            .orEmpty()
+        val transformed = complete.flatMap { it.texts }
+        if (source.isBlank() || transformed.size != slots.size) return null
+        if (dt == "rm" && slots.indices.all { i -> transformed[i].trim() == slots[i].text.trim() }) {
+            return null
+        }
+
+        val entry = CachedRomanization(sourceLanguage = source, texts = transformed)
+        memory.put(key, entry)
+        writeCache(key, entry)
+        return buildResult(slots, transformed, source)
+    }
+
+    suspend fun romanizeLineSmart(
+        text: String,
+        songHasJapaneseKana: Boolean = false,
+        options: RomanizationOptions = RomanizationOptions(),
+    ): String? {
+        if (!containsNonLatinLetters(text)) return null
+        val result = romanizeBatch(listOf(RomanizeSlot(0, false, text))) ?: return null
+        if (!isLanguageAllowed(result.sourceLanguage, options)) return null
+        return result.mainLines[0]?.takeIf { it.isNotBlank() && it != text }
+    }
+
+    private fun buildResult(
+        slots: List<RomanizeSlot>,
+        texts: List<String>,
+        sourceLanguage: String,
+    ): RomanizedBatchResult {
+        val mains = HashMap<Int, String>(slots.size)
+        val bgs = HashMap<Int, String>()
+        slots.forEachIndexed { idx, slot ->
+            val value = texts[idx]
+            if (value.isNotBlank() && value != slot.text) {
+                if (slot.background) {
+                    bgs[slot.lineIndex] = value
+                } else {
+                    mains[slot.lineIndex] = value
+                }
+            }
+        }
+        return RomanizedBatchResult(mains, bgs, sourceLanguage)
+    }
+
+    private fun batches(slots: List<RomanizeSlot>): List<Batch> {
+        val result = mutableListOf<Batch>()
+        var current = mutableListOf<RomanizeSlot>()
+        var length = 0
+
+        fun flush() {
+            if (current.isEmpty()) return
+            result += Batch(current.toList(), payload(current))
+            current = mutableListOf()
+            length = 0
+        }
+
+        slots.forEach { slot ->
+            val added = slot.text.length + if (current.isEmpty()) 0 else 8
+            if (current.isNotEmpty() && length + added > MAX_BATCH_CHARS) flush()
+            current += slot
+            length += added
+        }
+        flush()
+        return result
+    }
+
+    private fun payload(slots: List<RomanizeSlot>): String = buildString {
+        slots.forEachIndexed { index, slot ->
+            if (index > 0) append('\n').append(marker(index)).append('\n')
+            append(slot.text)
+        }
+    }
+
+    private fun marker(index: Int): String = "\uE000${index.toString().padStart(4, '0')}\uE001"
+
+    private fun requestGoogleBatch(
+        batch: Batch,
+        targetLanguage: String,
+        dt: String,
+        segmentIndex: Int,
+    ): BatchAnswer? {
+        val conn = try {
+            val form = buildString {
+                append("client=").append(URLEncoder.encode("dict-chrome-ex", "UTF-8"))
+                append("&sl=auto")
+                append("&tl=").append(URLEncoder.encode(targetLanguage, "UTF-8"))
+                append("&dt=").append(dt)
+                append("&q=").append(URLEncoder.encode(batch.payload, "UTF-8"))
+            }
+            (URL(ROMANIZE_ENDPOINT).openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+                connectTimeout = 5_000
+                readTimeout = 12_000
+                setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
+                setRequestProperty("Accept", "application/json")
+                setRequestProperty("User-Agent", "Mozilla/5.0")
+                OutputStreamWriter(outputStream, Charsets.UTF_8).use { it.write(form) }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: IOException) {
+            return null
+        }
+
+        return try {
+            if (conn.responseCode != 200) return null
+            val response = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val root = JSONArray(response)
+            val segments = root.optJSONArray(0) ?: return null
+            val body = buildString {
+                for (i in 0 until segments.length()) {
+                    val seg = segments.optJSONArray(i) ?: continue
+                    val part = seg.optString(segmentIndex)
+                    if (part.isNotEmpty() && part != "null") append(part)
+                }
+            }
+            val source = root.optString(2).takeIf { it.isNotBlank() && it != "null" }.orEmpty()
+            val parts = splitMarked(body)
+            if (source.isBlank() || parts.size != batch.slots.size || parts.any { it.isBlank() }) {
+                return null
+            }
+            BatchAnswer(parts, source, batch.payload.length)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun cacheKey(slots: List<RomanizeSlot>, modeKey: String): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        digest.update("$modeKey:v$CACHE_VERSION".toByteArray())
+        slots.forEach { slot ->
+            digest.update(0)
+            digest.update(slot.text.toByteArray())
+        }
+        return digest.digest().joinToString(separator = "") { "%02x".format(it) }
+    }
+
+    private suspend fun readCache(key: String): CachedRomanization? = withContext(Dispatchers.IO) {
+        val dir = romanizationCacheDir?.let { File(it, CACHE_DIR_NAME) } ?: return@withContext null
+        val file = File(dir, "$key.json.gz")
+        if (!file.isFile) return@withContext null
+        diskMutex.withLock {
+            runCatching {
+                val raw = GZIPInputStream(FileInputStream(file)).use { it.bufferedReader().readText() }
+                val obj = JSONObject(raw)
+                if (obj.optInt("v", 0) != CACHE_VERSION) {
+                    file.delete()
+                    return@runCatching null
+                }
+                val source = obj.optString("sl")
+                val arr = obj.optJSONArray("t") ?: return@runCatching null
+                val texts = List(arr.length()) { i -> arr.optString(i) }
+                file.setLastModified(System.currentTimeMillis())
+                CachedRomanization(source, texts)
+            }.getOrNull()
+        }
+    }
+
+    private suspend fun writeCache(key: String, entry: CachedRomanization) = withContext(Dispatchers.IO) {
+        val base = romanizationCacheDir ?: return@withContext
+        val dir = File(base, CACHE_DIR_NAME)
+        diskMutex.withLock {
+            runCatching {
+                dir.mkdirs()
+                val obj = JSONObject().apply {
+                    put("v", CACHE_VERSION)
+                    put("sl", entry.sourceLanguage)
+                    put("t", JSONArray(entry.texts))
+                }
+                val target = File(dir, "$key.json.gz")
+                val temp = File(dir, "$key.tmp")
+                GZIPOutputStream(FileOutputStream(temp)).use { gzip ->
+                    gzip.write(obj.toString().toByteArray())
+                }
+                if (!temp.renameTo(target)) {
+                    temp.copyTo(target, overwrite = true)
+                    temp.delete()
+                }
+                trimCache(dir)
+            }
+        }
+    }
+
+    private fun trimCache(dir: File) {
+        val files = dir.listFiles { file -> file.isFile && file.name.endsWith(".json.gz") } ?: return
+        var total = files.sumOf { it.length() }
+        if (total <= MAX_CACHE_BYTES) return
+        files.sortedBy { it.lastModified() }.forEach { file ->
+            if (total <= MAX_CACHE_BYTES) return
+            val size = file.length()
+            if (file.delete()) total -= size
+        }
     }
 }

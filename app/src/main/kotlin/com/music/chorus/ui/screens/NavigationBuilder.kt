@@ -40,6 +40,7 @@ import pushkar.chorus.music.ui.screens.settings.BackupAndRestore
 import pushkar.chorus.music.ui.screens.settings.ContentSettings
 import pushkar.chorus.music.ui.screens.settings.UptimeScreen
 import pushkar.chorus.music.ui.screens.settings.DarkMode
+import pushkar.chorus.music.ui.screens.settings.PlayerAppearanceSettings
 import pushkar.chorus.music.ui.screens.settings.PlayerSettings
 import pushkar.chorus.music.ui.screens.settings.PrivacySettings
 import pushkar.chorus.music.ui.screens.settings.RomanizationSettings
@@ -69,14 +70,6 @@ fun NavGraphBuilder.navigationBuilder(
 
     composable(Screens.Explore.route) {
         ExploreScreen(navController = navController)
-    }
-
-    composable("settings/chorus_extractor") {
-        ChorusExtractorSettings(navController, scrollBehavior)
-    }
-
-    composable("settings/chorus_extractor") {
-        ChorusExtractorSettings(navController, scrollBehavior)
     }
 
     composable("settings/chorus_extractor") {
@@ -360,6 +353,17 @@ fun NavGraphBuilder.navigationBuilder(
 
     composable("settings/appearance/theme") {
         ThemeScreen(navController)
+    }
+
+    composable(
+        route = "settings/appearance/player?highlightKey={highlightKey}",
+        arguments = listOf(navArgument("highlightKey") { type = NavType.StringType; nullable = true })
+    ) { backStackEntry ->
+        PlayerAppearanceSettings(
+            navController = navController,
+            scrollBehavior = scrollBehavior,
+            highlightKey = backStackEntry.arguments?.getString("highlightKey")
+        )
     }
 
     composable(

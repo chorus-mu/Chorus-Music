@@ -115,6 +115,7 @@ import pushkar.chorus.music.constants.ShuffleModeKey
 import pushkar.chorus.music.constants.ShufflePlaylistFirstKey
 import pushkar.chorus.music.constants.StopMusicOnTaskClearKey
 import pushkar.chorus.music.constants.PreloadLyricsEnabledKey
+import pushkar.chorus.music.constants.PreloadQueueDepthKey
 import pushkar.chorus.music.constants.SimilarContent
 import pushkar.chorus.music.constants.SkipSilenceInstantKey
 import pushkar.chorus.music.constants.SkipSilenceKey
@@ -350,7 +351,7 @@ class MusicService :
     private var cachedRepeatMode: Int = REPEAT_MODE_OFF
     private var cachedShuffleEnabled: Boolean = false
     private var cachedPreloadEnabled: Boolean = true
-    private var cachedPreloadLimit: Int = 2
+    private var cachedPreloadLimit: Int = 3
     private var cachedPreloadLyrics: Boolean = true
 
     val automixItems = MutableStateFlow<List<MediaItem>>(emptyList())
@@ -556,11 +557,16 @@ class MusicService :
             addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_SCREEN_OFF)
         }
-        registerReceiver(screenStateReceiver, screenStateFilter)
+        androidx.core.content.ContextCompat.registerReceiver(
+            this,
+            screenStateReceiver,
+            screenStateFilter,
+            androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
+        )
 
         audioManager.registerAudioDeviceCallback(audioDeviceCallback, null)
 
-        audioQuality = dataStore.get(AudioQualityKey).toEnum(pushkar.chorus.music.constants.AudioQuality.OPUS)
+        audioQuality = dataStore.get(AudioQualityKey).toEnum(pushkar.chorus.music.constants.AudioQuality.AUTO)
         ipVersion = dataStore.get(IpVersionKey).toEnum(IpVersion.AUTO)
         playerVolume = MutableStateFlow(restorePlayerVolume(dataStore.get(PlayerVolumeKey, 1f)))
 
@@ -626,9 +632,9 @@ class MusicService :
                     val qualityStr = it[AudioQualityKey]
                     val quality = qualityStr?.let { value ->
                         pushkar.chorus.music.constants.AudioQuality.entries.find { enumVal -> enumVal.name == value }
-                    } ?: pushkar.chorus.music.constants.AudioQuality.OPUS
+                    } ?: pushkar.chorus.music.constants.AudioQuality.AUTO
                     val dataSaver = it[pushkar.chorus.music.constants.DataSaverEnabledKey] ?: false
-                    if (dataSaver) pushkar.chorus.music.constants.AudioQuality.OPUS else quality
+                    if (dataSaver) pushkar.chorus.music.constants.AudioQuality.LOW else quality
                 }
                 .distinctUntilChanged()
                 .collect { newQuality ->
@@ -795,6 +801,11 @@ class MusicService :
             .map { it[PreloadLyricsEnabledKey] ?: true }
             .distinctUntilChanged()
             .collect(scope) { cachedPreloadLyrics = it }
+
+        dataStore.data
+            .map { (it[PreloadQueueDepthKey] ?: 3).coerceIn(0, 3) }
+            .distinctUntilChanged()
+            .collect(scope) { cachedPreloadLimit = it }
 
         if (dataStore.get(PersistentQueueKey, true)) {
             val queueFile = filesDir.resolve(PERSISTENT_QUEUE_FILE)
@@ -2870,6 +2881,45 @@ class MusicService :
         }
     }
 
+    suspend fun prewarmAudioStream(mediaId: String): Boolean = withContext(Dispatchers.IO) {
+        val lockedQuality = audioQuality
+        val cacheKey = "${mediaId}_${lockedQuality.name}"
+        val existing = songUrlCache[cacheKey]
+        if (existing != null && existing.second > System.currentTimeMillis()) {
+            return@withContext true
+        }
+        val playbackData = YTPlayerUtils.playerResponseForPlayback(
+            mediaId,
+            audioQuality = lockedQuality,
+            connectivityManager = connectivityManager
+        ).getOrNull() ?: return@withContext false
+
+        val format = playbackData.format
+        database.query {
+            upsert(
+                FormatEntity(
+                    id = mediaId,
+                    itag = format.itag,
+                    mimeType = format.mimeType.split(";")[0],
+                    codecs = format.mimeType.substringAfter("codecs=", "\"\"").substringBefore(";")
+                        .removeSurrounding("\"").takeIf { it.isNotEmpty() } ?: "unknown",
+                    bitrate = format.bitrate,
+                    sampleRate = format.audioSampleRate,
+                    contentLength = format.contentLength ?: 0L,
+                    loudnessDb = playbackData.audioConfig?.loudnessDb,
+                    perceptualLoudnessDb = playbackData.audioConfig?.perceptualLoudnessDb,
+                    playbackUrl = playbackData.playbackTracking?.videostatsPlaybackUrl?.baseUrl
+                )
+            )
+        }
+        songUrlCache[cacheKey] = Triple(
+            playbackData.streamUrl,
+            System.currentTimeMillis() + (playbackData.streamExpiresInSeconds * 1000L),
+            com.music.innertube.models.YouTubeClient.USER_AGENT_WEB
+        )
+        true
+    }
+
     private fun createMediaSourceFactory() =
         DefaultMediaSourceFactory(
             createDataSourceFactory(),
@@ -3251,7 +3301,7 @@ class MusicService :
 
         val shareIntent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
-            putExtra(Intent.EXTRA_TEXT, "https://share.chorusmusic.fun/watch?v=$songId")
+            putExtra(Intent.EXTRA_TEXT, "https://music.youtube.com/watch?v=$songId")
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         startActivity(Intent.createChooser(shareIntent, null).apply {
@@ -3313,6 +3363,7 @@ class MusicService :
         const val NOTIFICATION_ID = 888
         const val ERROR_CODE_NO_STREAM = 1000001
         const val CHUNK_LENGTH = 512 * 1024L
+        const val PRELOAD_BYTES = 1024 * 1024L
         const val PERSISTENT_QUEUE_FILE = "persistent_queue.data"
         const val PERSISTENT_AUTOMIX_FILE = "persistent_automix.data"
         const val PERSISTENT_PLAYER_STATE_FILE = "persistent_player_state.data"
@@ -3386,14 +3437,14 @@ class MusicService :
                         }
                     }
 
-                    // Pre-buffer up to CHUNK_LENGTH (512 KB) into playerCache so next-track playback starts immediately.
-                    if (isActive && resolvedStreamUrl != null && !playerCache.isCached(mediaId, 0, CHUNK_LENGTH)) {
+                    // Pre-buffer up to PRELOAD_BYTES (1 MB) into playerCache so next-track playback starts immediately.
+                    if (isActive && resolvedStreamUrl != null && !playerCache.isCached(mediaId, 0, PRELOAD_BYTES)) {
                         kotlin.runCatching {
                             val dataSpec = DataSpec.Builder()
                                 .setUri(resolvedStreamUrl.toUri())
                                 .setKey(mediaId)
                                 .setPosition(0)
-                                .setLength(CHUNK_LENGTH)
+                                .setLength(PRELOAD_BYTES)
                                 .build()
                             CacheWriter(
                                 preloadCacheDataSourceFactory.createDataSource(),
@@ -3401,7 +3452,7 @@ class MusicService :
                                 null,
                                 null,
                             ).cache()
-                            Timber.tag(TAG).d("Pre-buffered ${CHUNK_LENGTH / 1024} KB for $mediaId")
+                            Timber.tag(TAG).d("Pre-buffered ${PRELOAD_BYTES / 1024} KB for $mediaId")
                         }.onFailure { e ->
                             if (e is kotlinx.coroutines.CancellationException) throw e
                             Timber.tag(TAG).d(e, "Failed pre-buffering chunk for $mediaId")

@@ -1,5 +1,7 @@
 package com.music.chorus.ui.screens.settings
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -22,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import pushkar.chorus.music.ui.component.TopBarBackButton
 import androidx.navigation.NavController
+import dev.chrisbanes.haze.hazeSource
 import pushkar.chorus.music.R
 import pushkar.chorus.music.constants.DiscordActivityButton1CustomUrlKey
 import pushkar.chorus.music.constants.DiscordActivityButton1EnabledKey
@@ -85,29 +88,17 @@ fun DiscordButtonSettings(navController: NavController) {
             defaultValue = "https://chorus-mu.github.io/chorusweb",
         )
 
-    Scaffold { inner ->
-        Column(Modifier.fillMaxSize()) {
-            CenterAlignedTopAppBar(
-                title = {
-                    Text(
-                        text = stringResource(R.string.discord_button_settings),
-                        fontWeight = FontWeight.Bold,
-                    )
-                },
-                navigationIcon = {
-                    TopBarBackButton(navController = navController)
-                },
-                colors =
-                    TopAppBarDefaults.topAppBarColors(
-                        containerColor = Color.Transparent,
-                        scrolledContainerColor = Color.Transparent,
-                    ),
-            )
+    val hazeState = remember { dev.chrisbanes.haze.HazeState() }
 
+    Scaffold { inner ->
+        Box(Modifier.fillMaxSize()) {
             LazyColumn(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .hazeSource(state = hazeState),
                 contentPadding =
                     PaddingValues(
+                        top = inner.calculateTopPadding() + 56.dp,
                         bottom = inner.calculateBottomPadding() + 80.dp,
                     ),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -206,6 +197,24 @@ fun DiscordButtonSettings(navController: NavController) {
                     }
                 }
             }
+
+            pushkar.chorus.music.ui.component.TopBarHazeOverlay(hazeState = hazeState)
+
+            CenterAlignedTopAppBar(
+                title = {
+                    pushkar.chorus.music.ui.component.AppTopBarTitle(
+                        text = stringResource(R.string.discord_button_settings),
+                    )
+                },
+                navigationIcon = {
+                    TopBarBackButton(navController = navController)
+                },
+                colors =
+                    TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.Transparent,
+                        scrolledContainerColor = Color.Transparent,
+                    ),
+            )
         }
     }
 }

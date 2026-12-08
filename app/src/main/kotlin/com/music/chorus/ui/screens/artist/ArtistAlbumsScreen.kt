@@ -45,6 +45,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavController
 import pushkar.chorus.music.LocalPlayerAwareWindowInsets
 import pushkar.chorus.music.LocalPlayerConnection
+import dev.chrisbanes.haze.hazeSource
 import pushkar.chorus.music.R
 import pushkar.chorus.music.constants.CONTENT_TYPE_ALBUM
 import pushkar.chorus.music.constants.CONTENT_TYPE_HEADER
@@ -92,6 +93,7 @@ fun ArtistAlbumsScreen(
     }
 
     val snackbarHostState = remember { SnackbarHostState() }
+    val hazeState = remember { dev.chrisbanes.haze.HazeState() }
 
     Box(
         modifier = Modifier.fillMaxSize()
@@ -99,7 +101,8 @@ fun ArtistAlbumsScreen(
         LazyVerticalGrid(
             state = lazyGridState,
             columns = GridCells.Adaptive(minSize = GridThumbnailHeight + if (gridItemSize == GridItemSize.BIG) 24.dp else (-24).dp),
-            contentPadding = LocalPlayerAwareWindowInsets.current.asPaddingValues()
+            contentPadding = LocalPlayerAwareWindowInsets.current.asPaddingValues(),
+            modifier = Modifier.hazeSource(state = hazeState),
         ) {
             item(
                 key = "header",
@@ -137,13 +140,12 @@ fun ArtistAlbumsScreen(
             }
         }
 
+        pushkar.chorus.music.ui.component.TopBarHazeOverlay(hazeState = hazeState)
+
         CenterAlignedTopAppBar(
             title = {
-                Text(
+                pushkar.chorus.music.ui.component.AppTopBarTitle(
                     text = artist?.artist?.name.orEmpty(),
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
                 )
             },
             navigationIcon = {

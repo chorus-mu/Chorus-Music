@@ -14,11 +14,13 @@ import com.music.innertube.models.MusicCarouselShelfRenderer
 import com.music.innertube.models.MusicShelfRenderer
 import com.music.innertube.models.SectionListRenderer
 import com.music.innertube.models.PlaylistItem
+import com.music.innertube.models.PlaylistPanelVideoRenderer
 import com.music.innertube.models.SearchSuggestions
 import com.music.innertube.models.Run
 import com.music.innertube.models.SongItem
 import com.music.innertube.models.WatchEndpoint
 import com.music.innertube.models.WatchEndpoint.WatchEndpointMusicSupportedConfigs.WatchEndpointMusicConfig.Companion.MUSIC_VIDEO_TYPE_ATV
+import com.music.innertube.models.WatchEndpoint.WatchEndpointMusicSupportedConfigs.WatchEndpointMusicConfig.Companion.MUSIC_VIDEO_TYPE_OMV
 import com.music.innertube.models.YouTubeClient
 import com.music.innertube.models.YouTubeClient.Companion.WEB
 import com.music.innertube.models.YouTubeClient.Companion.WEB_REMIX
@@ -1249,6 +1251,60 @@ object YouTube {
             continuation = playlistPanelRenderer.continuations?.getContinuation(),
             endpoint = endpoint
         )
+    }
+
+    suspend fun resolveCounterpart(videoId: String, wantAudio: Boolean): Result<SongItem?> = runCatching {
+        val response = innerTube.next(
+            WEB_REMIX,
+            videoId,
+            null,
+            null,
+            null,
+            null,
+            null,
+        ).body<NextResponse>()
+        val panel = response.contents.singleColumnMusicWatchNextResultsRenderer
+            ?.tabbedRenderer
+            ?.watchNextTabbedResultsRenderer
+            ?.tabs
+            ?.firstOrNull()
+            ?.tabRenderer
+            ?.content
+            ?.musicQueueRenderer
+            ?.content
+            ?.playlistPanelRenderer
+            ?: return@runCatching null
+
+        fun PlaylistPanelVideoRenderer.matchesTargetKind(): Boolean {
+            val type = navigationEndpoint.musicVideoType ?: return true
+            return (type == MUSIC_VIDEO_TYPE_ATV) == wantAudio
+        }
+
+        fun List<PlaylistPanelVideoRenderer>.pickPreferredCounterpart(): SongItem? {
+            val candidates = filter { it.matchesTargetKind() }
+            if (!wantAudio) {
+                val omv = candidates
+                    .filter { it.navigationEndpoint.musicVideoType == MUSIC_VIDEO_TYPE_OMV }
+                    .firstNotNullOfOrNull { NextPage.fromPlaylistPanelVideoRenderer(it) }
+                if (omv != null) return omv
+            }
+            return candidates.firstNotNullOfOrNull { NextPage.fromPlaylistPanelVideoRenderer(it) }
+        }
+
+        for (content in panel.contents) {
+            val wrapper = content.playlistPanelVideoWrapperRenderer ?: continue
+            val primary = wrapper.primaryRenderer?.playlistPanelVideoRenderer ?: continue
+            val counterparts = wrapper.counterpart.orEmpty()
+                .mapNotNull { it.counterpartRenderer?.playlistPanelVideoRenderer }
+            if (primary.videoId == videoId) {
+                val match = counterparts.pickPreferredCounterpart() ?: continue
+                return@runCatching match
+            }
+            if (counterparts.any { it.videoId == videoId } && primary.matchesTargetKind()) {
+                return@runCatching NextPage.fromPlaylistPanelVideoRenderer(primary)
+            }
+        }
+        null
     }
 
     suspend fun lyrics(endpoint: BrowseEndpoint): Result<String?> = runCatching {

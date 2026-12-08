@@ -262,16 +262,17 @@ dependencies {
     implementation(libs.ucrop)
 
     implementation(libs.shimmer)
+    implementation(libs.haze)
+    implementation(libs.haze.materials)
 
     implementation(libs.media3)
     implementation(libs.media3.session)
     implementation(libs.media3.hls)
     implementation(libs.media3.ui)
     implementation(libs.media3.okhttp)
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
 
     implementation(libs.room.runtime)
-    implementation(libs.kuromoji.ipadic)
-    implementation(libs.tinypinyin)
     ksp(libs.room.compiler)
     implementation(libs.room.ktx)
 
@@ -310,7 +311,7 @@ dependencies {
     implementation(libs.androidx.core.splashscreen)
     implementation(libs.ffmpeg.kit.audio)
 
-
+    testImplementation(libs.junit)
 }
 
 configurations.all {

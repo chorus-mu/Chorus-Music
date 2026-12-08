@@ -14,6 +14,7 @@ import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
 import androidx.room.migration.AutoMigrationSpec
 import androidx.room.migration.Migration
+import androidx.room.withTransaction
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
 import pushkar.chorus.music.db.daos.SpeedDialDao
@@ -80,14 +81,8 @@ class MusicDatabase(
         }
 
     suspend fun withTransaction(block: suspend MusicDatabase.() -> Unit) =
-        with(delegate) {
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                runInTransaction {
-                    kotlinx.coroutines.runBlocking {
-                        block(this@MusicDatabase)
-                    }
-                }
-            }
+        delegate.withTransaction {
+            block(this@MusicDatabase)
         }
 
     fun close() = delegate.close()
@@ -167,47 +162,45 @@ abstract class InternalDatabase : RoomDatabase() {
     companion object {
         const val DB_NAME = "song.db"
 
+        fun buildInternalDatabase(context: Context): InternalDatabase =
+            Room
+                .databaseBuilder(context, InternalDatabase::class.java, DB_NAME)
+                .addMigrations(
+                    MIGRATION_1_2,
+                    MIGRATION_21_24,
+                    MIGRATION_22_24,
+                    MIGRATION_24_25,
+                    MIGRATION_27_28,
+                    MIGRATION_28_29,
+                    MIGRATION_29_30,
+                    MIGRATION_31_32,
+                    MIGRATION_37_38,
+                    MIGRATION_38_39,
+                    MIGRATION_39_40,
+                    MIGRATION_40_41,
+                    MIGRATION_42_43,
+                    MIGRATION_43_44,
+                )
+                .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
+                .setTransactionExecutor(java.util.concurrent.Executors.newFixedThreadPool(4))
+                .setQueryExecutor(java.util.concurrent.Executors.newFixedThreadPool(4))
+                .addCallback(object : RoomDatabase.Callback() {
+                    override fun onOpen(db: SupportSQLiteDatabase) {
+                        super.onOpen(db)
+                        try {
+                            db.query("PRAGMA busy_timeout = 60000").close()
+                            db.query("PRAGMA cache_size = -16000").close()
+                            db.query("PRAGMA wal_autocheckpoint = 1000").close()
+                            db.query("PRAGMA synchronous = NORMAL").close()
+                        } catch (e: Exception) {
+                            Timber.tag("MusicDatabase").e(e, "Failed to set PRAGMA settings")
+                        }
+                    }
+                })
+                .build()
+
         fun newInstance(context: Context): MusicDatabase =
-            MusicDatabase(
-                delegate =
-                    Room
-                        .databaseBuilder(context, InternalDatabase::class.java, DB_NAME)
-                        .addMigrations(
-                            MIGRATION_1_2,
-                            MIGRATION_21_24,
-                            MIGRATION_22_24,
-                            MIGRATION_24_25,
-                            MIGRATION_27_28,
-                            MIGRATION_28_29,
-                            MIGRATION_29_30,
-                            MIGRATION_31_32,
-                            MIGRATION_36_37,
-                            MIGRATION_37_38,
-                            MIGRATION_38_39,
-                            MIGRATION_39_40,
-                            MIGRATION_40_41,
-                            MIGRATION_41_42,
-                            MIGRATION_42_43,
-                            MIGRATION_43_44,
-                        )
-                        .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
-                        .setTransactionExecutor(java.util.concurrent.Executors.newFixedThreadPool(4))
-                        .setQueryExecutor(java.util.concurrent.Executors.newFixedThreadPool(4))
-                        .addCallback(object : RoomDatabase.Callback() {
-                            override fun onOpen(db: SupportSQLiteDatabase) {
-                                super.onOpen(db)
-                                try {
-                                    db.query("PRAGMA busy_timeout = 60000").close()
-                                    db.query("PRAGMA cache_size = -16000").close()
-                                    db.query("PRAGMA wal_autocheckpoint = 1000").close()
-                                    db.query("PRAGMA synchronous = NORMAL").close()
-                                } catch (e: Exception) {
-                                    Timber.tag("MusicDatabase").e(e, "Failed to set PRAGMA settings")
-                                }
-                            }
-                        })
-                        .build(),
-            )
+            MusicDatabase(delegate = buildInternalDatabase(context))
     }
 }
 
@@ -862,13 +855,6 @@ val MIGRATION_28_29 = object : Migration(28, 29) {
     }
 }
 
-val MIGRATION_36_37 =
-    object : Migration(36, 37) {
-        override fun migrate(db: SupportSQLiteDatabase) {
-
-        }
-    }
-
 class Migration36To37Spec : AutoMigrationSpec
 
 val MIGRATION_37_38 =
@@ -947,12 +933,6 @@ val MIGRATION_40_41 =
 )
 class Migration41To42 : AutoMigrationSpec
 
-val MIGRATION_41_42 = object : Migration(41, 42) {
-    override fun migrate(db: SupportSQLiteDatabase) {
-
-    }
-}
-
 val MIGRATION_42_43 = object : Migration(42, 43) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("CREATE TABLE IF NOT EXISTS `_new_playlist` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `browseId` TEXT, `createdAt` INTEGER, `lastUpdateTime` INTEGER, `isEditable` INTEGER NOT NULL DEFAULT true, `bookmarkedAt` INTEGER, `remoteSongCount` INTEGER, `playEndpointParams` TEXT, `thumbnailUrl` TEXT, `shuffleEndpointParams` TEXT, `radioEndpointParams` TEXT, `isLocal` INTEGER NOT NULL DEFAULT false, `isAutoSync` INTEGER NOT NULL DEFAULT false, `isPinned` INTEGER NOT NULL DEFAULT false, PRIMARY KEY(`id`))")
@@ -965,7 +945,11 @@ val MIGRATION_42_43 = object : Migration(42, 43) {
 val MIGRATION_43_44 =
     object : Migration(43, 44) {
         override fun migrate(db: SupportSQLiteDatabase) {
-            db.execSQL("ALTER TABLE beat_info ADD COLUMN keyPitchClass INTEGER DEFAULT NULL")
-            db.execSQL("ALTER TABLE beat_info ADD COLUMN keyIsMinor INTEGER DEFAULT NULL")
+            if (!hasColumn(db, "beat_info", "keyPitchClass")) {
+                db.execSQL("ALTER TABLE beat_info ADD COLUMN keyPitchClass INTEGER DEFAULT NULL")
+            }
+            if (!hasColumn(db, "beat_info", "keyIsMinor")) {
+                db.execSQL("ALTER TABLE beat_info ADD COLUMN keyIsMinor INTEGER DEFAULT NULL")
+            }
         }
     }

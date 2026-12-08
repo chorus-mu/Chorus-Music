@@ -2,6 +2,8 @@
 
 package pushkar.chorus.music.ui.screens.settings
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -43,6 +45,7 @@ import coil3.imageLoader
 import pushkar.chorus.music.LocalDatabase
 import pushkar.chorus.music.LocalPlayerAwareWindowInsets
 import pushkar.chorus.music.LocalPlayerConnection
+import dev.chrisbanes.haze.hazeSource
 import pushkar.chorus.music.R
 import pushkar.chorus.music.constants.MaxImageCacheSizeKey
 import pushkar.chorus.music.constants.MaxSongCacheSizeKey
@@ -353,8 +356,13 @@ fun StorageSettings(
         )
     }
 
+    val hazeState = remember { dev.chrisbanes.haze.HazeState() }
+
+    Box(modifier = Modifier.fillMaxSize()) {
     Column(
         Modifier
+            .fillMaxSize()
+            .hazeSource(state = hazeState)
             .windowInsetsPadding(
                 LocalPlayerAwareWindowInsets.current.only(
                     WindowInsetsSides.Horizontal
@@ -549,11 +557,12 @@ fun StorageSettings(
         Spacer(Modifier.windowInsetsPadding(LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Bottom)))
     }
 
+    pushkar.chorus.music.ui.component.TopBarHazeOverlay(hazeState = hazeState)
+
     androidx.compose.material3.CenterAlignedTopAppBar(
         title = {
-            Text(
+            pushkar.chorus.music.ui.component.AppTopBarTitle(
                 text = stringResource(R.string.storage),
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
             )
         },
         navigationIcon = {
@@ -565,4 +574,5 @@ fun StorageSettings(
             scrolledContainerColor = androidx.compose.ui.graphics.Color.Transparent,
         )
     )
+    }
 }

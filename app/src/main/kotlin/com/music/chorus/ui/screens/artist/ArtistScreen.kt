@@ -107,6 +107,10 @@ import pushkar.chorus.music.playback.queues.ListQueue
 import pushkar.chorus.music.playback.queues.YouTubeQueue
 import pushkar.chorus.music.ui.component.AlbumGridItem
 import pushkar.chorus.music.ui.component.ExpandableText
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
+import pushkar.chorus.music.constants.AppBarHeight
+import pushkar.chorus.music.ui.component.TopFadeBlur
 import pushkar.chorus.music.ui.component.HideOnScrollFAB
 import pushkar.chorus.music.ui.component.IconButton
 import pushkar.chorus.music.ui.component.LinkSegment
@@ -120,6 +124,8 @@ import pushkar.chorus.music.ui.component.shimmer.ListItemPlaceHolder
 import pushkar.chorus.music.ui.component.shimmer.ShimmerHost
 import pushkar.chorus.music.ui.component.shimmer.TextPlaceholder
 import pushkar.chorus.music.ui.component.TopBarBackButton
+import pushkar.chorus.music.ui.component.TopBarActionGroup
+import pushkar.chorus.music.ui.component.TopBarActionGroupItem
 import pushkar.chorus.music.ui.component.TopBarIconButton
 import pushkar.chorus.music.ui.menu.AlbumMenu
 import pushkar.chorus.music.ui.menu.SongMenu
@@ -202,6 +208,9 @@ fun ArtistScreen(
         showLocal = libraryArtist?.artist?.isLocal == true
     }
 
+    val hazeState = remember { HazeState() }
+    val statusBarTop = WindowInsets.systemBars.only(WindowInsetsSides.Top).asPaddingValues().calculateTopPadding()
+
     Box(
         modifier = Modifier.fillMaxSize()
     ) {
@@ -275,6 +284,7 @@ fun ArtistScreen(
 
         LazyColumn(
             state = lazyListState,
+            modifier = Modifier.hazeSource(state = hazeState),
             contentPadding = LocalPlayerAwareWindowInsets.current
                 .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
                 .asPaddingValues(),
@@ -444,7 +454,8 @@ fun ArtistScreen(
                                 playerConnection.playQueue(YouTubeQueue(it))
                             }
                         },
-                        headerOffset = headerOffset
+                        monthlyListenerCount = artistPage?.monthlyListenerCount,
+                        showMonthlyListeners = showMonthlyListeners
                     )
                 }
 
@@ -791,17 +802,22 @@ fun ArtistScreen(
         )
     }
 
+    TopFadeBlur(
+        hazeState = hazeState,
+        pageColor = MaterialTheme.colorScheme.background,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(statusBarTop + AppBarHeight + 16.dp),
+    )
+
     TopAppBar(
         title = { },
         navigationIcon = {
             TopBarBackButton(navController = navController)
         },
         actions = {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                TopBarIconButton(
+            TopBarActionGroup {
+                TopBarActionGroupItem(
                     onClick = {
                         val shareUrl = artistPage?.artist?.shareLink
                             ?: "https://music.youtube.com/channel/${viewModel.artistId}"
@@ -819,7 +835,7 @@ fun ArtistScreen(
                     )
                 }
 
-                TopBarIconButton(
+                TopBarActionGroupItem(
                     onClick = {
                         menuState.show {
                             if (showLocal) {

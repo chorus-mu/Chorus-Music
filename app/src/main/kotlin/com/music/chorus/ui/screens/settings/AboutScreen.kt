@@ -40,6 +40,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.navigation.NavController
 import pushkar.chorus.music.BuildConfig
 import pushkar.chorus.music.LocalPlayerAwareWindowInsets
+import dev.chrisbanes.haze.hazeSource
 import pushkar.chorus.music.R
 import pushkar.chorus.music.ui.component.IconButton
 import pushkar.chorus.music.ui.utils.backToMain
@@ -60,35 +61,40 @@ fun AboutScreen(
 highlightKey: String? = null) {
     val uriHandler = LocalUriHandler.current
     val context = LocalContext.current
+    val hazeState = remember { dev.chrisbanes.haze.HazeState() }
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.surface,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            androidx.compose.material3.CenterAlignedTopAppBar(
-                title = {
-                    Text(
-                        text = stringResource(R.string.about),
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                navigationIcon = {
-                    pushkar.chorus.music.ui.component.TopBarBackButton(navController)
-                },
-                actions = {},
-                colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
-                    containerColor = androidx.compose.ui.graphics.Color.Transparent,
-                    scrolledContainerColor = androidx.compose.ui.graphics.Color.Transparent,
-                ),
-            )
+            Box(modifier = Modifier.fillMaxWidth()) {
+                pushkar.chorus.music.ui.component.TopBarHazeOverlay(
+                    hazeState = hazeState,
+                    pageColor = MaterialTheme.colorScheme.surface,
+                )
+                androidx.compose.material3.CenterAlignedTopAppBar(
+                    title = {
+                        pushkar.chorus.music.ui.component.AppTopBarTitle(
+                            text = stringResource(R.string.about),
+                        )
+                    },
+                    navigationIcon = {
+                        pushkar.chorus.music.ui.component.TopBarBackButton(navController)
+                    },
+                    actions = {},
+                    colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
+                        containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                        scrolledContainerColor = androidx.compose.ui.graphics.Color.Transparent,
+                    ),
+                )
+            }
         },
     ) { innerPadding ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
+                .hazeSource(state = hazeState)
                 .windowInsetsPadding(
                     LocalPlayerAwareWindowInsets.current.only(
                         WindowInsetsSides.Horizontal,

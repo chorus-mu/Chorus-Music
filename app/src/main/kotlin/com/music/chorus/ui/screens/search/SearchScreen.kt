@@ -2,30 +2,28 @@
 
 package pushkar.chorus.music.ui.screens.search
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SearchBar
-import androidx.compose.material3.SearchBarDefaults
-import androidx.compose.material3.Text
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,37 +33,40 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import java.net.URLEncoder
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.navigation.NavController
 import com.music.innertube.models.WatchEndpoint
 import com.music.innertube.utils.YouTubeUrlParser
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import pushkar.chorus.music.LocalDatabase
+import pushkar.chorus.music.LocalIsOffline
 import pushkar.chorus.music.LocalIsPlayerExpanded
 import pushkar.chorus.music.LocalPlayerConnection
-import pushkar.chorus.music.R
+import pushkar.chorus.music.LocalSnackbarHostState
 import pushkar.chorus.music.constants.PauseSearchHistoryKey
 import pushkar.chorus.music.constants.SearchSource
 import pushkar.chorus.music.constants.SearchSourceKey
 import pushkar.chorus.music.db.entities.SearchHistory
 import pushkar.chorus.music.playback.queues.YouTubeQueue
+import pushkar.chorus.music.ui.component.BitChordSearchField
+import pushkar.chorus.music.ui.component.PillSegmentedControl
+import pushkar.chorus.music.ui.component.TopFadeBlur
 import pushkar.chorus.music.utils.rememberEnumPreference
 import pushkar.chorus.music.utils.rememberPreference
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
+import pushkar.chorus.music.viewmodels.HomeViewModel
+import java.net.URLEncoder
 
 @Composable
 fun SearchScreen(
@@ -79,7 +80,11 @@ fun SearchScreen(
     val keyboardController = LocalSoftwareKeyboardController.current
     val isPlayerExpanded = LocalIsPlayerExpanded.current
     val playerConnection = LocalPlayerConnection.current
+    val isOffline = LocalIsOffline.current
+    val snackbarHostState = LocalSnackbarHostState.current
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val homeViewModel: HomeViewModel = hiltViewModel()
+    val accountImageUrl by homeViewModel.accountImageUrl.collectAsState()
 
     var searchSource by rememberEnumPreference(SearchSourceKey, SearchSource.ONLINE)
     var query by rememberSaveable(stateSaver = TextFieldValue.Saver) {
@@ -88,36 +93,18 @@ fun SearchScreen(
     val pauseSearchHistory by rememberPreference(PauseSearchHistoryKey, defaultValue = false)
     var isFirstLaunch by rememberSaveable { mutableStateOf(true) }
 
-    var searchActive by rememberSaveable { mutableStateOf(false) }
-    var showSearchContent by remember { mutableStateOf(false) }
-
-    LaunchedEffect(searchActive) {
-        if (searchActive) {
-
-            kotlinx.coroutines.delay(100)
-            showSearchContent = true
-        } else {
-            showSearchContent = false
-        }
-    }
-
-    val searchBarHorizontalPadding by animateDpAsState(
-        targetValue = if (searchActive) 0.dp else 16.dp,
-        animationSpec = tween(durationMillis = 245, easing = FastOutSlowInEasing),
-        label = "SearchBarHorizontalPadding"
-    )
-    val searchBarTopPadding by animateDpAsState(
-        targetValue = if (searchActive) 0.dp else 8.dp,
-        animationSpec = tween(durationMillis = 245, easing = FastOutSlowInEasing),
-        label = "SearchBarTopPadding"
-    )
-
-    val onSearch: (String) -> Unit = remember(navController, playerConnection, pauseSearchHistory, coroutineScope, database) {
+    val onSearch: (String) -> Unit = remember(navController, playerConnection, pauseSearchHistory, coroutineScope, database, isOffline, searchSource, snackbarHostState) {
         { searchQuery ->
             val trimmed = searchQuery.trim()
             if (trimmed.isNotEmpty()) {
                 keyboardController?.hide()
                 focusManager.clearFocus()
+                if (searchSource == SearchSource.ONLINE && isOffline) {
+                    coroutineScope.launch {
+                        snackbarHostState?.currentSnackbarData?.dismiss()
+                        snackbarHostState?.showSnackbar("You need an internet connection to access the search.")
+                    }
+                } else {
                 when (val parsedUrl = YouTubeUrlParser.parse(trimmed)) {
                     is YouTubeUrlParser.ParsedUrl.Video -> {
                         playerConnection?.playQueue(
@@ -150,224 +137,100 @@ fun SearchScreen(
                         }
                     }
                 }
-            }
-        }
-    }
-
-    val onSearchFromSuggestion: (String) -> Unit = remember(navController, playerConnection, pauseSearchHistory, coroutineScope, database) {
-        { searchQuery ->
-            val trimmed = searchQuery.trim()
-            if (trimmed.isNotEmpty()) {
-                keyboardController?.hide()
-                focusManager.clearFocus()
-                when (val parsedUrl = YouTubeUrlParser.parse(trimmed)) {
-                    is YouTubeUrlParser.ParsedUrl.Video -> {
-                        playerConnection?.playQueue(
-                            YouTubeQueue(
-                                WatchEndpoint(videoId = parsedUrl.id),
-                            ),
-                        )
-                    }
-
-                    is YouTubeUrlParser.ParsedUrl.Artist -> {
-                        navController.navigate("artist/${parsedUrl.id}")
-                    }
-
-                    null -> {
-                        val encoded = URLEncoder.encode(trimmed, "UTF-8")
-                        navController.navigate("search/$encoded") {
-                            launchSingleTop = true
-                        }
-                    }
-                }
-
-                if (!pauseSearchHistory) {
-                    coroutineScope.launch(Dispatchers.IO) {
-                        try {
-                            database.query {
-                                insert(SearchHistory(query = trimmed))
-                            }
-                        } catch (e: Exception) {
-                            pushkar.chorus.music.utils.reportException(e)
-                        }
-                    }
                 }
             }
         }
     }
 
-    Scaffold(
-        topBar = {
-            Column(
-                modifier = Modifier
-                    .background(if (pureBlack) Color.Black else MaterialTheme.colorScheme.surface)
-            ) {
-                SearchBar(
-                    inputField = {
-                        BasicTextField(
-                            value = query,
-                            onValueChange = { query = it },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(56.dp)
-                                .focusRequester(focusRequester),
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(onSearch = {
-                                keyboardController?.hide()
-                                focusManager.clearFocus()
-                                val trimmed = query.text.trim()
-                                if (trimmed.isNotEmpty()) {
-                                    onSearch(trimmed)
-                                    searchActive = false
-                                }
-                            }),
-                            textStyle = TextStyle(
-                                color = MaterialTheme.colorScheme.onSurface,
-                                fontSize = 16.sp
-                            ),
-                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                            decorationBox = { innerTextField ->
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(horizontal = 16.dp)
-                                ) {
-                                    IconButton(
-                                        onClick = {
-                                            if (searchActive) {
-                                                searchActive = false
-                                                query = TextFieldValue("")
-                                            } else {
-                                                searchActive = true
-                                            }
-                                        }
-                                    ) {
-                                        Icon(
-                                            painter = painterResource(if (searchActive) R.drawable.arrow_back else R.drawable.search),
-                                            contentDescription = if (searchActive) stringResource(R.string.dismiss) else null,
-                                            tint = MaterialTheme.colorScheme.onSurface
-                                        )
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .padding(horizontal = 4.dp)
-                                    ) {
-                                        if (query.text.isEmpty()) {
-                                            Text(
-                                                text = stringResource(
-                                                    when (searchSource) {
-                                                        SearchSource.LOCAL -> R.string.search_library
-                                                        SearchSource.ONLINE -> R.string.search_yt_music
-                                                    }
-                                                ),
-                                                style = TextStyle(
-                                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                                                    fontSize = 16.sp
-                                                )
-                                            )
-                                        }
-                                        innerTextField()
-                                    }
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        if (query.text.isNotEmpty()) {
-                                            IconButton(onClick = { query = TextFieldValue("") }) {
-                                                Icon(
-                                                    painter = painterResource(R.drawable.close),
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.onSurface
-                                                )
-                                            }
-                                        }
-                                        IconButton(
-                                            onClick = {
-                                                searchSource = if (searchSource == SearchSource.ONLINE)
-                                                    SearchSource.LOCAL else SearchSource.ONLINE
-                                            }
-                                        ) {
-                                            Icon(
-                                                painter = painterResource(
-                                                    when (searchSource) {
-                                                        SearchSource.LOCAL -> R.drawable.library_music
-                                                        SearchSource.ONLINE -> R.drawable.globe_search
-                                                    }
-                                                ),
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.onSurface
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        )
-                    },
-                    expanded = searchActive,
-                    onExpandedChange = { searchActive = it },
-                    colors = SearchBarDefaults.colors(
-                        containerColor = if (pureBlack) {
-                            Color(0x22FFFFFF)
-                        } else {
-                            MaterialTheme.colorScheme.surfaceVariant
-                        }
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = searchBarHorizontalPadding)
-                        .padding(top = searchBarTopPadding)
-                ) {
-                    if (showSearchContent) {
-                        when (searchSource) {
-                            SearchSource.LOCAL -> LocalSearchScreen(
-                                query = query.text,
-                                navController = navController,
-                                onDismiss = { searchActive = false },
-                                pureBlack = pureBlack
-                            )
+    val topPadding = WindowInsets.systemBars.asPaddingValues().calculateTopPadding()
+    val searchHazeState = remember { HazeState() }
+    val density = LocalDensity.current
+    var headerHeightDp by remember { mutableStateOf(topPadding + 64.dp) }
+    val pageColor = if (pureBlack) Color.Black else MaterialTheme.colorScheme.background
 
-                            SearchSource.ONLINE -> OnlineSearchScreen(
-                                query = query.text,
-                                onQueryChange = { query = it },
-                                navController = navController,
-                                onSearch = {
-                                    onSearchFromSuggestion(it)
-                                    searchActive = false
-                                },
-                                onDismiss = { searchActive = false },
-                                pureBlack = pureBlack
-                            )
-                        }
-                    }
-                }
-            }
-        },
-        containerColor = if (pureBlack) Color.Black else MaterialTheme.colorScheme.background
-    ) { paddingValues ->
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(pageColor)
+    ) {
         Box(
             modifier = Modifier
-                .padding(top = paddingValues.calculateTopPadding())
                 .fillMaxSize()
+                .hazeSource(state = searchHazeState)
         ) {
-            if (!searchActive) {
-                when (searchSource) {
-                    SearchSource.LOCAL -> LocalSearchScreen(
-                        query = query.text,
-                        navController = navController,
-                        onDismiss = { searchActive = false },
-                        pureBlack = pureBlack
-                    )
+            when (searchSource) {
+                SearchSource.LOCAL -> LocalSearchScreen(
+                    query = query.text,
+                    navController = navController,
+                    onDismiss = { focusManager.clearFocus() },
+                    pureBlack = pureBlack,
+                    topPadding = headerHeightDp,
+                )
 
-                    SearchSource.ONLINE -> OnlineSearchScreen(
-                        query = query.text,
-                        onQueryChange = { query = it },
-                        navController = navController,
-                        onSearch = {
-                            onSearchFromSuggestion(it)
-                            searchActive = false
-                        },
-                        onDismiss = { searchActive = false },
-                        pureBlack = pureBlack
-                    )
+                SearchSource.ONLINE -> OnlineSearchScreen(
+                    query = query.text,
+                    onQueryChange = { query = it },
+                    navController = navController,
+                    onSearch = onSearch,
+                    onDismiss = { focusManager.clearFocus() },
+                    pureBlack = pureBlack,
+                    topPadding = headerHeightDp,
+                )
+            }
+        }
+
+        TopFadeBlur(
+            hazeState = searchHazeState,
+            pageColor = pageColor,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .height(headerHeightDp + 16.dp),
+        )
+
+        Column(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .onSizeChanged { size ->
+                    headerHeightDp = with(density) { size.height.toDp() }
                 }
+                .padding(top = topPadding + 8.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 12.dp, bottom = 6.dp),
+            ) {
+                BitChordSearchField(
+                    query = query,
+                    onQueryChange = { query = it },
+                    onSubmit = { onSearch(query.text) },
+                    focusRequester = focusRequester,
+                    placeholder = when (searchSource) {
+                        SearchSource.LOCAL -> "Library"
+                        SearchSource.ONLINE -> "Chorus Music"
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(4.dp))
+                Spacer(Modifier.width(48.dp))
+            }
+
+            AnimatedVisibility(
+                visible = query.text.isEmpty(),
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically(),
+            ) {
+                PillSegmentedControl(
+                    options = listOf("Chorus Music", "Library"),
+                    selectedIndex = if (searchSource == SearchSource.ONLINE) 0 else 1,
+                    onSelect = { index ->
+                        searchSource = if (index == 0) SearchSource.ONLINE else SearchSource.LOCAL
+                    },
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp),
+                )
             }
         }
     }
@@ -376,23 +239,19 @@ fun SearchScreen(
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_RESUME -> {
-
                     if (isPlayerExpanded) {
                         keyboardController?.hide()
                         focusManager.clearFocus()
                     } else if (isFirstLaunch) {
-
                         try {
                             focusRequester.requestFocus()
-                        } catch (e: Exception) {
-
+                        } catch (_: Exception) {
                         }
                         isFirstLaunch = false
                     }
                 }
 
                 Lifecycle.Event.ON_PAUSE -> {
-
                     focusManager.clearFocus()
                     keyboardController?.hide()
                 }

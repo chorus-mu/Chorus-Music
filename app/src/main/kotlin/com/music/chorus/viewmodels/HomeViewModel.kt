@@ -106,24 +106,30 @@ class HomeViewModel @Inject constructor(
     init {
         viewModelScope.launch(Dispatchers.IO) {
             while (true) {
-                val cachedIds = playerCache.keys.toSet()
-                val downloadedIds = downloadCache.keys.toSet()
-                val pureCacheIds = cachedIds.subtract(downloadedIds)
+                try {
+                    val cachedIds = playerCache.keys.toSet()
+                    val downloadedIds = downloadCache.keys.toSet()
+                    val pureCacheIds = cachedIds.subtract(downloadedIds)
 
-                val songs = if (pureCacheIds.isNotEmpty()) {
-                    database.getSongsByIds(pureCacheIds.toList())
-                } else {
-                    emptyList()
+                    val songs = if (pureCacheIds.isNotEmpty()) {
+                        database.getSongsByIds(pureCacheIds.toList())
+                    } else {
+                        emptyList()
+                    }
+
+                    val completeSongs = songs.filter {
+                        val contentLength = it.format?.contentLength
+                        contentLength != null && playerCache.isCached(it.song.id, 0, contentLength)
+                    }
+
+                    _cachedSongs.value = completeSongs
+                        .filter { it.song.dateDownload != null }
+                        .sortedByDescending { it.song.dateDownload }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    reportException(e)
                 }
-
-                val completeSongs = songs.filter {
-                    val contentLength = it.format?.contentLength
-                    contentLength != null && playerCache.isCached(it.song.id, 0, contentLength)
-                }
-
-                _cachedSongs.value = completeSongs
-                    .filter { it.song.dateDownload != null }
-                    .sortedByDescending { it.song.dateDownload }
 
                 kotlinx.coroutines.delay(1000)
             }
@@ -135,6 +141,10 @@ class HomeViewModel @Inject constructor(
     val speedDialItems: StateFlow<List<YTItem>> = database.speedDialDao.getAll().map { items ->
         items.map { it.toYTItem() }
     }.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+
+    fun isSongAvailableOffline(songId: String): Boolean {
+        return downloadCache.keys.contains(songId) || playerCache.keys.contains(songId)
+    }
 
     suspend fun getRandomItem(): YTItem? {
         try {
@@ -363,7 +373,8 @@ class HomeViewModel @Inject constructor(
 
         val recentSong = database.events().first().firstOrNull()?.song
         val youWillLikeIt = mutableListOf<Song>()
-        if (recentSong != null) {
+        val isConnected = pushkar.chorus.music.utils.NetworkConnectivityObserver(context).isCurrentlyConnected()
+        if (recentSong != null && isConnected) {
             val endpoint = YouTube.next(WatchEndpoint(videoId = recentSong.id)).getOrNull()?.relatedEndpoint
             if (endpoint != null) {
                 YouTube.related(endpoint).onSuccess { page ->
@@ -548,11 +559,25 @@ class HomeViewModel @Inject constructor(
 
     private suspend fun load() {
         isLoading.value = true
+        try {
+            loadLocalDataPhase()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            reportException(e)
+        } finally {
+            isLoading.value = false
+        }
 
-        loadLocalDataPhase()
-        isLoading.value = false
-
-        loadNetworkDataPhase()
+        if (pushkar.chorus.music.utils.NetworkConnectivityObserver(context).isCurrentlyConnected()) {
+            try {
+                loadNetworkDataPhase()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                reportException(e)
+            }
+        }
     }
 
     private val _isLoadingMore = MutableStateFlow(false)

@@ -64,9 +64,8 @@ fun SpotifyImportScreen(
         topBar = {
             androidx.compose.material3.CenterAlignedTopAppBar(
                 title = {
-                    Text(
+                    pushkar.chorus.music.ui.component.AppTopBarTitle(
                         text = stringResource(R.string.spotify_import_title),
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                     )
                 },
                 navigationIcon = {

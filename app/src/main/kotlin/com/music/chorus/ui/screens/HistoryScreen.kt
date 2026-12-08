@@ -57,6 +57,7 @@ import com.music.innertube.utils.parseCookieString
 import pushkar.chorus.music.LocalDatabase
 import pushkar.chorus.music.LocalPlayerAwareWindowInsets
 import pushkar.chorus.music.LocalPlayerConnection
+import dev.chrisbanes.haze.hazeSource
 import pushkar.chorus.music.R
 import pushkar.chorus.music.constants.HistorySource
 import pushkar.chorus.music.constants.InnerTubeCookieKey
@@ -193,17 +194,13 @@ fun HistoryScreen(
     }
 
     val lazyListState = rememberLazyListState()
+    val hazeState = remember { dev.chrisbanes.haze.HazeState() }
 
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             state = lazyListState,
-            contentPadding = LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
-                .asPaddingValues(),
-            modifier = Modifier.windowInsetsPadding(
-                LocalPlayerAwareWindowInsets.current.only(
-                    WindowInsetsSides.Top
-                )
-            )
+            contentPadding = LocalPlayerAwareWindowInsets.current.asPaddingValues(),
+            modifier = Modifier.hazeSource(state = hazeState),
         ) {
             item(key = "chips_row") {
                 ChipsRow(
@@ -414,7 +411,7 @@ fun HistoryScreen(
                 }
             }
         )
-    }
+    pushkar.chorus.music.ui.component.TopBarHazeOverlay(hazeState = hazeState)
 
     androidx.compose.material3.CenterAlignedTopAppBar(
         title = {
@@ -535,4 +532,5 @@ fun HistoryScreen(
             scrolledContainerColor = Color.Transparent,
         )
     )
+    }
 }

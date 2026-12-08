@@ -15,6 +15,15 @@ interface LyricsProvider {
         album: String? = null,
     ): Result<String>
 
+    suspend fun getLyrics(
+        id: String,
+        title: String,
+        artist: String,
+        duration: Int,
+        album: String? = null,
+        isrc: String?,
+    ): Result<String> = getLyrics(id, title, artist, duration, album)
+
     suspend fun getAllLyrics(
         id: String,
         title: String,

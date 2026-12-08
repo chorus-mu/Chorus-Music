@@ -2,6 +2,8 @@
 
 package pushkar.chorus.music.ui.screens.library
 
+import pushkar.chorus.music.utils.listItemShape
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.FlowRow
@@ -252,22 +254,24 @@ fun LibraryAlbumsScreen(
                             }
                         }
 
-                        val filteredAlbumsForList = if (hideExplicit) {
+                        val uniqueAlbums = (if (hideExplicit) {
                             albums.filter { !it.album.explicit }
                         } else {
                             albums
-                        }
+                        }).distinctBy { it.id }
                         items(
-                            items = filteredAlbumsForList.distinctBy { it.id },
-                            key = { it.id },
+                            count = uniqueAlbums.size,
+                            key = { uniqueAlbums[it].id },
                             contentType = { CONTENT_TYPE_ALBUM },
-                        ) { album ->
+                        ) { index ->
+                            val album = uniqueAlbums[index]
                             LibraryAlbumListItem(
                                 navController = navController,
                                 menuState = menuState,
                                 album = album,
                                 isActive = album.id == mediaMetadata?.album?.id,
                                 isPlaying = isPlaying,
+                                shape = listItemShape(index, uniqueAlbums.size),
                                 modifier = Modifier
                                     .animateItem()
                             )

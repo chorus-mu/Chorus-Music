@@ -29,10 +29,14 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.Image
@@ -94,6 +98,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.ContentScale
 import com.airbnb.lottie.compose.LottieAnimation
 import com.airbnb.lottie.compose.LottieCompositionSpec
@@ -111,6 +116,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.changedToDown
@@ -126,14 +132,17 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.util.Consumer
 import androidx.core.view.WindowCompat
-import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.coroutineScope
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -191,7 +200,11 @@ import pushkar.chorus.music.playback.PlayerConnection
 import pushkar.chorus.music.playback.queues.YouTubeQueue
 import pushkar.chorus.music.ui.component.*
 import pushkar.chorus.music.ui.menu.YouTubeSongMenu
+import pushkar.chorus.music.extensions.togglePlayPause
 import pushkar.chorus.music.ui.player.BottomSheetPlayer
+import pushkar.chorus.music.ui.player.FullscreenVideoPlayer
+import pushkar.chorus.music.ui.player.MusicVideoEngine
+import pushkar.chorus.music.ui.player.VideoQualitySheet
 import pushkar.chorus.music.ui.screens.Screens
 import pushkar.chorus.music.ui.screens.SettingDialoge
 import pushkar.chorus.music.ui.screens.WelcomeDialog
@@ -208,6 +221,7 @@ import pushkar.chorus.music.ui.theme.extractThemeColor
 import pushkar.chorus.music.ui.utils.appBarScrollBehavior
 import pushkar.chorus.music.ui.utils.resetHeightOffset
 import pushkar.chorus.music.constants.EnableDynamicIconKey
+import pushkar.chorus.music.utils.CrashHandler
 import pushkar.chorus.music.utils.IconUtils
 import pushkar.chorus.music.utils.SyncUtils
 import pushkar.chorus.music.utils.dataStore
@@ -367,6 +381,16 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
+
+        if (CrashHandler.hasPendingCrashReport(this)) {
+            startActivity(
+                Intent(this, pushkar.chorus.music.ui.screens.CrashActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                }
+            )
+            finish()
+            return
+        }
         window.decorView.layoutDirection = View.LAYOUT_DIRECTION_LTR
         WindowCompat.setDecorFitsSystemWindows(window, false)
 
@@ -499,8 +523,8 @@ class MainActivity : ComponentActivity() {
         }
 
         val pureBlackEnabled by rememberPreference(PureBlackKey, defaultValue = true)
-        val pureBlack = remember(useDarkTheme) {
-            useDarkTheme
+        val pureBlack = remember(useDarkTheme, pureBlackEnabled) {
+            useDarkTheme && pureBlackEnabled
         }
 
         val (selectedThemeColorInt) = rememberPreference(SelectedThemeColorKey, defaultValue = DefaultThemeColor.toArgb())
@@ -646,22 +670,20 @@ class MainActivity : ComponentActivity() {
                     navigationItems.map { it.route }.toSet()
                 }
 
-                val shouldShowNavigationBar = currentRoute != null && (
-                    navigationItemRoutes.contains(currentRoute) || inSearchScreen
-                )
+                val shouldShowNavigationBar = currentRoute != null && currentRoute != "ambient_mode"
 
                 val isLandscape = configuration.containerDpSize.width > configuration.containerDpSize.height
 
-                val showRail = isLandscape && !inSearchScreen && currentRoute != "ambient_mode" && !isOffline
+                val showRail = isLandscape && !inSearchScreen && currentRoute != "ambient_mode"
 
-                val navPadding = if (shouldShowNavigationBar && !showRail && !isOffline) {
+                val navPadding = if (shouldShowNavigationBar && !showRail) {
                     NavigationBarHeight + FloatingToolbarBottomPadding
                 } else {
                     0.dp
                 }
 
                 val navigationBarHeight by animateDpAsState(
-                    targetValue = if (shouldShowNavigationBar && !showRail && !isOffline) NavigationBarHeight else 0.dp,
+                    targetValue = if (shouldShowNavigationBar && !showRail) NavigationBarHeight else 0.dp,
                     animationSpec = NavigationBarAnimationSpec,
                     label = "navBarHeight",
                 )
@@ -708,7 +730,7 @@ class MainActivity : ComponentActivity() {
                 ) {
                     var bottom = bottomInset
                     if (shouldShowNavigationBar && !showRail) {
-                        bottom += NavigationBarHeight
+                        bottom += NavigationBarHeight + FloatingToolbarBottomPadding
                     }
                     if (!playerBottomSheetState.isDismissed) bottom += MiniPlayerHeight
                     windowsInsets
@@ -853,7 +875,7 @@ class MainActivity : ComponentActivity() {
                     onDispose { removeOnNewIntentListener(listener) }
                 }
 
-                val currentTitle = if (isOffline) "Chorus Bar" else when (navBackStackEntry?.destination?.route) {
+                val currentTitle = when (navBackStackEntry?.destination?.route) {
                     Screens.Home.route -> stringResource(R.string.home)
                     Screens.Explore.route -> stringResource(R.string.tab_explore)
                     Screens.Search.route -> stringResource(R.string.search)
@@ -869,6 +891,12 @@ class MainActivity : ComponentActivity() {
                 val ringtoneViewModel: RingtoneViewModel = viewModel()
                 val ringtoneUiState by ringtoneViewModel.uiState.collectAsState()
 
+                val topRefreshOverlayState = remember { TopRefreshOverlayState() }
+                LaunchedEffect(currentRoute) {
+                    topRefreshOverlayState.pullRefreshState = null
+                    topRefreshOverlayState.isRefreshing = false
+                }
+
                 CompositionLocalProvider(
                     LocalRingtoneViewModel provides ringtoneViewModel,
                     LocalDatabase provides database,
@@ -878,10 +906,35 @@ class MainActivity : ComponentActivity() {
                     LocalDownloadUtil provides downloadUtil,
                     LocalShimmerTheme provides getShimmerTheme(),
                     LocalSyncUtils provides syncUtils,
+                    LocalSnackbarHostState provides snackbarHostState,
+                    LocalIsOffline provides isOffline,
+                    LocalTopRefreshOverlay provides topRefreshOverlayState,
                 ) {
 
+                    val topBarHazeState = remember { HazeState() }
+
                     Scaffold(
-                        snackbarHost = { SnackbarHost(snackbarHostState) },
+                        snackbarHost = {
+                            SnackbarHost(
+                                hostState = snackbarHostState,
+                                modifier = Modifier
+                                    .padding(horizontal = 24.dp, vertical = 12.dp)
+                            ) { data ->
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = if (pureBlack) Color(0xFF1C1C1E) else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    contentColor = MaterialTheme.colorScheme.onSurface,
+                                    tonalElevation = 6.dp,
+                                    shadowElevation = 6.dp,
+                                ) {
+                                    Text(
+                                        text = data.visuals.message,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
+                                    )
+                                }
+                            }
+                        },
                         topBar = {
                             AnimatedVisibility(
                                 visible = shouldShowTopBar,
@@ -898,6 +951,7 @@ class MainActivity : ComponentActivity() {
                                     pureBlack = pureBlack,
                                     showRail = showRail,
                                     cutoutInsets = cutoutInsets,
+                                    hazeState = topBarHazeState,
                                     onHistoryClick = { navController.navigate("history") },
                                     onStatsClick = { navController.navigate("stats") },
                                     onSettingsClick = { navController.navigate("settings") },
@@ -928,7 +982,14 @@ class MainActivity : ComponentActivity() {
                             .nestedScroll(topAppBarScrollBehavior.nestedScrollConnection)
                             .nestedScroll(floatingNavBarScrollConnection)
                     ) {
-                        Row(Modifier.fillMaxSize()) {
+                        Row(
+                            Modifier
+                                .fillMaxSize()
+                                .background(if (pureBlack) Color.Black else MaterialTheme.colorScheme.background)
+                                .let { base ->
+                                    if (shouldShowTopBar) base.hazeSource(state = topBarHazeState) else base
+                                }
+                        ) {
                             val onRailItemClick: (Screens, Boolean) -> Unit = remember(navController, coroutineScope, topAppBarScrollBehavior, playerBottomSheetState) {
                                 { screen: Screens, isSelected: Boolean ->
                                     if (playerBottomSheetState.isExpanded) {
@@ -942,11 +1003,12 @@ class MainActivity : ComponentActivity() {
                                         }
                                     } else {
                                         navController.navigate(screen.route) {
-                                            popUpTo(navController.graph.startDestinationId) {
-                                                saveState = true
+                                            popUpTo(navController.graph.findStartDestination().id) {
+                                                inclusive = false
+                                                saveState = false
                                             }
                                             launchSingleTop = true
-                                            restoreState = true
+                                            restoreState = false
                                         }
                                     }
                                 }
@@ -973,6 +1035,66 @@ class MainActivity : ComponentActivity() {
                                     topAppBarScrollBehavior = topAppBarScrollBehavior,
                                     activity = this@MainActivity,
                                     snackbarHostState = snackbarHostState,
+                                )
+                            }
+                        }
+                    }
+
+                    val showPersistentSettingsButton = currentRoute in listOf(
+                        Screens.Home.route,
+                        Screens.Explore.route,
+                        Screens.Search.route,
+                        Screens.Library.route,
+                    ) && !playerBottomSheetState.isExpanded && playerBottomSheetState.progress < 0.05f
+
+                    Box(
+                        contentAlignment = Alignment.CenterEnd,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Top))
+                            .windowInsetsPadding(cutoutInsets.only(WindowInsetsSides.End))
+                            .padding(end = 12.dp)
+                            .height(AppBarHeight)
+                    ) {
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = showPersistentSettingsButton,
+                            enter = scaleIn(
+                                initialScale = 0f,
+                                transformOrigin = TransformOrigin.Center,
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                    stiffness = Spring.StiffnessMedium,
+                                ),
+                            ),
+                            exit = scaleOut(
+                                targetScale = 0f,
+                                transformOrigin = TransformOrigin.Center,
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                    stiffness = Spring.StiffnessMedium,
+                                ),
+                            ),
+                        ) {
+                            pushkar.chorus.music.ui.component.TopBarAccountButton(
+                                accountImageUrl = if (isOffline) null else accountImageUrl,
+                                onClick = { navController.navigate("settings") },
+                                modifier = Modifier.clip(CircleShape),
+                            )
+                        }
+                    }
+
+                    topRefreshOverlayState.pullRefreshState?.let { refreshState ->
+                        val isPullingOrRefreshing = refreshState.distanceFraction > 0.01f || topRefreshOverlayState.isRefreshing
+                        if (isPullingOrRefreshing && !playerBottomSheetState.isExpanded && playerBottomSheetState.progress < 0.05f) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .zIndex(10f)
+                                    .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Top)),
+                            ) {
+                                androidx.compose.material3.pulltorefresh.PullToRefreshDefaults.LoadingIndicator(
+                                    state = refreshState,
+                                    isRefreshing = topRefreshOverlayState.isRefreshing,
                                 )
                             }
                         }
@@ -1083,6 +1205,90 @@ class MainActivity : ComponentActivity() {
                                 showUpdateDialog = false
                             },
                         )
+                    }
+
+                    val activePlayerConnection = playerConnection
+                    if (activePlayerConnection != null) {
+                        val fsMeta by activePlayerConnection.mediaMetadata.collectAsState()
+                        val fsIsPlaying by activePlayerConnection.isPlaying.collectAsState()
+                        val fsPlaybackState by activePlayerConnection.playbackState.collectAsState()
+                        val fsCanPrev by activePlayerConnection.canSkipPrevious.collectAsState()
+                        val fsCanNext by activePlayerConnection.canSkipNext.collectAsState()
+                        val fsShowFullscreen by MusicVideoEngine.isFullscreen.collectAsState()
+                        val fsHasVideo by MusicVideoEngine.hasVideo.collectAsState()
+                        val fsManualVideoIds by MusicVideoEngine.manualVideoIds.collectAsState()
+                        val fsManualAudioIds by MusicVideoEngine.manualAudioIds.collectAsState()
+                        val fsEnableMusicVideo by rememberPreference(EnableMusicVideoKey, false)
+                        val fsDataSaver by rememberPreference(DataSaverEnabledKey, false)
+                        val fsMediaId = fsMeta?.id
+                        val fsVideoEnabled = !fsDataSaver &&
+                            fsMediaId != null &&
+                            fsMediaId !in fsManualAudioIds &&
+                            (fsEnableMusicVideo || fsMediaId in fsManualVideoIds)
+                        var suppressLandscapeFullscreen by remember { mutableStateOf(false) }
+                        LaunchedEffect(isLandscape, fsMediaId, fsShowFullscreen) {
+                            if (!isLandscape || fsShowFullscreen) {
+                                suppressLandscapeFullscreen = false
+                            }
+                        }
+                        val fsLandscapeVideo =
+                            isLandscape &&
+                                !suppressLandscapeFullscreen &&
+                                fsVideoEnabled &&
+                                fsHasVideo &&
+                                playerBottomSheetState.isExpanded
+                        val isFullscreenActive = (fsShowFullscreen || fsLandscapeVideo) && fsMeta != null && fsVideoEnabled
+
+                        var fsQualityOpen by remember { mutableStateOf(false) }
+                        var fsPositionMs by remember { mutableStateOf(0L) }
+                        var fsDurationMs by remember { mutableStateOf(0L) }
+
+                        LaunchedEffect(isFullscreenActive, fsIsPlaying, fsMediaId) {
+                            if (!isFullscreenActive) return@LaunchedEffect
+                            while (true) {
+                                fsPositionMs = activePlayerConnection.player.currentPosition.coerceAtLeast(0L)
+                                fsDurationMs = activePlayerConnection.player.duration.coerceAtLeast(0L)
+                                kotlinx.coroutines.delay(250L)
+                            }
+                        }
+
+                        if (isFullscreenActive) {
+                            val meta = fsMeta!!
+                            val onDismissFullscreen = {
+                                suppressLandscapeFullscreen = true
+                                if (fsShowFullscreen) {
+                                    MusicVideoEngine.setFullscreen(false)
+                                }
+                            }
+                            FullscreenVideoPlayer(
+                                videoId = meta.id,
+                                title = meta.title,
+                                artist = meta.artists.joinToString { it.name },
+                                isPlaying = fsIsPlaying,
+                                isBuffering = fsPlaybackState == Player.STATE_BUFFERING,
+                                canSkipPrevious = fsCanPrev,
+                                canSkipNext = fsCanNext,
+                                positionMs = fsPositionMs,
+                                durationMs = fsDurationMs,
+                                onTogglePlayPause = { activePlayerConnection.player.togglePlayPause() },
+                                onPrevious = { activePlayerConnection.seekToPrevious() },
+                                onNext = { activePlayerConnection.seekToNext() },
+                                onSeek = {
+                                    fsPositionMs = it
+                                    activePlayerConnection.player.seekTo(it)
+                                },
+                                onExitFullscreen = onDismissFullscreen,
+                                onOpenQuality = { fsQualityOpen = true },
+                                manageOrientation = fsShowFullscreen,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+
+                        if (fsQualityOpen) {
+                            VideoQualitySheet(
+                                onDismiss = { fsQualityOpen = false }
+                            )
+                        }
                     }
 
                 }
@@ -1288,3 +1494,33 @@ val LocalPlayerAwareWindowInsets = compositionLocalOf<WindowInsets> { error("No 
 val LocalDownloadUtil = staticCompositionLocalOf<DownloadUtil> { error("No DownloadUtil provided") }
 val LocalSyncUtils = staticCompositionLocalOf<SyncUtils> { error("No SyncUtils provided") }
 val LocalIsPlayerExpanded = compositionLocalOf { false }
+val LocalSnackbarHostState = staticCompositionLocalOf<SnackbarHostState?> { null }
+val LocalIsOffline = compositionLocalOf { false }
+
+@androidx.compose.runtime.Stable
+class TopRefreshOverlayState {
+    var pullRefreshState by mutableStateOf<androidx.compose.material3.pulltorefresh.PullToRefreshState?>(null)
+    var isRefreshing by mutableStateOf(false)
+}
+
+val LocalTopRefreshOverlay = staticCompositionLocalOf<TopRefreshOverlayState?> { null }
+
+@Composable
+fun BindTopRefreshOverlay(
+    pullRefreshState: androidx.compose.material3.pulltorefresh.PullToRefreshState,
+    isRefreshing: Boolean,
+) {
+    val overlay = LocalTopRefreshOverlay.current ?: return
+    DisposableEffect(overlay, pullRefreshState) {
+        overlay.pullRefreshState = pullRefreshState
+        onDispose {
+            if (overlay.pullRefreshState == pullRefreshState) {
+                overlay.pullRefreshState = null
+                overlay.isRefreshing = false
+            }
+        }
+    }
+    LaunchedEffect(overlay, isRefreshing) {
+        overlay.isRefreshing = isRefreshing
+    }
+}

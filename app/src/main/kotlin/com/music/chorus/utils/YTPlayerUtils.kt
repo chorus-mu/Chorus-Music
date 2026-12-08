@@ -676,10 +676,24 @@ object YTPlayerUtils {
         if (formats.isEmpty()) return null
 
         val format = when (audioQuality) {
-            AudioQuality.OPUS -> {
+            AudioQuality.AUTO -> {
+                if (connectivityManager.isActiveNetworkMetered) {
+                    formats.filter { it.mimeType.startsWith("audio/webm") && it.bitrate <= 140_000 }
+                        .maxByOrNull { it.bitrate }
+                        ?: formats.minByOrNull { it.bitrate }
+                } else {
+                    formats.filter { it.mimeType.startsWith("audio/webm") }
+                        .maxByOrNull { it.bitrate }
+                        ?: formats.maxByOrNull { it.bitrate }
+                }
+            }
+            AudioQuality.HIGH -> {
                 formats.filter { it.mimeType.startsWith("audio/webm") }
                     .maxByOrNull { it.bitrate }
                     ?: formats.maxByOrNull { it.bitrate }
+            }
+            AudioQuality.LOW -> {
+                formats.minByOrNull { it.bitrate }
             }
         }
 
@@ -766,7 +780,8 @@ object YTPlayerUtils {
         format: PlayerResponse.StreamingData.Format,
         videoId: String,
         playerResponse: PlayerResponse,
-        skipNewPipe: Boolean = false
+        skipNewPipe: Boolean = false,
+        videoOnly: Boolean = false,
     ): String? {
         val engine = playbackEngine
         Timber.tag(logTag)
@@ -816,15 +831,15 @@ object YTPlayerUtils {
                             Timber.tag(logTag).d("Stream URL obtained from StreamInfo")
                             return streamUrl
                         }
-                        val audioStream = streamUrls.find { urlPair ->
+                        val fallbackStream = streamUrls.find { urlPair ->
                             playerResponse.streamingData?.adaptiveFormats?.any {
-                                it.itag == urlPair.first && it.isAudio
+                                it.itag == urlPair.first && if (videoOnly) (!it.isAudio && it.mimeType.startsWith("video/")) else it.isAudio
                             } == true
                         }?.second
 
-                        if (audioStream != null) {
-                            Timber.tag(logTag).d("Audio stream URL obtained from StreamInfo (different itag)")
-                            return audioStream
+                        if (fallbackStream != null) {
+                            Timber.tag(logTag).d("Stream URL obtained from StreamInfo (different itag, videoOnly=$videoOnly)")
+                            return fallbackStream
                         }
                     }
                 } catch (e: Exception) {
@@ -839,5 +854,69 @@ object YTPlayerUtils {
 
     fun forceRefreshForVideo(videoId: String) {
         Timber.tag(logTag).d("Force refreshing for videoId: $videoId")
+    }
+
+    data class VideoStream(
+        val url: String,
+        val userAgent: String,
+        val height: Int,
+        val availableHeights: List<Int>,
+        val aspect: Float,
+        val clientName: String,
+    )
+
+    internal const val MIN_VIDEO_ASPECT = 1.15f
+
+    internal fun selectVideoFormat(
+        formats: List<PlayerResponse.StreamingData.Format>,
+        maxHeight: Int,
+    ): PlayerResponse.StreamingData.Format? {
+        val videoOnly = formats.filter { !it.isAudio && it.mimeType.startsWith("video/") && (it.height ?: 0) >= 240 }
+        if (videoOnly.isEmpty()) return null
+        val withinCap = videoOnly.filter { (it.height ?: Int.MAX_VALUE) <= maxHeight }.ifEmpty { videoOnly }
+        val mp4Preferred = withinCap.filter { it.mimeType.startsWith("video/mp4") }.ifEmpty { withinCap }
+        return mp4Preferred.maxWithOrNull(compareBy<PlayerResponse.StreamingData.Format> { it.height ?: 0 }.thenBy { it.bitrate })
+    }
+
+    suspend fun resolveVideoStream(
+        videoId: String,
+        maxHeight: Int = 1080,
+        skipClients: Set<String> = emptySet(),
+    ): VideoStream? {
+        val allClients = STREAM_FALLBACK_CLIENTS.toList() + MAIN_CLIENT
+        val clients = (allClients.filterNot { it.useWebPoTokens } + allClients.filter { it.useWebPoTokens })
+            .distinctBy { it.clientName }
+            .filterNot { it.clientName in skipClients }
+
+        for (client in clients) {
+            val sigTimestamp = if (client.useSignatureTimestamp) getSignatureTimestampOrNull(videoId).timestamp else null
+            val response = YouTube.player(videoId, null, client, sigTimestamp, null).getOrNull() ?: continue
+            if (response.playabilityStatus.status != "OK") continue
+            val resolvedResponse = YouTube.newPipePlayer(videoId, response) ?: response
+            val adaptive = resolvedResponse.streamingData?.adaptiveFormats.orEmpty()
+            val format = selectVideoFormat(adaptive, maxHeight) ?: continue
+            val width = format.width ?: 0
+            val height = format.height ?: 0
+            if (width <= 0 || height <= 0) continue
+            val aspect = width.toFloat() / height.toFloat()
+            // Static square Art Tracks are not real music videos
+            if (aspect < MIN_VIDEO_ASPECT) return null
+            val url = findUrlOrNull(format, videoId, resolvedResponse, skipNewPipe = false, videoOnly = true) ?: continue
+            if (!validateStatus(url, format.contentLength, "video_${client.clientName}")) continue
+            val heights = adaptive
+                .filter { !it.isAudio && it.mimeType.startsWith("video/") && (it.height ?: 0) >= 240 }
+                .mapNotNull { it.height }
+                .distinct()
+                .sortedDescending()
+            return VideoStream(
+                url = url,
+                userAgent = client.userAgent,
+                height = height,
+                availableHeights = heights,
+                aspect = aspect,
+                clientName = client.clientName,
+            )
+        }
+        return null
     }
 }

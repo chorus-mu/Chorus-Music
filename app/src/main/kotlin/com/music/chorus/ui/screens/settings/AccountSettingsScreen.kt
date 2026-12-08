@@ -1,5 +1,8 @@
 package pushkar.chorus.music.ui.screens.settings
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -41,6 +44,7 @@ import pushkar.chorus.music.ui.utils.backToMain
 import pushkar.chorus.music.utils.rememberPreference
 import pushkar.chorus.music.viewmodels.AccountSettingsViewModel
 import pushkar.chorus.music.viewmodels.HomeViewModel
+import dev.chrisbanes.haze.hazeSource
 import pushkar.chorus.music.R
 @Composable
 fun AccountSettingsScreen(
@@ -76,36 +80,41 @@ fun AccountSettingsScreen(
     var showTokenEditor by remember { mutableStateOf(false) }
     var showLogoutDialog by remember { mutableStateOf(false) }
     var showListenBrainzTokenEditor by remember { mutableStateOf(false) }
+    val hazeState = remember { dev.chrisbanes.haze.HazeState() }
 
     Scaffold(
         topBar = {
-            androidx.compose.material3.CenterAlignedTopAppBar(
-                title = {
-                    Text(
-                        text = stringResource(R.string.account),
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+            Box(modifier = Modifier.fillMaxWidth()) {
+                pushkar.chorus.music.ui.component.TopBarHazeOverlay(hazeState = hazeState)
+                androidx.compose.material3.CenterAlignedTopAppBar(
+                    title = {
+                        pushkar.chorus.music.ui.component.AppTopBarTitle(
+                            text = stringResource(R.string.account),
+                        )
+                    },
+                    navigationIcon = {
+                        pushkar.chorus.music.ui.component.TopBarBackButton(navController)
+                    },
+                    actions = {},
+                    colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
+                        containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                        scrolledContainerColor = androidx.compose.ui.graphics.Color.Transparent,
                     )
-                },
-                navigationIcon = {
-                    pushkar.chorus.music.ui.component.TopBarBackButton(navController)
-                },
-                actions = {},
-                colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
-                    containerColor = androidx.compose.ui.graphics.Color.Transparent,
-                    scrolledContainerColor = androidx.compose.ui.graphics.Color.Transparent,
                 )
-            )
+            }
         }
     ) { padding ->
         Column(
             modifier = Modifier
-                .padding(padding)
+                .fillMaxSize()
+                .hazeSource(state = hazeState)
                 .windowInsetsPadding(
                     LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Horizontal)
                 )
                 .verticalScroll(scrollState)
                 .padding(horizontal = 16.dp)
         ) {
+            Spacer(Modifier.height(padding.calculateTopPadding()))
 
             Material3SettingsGroup(scrollState = scrollState,
                 title = stringResource(R.string.settings),

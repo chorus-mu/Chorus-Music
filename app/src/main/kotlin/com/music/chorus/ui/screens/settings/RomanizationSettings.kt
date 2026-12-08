@@ -1,5 +1,7 @@
 package pushkar.chorus.music.ui.screens.settings
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Column
 
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -31,11 +33,13 @@ import androidx.compose.ui.unit.dp
 import pushkar.chorus.music.ui.component.TopBarBackButton
 import androidx.navigation.NavController
 import pushkar.chorus.music.LocalPlayerAwareWindowInsets
+import dev.chrisbanes.haze.hazeSource
 import pushkar.chorus.music.R
 import pushkar.chorus.music.constants.LyricsRomanizeAsMainKey
 import pushkar.chorus.music.constants.LyricsRomanizeBelarusianKey
 import pushkar.chorus.music.constants.LyricsRomanizeBulgarianKey
 import pushkar.chorus.music.constants.LyricsRomanizeChineseKey
+import pushkar.chorus.music.constants.LyricsRomanizeEnabledKey
 import pushkar.chorus.music.constants.LyricsRomanizeHindiKey
 import pushkar.chorus.music.constants.LyricsRomanizePunjabiKey
 import pushkar.chorus.music.constants.LyricsRomanizeCyrillicByLineKey
@@ -62,6 +66,7 @@ highlightKey: String? = null) {
 
     val context = LocalContext.current
 
+    val (lyricsRomanizeEnabled, onLyricsRomanizeEnabledChange) = rememberPreference(LyricsRomanizeEnabledKey, defaultValue = true)
     val (lyricsRomanizeAsMain, onLyricsRomanizeAsMainChange) = rememberPreference(LyricsRomanizeAsMainKey, defaultValue = false)
     val (lyricsRomanizeJapanese, onLyricsRomanizeJapaneseChange) = rememberPreference(LyricsRomanizeJapaneseKey, defaultValue = true)
     val (lyricsRomanizeKorean, onLyricsRomanizeKoreanChange) = rememberPreference(LyricsRomanizeKoreanKey, defaultValue = true)
@@ -78,8 +83,13 @@ highlightKey: String? = null) {
     val (lyricsRomanizeCyrillicByLine, onLyricsRomanizeCyrillicByLineChange) = rememberPreference(LyricsRomanizeCyrillicByLineKey, defaultValue = false)
     val (showDialog, setShowDialog) = remember { mutableStateOf(false) }
 
+    val hazeState = remember { dev.chrisbanes.haze.HazeState() }
+
+    Box(modifier = Modifier.fillMaxSize()) {
     Column(
         Modifier
+            .fillMaxSize()
+            .hazeSource(state = hazeState)
             .windowInsetsPadding(LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Horizontal))
             .verticalScroll(scrollState)
             .padding(horizontal = 16.dp),
@@ -88,6 +98,26 @@ highlightKey: String? = null) {
         Material3SettingsGroup(scrollState = scrollState,
             title = stringResource(R.string.general),
             items = listOf(
+                Material3SettingsItem(
+                    icon = painterResource(R.drawable.language_korean_latin),
+                    title = { Text("Romanize lyrics") },
+                    trailingContent = {
+                        Switch(
+                            checked = lyricsRomanizeEnabled,
+                            onCheckedChange = onLyricsRomanizeEnabledChange,
+                            thumbContent = {
+                                Icon(
+                                    painter = painterResource(
+                                        id = if (lyricsRomanizeEnabled) R.drawable.check else R.drawable.close
+                                    ),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(SwitchDefaults.IconSize)
+                                )
+                            }
+                        )
+                    },
+                    onClick = { onLyricsRomanizeEnabledChange(!lyricsRomanizeEnabled) }
+                ),
                 Material3SettingsItem(
     isHighlighted = (highlightKey == stringResource(R.string.lyrics_romanize_as_main)),
                     icon = painterResource(R.drawable.lyrics),
@@ -423,11 +453,12 @@ highlightKey: String? = null) {
         Spacer(Modifier.windowInsetsPadding(LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Bottom)))
     }
 
+    pushkar.chorus.music.ui.component.TopBarHazeOverlay(hazeState = hazeState)
+
     CenterAlignedTopAppBar(
         title = {
-            Text(
+            pushkar.chorus.music.ui.component.AppTopBarTitle(
                 text = stringResource(R.string.lyrics_romanize_title),
-                fontWeight = FontWeight.Bold,
             )
         },
         navigationIcon = {
@@ -440,4 +471,5 @@ highlightKey: String? = null) {
             ),
         scrollBehavior = scrollBehavior,
     )
+    }
 }

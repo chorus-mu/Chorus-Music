@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -27,8 +28,8 @@ fun OnlineBlur(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()
-                    .blur(50.dp)
-                    .fadingEdge(bottom = 200.dp)
+                    .blur(50.dp, BlurredEdgeTreatment.Unbounded)
+                    .fadingEdge(bottom = 64.dp)
             )
         }
 
@@ -37,10 +38,9 @@ fun OnlineBlur(
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        colors = listOf(
-                            Color.Transparent,
-                            MaterialTheme.colorScheme.surface.copy(alpha = 0.6f)
-                        )
+                        0.0f to Color.Transparent,
+                        0.68f to Color.Transparent,
+                        1.0f to MaterialTheme.colorScheme.background
                     )
                 )
         )

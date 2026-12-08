@@ -350,7 +350,11 @@ fun rememberBottomSheetState(
 
         animatable.updateBounds(dismissedBound.coerceAtMost(expandedBound), expandedBound)
         coroutineScope.launch {
-            animatable.animateTo(initialValue, NavigationBarAnimationSpec)
+            if (previousAnchor == expandedAnchor) {
+                animatable.snapTo(initialValue)
+            } else {
+                animatable.animateTo(initialValue, NavigationBarAnimationSpec)
+            }
         }
 
         BottomSheetState(

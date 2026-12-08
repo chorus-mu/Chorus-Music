@@ -5,7 +5,10 @@ import android.util.LruCache
 import pushkar.chorus.music.constants.LyricsProviderOrderKey
 import pushkar.chorus.music.constants.PreferredLyricsProvider
 import pushkar.chorus.music.constants.PreferredLyricsProviderKey
+import pushkar.chorus.music.constants.PrioritizeSyllableSyncKey
 import pushkar.chorus.music.db.entities.LyricsEntity.Companion.LYRICS_NOT_FOUND
+import pushkar.chorus.music.lyrics.synced.artistForLyricsSearch
+import pushkar.chorus.music.lyrics.synced.forLyricsSearch
 import pushkar.chorus.music.extensions.toEnum
 import pushkar.chorus.music.models.MediaMetadata
 import pushkar.chorus.music.utils.NetworkConnectivityObserver
@@ -56,12 +59,19 @@ constructor(
         cache.snapshot().keys.filter { it.startsWith(prefix) }.forEach { cache.remove(it) }
     }
 
-    private suspend fun resolveIsrc(mediaId: String): String? {
+    private suspend fun resolveIsrc(mediaMetadata: MediaMetadata): String? {
+        val mediaId = mediaMetadata.id
         if (mediaId.isBlank() || mediaId.startsWith("content://")) return null
         isrcCache.get(mediaId)?.let { return it }
+        val cleanTitle = mediaMetadata.title.forLyricsSearch()
+        val cleanArtist = mediaMetadata.artists.joinToString { it.name }.artistForLyricsSearch()
         return withTimeoutOrNull(IDENTIFY_TIMEOUT_MS) {
-            // Hook for ISRC lookup; cached up to ISRC_CACHE_SIZE entries
-            null
+            pushkar.chorus.music.lyrics.synced.BiniLyrics.identify(
+                title = cleanTitle,
+                artist = cleanArtist,
+                durationMs = mediaMetadata.duration.toLong() * 1000L,
+                album = mediaMetadata.album?.title
+            )?.isrc
         }?.also { isrc ->
             isrcCache.put(mediaId, isrc)
         }
@@ -96,10 +106,15 @@ constructor(
             return LyricsWithProvider(LYRICS_NOT_FOUND, "Unknown")
         }
 
+        val prioritizeSyllableSync = context.dataStore.data.first()[PrioritizeSyllableSyncKey] ?: true
         val providers = resolveLyricsProviders()
             .let { if (isLocal) it.filterNot { p -> p.name == "YouTube Music" || p.name == "YouTube Subtitle" } else it }
             .filter { it.isEnabled(context) }
         if (providers.isEmpty()) return LyricsWithProvider(LYRICS_NOT_FOUND, "Unknown")
+
+        val cleanTitle = mediaMetadata.title.forLyricsSearch()
+        val artistName = mediaMetadata.artists.joinToString { it.name }.artistForLyricsSearch()
+        val resolvedIsrc = resolveIsrc(mediaMetadata)
 
         return coroutineScope {
             val policy = LyricsUpgradePolicy()
@@ -107,19 +122,18 @@ constructor(
                 policy.consider(it.provider, providers.indexOfFirst { p -> p.name == it.provider }, it.lyrics)
             }
             val remaining = providers.indices.toMutableList()
-            val fallback = providers.indexOfFirst { it.name == "LrcLib" }
-            if (fallback > 2) {
-                remaining.remove(fallback)
-                remaining.add(2, fallback)
+            if (!prioritizeSyllableSync) {
+                val fallback = providers.indexOfFirst { it.name == "LrcLib" }
+                if (fallback > 2) {
+                    remaining.remove(fallback)
+                    remaining.add(2, fallback)
+                }
             }
 
             val answers = Channel<Pair<Int, Result<String>>>(Channel.UNLIMITED)
             val jobs = mutableListOf<Job>()
             val completed = hashSetOf<Int>()
             var inFlight = 0
-
-            val cleanTitle = pushkar.chorus.music.lyrics.LyricsUtils.cleanSongTitleForLyrics(mediaMetadata.title)
-            val artistName = mediaMetadata.artists.joinToString { it.name }
 
             fun fillWindow() {
                 while (remaining.isNotEmpty()) {
@@ -136,6 +150,7 @@ constructor(
                                 artistName,
                                 mediaMetadata.duration,
                                 mediaMetadata.album?.title,
+                                resolvedIsrc,
                             )
                             answers.send(index to result)
                         } catch (e: Exception) {
@@ -168,7 +183,12 @@ constructor(
                         onUpgrade(upgradedResult)
                     }
                     val best = policy.best
-                    if (best?.sync == LyricsSyncLevel.WORD && (0 until best.priority).all { it in completed }) break
+                    val done = if (prioritizeSyllableSync) {
+                        best?.sync == LyricsSyncLevel.WORD && (0 until best.priority).all { it in completed }
+                    } else {
+                        best != null && best.sync != LyricsSyncLevel.PLAIN && (0 until best.priority).all { it in completed }
+                    }
+                    if (done) break
                     fillWindow()
                 }
 
@@ -196,6 +216,7 @@ constructor(
         currentLyricsJob?.cancel()
 
         val isLocal = mediaId.startsWith("content://")
+        val prioritizeSyllableSync = context.dataStore.data.first()[PrioritizeSyllableSyncKey] ?: true
         val providers = resolveLyricsProviders()
             .let { if (isLocal) it.filterNot { p -> p.name == "YouTube Music" || p.name == "YouTube Subtitle" } else it }
             .filter { it.isEnabled(context) }
@@ -216,7 +237,8 @@ constructor(
             return
         }
 
-        val cleanTitle = pushkar.chorus.music.lyrics.LyricsUtils.cleanSongTitleForLyrics(songTitle)
+        val cleanTitle = songTitle.forLyricsSearch()
+        val cleanArtist = songArtists.artistForLyricsSearch()
         val isNetworkAvailable = try {
             networkConnectivity.isCurrentlyConnected()
         } catch (e: Exception) {
@@ -233,7 +255,7 @@ constructor(
                 launch(Dispatchers.IO) {
                     try {
                         withTimeoutOrNull(10_000) {
-                            provider.getAllLyrics(mediaId, cleanTitle, songArtists, duration, album) { lyrics ->
+                            provider.getAllLyrics(mediaId, cleanTitle, cleanArtist, duration, album) { lyrics ->
                                 if (lyrics != LYRICS_NOT_FOUND && lyrics.isNotBlank() && pushkar.chorus.music.lyrics.LyricsUtils.isValidLyrics(
                                         lyrics,
                                         cleanTitle

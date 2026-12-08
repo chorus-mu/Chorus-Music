@@ -63,69 +63,65 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavController
 import androidx.navigation.compose.currentBackStackEntryAsState
 import coil3.compose.AsyncImage
+import com.music.innertube.YouTube
+import com.music.innertube.models.BrowseEndpoint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
+import pushkar.chorus.music.LocalIsOffline
 import pushkar.chorus.music.LocalPlayerAwareWindowInsets
 import pushkar.chorus.music.LocalPlayerConnection
+import pushkar.chorus.music.LocalSnackbarHostState
 import pushkar.chorus.music.R
 import pushkar.chorus.music.constants.GridItemSize
 import pushkar.chorus.music.constants.GridItemsSizeKey
 import pushkar.chorus.music.constants.GridThumbnailHeight
 import pushkar.chorus.music.ui.component.LocalMenuState
 import pushkar.chorus.music.ui.component.NavigationTitle
+import pushkar.chorus.music.ui.component.PillSegmentedControl
 import pushkar.chorus.music.ui.component.YouTubeGridItem
 import pushkar.chorus.music.ui.menu.YouTubeAlbumMenu
 import pushkar.chorus.music.ui.screens.search.suggestions.SuggestionsTabContent
 import pushkar.chorus.music.utils.rememberEnumPreference
 import pushkar.chorus.music.viewmodels.ExploreViewModel
 import pushkar.chorus.music.viewmodels.MoodAndGenresViewModel
-import java.net.HttpURLConnection
-import java.net.URL
-import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
 
 private val moodThumbnailCache = ConcurrentHashMap<String, String>()
 
-private suspend fun fetchMoodThumbnail(mood: String): String? {
-    moodThumbnailCache[mood]?.let { return it }
+private suspend fun fetchMoodThumbnail(endpoint: BrowseEndpoint): String? {
+    val key = "${endpoint.browseId}:${endpoint.params.orEmpty()}"
+    moodThumbnailCache[key]?.let { return it }
     return withContext(Dispatchers.IO) {
-        try {
-            val encoded = URLEncoder.encode(mood, "UTF-8")
-            val url = URL("https://itunes.apple.com/search?term=$encoded&entity=album&limit=1")
-            val connection = url.openConnection() as HttpURLConnection
-            connection.requestMethod = "GET"
-            connection.connectTimeout = 3000
-            connection.readTimeout = 3000
-            val response = connection.inputStream.bufferedReader().use { it.readText() }
-            val json = JSONObject(response)
-            val results = json.getJSONArray("results")
-            if (results.length() > 0) {
-                val artwork = results.getJSONObject(0).getString("artworkUrl100")
-                    .replace("100x100bb.jpg", "400x400bb.jpg")
-                moodThumbnailCache[mood] = artwork
-                artwork
-            } else null
-        } catch (_: Exception) {
-            null
-        }
+        YouTube.browse(endpoint.browseId, endpoint.params)
+            .getOrNull()
+            ?.items
+            ?.asSequence()
+            ?.flatMap { it.items.asSequence() }
+            ?.mapNotNull { it.thumbnail }
+            ?.firstOrNull()
+            ?.also { moodThumbnailCache[key] = it }
     }
 }
 
 @Composable
-private fun MoodThumbnail(title: String, modifier: Modifier = Modifier) {
-    var url by remember(title) { mutableStateOf(moodThumbnailCache[title]) }
-    LaunchedEffect(title) {
+private fun MoodThumbnail(endpoint: BrowseEndpoint, modifier: Modifier = Modifier) {
+    val key = remember(endpoint) { "${endpoint.browseId}:${endpoint.params.orEmpty()}" }
+    var url by remember(key) { mutableStateOf(moodThumbnailCache[key]) }
+    LaunchedEffect(key) {
         if (url == null) {
-            url = fetchMoodThumbnail(title)
+            url = fetchMoodThumbnail(endpoint)
         }
     }
-    AsyncImage(
-        model = url ?: "https://picsum.photos/seed/$title/400",
-        contentDescription = null,
-        contentScale = ContentScale.Crop,
-        modifier = modifier
-    )
+    if (url != null) {
+        AsyncImage(
+            model = url,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = modifier
+        )
+    } else {
+        Box(modifier = modifier)
+    }
 }
 
 @Composable
@@ -156,56 +152,11 @@ fun ExploreScreen(
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(top = topPadding)
+    Box(
+        modifier = Modifier.fillMaxSize()
     ) {
-        SecondaryTabRow(
-            selectedTabIndex = safeTabIndex,
-            containerColor = Color.Transparent,
-            indicator = {
-                Box(
-                    modifier = Modifier
-                        .tabIndicatorOffset(safeTabIndex)
-                        .fillMaxWidth(),
-                    contentAlignment = Alignment.BottomCenter
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .width(32.dp)
-                            .height(3.dp)
-                            .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
-                            .background(MaterialTheme.colorScheme.primary)
-                    )
-                }
-            }
-        ) {
-            Tab(
-                selected = safeTabIndex == 0,
-                onClick = { selectedTabIndex = 0 },
-                selectedContentColor = MaterialTheme.colorScheme.primary,
-                unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                text = { Text(stringResource(R.string.tab_explore)) }
-            )
-            Tab(
-                selected = safeTabIndex == 1,
-                onClick = { selectedTabIndex = 1 },
-                selectedContentColor = MaterialTheme.colorScheme.primary,
-                unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                text = { Text("Chorus Chart") }
-            )
-            Tab(
-                selected = safeTabIndex == 2,
-                onClick = { selectedTabIndex = 2 },
-                selectedContentColor = MaterialTheme.colorScheme.primary,
-                unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                text = { Text(stringResource(R.string.tab_album)) }
-            )
-        }
-
-        val tabPadding = PaddingValues(bottom = bottomPadding)
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+        val tabPadding = PaddingValues(top = topPadding + 52.dp, bottom = bottomPadding)
+        Box(modifier = Modifier.fillMaxSize()) {
             when (safeTabIndex) {
                 0 -> ExploreTabContent(
                     navController = navController,
@@ -223,6 +174,20 @@ fun ExploreScreen(
                 )
             }
         }
+
+        PillSegmentedControl(
+            options = listOf(
+                stringResource(R.string.tab_explore),
+                "Chorus Chart",
+                stringResource(R.string.tab_album),
+            ),
+            selectedIndex = safeTabIndex,
+            onSelect = { selectedTabIndex = it },
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = topPadding)
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+        )
     }
 }
 
@@ -290,7 +255,7 @@ private fun ExploreTabContent(
                                     .align(Alignment.TopStart)
                             )
                             MoodThumbnail(
-                                title = item.title,
+                                endpoint = item.endpoint,
                                 modifier = Modifier
                                     .align(Alignment.BottomEnd)
                                     .offset(x = 16.dp, y = 16.dp)
@@ -342,15 +307,32 @@ private fun AlbumsTabContent(
 
     val explorePage by viewModel.explorePage.collectAsState()
     val newReleaseAlbums = explorePage?.newReleaseAlbums
+    val isOffline = LocalIsOffline.current
+    val snackbarHostState = LocalSnackbarHostState.current
 
     val gridItemSize by rememberEnumPreference(GridItemsSizeKey, GridItemSize.BIG)
+
+    LaunchedEffect(isOffline, newReleaseAlbums) {
+        if (isOffline && newReleaseAlbums == null) {
+            snackbarHostState?.currentSnackbarData?.dismiss()
+            snackbarHostState?.showSnackbar("You need an internet connection")
+        }
+    }
 
     if (newReleaseAlbums == null) {
         Box(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center
         ) {
-            CircularWavyProgressIndicator()
+            if (isOffline) {
+                Text(
+                    text = "No internet connection",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                CircularWavyProgressIndicator()
+            }
         }
     } else {
         LazyVerticalGrid(

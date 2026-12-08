@@ -31,11 +31,21 @@ object LrcRedLyricsProvider : LyricsProvider {
         artist: String,
         duration: Int,
         album: String?,
+    ): Result<String> = getLyrics(id, title, artist, duration, album, isrc = null)
+
+    override suspend fun getLyrics(
+        id: String,
+        title: String,
+        artist: String,
+        duration: Int,
+        album: String?,
+        isrc: String?,
     ): Result<String> = try {
         val lines = LrcRed.lyrics(
             title = title.forLyricsSearch(),
             artist = artist.artistForLyricsSearch(),
-            durationMs = duration.toLong() * 1000L
+            durationMs = duration.toLong() * 1000L,
+            isrc = isrc,
         )
         if (lines.isNullOrEmpty()) Result.failure(NoSuchElementException("No lyrics found on lrc.red"))
         else Result.success(lines.toChorusLyrics())
@@ -57,12 +67,22 @@ object BiniLyricsProvider : LyricsProvider {
         artist: String,
         duration: Int,
         album: String?,
+    ): Result<String> = getLyrics(id, title, artist, duration, album, isrc = null)
+
+    override suspend fun getLyrics(
+        id: String,
+        title: String,
+        artist: String,
+        duration: Int,
+        album: String?,
+        isrc: String?,
     ): Result<String> = try {
         val hit = BiniLyrics.lyrics(
             title = title.forLyricsSearch(),
             artist = artist.artistForLyricsSearch(),
             durationMs = duration.toLong() * 1000L,
-            album = album
+            album = album,
+            isrc = isrc,
         )
         val lines = hit?.lines
         if (lines.isNullOrEmpty()) Result.failure(NoSuchElementException("No lyrics found on BiniLyrics"))

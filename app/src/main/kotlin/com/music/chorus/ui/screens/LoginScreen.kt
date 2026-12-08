@@ -143,7 +143,7 @@ fun LoginScreen(
     )
 
     CenterAlignedTopAppBar(
-        title = { Text(stringResource(R.string.login), fontWeight = FontWeight.Bold) },
+        title = { pushkar.chorus.music.ui.component.AppTopBarTitle(stringResource(R.string.login)) },
         navigationIcon = {
             TopBarBackButton(navController = navController)
         },

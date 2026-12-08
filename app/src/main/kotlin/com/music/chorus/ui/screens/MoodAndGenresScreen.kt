@@ -1,5 +1,7 @@
 package pushkar.chorus.music.ui.screens
 
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.remember
 import android.content.res.Configuration.ORIENTATION_LANDSCAPE
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -35,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavController
 import pushkar.chorus.music.LocalPlayerAwareWindowInsets
+import dev.chrisbanes.haze.hazeSource
 import pushkar.chorus.music.R
 import pushkar.chorus.music.ui.component.IconButton
 import pushkar.chorus.music.ui.component.NavigationTitle
@@ -53,9 +56,12 @@ fun MoodAndGenresScreen(
     val itemsPerRow = if (localConfiguration.orientation == ORIENTATION_LANDSCAPE) 3 else 2
 
     val moodAndGenresList by viewModel.moodAndGenres.collectAsState()
+    val hazeState = remember { dev.chrisbanes.haze.HazeState() }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     LazyColumn(
         contentPadding = LocalPlayerAwareWindowInsets.current.asPaddingValues(),
+        modifier = Modifier.hazeSource(state = hazeState),
     ) {
         if (moodAndGenresList == null) {
             item(key = "mood_and_genres_shimmer") {
@@ -104,11 +110,12 @@ fun MoodAndGenresScreen(
         }
     }
 
+    pushkar.chorus.music.ui.component.TopBarHazeOverlay(hazeState = hazeState)
+
     CenterAlignedTopAppBar(
         title = {
-            Text(
+            pushkar.chorus.music.ui.component.AppTopBarTitle(
                 text = stringResource(R.string.mood_and_genres),
-                fontWeight = FontWeight.Bold,
             )
         },
         navigationIcon = {
@@ -120,6 +127,7 @@ fun MoodAndGenresScreen(
         ),
         scrollBehavior = scrollBehavior,
     )
+    }
 }
 
 @Composable

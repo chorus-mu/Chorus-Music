@@ -1,5 +1,7 @@
 package pushkar.chorus.music.ui.screens.settings
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -32,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import pushkar.chorus.music.BuildConfig
 import pushkar.chorus.music.LocalPlayerAwareWindowInsets
+import dev.chrisbanes.haze.hazeSource
 import pushkar.chorus.music.R
 import pushkar.chorus.music.constants.AudioNormalizationKey
 import pushkar.chorus.music.constants.AudioOffload
@@ -78,7 +81,7 @@ highlightKey: String? = null) {
 
     val (audioQuality, onAudioQualityChange) = rememberEnumPreference(
         AudioQualityKey,
-        defaultValue = AudioQuality.OPUS
+        defaultValue = AudioQuality.AUTO
     )
 
     val (persistentQueue, onPersistentQueueChange) = rememberPreference(
@@ -106,6 +109,18 @@ highlightKey: String? = null) {
     val (preloadLyricsEnabled, onPreloadLyricsEnabledChange) = rememberPreference(
         key = PreloadLyricsEnabledKey,
         defaultValue = true
+    )
+    val (preloadQueueDepth, onPreloadQueueDepthChange) = rememberPreference(
+        key = pushkar.chorus.music.constants.PreloadQueueDepthKey,
+        defaultValue = 3
+    )
+    val (prioritizeSyllableSync, onPrioritizeSyllableSyncChange) = rememberPreference(
+        key = pushkar.chorus.music.constants.PrioritizeSyllableSyncKey,
+        defaultValue = true
+    )
+    val (enableMusicVideo, onEnableMusicVideoChange) = rememberPreference(
+        key = pushkar.chorus.music.constants.EnableMusicVideoKey,
+        defaultValue = false
     )
 
     val (dataSaverEnabled, onDataSaverEnabledChange) = rememberPreference(
@@ -162,12 +177,13 @@ highlightKey: String? = null) {
         defaultValue = false
     )
 
+    var showPreloadDepthDialog by remember { mutableStateOf(false) }
     var showAudioQualityDialog by remember { mutableStateOf(false) }
     var showDownloadQualityDialog by remember { mutableStateOf(false) }
 
     val (downloadQuality, onDownloadQualityChange) = rememberEnumPreference(
         pushkar.chorus.music.constants.DownloadQualityKey,
-        defaultValue = pushkar.chorus.music.constants.DownloadQuality.YOUTUBE
+        defaultValue = pushkar.chorus.music.constants.DownloadQuality.AUTO
     )
 
     if (showAudioQualityDialog) {
@@ -179,14 +195,20 @@ highlightKey: String? = null) {
             },
             title = stringResource(R.string.audio_quality),
             current = audioQuality,
-            values = listOf(AudioQuality.OPUS),
+            values = AudioQuality.entries,
             valueText = {
                 when (it) {
-                    AudioQuality.OPUS -> "Opus"
+                    AudioQuality.AUTO -> "Auto"
+                    AudioQuality.HIGH -> "High"
+                    AudioQuality.LOW -> "Low"
                 }
             },
             valueDescription = {
-                ""
+                when (it) {
+                    AudioQuality.AUTO -> "Balanced on metered networks, highest on Wi-Fi"
+                    AudioQuality.HIGH -> "Always stream highest bitrate Opus/audio"
+                    AudioQuality.LOW -> "Save mobile data with lower bitrate"
+                }
             }
         )
     }
@@ -200,17 +222,44 @@ highlightKey: String? = null) {
             },
             title = stringResource(R.string.download_quality_title),
             current = downloadQuality,
-            values = listOf(pushkar.chorus.music.constants.DownloadQuality.YOUTUBE),
+            values = pushkar.chorus.music.constants.DownloadQuality.entries,
             valueText = {
                 when (it) {
-                    pushkar.chorus.music.constants.DownloadQuality.YOUTUBE -> "YouTube Music (AAC/Default)"
+                    pushkar.chorus.music.constants.DownloadQuality.AUTO -> "Auto"
+                    pushkar.chorus.music.constants.DownloadQuality.HIGH -> "High"
+                    pushkar.chorus.music.constants.DownloadQuality.LOW -> "Low"
                 }
             }
         )
     }
 
+    if (showPreloadDepthDialog) {
+        EnumDialog(
+            onDismiss = { showPreloadDepthDialog = false },
+            onSelect = {
+                onPreloadQueueDepthChange(it)
+                showPreloadDepthDialog = false
+            },
+            title = "Preload Upcoming Songs",
+            current = preloadQueueDepth.coerceIn(0, 3),
+            values = listOf(0, 1, 2, 3),
+            valueText = { depth ->
+                when (depth) {
+                    0 -> "Off"
+                    1 -> "1 song (1 MB)"
+                    else -> "$depth songs (1 MB each)"
+                }
+            }
+        )
+    }
+
+    val hazeState = remember { dev.chrisbanes.haze.HazeState() }
+
+    Box(modifier = Modifier.fillMaxSize()) {
     Column(
         Modifier
+            .fillMaxSize()
+            .hazeSource(state = hazeState)
             .windowInsetsPadding(
                 LocalPlayerAwareWindowInsets.current.only(
                     WindowInsetsSides.Horizontal
@@ -266,7 +315,9 @@ highlightKey: String? = null) {
                     description = {
                         Text(
                             when (audioQuality) {
-                                AudioQuality.OPUS -> "Opus"
+                                AudioQuality.AUTO -> "Auto"
+                                AudioQuality.HIGH -> "High"
+                                AudioQuality.LOW -> "Low"
                             }
                         )
                     },
@@ -280,7 +331,9 @@ highlightKey: String? = null) {
                     description = {
                         Text(
                             when (downloadQuality) {
-                                pushkar.chorus.music.constants.DownloadQuality.YOUTUBE -> "YouTube Music (AAC/Default)"
+                                pushkar.chorus.music.constants.DownloadQuality.AUTO -> "Auto"
+                                pushkar.chorus.music.constants.DownloadQuality.HIGH -> "High"
+                                pushkar.chorus.music.constants.DownloadQuality.LOW -> "Low"
                             }
                         )
                     },
@@ -379,6 +432,22 @@ highlightKey: String? = null) {
                 ))
 
                 add(Material3SettingsItem(
+    isHighlighted = (highlightKey == "Preload Upcoming Songs"),
+                    icon = painterResource(R.drawable.skip_next),
+                    title = { Text("Preload Upcoming Songs") },
+                    description = {
+                        Text(
+                            when (preloadQueueDepth.coerceIn(0, 3)) {
+                                0 -> "Off"
+                                1 -> "Pre-buffer 1 MB for next 1 song"
+                                else -> "Pre-buffer 1 MB for next $preloadQueueDepth songs"
+                            }
+                        )
+                    },
+                    onClick = { showPreloadDepthDialog = true }
+                ))
+
+                add(Material3SettingsItem(
     isHighlighted = (highlightKey == "Preload Lyrics"),
                         icon = painterResource(R.drawable.queue_music),
                         title = { Text("Preload Lyrics") },
@@ -400,6 +469,52 @@ highlightKey: String? = null) {
                         },
                         onClick = { onPreloadLyricsEnabledChange(!preloadLyricsEnabled) }
                     ))
+
+                add(Material3SettingsItem(
+    isHighlighted = (highlightKey == "Word-by-Word Lyrics Priority"),
+                    icon = painterResource(R.drawable.lyrics),
+                    title = { Text("Word-by-Word Lyrics Priority") },
+                    description = { Text("Prefer syllable-synced lyrics over line-synced when racing providers") },
+                    trailingContent = {
+                        Switch(
+                            checked = prioritizeSyllableSync,
+                            onCheckedChange = onPrioritizeSyllableSyncChange,
+                            thumbContent = {
+                                Icon(
+                                    painter = painterResource(
+                                        id = if (prioritizeSyllableSync) R.drawable.check else R.drawable.close
+                                    ),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(SwitchDefaults.IconSize)
+                                )
+                            }
+                        )
+                    },
+                    onClick = { onPrioritizeSyllableSyncChange(!prioritizeSyllableSync) }
+                ))
+
+                add(Material3SettingsItem(
+    isHighlighted = (highlightKey == "Music Video Playback"),
+                    icon = painterResource(R.drawable.play),
+                    title = { Text("Music Video Playback") },
+                    description = { Text("Show synced music video instead of album art when available (off in Data Saver)") },
+                    trailingContent = {
+                        Switch(
+                            checked = enableMusicVideo,
+                            onCheckedChange = onEnableMusicVideoChange,
+                            thumbContent = {
+                                Icon(
+                                    painter = painterResource(
+                                        id = if (enableMusicVideo) R.drawable.check else R.drawable.close
+                                    ),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(SwitchDefaults.IconSize)
+                                )
+                            }
+                        )
+                    },
+                    onClick = { onEnableMusicVideoChange(!enableMusicVideo) }
+                ))
 
                 if (BuildConfig.CAST_AVAILABLE) {
                     add(Material3SettingsItem(
@@ -702,11 +817,12 @@ highlightKey: String? = null) {
         Spacer(Modifier.windowInsetsPadding(LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Bottom)))
     }
 
+    pushkar.chorus.music.ui.component.TopBarHazeOverlay(hazeState = hazeState)
+
     androidx.compose.material3.CenterAlignedTopAppBar(
         title = {
-            Text(
+            pushkar.chorus.music.ui.component.AppTopBarTitle(
                 text = stringResource(R.string.player_and_audio),
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
             )
         },
         navigationIcon = {
@@ -718,4 +834,5 @@ highlightKey: String? = null) {
             scrolledContainerColor = androidx.compose.ui.graphics.Color.Transparent,
         )
     )
+    }
 }

@@ -63,7 +63,7 @@ constructor(
     @PlayerCache val playerCache: SimpleCache,
 ) {
     private val connectivityManager = context.getSystemService<ConnectivityManager>()!!
-    private val downloadQuality by enumPreference(context, pushkar.chorus.music.constants.DownloadQualityKey, pushkar.chorus.music.constants.DownloadQuality.YOUTUBE)
+    private val downloadQuality by enumPreference(context, pushkar.chorus.music.constants.DownloadQualityKey, pushkar.chorus.music.constants.DownloadQuality.AUTO)
     private val ipVersion by enumPreference(context, IpVersionKey, IpVersion.AUTO)
     private val songUrlCache = HashMap<String, Pair<String, Long>>()
 
@@ -104,7 +104,11 @@ constructor(
                 return@Factory dataSpec.withUri(it.first.toUri())
             }
 
-            val audioQuality = AudioQuality.OPUS
+            val audioQuality = when (downloadQuality) {
+                pushkar.chorus.music.constants.DownloadQuality.AUTO -> AudioQuality.AUTO
+                pushkar.chorus.music.constants.DownloadQuality.HIGH -> AudioQuality.HIGH
+                pushkar.chorus.music.constants.DownloadQuality.LOW -> AudioQuality.LOW
+            }
             val playbackData = runBlocking(Dispatchers.IO) {
                 YTPlayerUtils.playerResponseForPlayback(
                     mediaId,

@@ -2,6 +2,8 @@
 
 package pushkar.chorus.music.ui.screens.library
 
+import pushkar.chorus.music.utils.listItemShape
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
@@ -15,7 +17,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -70,6 +74,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavController
 import androidx.navigation.compose.currentBackStackEntryAsState
 import pushkar.chorus.music.LocalPlayerAwareWindowInsets
+import dev.chrisbanes.haze.hazeSource
 import pushkar.chorus.music.R
 import pushkar.chorus.music.constants.ArtistSortDescendingKey
 import pushkar.chorus.music.constants.ArtistSortType
@@ -132,76 +137,9 @@ fun FollowedArtistsScreen(
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        CenterAlignedTopAppBar(
-            title = {
-                if (isSearching) {
-                    TextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        placeholder = {
-                            Text(
-                                text = "Search followed artists...",
-                                style = MaterialTheme.typography.titleLarge
-                            )
-                        },
-                        singleLine = true,
-                        textStyle = MaterialTheme.typography.titleLarge,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        colors = TextFieldDefaults.colors(
-                            focusedContainerColor = Color.Transparent,
-                            unfocusedContainerColor = Color.Transparent,
-                            focusedIndicatorColor = Color.Transparent,
-                            unfocusedIndicatorColor = Color.Transparent,
-                            disabledIndicatorColor = Color.Transparent,
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .focusRequester(focusRequester)
-                    )
-                    LaunchedEffect(Unit) {
-                        focusRequester.requestFocus()
-                    }
-                } else {
-                    Text("Followed Artists", fontWeight = FontWeight.Bold)
-                }
-            },
-            navigationIcon = {
-                TopBarBackButton(
-                    onClick = {
-                        if (isSearching) {
-                            isSearching = false
-                            searchQuery = ""
-                            focusManager.clearFocus()
-                        } else {
-                            navController.navigateUp()
-                        }
-                    },
-                )
-            },
-            actions = {
-                if (isSearching) {
-                    if (searchQuery.isNotEmpty()) {
-                        TopBarIconButton(
-                            onClick = { searchQuery = "" },
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Clear",
-                        )
-                    }
-                } else {
-                    TopBarIconButton(
-                        onClick = { isSearching = true },
-                        imageVector = Icons.Rounded.Search,
-                        contentDescription = "Search",
-                    )
-                }
-            },
-            colors = TopAppBarDefaults.topAppBarColors(
-                containerColor = Color.Transparent,
-                scrolledContainerColor = Color.Transparent,
-            ),
-        )
+    val hazeState = remember { dev.chrisbanes.haze.HazeState() }
 
+    Box(modifier = Modifier.fillMaxSize()) {
         val headerContent = @Composable {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -266,14 +204,37 @@ fun FollowedArtistsScreen(
         }
 
         Box(
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.fillMaxSize(),
         ) {
             when (viewType) {
                 LibraryViewType.LIST ->
                     LazyColumn(
                         state = lazyListState,
-                        contentPadding = LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom).asPaddingValues(),
+                        contentPadding = LocalPlayerAwareWindowInsets.current.asPaddingValues(),
+                        modifier = Modifier.hazeSource(state = hazeState),
                     ) {
+                        item(
+                            key = "hero_banner",
+                            contentType = CONTENT_TYPE_HEADER,
+                        ) {
+                            Box(
+                                modifier = Modifier.fillMaxWidth(),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                pushkar.chorus.music.ui.component.LibraryCardBlurBackground(
+                                    style = pushkar.chorus.music.ui.component.LibraryCardStyle.FOLLOWED_ARTISTS,
+                                    modifier = Modifier.matchParentSize(),
+                                )
+                                pushkar.chorus.music.ui.component.LibraryPlaylistHeroCard(
+                                    style = pushkar.chorus.music.ui.component.LibraryCardStyle.FOLLOWED_ARTISTS,
+                                    icon = R.drawable.subscribed,
+                                    modifier = Modifier
+                                        .padding(vertical = 16.dp)
+                                        .size(200.dp),
+                                )
+                            }
+                        }
+
                         item(
                             key = "header",
                             contentType = CONTENT_TYPE_HEADER,
@@ -291,17 +252,20 @@ fun FollowedArtistsScreen(
                             }
                         }
 
+                        val uniqueFollowed = followedArtists.distinctBy { it.id }
                         items(
-                            items = followedArtists.distinctBy { it.id },
-                            key = { it.id },
+                            count = uniqueFollowed.size,
+                            key = { uniqueFollowed[it].id },
                             contentType = { CONTENT_TYPE_ARTIST },
-                        ) { artist ->
+                        ) { index ->
+                            val artist = uniqueFollowed[index]
                             LibraryArtistListItem(
                                 navController = navController,
                                 menuState = menuState,
                                 coroutineScope = coroutineScope,
                                 modifier = Modifier.animateItem(),
-                                artist = artist
+                                artist = artist,
+                                shape = listItemShape(index, uniqueFollowed.size),
                             )
                         }
                     }
@@ -312,8 +276,32 @@ fun FollowedArtistsScreen(
                         columns = GridCells.Adaptive(
                             minSize = GridThumbnailHeight + if (gridItemSize == GridItemSize.BIG) 24.dp else (-24).dp,
                         ),
-                        contentPadding = LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom).asPaddingValues(),
+                        contentPadding = LocalPlayerAwareWindowInsets.current.asPaddingValues(),
+                        modifier = Modifier.hazeSource(state = hazeState),
                     ) {
+                        item(
+                            key = "hero_banner",
+                            span = { GridItemSpan(maxLineSpan) },
+                            contentType = CONTENT_TYPE_HEADER,
+                        ) {
+                            Box(
+                                modifier = Modifier.fillMaxWidth(),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                pushkar.chorus.music.ui.component.LibraryCardBlurBackground(
+                                    style = pushkar.chorus.music.ui.component.LibraryCardStyle.FOLLOWED_ARTISTS,
+                                    modifier = Modifier.matchParentSize(),
+                                )
+                                pushkar.chorus.music.ui.component.LibraryPlaylistHeroCard(
+                                    style = pushkar.chorus.music.ui.component.LibraryCardStyle.FOLLOWED_ARTISTS,
+                                    icon = R.drawable.subscribed,
+                                    modifier = Modifier
+                                        .padding(vertical = 16.dp)
+                                        .size(200.dp),
+                                )
+                            }
+                        }
+
                         item(
                             key = "header",
                             span = { GridItemSpan(maxLineSpan) },
@@ -348,5 +336,76 @@ fun FollowedArtistsScreen(
                     }
             }
         }
+
+        pushkar.chorus.music.ui.component.TopBarHazeOverlay(hazeState = hazeState)
+
+        CenterAlignedTopAppBar(
+            title = {
+                if (isSearching) {
+                    TextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = {
+                            Text(
+                                text = "Search followed artists...",
+                                style = MaterialTheme.typography.titleLarge
+                            )
+                        },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.titleLarge,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        colors = TextFieldDefaults.colors(
+                            focusedContainerColor = Color.Transparent,
+                            unfocusedContainerColor = Color.Transparent,
+                            focusedIndicatorColor = Color.Transparent,
+                            unfocusedIndicatorColor = Color.Transparent,
+                            disabledIndicatorColor = Color.Transparent,
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(focusRequester)
+                    )
+                    LaunchedEffect(Unit) {
+                        focusRequester.requestFocus()
+                    }
+                } else {
+                    pushkar.chorus.music.ui.component.AppTopBarTitle("Followed Artists")
+                }
+            },
+            navigationIcon = {
+                TopBarBackButton(
+                    onClick = {
+                        if (isSearching) {
+                            isSearching = false
+                            searchQuery = ""
+                            focusManager.clearFocus()
+                        } else {
+                            navController.navigateUp()
+                        }
+                    },
+                )
+            },
+            actions = {
+                if (isSearching) {
+                    if (searchQuery.isNotEmpty()) {
+                        TopBarIconButton(
+                            onClick = { searchQuery = "" },
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Clear",
+                        )
+                    }
+                } else {
+                    TopBarIconButton(
+                        onClick = { isSearching = true },
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = "Search",
+                    )
+                }
+            },
+            colors = TopAppBarDefaults.topAppBarColors(
+                containerColor = Color.Transparent,
+                scrolledContainerColor = Color.Transparent,
+            ),
+        )
     }
 }

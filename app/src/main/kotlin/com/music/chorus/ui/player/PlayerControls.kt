@@ -1,0 +1,1227 @@
+package pushkar.chorus.music.ui.player
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.content.res.Configuration
+import android.view.WindowManager
+import android.widget.Toast
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
+import android.media.AudioManager
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import androidx.compose.ui.layout.layout
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarOutline
+import androidx.compose.material3.IconButton
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.add
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularWavyProgressIndicator
+import androidx.compose.material3.ContainedLoadingIndicator
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedIconButton
+import androidx.compose.material3.ProvideTextStyle
+import androidx.compose.runtime.produceState
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.toArgb
+import coil3.size.Size as CoilSize
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
+import androidx.core.net.toUri
+import androidx.core.view.WindowCompat
+import androidx.media3.common.C
+import androidx.media3.common.Player
+import androidx.media3.common.Player.STATE_ENDED
+import androidx.media3.exoplayer.offline.Download
+import androidx.media3.exoplayer.offline.DownloadRequest
+import androidx.media3.exoplayer.offline.DownloadService
+import androidx.navigation.NavController
+import androidx.palette.graphics.Palette
+import coil3.compose.AsyncImage
+import coil3.imageLoader
+import coil3.request.ImageRequest
+import coil3.request.allowHardware
+import coil3.toBitmap
+import pushkar.chorus.music.LocalDatabase
+import pushkar.chorus.music.LocalDownloadUtil
+import pushkar.chorus.music.LocalPlayerConnection
+import pushkar.chorus.music.R
+import pushkar.chorus.music.constants.AudioQuality
+import pushkar.chorus.music.constants.AudioQualityKey
+import pushkar.chorus.music.constants.CropAlbumArtKey
+import pushkar.chorus.music.constants.DarkModeKey
+import pushkar.chorus.music.constants.HidePlayerThumbnailKey
+import pushkar.chorus.music.constants.HideStatusBarOnFullscreenKey
+import pushkar.chorus.music.constants.EnableLyricsThumbnailPlayPauseKey
+import pushkar.chorus.music.constants.PlayerBackgroundStyle
+import pushkar.chorus.music.constants.PlayerBackgroundStyleKey
+import pushkar.chorus.music.constants.PlayerButtonsStyle
+import pushkar.chorus.music.constants.PlayerStyle
+import pushkar.chorus.music.constants.PlayerStyleKey
+import pushkar.chorus.music.constants.PlayerButtonsStyleKey
+import pushkar.chorus.music.constants.PlayerHorizontalPadding
+import pushkar.chorus.music.constants.QueuePeekHeight
+import pushkar.chorus.music.constants.SliderStyle
+import pushkar.chorus.music.constants.SliderStyleKey
+import pushkar.chorus.music.constants.SquigglySliderKey
+import pushkar.chorus.music.constants.SwipeLyricsKey
+import pushkar.chorus.music.constants.ThumbnailCornerRadius
+
+import pushkar.chorus.music.db.entities.LyricsEntity
+import pushkar.chorus.music.extensions.SwipeGesture
+import pushkar.chorus.music.extensions.togglePlayPause
+import pushkar.chorus.music.extensions.toggleRepeatMode
+import pushkar.chorus.music.models.MediaMetadata
+import pushkar.chorus.music.playback.ExoDownloadService
+import pushkar.chorus.music.chorusmusic.getConnectedBluetoothDeviceName
+import pushkar.chorus.music.chorusmusic.isBuds
+import pushkar.chorus.music.chorusmusic.isSpeaker
+import pushkar.chorus.music.chorusmusic.AudioDeviceBottomSheet
+import android.graphics.Bitmap
+import pushkar.chorus.music.constants.PlayerStaticColorKey
+import pushkar.chorus.music.constants.PlayerGradientStopsKey
+import pushkar.chorus.music.constants.PlayerGradientAngleKey
+import pushkar.chorus.music.ui.theme.decodeGradientStops
+import pushkar.chorus.music.ui.theme.tiltedGradient
+import pushkar.chorus.music.ui.component.BottomSheet
+import pushkar.chorus.music.ui.component.BottomSheetState
+import pushkar.chorus.music.ui.player.MeshGradientBackground
+import pushkar.chorus.music.ui.player.rememberArtworkMeshPalette
+import pushkar.chorus.music.ui.component.CapsuleSlider
+import pushkar.chorus.music.ui.component.CastButton
+import pushkar.chorus.music.ui.component.ChorusSlider
+import pushkar.chorus.music.ui.component.DotMatrixSlider
+import pushkar.chorus.music.ui.component.LocalBottomSheetPageState
+import pushkar.chorus.music.ui.component.LocalMenuState
+import pushkar.chorus.music.ui.component.MinimalSlider
+import pushkar.chorus.music.ui.component.PlayerSliderTrack
+import pushkar.chorus.music.ui.component.ResizableIconButton
+import pushkar.chorus.music.ui.component.SquigglySlider
+import pushkar.chorus.music.ui.component.WaveformSlider
+import pushkar.chorus.music.ui.component.WavySlider
+import pushkar.chorus.music.ui.component.rememberBottomSheetState
+import pushkar.chorus.music.ui.menu.OldPlayerMenu
+import pushkar.chorus.music.ui.menu.PlayerMenu
+import pushkar.chorus.music.ui.component.VolumeSlider
+import pushkar.chorus.music.ui.screens.settings.DarkMode
+import pushkar.chorus.music.ui.theme.PlayerColorExtractor
+import pushkar.chorus.music.ui.theme.PlayerSliderColors
+import pushkar.chorus.music.ui.utils.ShowMediaInfo
+import pushkar.chorus.music.ui.utils.ShowOffsetDialog
+import pushkar.chorus.music.utils.makeTimeString
+import pushkar.chorus.music.utils.isLocalMediaId
+import pushkar.chorus.music.utils.rememberEnumPreference
+import pushkar.chorus.music.utils.rememberPreference
+import dagger.hilt.android.EntryPointAccessors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.math.max
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.platform.LocalClipboardManager
+import pushkar.chorus.music.ui.component.Icon as MIcon
+
+@Composable
+internal fun ColumnScope.PlayerControls(
+    mediaMetadata: MediaMetadata,
+    navController: NavController,
+    state: BottomSheetState,
+    playerStyle: PlayerStyle,
+    sliderStyle: SliderStyle,
+    squigglySlider: Boolean,
+    playerBackground: PlayerBackgroundStyle,
+    useDarkTheme: Boolean,
+    popoverSurfaceColor: Color,
+    popoverContentColor: Color,
+    popoverBorderColor: Color,
+    popoverDividerColor: Color,
+    showCodecOnPlayer: Boolean,
+    swipeLyrics: Boolean,
+    hidePlayerThumbnail: Boolean,
+    cropAlbumArt: Boolean,
+    enableLyricsThumbnailPlayPause: Boolean,
+    TextBackgroundColor: Color,
+    textButtonColor: Color,
+    iconButtonColor: Color,
+    sideButtonContainerColor: Color,
+    sideButtonContentColor: Color,
+    playbackState: Int,
+    isPlaying: Boolean,
+    effectiveIsPlaying: Boolean,
+    isCasting: Boolean,
+    castIsPlaying: Boolean,
+    castHandler: pushkar.chorus.music.playback.CastConnectionHandler?,
+    canSkipPrevious: Boolean,
+    canSkipNext: Boolean,
+    repeatMode: Int,
+    position: Long,
+    onPositionChange: (Long) -> Unit,
+    effectivePosition: Long,
+    duration: Long,
+    sliderPosition: Long?,
+    onSliderPositionChange: (Long?) -> Unit,
+    onLastManualSeekTimeChange: (Long) -> Unit,
+    currentSong: pushkar.chorus.music.db.entities.Song?,
+    download: androidx.media3.exoplayer.offline.Download?,
+    currentFormatEntity: pushkar.chorus.music.db.entities.FormatEntity?,
+    currentAudioFormat: androidx.media3.common.Format?,
+    isFullScreen: Boolean,
+    onToggleFullScreen: () -> Unit,
+    isSwitchingVideo: Boolean = false,
+    showInlineLyrics: Boolean,
+    onToggleInlineLyrics: () -> Unit,
+    showInlineQueue: Boolean,
+    onToggleInlineQueue: () -> Unit,
+    onOpenAudioOutput: () -> Unit,
+    sleepTimerEnabled: Boolean,
+    sleepTimerTimeLeft: Long,
+    onOpenSleepTimer: () -> Unit,
+    defaultCollapseProgress: () -> Float = { 0f },
+    showHeaderRow: Boolean = true,
+) {
+    val context = LocalContext.current
+    val database = LocalDatabase.current
+    val playerConnection = LocalPlayerConnection.current ?: return
+    val menuState = LocalMenuState.current
+    val bottomSheetPageState = LocalBottomSheetPageState.current
+    val clipboardManager = remember(context) {
+        context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+    }
+    var lastManualSeekTime by remember { mutableStateOf(0L) }
+    var showSleepTimerDialog by remember { mutableStateOf(false) }
+    var showAudioDeviceBottomSheet by remember { mutableStateOf(false) }
+    LaunchedEffect(showSleepTimerDialog) {
+        if (showSleepTimerDialog) {
+            showSleepTimerDialog = false
+            onOpenSleepTimer()
+        }
+    }
+    LaunchedEffect(showAudioDeviceBottomSheet) {
+        if (showAudioDeviceBottomSheet) {
+            showAudioDeviceBottomSheet = false
+            onOpenAudioOutput()
+        }
+    }
+                val playPauseRoundness by animateDpAsState(
+                    targetValue = if (isPlaying) 24.dp else 36.dp,
+                    animationSpec = tween(durationMillis = 90, easing = LinearEasing),
+                    label = "playPauseRoundness",
+                )
+
+                if (showHeaderRow) {
+                    Row(
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .graphicsLayer {
+                                    val collapseP = defaultCollapseProgress()
+                                    alpha = (1f - 2f * collapseP).coerceIn(0f, 1f)
+                                    translationY = -collapseP * 24.dp.toPx()
+                                }
+                                .padding(horizontal = PlayerHorizontalPadding),
+                    ) {
+                    AnimatedContent(
+                        targetState = showInlineLyrics,
+                        label = "ThumbnailAnimation"
+                    ) { showLyrics ->
+                        if (showLyrics) {
+                            Row {
+                                if (hidePlayerThumbnail) {
+                                    val thumbShape = RoundedCornerShape(ThumbnailCornerRadius)
+                                    Box(
+                                        modifier = Modifier
+                                            .size(56.dp)
+                                            .clip(thumbShape)
+                                            .background(MaterialTheme.colorScheme.surfaceVariant),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_launcher_nobg),
+                                            contentDescription = null,
+                                            modifier = Modifier
+                                                .size(32.dp),
+                                            tint = textButtonColor.copy(alpha = 0.7f)
+                                        )
+                                    }
+                                } else {
+                                    val thumbShape = RoundedCornerShape(ThumbnailCornerRadius)
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size(56.dp)
+                                            .clip(thumbShape)
+                                            .clickable(enabled = isFullScreen && enableLyricsThumbnailPlayPause) {
+                                                playerConnection.togglePlayPause()
+                                            }
+                                    ) {
+                                        AsyncImage(
+                                            model = mediaMetadata.thumbnailUrl,
+                                            contentDescription = null,
+                                            contentScale = if (cropAlbumArt) ContentScale.Crop else ContentScale.Fit,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+
+                                        if (isFullScreen && enableLyricsThumbnailPlayPause) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .background(Color.Black.copy(alpha = if (isPlaying) 0f else 0.4f))
+                                            )
+
+                                            androidx.compose.animation.AnimatedVisibility(
+                                                visible = !isPlaying,
+                                                enter = fadeIn(),
+                                                exit = fadeOut()
+                                            ) {
+                                                Icon(
+                                                    painter = painterResource(
+                                                        if (playbackState == Player.STATE_ENDED) R.drawable.replay
+                                                        else R.drawable.play
+                                                    ),
+                                                    contentDescription = null,
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(24.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(12.dp))
+                            }
+                        } else {
+                            Spacer(modifier = Modifier.width(0.dp))
+                        }
+                    }
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .SwipeGesture(
+                                enabled = isFullScreen && swipeLyrics,
+                                onSwipeRight = { playerConnection.seekToPrevious() },
+                                onSwipeLeft = { playerConnection.seekToNext() }
+                            )
+                    ) {
+                        AnimatedContent(
+                            targetState = mediaMetadata.title,
+                            transitionSpec = { fadeIn() togetherWith fadeOut() },
+                            label = "",
+                        ) { title ->
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                color = TextBackgroundColor,
+                                modifier =
+                                    Modifier
+                                        .basicMarquee(iterations = 1, initialDelayMillis = 3000, velocity = 30.dp)
+                                        .combinedClickable(
+                                            enabled = true,
+                                            indication = null,
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            onClick = {
+                                                if (mediaMetadata.album != null) {
+                                                    navController.navigate("album/${mediaMetadata.album.id}")
+                                                    state.collapseSoft()
+                                                }
+                                            },
+                                            onLongClick = {
+                                                val clip =
+                                                    ClipData.newPlainText(
+                                                        context.getString(R.string.copied_title),
+                                                        title
+                                                    )
+                                                clipboardManager.setPrimaryClip(clip)
+                                                Toast
+                                                    .makeText(
+                                                        context,
+                                                        context.getString(R.string.copied_title),
+                                                        Toast.LENGTH_SHORT
+                                                    )
+                                                    .show()
+                                            }
+                                        ),
+                            )
+                        }
+
+                        Spacer(Modifier.height(4.dp))
+
+                        Row(
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (mediaMetadata.explicit) MIcon.Explicit()
+
+                            if (mediaMetadata.artists.any { it.name.isNotBlank() }) {
+                                val annotatedString = buildAnnotatedString {
+                                    mediaMetadata.artists.forEachIndexed { index, artist ->
+                                        val tag = "artist_${artist.id.orEmpty()}"
+                                        pushStringAnnotation(tag = tag, annotation = artist.id.orEmpty())
+                                        withStyle(SpanStyle(color = TextBackgroundColor, fontSize = 16.sp)) {
+                                            append(artist.name)
+                                        }
+                                        pop()
+                                        if (index != mediaMetadata.artists.lastIndex) append(", ")
+                                    }
+                                }
+
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .basicMarquee(iterations = 1, initialDelayMillis = 3000, velocity = 30.dp)
+                                        .padding(end = 12.dp)
+                                ) {
+                                    var layoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
+                                    var clickOffset by remember { mutableStateOf<Offset?>(null) }
+                                    Text(
+                                        text = annotatedString,
+                                        style = MaterialTheme.typography.titleMedium.copy(color = TextBackgroundColor),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        onTextLayout = { layoutResult = it },
+                                        modifier = Modifier
+                                            .pointerInput(Unit) {
+                                                awaitPointerEventScope {
+                                                    while (true) {
+                                                        val event = awaitPointerEvent()
+                                                        val tapPosition = event.changes.firstOrNull()?.position
+                                                        if (tapPosition != null) {
+                                                            clickOffset = tapPosition
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            .combinedClickable(
+                                                enabled = true,
+                                                indication = null,
+                                                interactionSource = remember { MutableInteractionSource() },
+                                                onClick = {
+                                                    val tapPosition = clickOffset
+                                                    val layout = layoutResult
+                                                    if (tapPosition != null && layout != null) {
+                                                        val offset = layout.getOffsetForPosition(tapPosition)
+                                                        annotatedString
+                                                            .getStringAnnotations(offset, offset)
+                                                            .firstOrNull()
+                                                            ?.let { ann ->
+                                                                val artistId = ann.item
+                                                                if (artistId.isNotBlank()) {
+                                                                    navController.navigate("artist/$artistId")
+                                                                    state.collapseSoft()
+                                                                }
+                                                            }
+                                                    }
+                                                },
+                                                onLongClick = {
+                                                    val clip =
+                                                        ClipData.newPlainText(
+                                                            context.getString(R.string.copied_artist),
+                                                            annotatedString
+                                                        )
+                                                    clipboardManager.setPrimaryClip(clip)
+                                                    Toast
+                                                        .makeText(
+                                                            context,
+                                                            context.getString(R.string.copied_artist),
+                                                            Toast.LENGTH_SHORT
+                                                        )
+                                                        .show()
+                                                }
+                                            )
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.width(12.dp))
+
+                    val shareShape = RoundedCornerShape(
+                        topStart = 50.dp, bottomStart = 50.dp,
+                        topEnd = 3.dp, bottomEnd = 3.dp
+                    )
+
+                    val favShape = RoundedCornerShape(
+                        topStart = 3.dp, bottomStart = 3.dp,
+                        topEnd = 50.dp, bottomEnd = 50.dp
+                    )
+
+                    val middleShape = RoundedCornerShape(3.dp)
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (playerStyle == PlayerStyle.DEFAULT) {
+                            val useChrome = LocalDefaultChrome.current
+                            val defaultBtnTint = if (useChrome) defaultChromeWhite(0.88f) else Color.White
+                            val defaultBtnBg = Color.White.copy(alpha = 0.16f)
+                            FilledIconButton(
+                                onClick = playerConnection::toggleLike,
+                                shape = CircleShape,
+                                colors = IconButtonDefaults.filledIconButtonColors(
+                                    containerColor = defaultBtnBg,
+                                    contentColor = defaultBtnTint,
+                                ),
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .additiveChrome(useChrome),
+                            ) {
+                                Icon(
+                                    imageVector = if (currentSong?.song?.liked == true) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            PlayerMoreMenuButton(
+                                mediaMetadata = mediaMetadata,
+                                navController = navController,
+                                state = state,
+                                textButtonColor = defaultBtnBg,
+                                iconButtonColor = defaultBtnTint,
+                                usePopover = true,
+                                popoverSurfaceColor = popoverSurfaceColor,
+                                popoverContentColor = popoverContentColor,
+                                popoverBorderColor = popoverBorderColor,
+                                popoverDividerColor = popoverDividerColor,
+                            )
+                        } else {
+                            val classicActionBg = textButtonColor.copy(alpha = 0.16f)
+                            val classicActionTint = TextBackgroundColor.copy(alpha = 0.90f)
+                            FilledIconButton(
+                                onClick = playerConnection::toggleLike,
+                                shape = CircleShape,
+                                colors = IconButtonDefaults.filledIconButtonColors(
+                                    containerColor = classicActionBg,
+                                    contentColor = classicActionTint,
+                                ),
+                                modifier = Modifier.size(40.dp),
+                            ) {
+                                Icon(
+                                    painter = painterResource(
+                                        if (currentSong?.song?.liked == true)
+                                            R.drawable.favorite
+                                        else R.drawable.favorite_border
+                                    ),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+
+                            val currentLyrics by playerConnection.currentLyrics.collectAsState(initial = null)
+                            PlayerMoreMenuButton(
+                                mediaMetadata = mediaMetadata,
+                                navController = navController,
+                                state = state,
+                                textButtonColor = classicActionBg,
+                                iconButtonColor = classicActionTint,
+                                onOpenLyricsOptions = {
+                                    menuState.show {
+                                        pushkar.chorus.music.ui.menu.LyricsMenu(
+                                            lyricsProvider = { currentLyrics },
+                                            songProvider = { currentSong?.song },
+                                            mediaMetadataProvider = { mediaMetadata },
+                                            onDismiss = menuState::dismiss,
+                                            onShowOffsetDialog = {
+                                                bottomSheetPageState.show {
+                                                    ShowOffsetDialog(
+                                                        songProvider = { currentSong?.song }
+                                                    )
+                                                }
+                                            }
+                                        )
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+                }
+
+                if (playerStyle == PlayerStyle.DEFAULT) {
+                    if (showInlineLyrics) {
+                        Spacer(Modifier.height(4.dp))
+                    } else {
+                        Spacer(Modifier.height(if (showInlineQueue) 4.dp else 10.dp))
+                        DefaultLyricPreviewStrip(
+                            positionProvider = { effectivePosition },
+                            textColor = TextBackgroundColor,
+                            onClick = onToggleInlineLyrics,
+                        )
+                        Spacer(Modifier.height(if (showInlineQueue) 4.dp else 8.dp))
+                    }
+                } else {
+                    Spacer(Modifier.height(if (showInlineLyrics) 4.dp else 16.dp))
+                }
+
+                if (isSwitchingVideo || (playbackState == Player.STATE_BUFFERING && effectiveIsPlaying && (sliderPosition
+                        ?: effectivePosition) <= 0L)
+                ) {
+                    androidx.compose.foundation.layout.Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .padding(horizontal = PlayerHorizontalPadding + 14.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        androidx.compose.material3.LinearProgressIndicator(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(10.dp)
+                                .clip(RoundedCornerShape(5.dp)),
+                            color = textButtonColor,
+                            trackColor = textButtonColor.copy(alpha = 0.2f)
+                        )
+                    }
+                } else {
+                    val useChrome = LocalDefaultChrome.current
+                    val seekValue = (sliderPosition ?: effectivePosition).toFloat()
+                    val seekRange = 0f..(if (duration == C.TIME_UNSET) 0f else duration.toFloat())
+                    val effectiveSliderActiveColor = if (useChrome) defaultChromeWhite(0.92f) else textButtonColor
+                    val seekColors = PlayerSliderColors.getSliderColors(
+                        activeColor = effectiveSliderActiveColor,
+                        playerBackground = playerBackground,
+                        useDarkTheme = useDarkTheme
+                    )
+                    val onSeekChange: (Float) -> Unit = { onSliderPositionChange(it.toLong()) }
+                    val onSeekFinished: () -> Unit = {
+                        sliderPosition?.let {
+                            if (isCasting) {
+                                castHandler?.seekTo(it)
+                                onLastManualSeekTimeChange(System.currentTimeMillis())
+                            } else {
+                                playerConnection.player.seekTo(it)
+                            }
+                            onPositionChange(it)
+                        }
+                        onSliderPositionChange(null)
+                    }
+
+                    Box(modifier = Modifier.additiveChrome(useChrome)) {
+                    when (sliderStyle) {
+                        SliderStyle.DEFAULT -> {
+                            Slider(
+                                value = seekValue,
+                                valueRange = seekRange,
+                                onValueChange = onSeekChange,
+                                onValueChangeFinished = onSeekFinished,
+                                thumb = {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(16.dp)
+                                            .background(textButtonColor, CircleShape)
+                                    )
+                                },
+                                colors = SliderDefaults.colors(
+                                    thumbColor = textButtonColor,
+                                    activeTrackColor = textButtonColor,
+                                    inactiveTrackColor = textButtonColor.copy(alpha = 0.2f)
+                                ),
+                                track = { sliderState ->
+                                    PlayerSliderTrack(
+                                        sliderState = sliderState,
+                                        trackHeight = 10.dp,
+                                        colors = seekColors
+                                    )
+                                },
+                                modifier = Modifier.padding(horizontal = PlayerHorizontalPadding).height(48.dp),
+                            )
+                        }
+
+                        SliderStyle.WAVY -> {
+                            if (squigglySlider) {
+                                SquigglySlider(
+                                    value = seekValue,
+                                    valueRange = seekRange,
+                                    onValueChange = onSeekChange,
+                                    onValueChangeFinished = onSeekFinished,
+                                    modifier = Modifier.padding(horizontal = PlayerHorizontalPadding),
+                                    colors = seekColors,
+                                    isPlaying = effectiveIsPlaying,
+                                )
+                            } else {
+                                WavySlider(
+                                    value = seekValue,
+                                    valueRange = seekRange,
+                                    onValueChange = onSeekChange,
+                                    onValueChangeFinished = onSeekFinished,
+                                    colors = seekColors,
+                                    modifier = Modifier.padding(horizontal = PlayerHorizontalPadding),
+                                    isPlaying = effectiveIsPlaying
+                                )
+                            }
+                        }
+
+                        SliderStyle.SLIM -> {
+                            val trackInteractionSource = remember { MutableInteractionSource() }
+                            val isTrackDragged by trackInteractionSource.collectIsDraggedAsState()
+                            val isTrackPressed by trackInteractionSource.collectIsPressedAsState()
+                            val isTrackActive = isTrackDragged || isTrackPressed
+
+                            val trackHeight by animateDpAsState(
+                                targetValue = if (isTrackActive) 10.dp else 6.dp,
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                                    stiffness = Spring.StiffnessMedium
+                                ),
+                                label = "trackHeight"
+                            )
+
+                            Slider(
+                                value = seekValue,
+                                valueRange = seekRange,
+                                onValueChange = onSeekChange,
+                                onValueChangeFinished = onSeekFinished,
+                                interactionSource = trackInteractionSource,
+                                thumb = { Spacer(modifier = Modifier.size(0.dp)) },
+                                colors = SliderDefaults.colors(
+                                    thumbColor = textButtonColor,
+                                    activeTrackColor = textButtonColor,
+                                    inactiveTrackColor = textButtonColor.copy(alpha = 0.2f)
+                                ),
+                                track = { sliderState ->
+                                    PlayerSliderTrack(
+                                        sliderState = sliderState,
+                                        trackHeight = trackHeight,
+                                        colors = seekColors
+                                    )
+                                },
+                                modifier = Modifier.padding(horizontal = PlayerHorizontalPadding)
+                            )
+                        }
+
+                        SliderStyle.CAPSULE -> {
+                            CapsuleSlider(
+                                value = seekValue,
+                                valueRange = seekRange,
+                                onValueChange = onSeekChange,
+                                onValueChangeFinished = onSeekFinished,
+                                colors = seekColors,
+                                modifier = Modifier.padding(horizontal = PlayerHorizontalPadding),
+                            )
+                        }
+
+                        SliderStyle.WAVEFORM -> {
+                            WaveformSlider(
+                                value = seekValue,
+                                valueRange = seekRange,
+                                onValueChange = onSeekChange,
+                                onValueChangeFinished = onSeekFinished,
+                                colors = seekColors,
+                                modifier = Modifier.padding(horizontal = PlayerHorizontalPadding),
+                            )
+                        }
+
+                        SliderStyle.DOT_MATRIX -> {
+                            DotMatrixSlider(
+                                value = seekValue,
+                                valueRange = seekRange,
+                                onValueChange = onSeekChange,
+                                onValueChangeFinished = onSeekFinished,
+                                colors = seekColors,
+                                modifier = Modifier.padding(horizontal = PlayerHorizontalPadding),
+                            )
+                        }
+
+                        SliderStyle.MINIMAL -> {
+                            MinimalSlider(
+                                value = seekValue,
+                                valueRange = seekRange,
+                                onValueChange = onSeekChange,
+                                onValueChangeFinished = onSeekFinished,
+                                colors = seekColors,
+                                modifier = Modifier.padding(horizontal = PlayerHorizontalPadding),
+                            )
+                        }
+                    }
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+
+                val useTimeChrome = LocalDefaultChrome.current
+                val timeColor = if (useTimeChrome) defaultChromeWhite(0.86f) else TextBackgroundColor
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = PlayerHorizontalPadding + 4.dp)
+                            .additiveChrome(useTimeChrome),
+                ) {
+                    Text(
+                        text = makeTimeString(sliderPosition ?: effectivePosition),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = timeColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                    ) {
+                        val formatText = remember(currentAudioFormat, currentFormatEntity) {
+                            val localAudioFormat = currentAudioFormat
+                            val localFormatEntity = currentFormatEntity
+                            val codecStr = localAudioFormat?.sampleMimeType?.substringAfter("audio/")?.uppercase()
+                                ?: localFormatEntity?.codecs?.uppercase() ?: ""
+                            var bitrateStr = ""
+                            if (localFormatEntity?.bitrate != null && localFormatEntity.bitrate > 0) {
+                                bitrateStr = "${localFormatEntity.bitrate / 1000} kbps"
+                            } else if (localAudioFormat?.bitrate != null && localAudioFormat.bitrate > 0) {
+                                bitrateStr = "${localAudioFormat.bitrate / 1000} kbps"
+                            }
+                            listOf(codecStr, bitrateStr).filter { it.isNotEmpty() }.joinToString(" \u2022 ")
+                        }
+
+                        val isBuffering =
+                            playbackState == androidx.media3.common.Player.STATE_BUFFERING && effectiveIsPlaying
+
+                        val shouldShowCodecBox =
+                            showCodecOnPlayer && (formatText.isNotEmpty() || isBuffering)
+                        if (sleepTimerEnabled || shouldShowCodecBox) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(TextBackgroundColor.copy(alpha = 0.08f))
+                                    .border(
+                                        width = 0.5.dp,
+                                        color = TextBackgroundColor.copy(alpha = 0.12f),
+                                        shape = RoundedCornerShape(4.dp)
+                                    )
+                                    .clickable(enabled = sleepTimerEnabled) {
+                                        showSleepTimerDialog = true
+                                    }
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                val codecBoxState = when {
+                                    sleepTimerEnabled -> 0
+                                    isBuffering -> 2
+                                    else -> 3
+                                }
+                                AnimatedContent(
+                                    targetState = codecBoxState,
+                                    transitionSpec = {
+                                        fadeIn(animationSpec = tween(300)) togetherWith fadeOut(
+                                            animationSpec = tween(
+                                                300
+                                            )
+                                        )
+                                    },
+                                    label = "QualityTimerSwitcher"
+                                ) { state ->
+                                    when (state) {
+                                        0 -> {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Icon(
+                                                    painter = painterResource(R.drawable.sleep_timer),
+                                                    contentDescription = null,
+                                                    tint = TextBackgroundColor.copy(alpha = 0.8f),
+                                                    modifier = Modifier.size(12.dp)
+                                                )
+                                                Text(
+                                                    text = makeTimeString(sleepTimerTimeLeft.coerceAtLeast(0)),
+                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        letterSpacing = 1.5.sp
+                                                    ),
+                                                    color = TextBackgroundColor.copy(alpha = 0.8f),
+                                                    maxLines = 1,
+                                                )
+                                            }
+                                        }
+
+                                        2 -> {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                androidx.compose.material3.CircularProgressIndicator(
+                                                    modifier = Modifier.size(10.dp),
+                                                    color = TextBackgroundColor.copy(alpha = 0.8f),
+                                                    strokeWidth = 1.5.dp
+                                                )
+                                                Text(
+                                                    text = stringResource(R.string.loading),
+                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        letterSpacing = 1.sp
+                                                    ),
+                                                    color = TextBackgroundColor.copy(alpha = 0.8f),
+                                                    maxLines = 1,
+                                                )
+                                            }
+                                        }
+
+                                        3 -> {
+                                            Text(
+                                                text = formatText,
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontWeight = FontWeight.Bold,
+                                                    letterSpacing = 1.sp,
+                                                    fontSize = 10.sp
+                                                ),
+                                                color = TextBackgroundColor.copy(alpha = 0.8f),
+                                                maxLines = 1,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Text(
+                        text = if (duration != C.TIME_UNSET) makeTimeString(duration) else "",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = TextBackgroundColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.End,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Spacer(Modifier.height(24.dp))
+
+                AnimatedVisibility(
+                    visible = !isFullScreen,
+                    enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+                    exit = shrinkVertically(shrinkTowards = Alignment.Top) + slideOutVertically(targetOffsetY = { it }) + fadeOut()
+                ) {
+                    Column {
+
+                        Row(
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = PlayerHorizontalPadding)
+                        ) {
+                            val backInteractionSource = remember { MutableInteractionSource() }
+                            val nextInteractionSource = remember { MutableInteractionSource() }
+                            val playPauseInteractionSource = remember { MutableInteractionSource() }
+
+                            val isPlayPausePressed by playPauseInteractionSource.collectIsPressedAsState()
+                            val isBackPressed by backInteractionSource.collectIsPressedAsState()
+                            val isNextPressed by nextInteractionSource.collectIsPressedAsState()
+
+                            val playPauseScale by animateFloatAsState(
+                                targetValue = if (isPlayPausePressed) 0.9f else 1f,
+                                animationSpec = spring(dampingRatio = 0.6f, stiffness = 500f),
+                                label = "playPauseScale"
+                            )
+
+                            val backButtonScale by animateFloatAsState(
+                                targetValue = if (isBackPressed) 0.9f else 1f,
+                                animationSpec = spring(dampingRatio = 0.6f, stiffness = 500f),
+                                label = "backButtonScale"
+                            )
+
+                            val nextButtonScale by animateFloatAsState(
+                                targetValue = if (isNextPressed) 0.9f else 1f,
+                                animationSpec = spring(dampingRatio = 0.6f, stiffness = 500f),
+                                label = "nextButtonScale"
+                            )
+
+                            if (playerStyle == PlayerStyle.DEFAULT) {
+                                IconButton(
+                                    onClick = playerConnection::seekToPrevious,
+                                    enabled = canSkipPrevious,
+                                    interactionSource = backInteractionSource,
+                                    modifier = Modifier
+                                        .size(64.dp)
+                                        .graphicsLayer { scaleX = backButtonScale; scaleY = backButtonScale }
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.skip_previous),
+                                        contentDescription = null,
+                                        tint = Color.White.copy(alpha = if (canSkipPrevious) 1f else 0.4f),
+                                        modifier = Modifier.size(36.dp)
+                                    )
+                                }
+                            } else {
+                                FilledIconButton(
+                                    onClick = playerConnection::seekToPrevious,
+                                    enabled = canSkipPrevious,
+                                    shape = CircleShape,
+                                    interactionSource = backInteractionSource,
+                                    colors = IconButtonDefaults.filledIconButtonColors(
+                                        containerColor = sideButtonContainerColor,
+                                        contentColor = sideButtonContentColor,
+                                    ),
+                                    modifier = Modifier
+                                        .size(68.dp)
+                                        .graphicsLayer { scaleX = backButtonScale; scaleY = backButtonScale }
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.skip_previous),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(32.dp)
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.width(24.dp))
+
+                            val cookieIndent by animateFloatAsState(
+                                targetValue = if (effectiveIsPlaying) 0.08f else 0f,
+                                animationSpec = tween(durationMillis = 300, easing = LinearEasing),
+                                label = "cookieIndent",
+                            )
+
+                            val infiniteTransition = rememberInfiniteTransition(label = "rotation")
+                            val rotation by infiniteTransition.animateFloat(
+                                initialValue = 0f,
+                                targetValue = 360f,
+                                animationSpec = infiniteRepeatable(
+                                    animation = tween(8000, easing = LinearEasing),
+                                    repeatMode = RepeatMode.Restart
+                                ),
+                                label = "rotation"
+                            )
+
+                            val playPauseAction: () -> Unit = {
+                                if (isCasting) {
+                                    if (castIsPlaying) {
+                                        castHandler?.pause()
+                                    } else {
+                                        castHandler?.play()
+                                    }
+                                } else if (playbackState == STATE_ENDED) {
+                                    playerConnection.player.seekTo(0, 0)
+                                    playerConnection.player.playWhenReady = true
+                                } else {
+                                    playerConnection.togglePlayPause()
+                                }
+                            }
+
+                            if (playerStyle == PlayerStyle.DEFAULT) {
+                                DefaultPlayPauseButton(
+                                    effectiveIsPlaying = effectiveIsPlaying,
+                                    isBuffering = playbackState == Player.STATE_BUFFERING,
+                                    interactionSource = playPauseInteractionSource,
+                                    onClick = playPauseAction
+                                )
+                            } else {
+                                val cookieShape = remember(cookieIndent, rotation) {
+                                    if (cookieIndent > 0f) WavyShape(9, cookieIndent, rotation) else null
+                                }
+
+                                FilledIconButton(
+                                    onClick = playPauseAction,
+                                    shape = cookieShape ?: CircleShape,
+                                    interactionSource = playPauseInteractionSource,
+                                    colors = IconButtonDefaults.filledIconButtonColors(
+                                        containerColor = textButtonColor,
+                                        contentColor = iconButtonColor,
+                                    ),
+                                    modifier = Modifier
+                                        .size(84.dp)
+                                        .graphicsLayer { scaleX = playPauseScale; scaleY = playPauseScale }
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center
+                                    ) {
+                                        if (playbackState == Player.STATE_BUFFERING && effectiveIsPlaying) {
+                                            androidx.compose.material3.CircularProgressIndicator(
+                                                color = iconButtonColor,
+                                                modifier = Modifier.size(36.dp),
+                                                strokeWidth = 3.dp
+                                            )
+                                        } else {
+                                            Icon(
+                                                painter = painterResource(
+                                                    if (effectiveIsPlaying) R.drawable.pause else R.drawable.play
+                                                ),
+                                                contentDescription = if (effectiveIsPlaying) stringResource(R.string.pause) else stringResource(
+                                                    R.string.play
+                                                ),
+                                                modifier = Modifier.size(36.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.width(24.dp))
+
+                            if (playerStyle == PlayerStyle.DEFAULT) {
+                                IconButton(
+                                    onClick = playerConnection::seekToNext,
+                                    enabled = canSkipNext,
+                                    interactionSource = nextInteractionSource,
+                                    modifier = Modifier
+                                        .size(64.dp)
+                                        .graphicsLayer { scaleX = nextButtonScale; scaleY = nextButtonScale }
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.skip_next),
+                                        contentDescription = null,
+                                        tint = Color.White.copy(alpha = if (canSkipNext) 1f else 0.4f),
+                                        modifier = Modifier.size(36.dp)
+                                    )
+                                }
+                            } else {
+                                FilledIconButton(
+                                    onClick = playerConnection::seekToNext,
+                                    enabled = canSkipNext,
+                                    shape = CircleShape,
+                                    interactionSource = nextInteractionSource,
+                                    colors = IconButtonDefaults.filledIconButtonColors(
+                                        containerColor = sideButtonContainerColor,
+                                        contentColor = sideButtonContentColor,
+                                    ),
+                                    modifier = Modifier
+                                        .size(68.dp)
+                                        .graphicsLayer { scaleX = nextButtonScale; scaleY = nextButtonScale }
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.skip_next),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(32.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        if (playerStyle == PlayerStyle.DEFAULT) {
+                            Spacer(Modifier.height(16.dp))
+                            DefaultPlayerBottomBar(
+                                showInlineLyrics = showInlineLyrics,
+                                showInlineQueue = showInlineQueue,
+                                repeatMode = repeatMode,
+                                onToggleLyrics = onToggleInlineLyrics,
+                                onToggleQueue = onToggleInlineQueue,
+                                onOpenAudioOutput = onOpenAudioOutput
+                            )
+                        }
+                    }
+                }
+}

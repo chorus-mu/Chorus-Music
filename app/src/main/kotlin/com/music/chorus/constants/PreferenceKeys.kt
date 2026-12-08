@@ -642,6 +642,7 @@ val LockscreenArtworkDimKey = floatPreferencesKey("lockscreen_artwork_dim")
 val LockscreenAodEnabledKey = booleanPreferencesKey("lockscreen_aod_enabled")
 val LockscreenAodTimeoutSecondsKey = intPreferencesKey("lockscreen_aod_timeout_seconds")
 val LockscreenAodStyleKey = stringPreferencesKey("lockscreen_aod_style")
+val LockscreenPocketModeKey = booleanPreferencesKey("lockscreen_pocket_mode")
 
 enum class LockscreenAodStyle(val displayName: String) {
     IOS_DIMMED("iOS-Style Dimmed Wallpaper"),

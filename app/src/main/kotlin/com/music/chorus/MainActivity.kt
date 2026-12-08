@@ -682,15 +682,21 @@ class MainActivity : ComponentActivity() {
                 val currentRoute = navBackStackEntry?.destination?.route
 
                 val inSearchScreen = currentRoute?.startsWith("search/") == true
+                val inLockscreenSettings = currentRoute?.startsWith("settings/lockscreen") == true
                 val navigationItemRoutes = remember(navigationItems) {
                     navigationItems.map { it.route }.toSet()
                 }
 
-                val shouldShowNavigationBar = currentRoute != null && currentRoute != "ambient_mode"
+                val shouldShowNavigationBar =
+                    currentRoute != null && currentRoute != "ambient_mode" && !inLockscreenSettings
+
+                val shouldShowMiniPlayer =
+                    currentRoute != "ambient_mode" && !inLockscreenSettings
 
                 val isLandscape = configuration.containerDpSize.width > configuration.containerDpSize.height
 
-                val showRail = isLandscape && !inSearchScreen && currentRoute != "ambient_mode"
+                val showRail =
+                    isLandscape && !inSearchScreen && currentRoute != "ambient_mode" && !inLockscreenSettings
 
                 val navPadding = if (shouldShowNavigationBar && !showRail) {
                     NavigationBarHeight + FloatingToolbarBottomPadding
@@ -741,6 +747,7 @@ class MainActivity : ComponentActivity() {
                 val playerAwareWindowInsets = remember(
                     bottomInset,
                     shouldShowNavigationBar,
+                    shouldShowMiniPlayer,
                     playerBottomSheetState.isDismissed,
                     showRail,
                 ) {
@@ -748,7 +755,7 @@ class MainActivity : ComponentActivity() {
                     if (shouldShowNavigationBar && !showRail) {
                         bottom += NavigationBarHeight + FloatingToolbarBottomPadding
                     }
-                    if (!playerBottomSheetState.isDismissed) bottom += MiniPlayerHeight
+                    if (!playerBottomSheetState.isDismissed && shouldShowMiniPlayer) bottom += MiniPlayerHeight
                     windowsInsets
                         .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)
                         .add(WindowInsets(top = AppBarHeight, bottom = bottom))
@@ -982,6 +989,7 @@ class MainActivity : ComponentActivity() {
                                 navigationItems = navigationItems,
                                 playerBottomSheetState = playerBottomSheetState,
                                 shouldShowNavigationBar = shouldShowNavigationBar,
+                                shouldShowMiniPlayer = shouldShowMiniPlayer,
                                 showRail = showRail,
                                 isOffline = isOffline,
                                 useNewMiniPlayerDesign = useNewMiniPlayerDesign,

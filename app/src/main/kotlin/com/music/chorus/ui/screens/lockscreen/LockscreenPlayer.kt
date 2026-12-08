@@ -39,6 +39,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -65,6 +66,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -154,6 +158,7 @@ import pushkar.chorus.music.constants.LockscreenIosClockSpacingKey
 import pushkar.chorus.music.constants.LockscreenIosClockWidthScaleKey
 import pushkar.chorus.music.constants.LockscreenPlayerStyle
 import pushkar.chorus.music.constants.LockscreenPlayerStyleKey
+import pushkar.chorus.music.constants.LockscreenPocketModeKey
 import pushkar.chorus.music.utils.makeTimeString
 import pushkar.chorus.music.utils.rememberEnumPreference
 import pushkar.chorus.music.utils.rememberPreference
@@ -243,28 +248,99 @@ fun LockscreenPlayer(
         defaultValue = LockscreenAodColorMode.ALBUM_COLORED
     )
     val iosAodDimIntensity by rememberPreference(LockscreenIosAodDimIntensityKey, defaultValue = 0.80f)
+    val pocketModeEnabled by rememberPreference(LockscreenPocketModeKey, defaultValue = true)
     val importedFontsJson by rememberPreference(LockscreenImportedFontsJsonKey, defaultValue = "")
     val selectedCustomFontId by rememberPreference(LockscreenClockSelectedCustomFontIdKey, defaultValue = "")
     val importedFonts = remember(importedFontsJson) {
         LockscreenCustomFontStore.parseImportedFonts(importedFontsJson)
     }
 
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val isPocketModeActive by rememberProximityPocketState(enabled = pocketModeEnabled)
+
     var isAodActive by remember { mutableStateOf(false) }
+    var isAodSleeping by remember { mutableStateOf(false) }
     var lastInteractionMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
-    LaunchedEffect(isAodActive, aodEnabled) {
-        if (!aodEnabled && isAodActive) {
-            isAodActive = false
+    // Wake from AOD Sleep when the activity resumes / screen wakes
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                lastInteractionMillis = System.currentTimeMillis()
+                isAodSleeping = false
+            }
         }
-        onAodStateChanged(isAodActive)
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // Wake from AOD Sleep cleanly when media track changes
+    var previousTrackId by remember { mutableStateOf<String?>(null) }
+    var hasSeenInitialTrack by remember { mutableStateOf(false) }
+    LaunchedEffect(mediaMetadata?.id) {
+        val currentTrackId = mediaMetadata?.id
+        if (!hasSeenInitialTrack) {
+            hasSeenInitialTrack = true
+            previousTrackId = currentTrackId
+        } else if (currentTrackId != previousTrackId) {
+            previousTrackId = currentTrackId
+            lastInteractionMillis = System.currentTimeMillis()
+            isAodSleeping = false
+        }
+    }
+
+    // Exiting Pocket Mode wakes sleep and resets idle countdown
+    var wasPocketActive by remember { mutableStateOf(false) }
+    LaunchedEffect(isPocketModeActive) {
+        if (wasPocketActive && !isPocketModeActive) {
+            lastInteractionMillis = System.currentTimeMillis()
+            isAodSleeping = false
+        }
+        wasPocketActive = isPocketModeActive
+    }
+
+    LaunchedEffect(isAodActive, aodEnabled, isAodSleeping, isPocketModeActive) {
+        if (!aodEnabled && (isAodActive || isAodSleeping)) {
+            isAodActive = false
+            isAodSleeping = false
+        }
+        val keepAodWindowAwake = isAodActive && !isAodSleeping && !isPocketModeActive
+        onAodStateChanged(keepAodWindowAwake)
     }
 
     // Idle auto-entry into AOD mode
-    LaunchedEffect(aodEnabled, aodTimeoutSeconds, isAodActive, lastInteractionMillis) {
-        if (aodEnabled && aodTimeoutSeconds > 0 && !isAodActive) {
+    LaunchedEffect(aodEnabled, aodTimeoutSeconds, isAodActive, isPocketModeActive, lastInteractionMillis) {
+        if (aodEnabled && aodTimeoutSeconds > 0 && !isAodActive && !isPocketModeActive) {
             delay(aodTimeoutSeconds * 1000L)
             isAodActive = true
         }
+    }
+
+    // AOD -> Low-power Sleep transition after the configured idle timeout
+    LaunchedEffect(aodEnabled, aodTimeoutSeconds, isAodActive, isAodSleeping, isPocketModeActive, lastInteractionMillis) {
+        if (aodEnabled && aodTimeoutSeconds > 0 && isAodActive && !isAodSleeping && !isPocketModeActive) {
+            delay(aodTimeoutSeconds * 1000L)
+            isAodSleeping = true
+        }
+    }
+
+    // Pocket Mode blank overlay: blocks accidental touches and halts AOD/clock rendering
+    if (isPocketModeActive) {
+        PocketModeBlankOverlay(modifier = modifier)
+        return
+    }
+
+    // AOD Sleep blank overlay: suppresses active AOD drawing, shift ticks, and animations until interaction/wake
+    if (isAodSleeping) {
+        AodSleepOverlay(
+            onWakeFromSleep = {
+                lastInteractionMillis = System.currentTimeMillis()
+                isAodSleeping = false
+                isAodActive = false
+            },
+            modifier = modifier,
+        )
+        return
     }
 
     val palette = rememberLockscreenPalette(
@@ -306,11 +382,21 @@ fun LockscreenPlayer(
             customAlignment = clockAlignment,
             customVerticalOffsetDp = clockVerticalOffset,
             customShowDate = clockShowDate,
-            onPrevious = { playerConnection.seekToPrevious() },
-            onTogglePlayPause = { playerConnection.togglePlayPause() },
-            onNext = { playerConnection.seekToNext() },
+            onPrevious = {
+                lastInteractionMillis = System.currentTimeMillis()
+                playerConnection.seekToPrevious()
+            },
+            onTogglePlayPause = {
+                lastInteractionMillis = System.currentTimeMillis()
+                playerConnection.togglePlayPause()
+            },
+            onNext = {
+                lastInteractionMillis = System.currentTimeMillis()
+                playerConnection.seekToNext()
+            },
             onWakeFromAod = {
                 lastInteractionMillis = System.currentTimeMillis()
+                isAodSleeping = false
                 isAodActive = false
             },
             modifier = modifier,

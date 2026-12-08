@@ -33,6 +33,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -291,4 +293,48 @@ fun PureAmoledAodOverlay(
             Spacer(Modifier.height(44.dp))
         }
     }
+}
+
+/**
+ * Low-power pure-black sleep surface shown once AOD exceeds its idle timeout.
+ * Suppresses all AOD drawing and animations until a user touch or wake event arrives.
+ */
+@Composable
+fun AodSleepOverlay(
+    onWakeFromSleep: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onWakeFromSleep,
+            )
+    )
+}
+
+/**
+ * Pure-black touch-blocking overlay shown while Pocket Mode detects the proximity sensor covered.
+ * Consumes all pointer events to prevent accidental pocket taps while saving AMOLED power.
+ */
+@Composable
+fun PocketModeBlankOverlay(
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        event.changes.forEach { it.consume() }
+                    }
+                }
+            }
+    )
 }

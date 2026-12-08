@@ -158,6 +158,7 @@ import pushkar.chorus.music.constants.LockscreenIosClockWidthScaleKey
 import pushkar.chorus.music.constants.LockscreenPlayerEnabledKey
 import pushkar.chorus.music.constants.LockscreenPlayerStyle
 import pushkar.chorus.music.constants.LockscreenPlayerStyleKey
+import pushkar.chorus.music.constants.LockscreenPocketModeKey
 import pushkar.chorus.music.ui.component.ColorPickerDialog
 import pushkar.chorus.music.ui.component.EnumDialog
 import pushkar.chorus.music.ui.component.Material3SettingsGroup
@@ -207,6 +208,7 @@ private val PlayerAodSearchKeys = setOf(
     "AOD artwork dimness",
     "AOD element colors",
     "AOD idle timeout",
+    "Pocket mode",
 )
 
 private val AllLockscreenPreferenceKeys: List<Preferences.Key<*>> = listOf(
@@ -240,6 +242,7 @@ private val AllLockscreenPreferenceKeys: List<Preferences.Key<*>> = listOf(
     LockscreenAodStyleKey,
     LockscreenAodColorModeKey,
     LockscreenIosAodDimIntensityKey,
+    LockscreenPocketModeKey,
 )
 
 private fun formatAodTimeout(seconds: Int): String = when (seconds) {
@@ -380,6 +383,10 @@ fun LockscreenSettings(
     val (iosAodDimIntensity, onIosAodDimIntensityChange) = rememberPreference(
         LockscreenIosAodDimIntensityKey,
         defaultValue = 0.80f,
+    )
+    val (pocketModeEnabled, onPocketModeEnabledChange) = rememberPreference(
+        LockscreenPocketModeKey,
+        defaultValue = true,
     )
     val (importedFontsJson, onImportedFontsJsonChange) = rememberPreference(
         LockscreenImportedFontsJsonKey,
@@ -1322,6 +1329,33 @@ fun LockscreenSettings(
                                             )
                                         )
                                     }
+
+                                    add(
+                                        Material3SettingsItem(
+                                            isHighlighted = (highlightKey == "Pocket mode"),
+                                            icon = painterResource(R.drawable.lock),
+                                            title = { Text("Pocket mode") },
+                                            description = {
+                                                Text("Blank lock screen & AOD and block accidental touches when proximity sensor is covered")
+                                            },
+                                            trailingContent = {
+                                                Switch(
+                                                    checked = pocketModeEnabled,
+                                                    onCheckedChange = onPocketModeEnabledChange,
+                                                    thumbContent = {
+                                                        Icon(
+                                                            painter = painterResource(
+                                                                if (pocketModeEnabled) R.drawable.check else R.drawable.close
+                                                            ),
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(SwitchDefaults.IconSize),
+                                                        )
+                                                    },
+                                                )
+                                            },
+                                            onClick = { onPocketModeEnabledChange(!pocketModeEnabled) },
+                                        )
+                                    )
                                 },
                             )
                         }

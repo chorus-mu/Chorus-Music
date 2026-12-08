@@ -443,6 +443,7 @@ fun getAllSearchableSettings(): List<Triple<String, String, String>> {
             Triple("AOD style", "Lock Screen & AOD", "settings/lockscreen"),
             Triple("AOD artwork dimness", "Lock Screen & AOD", "settings/lockscreen"),
             Triple("AOD element colors", "Lock Screen & AOD", "settings/lockscreen"),
-            Triple("AOD idle timeout", "Lock Screen & AOD", "settings/lockscreen")
+            Triple("AOD idle timeout", "Lock Screen & AOD", "settings/lockscreen"),
+            Triple("Pocket mode", "Lock Screen & AOD", "settings/lockscreen")
     )
 }

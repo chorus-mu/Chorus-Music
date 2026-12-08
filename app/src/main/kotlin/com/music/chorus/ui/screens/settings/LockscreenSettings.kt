@@ -1358,12 +1358,8 @@ fun LockscreenSettings(
                         }
                     }
 
-                    Spacer(Modifier.height(24.dp))
-                    Spacer(
-                        Modifier.windowInsetsPadding(
-                            LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Bottom)
-                        )
-                    )
+                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.navigationBarsPadding())
                 }
             }
         }

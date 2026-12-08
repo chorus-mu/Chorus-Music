@@ -50,6 +50,7 @@ fun AppBottomBar(
     navigationItems: List<Screens>,
     playerBottomSheetState: BottomSheetState,
     shouldShowNavigationBar: Boolean,
+    shouldShowMiniPlayer: Boolean = true,
     showRail: Boolean,
     isOffline: Boolean,
     useNewMiniPlayerDesign: Boolean,
@@ -109,7 +110,7 @@ fun AppBottomBar(
             }
         }
 
-    if (!showRail && currentRoute != "ambient_mode") {
+    if (!showRail && shouldShowMiniPlayer) {
         Box(modifier = modifier) {
             val isPlayerExpandingOrExpanded = playerBottomSheetState.progress > 0.05f
             val navBarZIndex = if (isPlayerExpandingOrExpanded) 1f else 3f
@@ -177,23 +178,25 @@ fun AppBottomBar(
             )
         }
     } else {
-    if (currentRoute != "ambient_mode") {
-        BottomSheetPlayer(
-            state = playerBottomSheetState,
-            navController = navController,
-            pureBlack = pureBlack
-        )
-    }
+        if (shouldShowMiniPlayer) {
+            BottomSheetPlayer(
+                state = playerBottomSheetState,
+                navController = navController,
+                pureBlack = pureBlack
+            )
+        }
 
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(bottomInsetDp)
-            .graphicsLayer {
-                val progress = playerBottomSheetState.progress
-                alpha = if (progress > 0f || !shouldShowNavigationBar) 0f else 1f
-            }
-            .background(baseBg)
-    )
-}
+        if (shouldShowNavigationBar) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(bottomInsetDp)
+                    .graphicsLayer {
+                        val progress = playerBottomSheetState.progress
+                        alpha = if (progress > 0f || !shouldShowNavigationBar) 0f else 1f
+                    }
+                    .background(baseBg)
+            )
+        }
+    }
 }

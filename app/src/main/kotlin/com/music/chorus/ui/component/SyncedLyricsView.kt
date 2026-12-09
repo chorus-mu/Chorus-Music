@@ -650,8 +650,6 @@ fun SyncedLyricsView(
     var lastPos by remember { mutableLongStateOf(positionProvider()) }
     var lastSampledAt by remember { mutableStateOf(0.0) }
     var discontinuity by remember { mutableLongStateOf(0L) }
-    var vocalGlowBoost by remember { mutableFloatStateOf(0f) }
-    var liveSustainedHold by remember { mutableStateOf(false) }
     var liveEndingFinished by remember(currentSong?.song?.id, rawLyrics) { mutableStateOf(false) }
     var autoVocalOffsetMs by remember(currentSong?.song?.id, rawLyrics) { mutableLongStateOf(0L) }
     var liveMicroWarpMs by remember(currentSong?.song?.id, rawLyrics) { mutableLongStateOf(0L) }
@@ -853,24 +851,17 @@ fun SyncedLyricsView(
                 )
                 clock.longValue = newClock
 
-                // Vocal glow boost without mutating `lines` mid-frame (prevents layout reset & splash jitter)
                 val live = VocalEnergyMonitor.isLive(nowNanos)
                 val idx = activeLyricRows(lines, newClock).firstOrNull() ?: -1
                 val activeLine = lines.getOrNull(idx)
                 if (latestIsPlaying && activeLine != null && !activeLine.isGap && live) {
-                    val energyTerm = ((VocalEnergyMonitor.vocalEnergy - 0.30f) / 0.70f).coerceIn(0f, 1f)
-                    val brightTerm = VocalEnergyMonitor.vocalBrightness
-                    val sustainBonus = if (VocalEnergyMonitor.isSustainedNote) 0.22f else 0f
-                    vocalGlowBoost = (energyTerm * 0.50f + brightTerm * 0.40f + sustainBonus).coerceIn(0f, 1f)
-                    liveSustainedHold = VocalEnergyMonitor.isSustainedNote
                     if (idx == lines.lastIndex && newClock > activeLine.timeMs + 600L) {
                         liveEndingFinished = !VocalEnergyMonitor.isSingingActive
                     } else if (liveEndingFinished) {
                         liveEndingFinished = false
                     }
-                } else {
-                    vocalGlowBoost = 0f
-                    liveSustainedHold = false
+                } else if (liveEndingFinished) {
+                    liveEndingFinished = false
                 }
             }
         }
@@ -1089,11 +1080,7 @@ fun SyncedLyricsView(
                 animationSpec = tween(if (pressed) 120 else LYRIC_SETTLE_MS, easing = LYRIC_EASING),
                 label = "syncedLyricScale"
             )
-            val glowTarget = when {
-                !isActive || !lyricsGlow || !renderEffectSupported -> 0f
-                vocalGlowBoost > 0f -> (GLOW_ALPHA * (0.65f + 0.65f * vocalGlowBoost)).coerceAtMost(0.95f)
-                else -> GLOW_ALPHA
-            }
+            val glowTarget = if (isActive && lyricsGlow && renderEffectSupported) GLOW_ALPHA else 0f
             val glow by animateFloatAsState(
                 targetValue = glowTarget,
                 animationSpec = tween(260, easing = FastOutSlowInEasing),
@@ -1227,7 +1214,6 @@ fun SyncedLyricsView(
                                     feather = isActive,
                                     alignEnd = alignEnd,
                                     laneLocked = duet,
-                                    liveSustainedGlow = isActive && liveSustainedHold && line.growingWords.isEmpty(),
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                             } else {
@@ -1262,7 +1248,6 @@ fun SyncedLyricsView(
                             feather = isActive,
                             alignEnd = alignEnd,
                             laneLocked = duet,
-                            liveSustainedGlow = isActive && liveSustainedHold && line.growingWords.isEmpty(),
                             modifier = Modifier.fillMaxWidth(),
                         )
                     } else {
@@ -1713,15 +1698,9 @@ internal fun SweptLyricLine(
     alignEnd: Boolean = false,
     laneLocked: Boolean = false,
     particleProgress: State<Float>? = null,
-    liveSustainedGlow: Boolean = false,
 ) {
     var layout by remember(line.text) { mutableStateOf<TextLayoutResult?>(null) }
     val growth = remember { CharGrowth() }
-    val sustainedGlowProgress by animateFloatAsState(
-        targetValue = if (liveSustainedGlow) 1f else 0f,
-        animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
-        label = "sustainedGlowProgress",
-    )
 
     val phase = remember(line, clock) {
         derivedStateOf(structuralEqualityPolicy()) {
@@ -1817,7 +1796,6 @@ internal fun SweptLyricLine(
                             inset = glowRoom.toPx(),
                             peak = WORD_RISE.toPx(),
                             growth = growth,
-                            sustainedGlowProgress = sustainedGlowProgress,
                         )
                     },
             )
@@ -1864,45 +1842,10 @@ private fun ContentDrawScope.glowGrown(
     inset: Float,
     peak: Float,
     growth: CharGrowth,
-    sustainedGlowProgress: Float = 0f,
 ) {
-    val hasStaticGrowth = line.isGrowing(positionMs)
-    val hasSustained = sustainedGlowProgress > 0.01f
-    if (!hasStaticGrowth && !hasSustained) return
+    if (!line.isGrowing(positionMs)) return
     val em = layout.layoutInput.style.fontSize.let { if (it.isSp) it.toPx() else 16.sp.toPx() }
     val length = layout.layoutInput.text.length
-    if (!hasStaticGrowth && hasSustained) {
-        val activeWordIdx = line.words.indexOfFirst { positionMs in it.startMs..it.endMs }
-        val span = line.wordSpans.getOrNull(activeWordIdx) ?: return
-        val scale = 1f + 0.06f * sustainedGlowProgress
-        val glowStrength = 0.72f * sustainedGlowProgress
-        for (char in span.first..minOf(span.last, length - 1)) {
-            val visualLine = layout.getLineForOffset(char)
-            val from = layout.xOn(char, visualLine, inset)
-            val to = layout.xOn(char + 1, visualLine, inset)
-            if (to <= from) continue
-            val rowTop = layout.getLineTop(visualLine) + inset
-            val bottom = layout.getLineBottom(visualLine) + inset
-            val overhang = (to - from) * (scale - 1f) / 2f
-            clipRect(
-                left = from - overhang - 1f,
-                top = rowTop - peak * GROW_HEADROOM - 1f,
-                right = to + overhang + 1f,
-                bottom = bottom + 1f,
-            ) {
-                translate(top = -0.35f * peak * sustainedGlowProgress) {
-                    scale(scale, scale, Offset((from + to) / 2f, (rowTop + bottom) / 2f)) {
-                        this@glowGrown.drawContent()
-                    }
-                }
-                drawRect(
-                    color = Color.White.copy(alpha = glowStrength),
-                    blendMode = BlendMode.DstIn,
-                )
-            }
-        }
-        return
-    }
     for (word in line.growingWords) {
         if (positionMs < word.startMs || positionMs > word.restsAtMs) continue
         val span = line.wordSpans.getOrNull(word.index) ?: continue
@@ -1920,10 +1863,10 @@ private fun ContentDrawScope.glowGrown(
             val bottom = layout.getLineBottom(visualLine) + inset
             val overhang = (to - from) * (growth.scale - 1f) / 2f
             clipRect(
-                left = from - overhang + dx - 1f,
-                top = rowTop - peak * GROW_HEADROOM - 1f,
-                right = to + overhang + dx + 1f,
-                bottom = bottom + 1f,
+                left = from - overhang + dx,
+                top = rowTop - peak * GROW_HEADROOM,
+                right = to + overhang + dx,
+                bottom = bottom,
             ) {
                 translate(left = dx, top = dy) {
                     scale(

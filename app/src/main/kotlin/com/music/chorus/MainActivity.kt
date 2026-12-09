@@ -221,8 +221,10 @@ import pushkar.chorus.music.ui.theme.extractThemeColor
 import pushkar.chorus.music.ui.utils.appBarScrollBehavior
 import pushkar.chorus.music.ui.utils.resetHeightOffset
 import pushkar.chorus.music.constants.EnableDynamicIconKey
+import pushkar.chorus.music.constants.EnableLucentIconKey
 import pushkar.chorus.music.utils.CrashHandler
 import pushkar.chorus.music.utils.IconUtils
+import pushkar.chorus.music.utils.SeasonalIcon
 import pushkar.chorus.music.utils.SyncUtils
 import pushkar.chorus.music.utils.dataStore
 import pushkar.chorus.music.utils.get
@@ -335,7 +337,8 @@ class MainActivity : ComponentActivity() {
         IconUtils.syncSeasonalIconIfNeeded(
             context = applicationContext,
             isDynamic = dataStore.get(EnableDynamicIconKey, true),
-            isLegacy = false
+            isLegacy = false,
+            isLucent = dataStore.get(EnableLucentIconKey, false)
         )
         super.onStop()
     }
@@ -435,12 +438,86 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            chorusmusicApp(
-                playerConnection = playerConnection,
-                database = database,
-                downloadUtil = downloadUtil,
-                syncUtils = syncUtils,
-            )
+            Box(modifier = Modifier.fillMaxSize()) {
+                chorusmusicApp(
+                    playerConnection = playerConnection,
+                    database = database,
+                    downloadUtil = downloadUtil,
+                    syncUtils = syncUtils,
+                )
+                DynamicSplashOverlay(
+                    initialVisible = savedInstanceState == null,
+                )
+            }
+        }
+    }
+
+    @Composable
+    private fun DynamicSplashOverlay(initialVisible: Boolean) {
+        var visible by rememberSaveable { mutableStateOf(initialVisible) }
+        val context = LocalContext.current
+        val activeSeason = remember(context) {
+            runCatching { IconUtils.resolveActiveSeason(context) }.getOrNull()
+        }
+
+        LaunchedEffect(visible) {
+            if (visible) {
+                kotlinx.coroutines.delay(320L)
+                visible = false
+            }
+        }
+
+        AnimatedVisibility(
+            visible = visible,
+            exit = fadeOut(animationSpec = tween(durationMillis = 220)),
+        ) {
+            val containerColor = if (isSystemInDarkTheme()) Color(0xFF000000) else Color(0xFFFFFFFF)
+            val iconShape = RoundedCornerShape(26.dp)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(containerColor),
+                contentAlignment = Alignment.Center,
+            ) {
+                when (activeSeason) {
+                    SeasonalIcon.CHRISTMAS -> {
+                        Image(
+                            painter = painterResource(R.drawable.ic_launcher_christmas_src),
+                            contentDescription = null,
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                            modifier = Modifier
+                                .size(112.dp)
+                                .clip(iconShape),
+                        )
+                    }
+                    SeasonalIcon.NEW_YEAR -> {
+                        Image(
+                            painter = painterResource(R.drawable.ic_launcher_new_year_src),
+                            contentDescription = null,
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                            modifier = Modifier
+                                .size(112.dp)
+                                .clip(iconShape),
+                        )
+                    }
+                    null -> {
+                        Box(
+                            modifier = Modifier
+                                .size(112.dp)
+                                .clip(iconShape)
+                                .background(Color(0xFF1D1D1D)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Image(
+                                painter = painterResource(R.drawable.ic_launcher_foreground),
+                                contentDescription = null,
+                                contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                                modifier = Modifier.size(112.dp),
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 

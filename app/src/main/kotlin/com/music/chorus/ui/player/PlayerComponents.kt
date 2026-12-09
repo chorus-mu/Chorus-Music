@@ -464,15 +464,20 @@ internal fun DefaultInlineQueue(
         }
     }
 
-    LaunchedEffect(queueWindows) {
-        mutableQueueWindows.apply {
-            clear()
-            addAll(queueWindows)
+    LaunchedEffect(queueWindows, reorderableState.isAnyItemDragging) {
+        if (reorderableState.isAnyItemDragging) return@LaunchedEffect
+        val currentUids = mutableQueueWindows.map { it.uid }
+        val targetUids = queueWindows.map { it.uid }
+        if (currentUids != targetUids) {
+            mutableQueueWindows.clear()
+            mutableQueueWindows.addAll(queueWindows)
         }
     }
 
     LaunchedEffect(currentWindowIndex, queueWindows.size) {
-        if (currentWindowIndex in queueWindows.indices) {
+        if (currentWindowIndex !in queueWindows.indices) return@LaunchedEffect
+        val isVisible = listState.layoutInfo.visibleItemsInfo.any { it.index == currentWindowIndex }
+        if (!isVisible) {
             listState.animateScrollToItem(currentWindowIndex)
         }
     }
@@ -667,7 +672,7 @@ internal fun DefaultInlineQueue(
                                             } else if (isCurrent) {
                                                 playerConnection.player.togglePlayPause()
                                             } else {
-                                                playerConnection.player.seekToDefaultPosition(index)
+                                                playerConnection.player.seekToDefaultPosition(window.firstPeriodIndex)
                                                 playerConnection.player.playWhenReady = true
                                             }
                                         },

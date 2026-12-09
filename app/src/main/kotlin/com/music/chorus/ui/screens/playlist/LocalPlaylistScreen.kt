@@ -1022,32 +1022,54 @@ fun LocalPlaylistHeader(
 
     LaunchedEffect(result.value) {
         val uri = result.value ?: return@LaunchedEffect
-        withContext(Dispatchers.IO) {
-            val bytes = uriToByteArray(context, uri)
-            val thumbDir = java.io.File(context.filesDir, "playlist_thumbnails").apply { mkdirs() }
-            thumbDir.listFiles()?.filter { it.name.startsWith("${playlist.id}_") }?.forEach { it.delete() }
-
-            val persistentUri = if (bytes != null) {
-                val destFile = java.io.File(thumbDir, "${playlist.id}_${System.currentTimeMillis()}.jpg")
-                destFile.writeBytes(bytes)
-                Uri.fromFile(destFile).toString()
-            } else {
-                uri.toString()
-            }
-
+        val deleteTemporaryCrop = {
             if (uri.toString().contains("playlist_cover_crop_")) {
                 uri.lastPathSegment?.let { seg ->
                     java.io.File(context.cacheDir, seg).takeIf { it.exists() }?.delete()
                 }
             }
+        }
+        val bytes = try {
+            withContext(Dispatchers.IO) { uriToByteArray(context, uri) }
+        } catch (e: java.io.IOException) {
+            deleteTemporaryCrop()
+            reportException(e)
+            snackbarHostState.showSnackbar(context.getString(R.string.playlist_cover_save_failed))
+            return@LaunchedEffect
+        }
+        if (bytes == null) {
+            deleteTemporaryCrop()
+            snackbarHostState.showSnackbar(context.getString(R.string.playlist_cover_save_failed))
+            return@LaunchedEffect
+        }
 
-            overrideThumbnail.value = persistentUri
-            isCustomThumbnail = true
-            database.query {
-                update(playlist.playlist.copy(thumbnailUrl = persistentUri))
+        val persistentUri = try {
+            withContext(Dispatchers.IO) {
+                val thumbDir = java.io.File(context.filesDir, "playlist_thumbnails").apply { mkdirs() }
+                val destFile = java.io.File(thumbDir, "${playlist.id}_${System.currentTimeMillis()}.jpg")
+                destFile.writeBytes(bytes)
+                thumbDir.listFiles()
+                    ?.filter { it != destFile && it.name.startsWith("${playlist.id}_") }
+                    ?.forEach { it.delete() }
+                Uri.fromFile(destFile).toString()
             }
+        } catch (e: java.io.IOException) {
+            deleteTemporaryCrop()
+            reportException(e)
+            snackbarHostState.showSnackbar(context.getString(R.string.playlist_cover_save_failed))
+            return@LaunchedEffect
+        }
 
-            if (playlist.playlist.browseId != null && bytes != null) {
+        deleteTemporaryCrop()
+
+        overrideThumbnail.value = persistentUri
+        isCustomThumbnail = true
+        database.query {
+            update(playlist.playlist.copy(thumbnailUrl = persistentUri))
+        }
+
+        if (playlist.playlist.browseId != null) {
+            withContext(Dispatchers.IO) {
                 YouTube.uploadCustomThumbnailLink(
                     playlist.playlist.browseId,
                     bytes
@@ -1099,9 +1121,10 @@ fun LocalPlaylistHeader(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = systemBarsTopPadding + 64.dp + 8.dp, bottom = 20.dp),
+                .padding(bottom = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            Spacer(Modifier.height(systemBarsTopPadding + AppBarHeight + 8.dp))
         if (showEditNoteDialog) {
             ActionPromptDialog(
                 title = stringResource(R.string.edit_playlist_cover),

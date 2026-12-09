@@ -544,16 +544,24 @@ fun Queue(
             }
         }
 
-        LaunchedEffect(queueWindows) {
-            mutableQueueWindows.apply {
-                clear()
-                addAll(queueWindows)
+        LaunchedEffect(queueWindows, reorderableState.isAnyItemDragging) {
+            if (reorderableState.isAnyItemDragging) return@LaunchedEffect
+            val currentUids = mutableQueueWindows.map { it.uid }
+            val targetUids = queueWindows.map { it.uid }
+            if (currentUids != targetUids) {
+                mutableQueueWindows.apply {
+                    clear()
+                    addAll(queueWindows)
+                }
             }
         }
 
-        LaunchedEffect(mutableQueueWindows) {
-            if (currentWindowIndex != -1) {
-                lazyListState.scrollToItem(currentWindowIndex)
+        LaunchedEffect(currentWindowIndex) {
+            if (currentWindowIndex !in queueWindows.indices) return@LaunchedEffect
+            val targetItemIndex = currentWindowIndex + headerItems
+            val isVisible = lazyListState.layoutInfo.visibleItemsInfo.any { it.index == targetItemIndex }
+            if (!isVisible) {
+                lazyListState.scrollToItem(targetItemIndex)
             }
         }
 
@@ -954,7 +962,6 @@ fun Queue(
                                 val content: @Composable () -> Unit = {
                                     Row(
                                         horizontalArrangement = Arrangement.Center,
-                                        modifier = Modifier.animateItem(),
                                     ) {
                                         MediaMetadataListItem(
                                             mediaMetadata = windowMetadata,

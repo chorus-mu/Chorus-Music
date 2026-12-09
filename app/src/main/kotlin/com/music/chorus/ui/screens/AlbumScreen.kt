@@ -2,6 +2,7 @@ package pushkar.chorus.music.ui.screens
 
 import androidx.activity.compose.BackHandler
 import pushkar.chorus.music.ui.utils.resize
+import dev.chrisbanes.haze.ExperimentalHazeApi
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.BlurredEdgeTreatment
@@ -140,6 +141,7 @@ import pushkar.chorus.music.utils.rememberEnumPreference
 import pushkar.chorus.music.utils.rememberPreference
 import pushkar.chorus.music.viewmodels.AlbumViewModel
 
+@OptIn(ExperimentalHazeApi::class)
 @Composable
 fun AlbumScreen(
     navController: NavController,

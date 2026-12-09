@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <style name="Theme.chorusmusic" parent="Base.Theme.chorusmusic">
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_transparent</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@android:color/transparent</item>
+    </style>
+
     <!-- Widget Theme for Android 12+ with Dynamic Colors -->
     <style name="Theme.Widget.chorusmusic" parent="@android:style/Theme.DeviceDefault.DayNight" />
 </resources>

@@ -26,9 +26,6 @@ import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ToggleButton
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
-import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -273,17 +270,7 @@ fun LibraryMixScreen(
         }
     }
 
-    val isRefreshing by viewModel.isRefreshing.collectAsState()
-    val pullRefreshState = rememberPullToRefreshState()
-    pushkar.chorus.music.BindTopRefreshOverlay(pullRefreshState = pullRefreshState, isRefreshing = isRefreshing)
-
-    PullToRefreshBox(
-        state = pullRefreshState,
-        isRefreshing = isRefreshing,
-        onRefresh = viewModel::refresh,
-        indicator = {},
-    ) {
-        when (viewType) {
+    when (viewType) {
             LibraryViewType.LIST ->
                 LazyColumn(
                     state = lazyListState,
@@ -472,9 +459,9 @@ fun LibraryMixScreen(
                             }
 
                             else -> {}
-                        }
                     }
                 }
+            }
 
             LibraryViewType.GRID ->
                 LazyVerticalGrid(
@@ -616,7 +603,6 @@ fun LibraryMixScreen(
                             }
 
                             else -> {}
-                        }
                     }
                 }
         }

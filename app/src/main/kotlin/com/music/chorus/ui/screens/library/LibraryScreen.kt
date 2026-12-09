@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -30,6 +31,8 @@ import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -41,15 +44,21 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import pushkar.chorus.music.LocalPlayerAwareWindowInsets
+import pushkar.chorus.music.BindTopRefreshOverlay
 import pushkar.chorus.music.constants.FloatingToolbarBottomPadding
 import pushkar.chorus.music.constants.MiniPlayerBottomSpacing
 import pushkar.chorus.music.constants.MiniPlayerHeight
 import pushkar.chorus.music.constants.NavigationBarHeight
 import pushkar.chorus.music.ui.component.TextFieldDialog
+import pushkar.chorus.music.viewmodels.LibraryViewModel
 
 @Composable
-fun LibraryScreen(navController: NavController) {
+fun LibraryScreen(
+    navController: NavController,
+    viewModel: LibraryViewModel = hiltViewModel(),
+) {
     var filterType by rememberEnumPreference(ChipSortTypeKey, LibraryFilter.LIBRARY)
     var showImportMenu by remember { mutableStateOf(false) }
     var showYoutubeImportDialog by remember { mutableStateOf(false) }
@@ -98,30 +107,41 @@ fun LibraryScreen(navController: NavController) {
         }
     }
 
+    val isRefreshing by viewModel.isRefreshing.collectAsState()
+    val pullRefreshState = rememberPullToRefreshState()
+    BindTopRefreshOverlay(pullRefreshState = pullRefreshState, isRefreshing = isRefreshing)
+
     CompositionLocalProvider(LocalPlayerAwareWindowInsets provides newInsets) {
-        Box(
-            modifier = Modifier.fillMaxSize(),
+        PullToRefreshBox(
+            state = pullRefreshState,
+            isRefreshing = isRefreshing,
+            onRefresh = viewModel::refresh,
+            indicator = {},
         ) {
-            when (filterType) {
-                LibraryFilter.LIBRARY -> LibraryMixScreen(navController, filterContent)
-                LibraryFilter.PLAYLISTS -> LibraryPlaylistsScreen(navController, filterContent)
-                LibraryFilter.SONGS -> LibrarySongsScreen(
-                    navController,
-                    { filterType = LibraryFilter.LIBRARY })
+            Box(
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                when (filterType) {
+                    LibraryFilter.LIBRARY -> LibraryMixScreen(navController, filterContent)
+                    LibraryFilter.PLAYLISTS -> LibraryPlaylistsScreen(navController, filterContent)
+                    LibraryFilter.SONGS -> LibrarySongsScreen(
+                        navController,
+                        { filterType = LibraryFilter.LIBRARY })
 
-                LibraryFilter.ALBUMS -> LibraryAlbumsScreen(
-                    navController,
-                    { filterType = LibraryFilter.LIBRARY })
+                    LibraryFilter.ALBUMS -> LibraryAlbumsScreen(
+                        navController,
+                        { filterType = LibraryFilter.LIBRARY })
 
-                LibraryFilter.ARTISTS -> LibraryArtistsScreen(
-                    navController,
-                    { filterType = LibraryFilter.LIBRARY })
+                    LibraryFilter.ARTISTS -> LibraryArtistsScreen(
+                        navController,
+                        { filterType = LibraryFilter.LIBRARY })
 
-                LibraryFilter.LOCAL -> LocalSongScreen(
-                    navController,
-                    { filterType = LibraryFilter.LIBRARY },
-                    isEmbedded = true
-                )
+                    LibraryFilter.LOCAL -> LocalSongScreen(
+                        navController,
+                        { filterType = LibraryFilter.LIBRARY },
+                        isEmbedded = true
+                    )
+                }
             }
         }
     }

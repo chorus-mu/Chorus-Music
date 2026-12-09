@@ -9,6 +9,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import kotlinx.coroutines.flow.first
 import pushkar.chorus.music.constants.EnableDynamicIconKey
+import pushkar.chorus.music.constants.EnableLucentIconKey
 import timber.log.Timber
 import java.util.concurrent.TimeUnit
 
@@ -20,15 +21,18 @@ class SeasonalIconWorker(
     override suspend fun doWork(): Result {
         return try {
             IconUtils.refreshSeasonalConfig(applicationContext)
-            val isDynamic = try {
-                applicationContext.dataStore.data.first()[EnableDynamicIconKey] ?: true
+            val prefs = try {
+                applicationContext.dataStore.data.first()
             } catch (_: Exception) {
-                true
+                null
             }
+            val isDynamic = prefs?.get(EnableDynamicIconKey) ?: true
+            val isLucent = prefs?.get(EnableLucentIconKey) ?: false
             IconUtils.syncSeasonalIconIfNeeded(
                 context = applicationContext,
                 isDynamic = isDynamic,
                 isLegacy = false,
+                isLucent = isLucent,
             )
             Result.success()
         } catch (e: Exception) {

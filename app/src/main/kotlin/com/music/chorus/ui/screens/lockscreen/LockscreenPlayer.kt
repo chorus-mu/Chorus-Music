@@ -39,6 +39,7 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -621,24 +622,26 @@ fun LockscreenPlayer(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(38.dp)
+                        .graphicsLayer { alpha = 1f - aodFadeProgress }
                 ) {
                     if (!isAodActive || aodFadeProgress < 0.98f) {
-                        IconButton(
+                        Surface(
                             onClick = { isAodActive = true },
                             enabled = !isAodActive,
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.65f),
                             modifier = Modifier
                                 .align(Alignment.CenterEnd)
-                                .size(36.dp)
-                                .graphicsLayer { alpha = 1f - aodFadeProgress }
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.65f))
+                                .size(36.dp),
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.NightsStay,
-                                contentDescription = "Enter AOD",
-                                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.86f),
-                                modifier = Modifier.size(18.dp)
-                            )
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.NightsStay,
+                                    contentDescription = "Enter AOD",
+                                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.86f),
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
                         }
                     }
                 }

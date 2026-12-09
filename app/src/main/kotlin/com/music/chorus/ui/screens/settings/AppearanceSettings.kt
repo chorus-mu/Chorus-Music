@@ -74,6 +74,7 @@ import pushkar.chorus.music.constants.DensityScale
 import pushkar.chorus.music.constants.DensityScaleKey
 import pushkar.chorus.music.constants.DynamicThemeKey
 import pushkar.chorus.music.constants.EnableDynamicIconKey
+import pushkar.chorus.music.constants.EnableLucentIconKey
 import pushkar.chorus.music.constants.EnableHighRefreshRateKey
 import pushkar.chorus.music.constants.EnableHapticsKey
 import pushkar.chorus.music.constants.EnableLyricsThumbnailPlayPauseKey
@@ -160,6 +161,14 @@ fun AppearanceSettings(
     val (dynamicTheme, onDynamicThemeChange) = rememberPreference(
         DynamicThemeKey,
         defaultValue = true
+    )
+    val (enableDynamicIcon) = rememberPreference(
+        EnableDynamicIconKey,
+        defaultValue = true
+    )
+    val (enableLucentIcon, onEnableLucentIconChange) = rememberPreference(
+        EnableLucentIconKey,
+        defaultValue = false
     )
     val (enableHighRefreshRate, onEnableHighRefreshRateChange) = rememberPreference(
         pushkar.chorus.music.constants.EnableHighRefreshRateKey,
@@ -510,6 +519,48 @@ fun AppearanceSettings(
                         )
                     )
                 }
+
+                add(
+                    Material3SettingsItem(
+                        isHighlighted = (highlightKey == stringResource(R.string.lucent_icon)),
+                        icon = painterResource(R.drawable.palette),
+                        title = { Text(stringResource(R.string.lucent_icon)) },
+                        description = { Text(stringResource(R.string.lucent_icon_desc)) },
+                        trailingContent = {
+                            Switch(
+                                checked = enableLucentIcon,
+                                onCheckedChange = { enabled ->
+                                    onEnableLucentIconChange(enabled)
+                                    IconUtils.setIcon(
+                                        context = context,
+                                        isDynamic = enableDynamicIcon,
+                                        isLegacy = false,
+                                        isLucent = enabled
+                                    )
+                                },
+                                thumbContent = {
+                                    Icon(
+                                        painter = painterResource(
+                                            id = if (enableLucentIcon) R.drawable.check else R.drawable.close
+                                        ),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(SwitchDefaults.IconSize)
+                                    )
+                                }
+                            )
+                        },
+                        onClick = {
+                            val enabled = !enableLucentIcon
+                            onEnableLucentIconChange(enabled)
+                            IconUtils.setIcon(
+                                context = context,
+                                isDynamic = enableDynamicIcon,
+                                isLegacy = false,
+                                isLucent = enabled
+                            )
+                        }
+                    )
+                )
             }
         )
 

@@ -137,16 +137,18 @@ fun Modifier.iosLiquidGlassClock(
     scaleXFactor: Float,
     scaleYFactor: Float,
     palette: LockscreenArtworkPalette,
+    scaleXProvider: () -> Float = { scaleXFactor },
+    scaleYProvider: () -> Float = { scaleYFactor },
 ): Modifier = composed {
-    val clampedScaleX = scaleXFactor.coerceIn(0.7f, 1.5f)
-    val clampedScaleY = scaleYFactor.coerceIn(0.7f, 1.6f)
+    val clampedScaleX = scaleXFactor.coerceIn(0.55f, 1.5f)
+    val clampedScaleY = scaleYFactor.coerceIn(0.55f, 1.6f)
     val clampedIntensity = intensity.coerceIn(0f, 1f)
 
     if (!enabled || isAodMode || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
         return@composed this.graphicsLayer {
             clip = false
-            scaleX = clampedScaleX
-            scaleY = clampedScaleY
+            scaleX = scaleXProvider().coerceIn(0.55f, 1.5f)
+            scaleY = scaleYProvider().coerceIn(0.55f, 1.6f)
             transformOrigin = TransformOrigin(0.5f, 0.5f)
         }
     }
@@ -162,9 +164,11 @@ fun Modifier.iosLiquidGlassClock(
     var cachedBackdropShader by remember { mutableStateOf<Shader?>(null) }
 
     this.graphicsLayer {
+        val effectiveScaleX = scaleXProvider().coerceIn(0.55f, 1.5f)
+        val effectiveScaleY = scaleYProvider().coerceIn(0.55f, 1.6f)
         clip = false
-        scaleX = clampedScaleX
-        scaleY = clampedScaleY
+        scaleX = effectiveScaleX
+        scaleY = effectiveScaleY
         transformOrigin = TransformOrigin(0.5f, 0.5f)
 
         val width = size.width.coerceAtLeast(1f)
@@ -206,8 +210,8 @@ fun Modifier.iosLiquidGlassClock(
         val highlightColor = palette.vibrant
         runtimeShader.setFloatUniform("uResolution", width, height)
         runtimeShader.setFloatUniform("uIntensity", clampedIntensity)
-        runtimeShader.setFloatUniform("uScaleX", clampedScaleX)
-        runtimeShader.setFloatUniform("uScaleY", clampedScaleY)
+        runtimeShader.setFloatUniform("uScaleX", effectiveScaleX)
+        runtimeShader.setFloatUniform("uScaleY", effectiveScaleY)
         runtimeShader.setFloatUniform(
             "uTintColor",
             tintColor.red,

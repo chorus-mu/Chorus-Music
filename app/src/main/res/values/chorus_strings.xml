@@ -206,6 +206,7 @@
     <string name="edit_playlist_cover_note_wait">After selecting an image, please wait a moment for the new cover to appear in your playlist.</string>
     <string name="choose_from_library">Choose from library</string>
     <string name="remove_custom_image">Remove custom image</string>
+    <string name="playlist_cover_save_failed">Couldn\'t save playlist cover. Please try again.</string>
 
     <!-- General -->
     <string name="general">General</string>
@@ -1015,6 +1016,8 @@
     <string name="download_quality_title">Download Quality</string>
     <string name="legacy_icon">Legacy Icon</string>
     <string name="legacy_icon_desc">Revert the app icon back to the original legacy design</string>
+    <string name="lucent_icon">Lucent Icon</string>
+    <string name="lucent_icon_desc">Two-tone Material You adaptive icon inspired by Lucent</string>
     <string name="library">Library</string>
     <string name="top_playlist">Top</string>
     <string name="uploaded">Uploaded</string>

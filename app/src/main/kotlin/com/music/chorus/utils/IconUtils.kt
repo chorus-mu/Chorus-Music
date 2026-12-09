@@ -23,6 +23,7 @@ object IconUtils {
     private const val ALIAS_DYNAMIC = "pushkar.chorus.music.MainActivityAlias"
     private const val ALIAS_STATIC = "pushkar.chorus.music.MainActivityStatic"
     private const val ALIAS_LEGACY = "pushkar.chorus.music.MainActivityLegacy"
+    private const val ALIAS_LUCENT = "pushkar.chorus.music.MainActivityLucent"
 
     private const val REMOTE_CONFIG_URL =
         "https://raw.githubusercontent.com/chorus-mu/Chorus-Music/main/seasonal/config.json"
@@ -45,8 +46,8 @@ object IconUtils {
     private val fetchMutex = Mutex()
     private val aliasLock = Any()
 
-    fun setIcon(context: Context, isDynamic: Boolean, isLegacy: Boolean) {
-        val activeAlias = resolveStandardAlias(isDynamic, isLegacy)
+    fun setIcon(context: Context, isDynamic: Boolean, isLegacy: Boolean, isLucent: Boolean = false) {
+        val activeAlias = resolveStandardAlias(isDynamic, isLegacy, isLucent)
         applyAlias(context.packageManager, context, activeAlias)
     }
 
@@ -138,7 +139,12 @@ object IconUtils {
      * Applies the seasonal or standard icon only if the target alias is not already active.
      * Safe to call from MainActivity.onStop() or SeasonalIconWorker.
      */
-    fun syncSeasonalIconIfNeeded(context: Context, isDynamic: Boolean, isLegacy: Boolean) {
+    fun syncSeasonalIconIfNeeded(
+        context: Context,
+        isDynamic: Boolean,
+        isLegacy: Boolean,
+        isLucent: Boolean = false,
+    ) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val mode = normalizeMode(prefs.getString(KEY_CACHED_MODE, "auto") ?: "auto")
         val christmasStartStr = prefs.getString(KEY_CACHED_CHRISTMAS_START, "12-20") ?: "12-20"
@@ -149,7 +155,7 @@ object IconUtils {
         val targetAlias = when (mode) {
             "new_year" -> SeasonalIcon.NEW_YEAR.aliasClassName
             "christmas" -> SeasonalIcon.CHRISTMAS.aliasClassName
-            "default" -> resolveStandardAlias(isDynamic, isLegacy)
+            "default" -> resolveStandardAlias(isDynamic, isLegacy, isLucent)
             else -> resolveAutoAlias(
                 christmasStartStr = christmasStartStr,
                 christmasEndStr = christmasEndStr,
@@ -157,6 +163,7 @@ object IconUtils {
                 newYearEndStr = newYearEndStr,
                 isDynamic = isDynamic,
                 isLegacy = isLegacy,
+                isLucent = isLucent,
             )
         }
 
@@ -176,6 +183,7 @@ object IconUtils {
         newYearEndStr: String,
         isDynamic: Boolean,
         isLegacy: Boolean,
+        isLucent: Boolean = false,
     ): String {
         val today = MonthDay.now()
         val newYearStart = parseMonthDay(newYearStartStr, DEFAULT_NEW_YEAR_START)
@@ -190,7 +198,7 @@ object IconUtils {
             return SeasonalIcon.CHRISTMAS.aliasClassName
         }
 
-        return resolveStandardAlias(isDynamic, isLegacy)
+        return resolveStandardAlias(isDynamic, isLegacy, isLucent)
     }
 
     private fun normalizeMode(raw: String): String = when (raw.trim().lowercase().replace("-", "_")) {
@@ -200,7 +208,12 @@ object IconUtils {
         else -> "auto"
     }
 
-    private fun resolveStandardAlias(isDynamic: Boolean, isLegacy: Boolean): String = when {
+    private fun resolveStandardAlias(
+        isDynamic: Boolean,
+        isLegacy: Boolean,
+        isLucent: Boolean = false,
+    ): String = when {
+        isLucent -> ALIAS_LUCENT
         isLegacy -> ALIAS_LEGACY
         isDynamic -> ALIAS_DYNAMIC
         else -> ALIAS_STATIC
@@ -222,7 +235,7 @@ object IconUtils {
     }
 
     private fun allAliases(): List<String> =
-        listOf(ALIAS_DYNAMIC, ALIAS_STATIC, ALIAS_LEGACY) +
+        listOf(ALIAS_DYNAMIC, ALIAS_STATIC, ALIAS_LEGACY, ALIAS_LUCENT) +
             SeasonalIcon.entries.map { it.aliasClassName }
 
     private fun isAliasExclusivelyEnabled(

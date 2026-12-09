@@ -1,13 +1,11 @@
 package pushkar.chorus.music.ui.menu
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.systemBars
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -15,6 +13,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import pushkar.chorus.music.R
+import pushkar.chorus.music.ui.component.Material3MenuGroup
+import pushkar.chorus.music.ui.component.Material3MenuItemData
 
 @Composable
 fun CustomThumbnailMenu(
@@ -22,47 +22,43 @@ fun CustomThumbnailMenu(
     onRemove: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    LazyColumn(
-        contentPadding = PaddingValues(
-            start = 8.dp,
-            top = 8.dp,
-            end = 8.dp,
-            bottom = 8.dp + WindowInsets.systemBars.asPaddingValues().calculateBottomPadding(),
-        ),
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        item {
-            ListItem(
-                headlineContent = {
-                    Text(text = stringResource(R.string.choose_from_library))
-                },
-                leadingContent = {
-                    Icon(
-                        painter = painterResource(R.drawable.insert_photo),
-                        contentDescription = null,
-                    )
-                },
-                modifier = Modifier.clickable {
-                    onEdit()
-                    onDismiss()
-                }
-            )
-        }
-        item {
-            ListItem(
-                headlineContent = {
-                    Text(text = stringResource(R.string.remove_custom_image))
-                },
-                leadingContent = {
-                    Icon(
-                        painter = painterResource(R.drawable.delete),
-                        contentDescription = null,
-                    )
-                },
-                modifier = Modifier.clickable {
-                    onRemove()
-                    onDismiss()
-                }
-            )
-        }
+        Material3MenuGroup(
+            items = listOf(
+                Material3MenuItemData(
+                    icon = {
+                        Icon(
+                            painter = painterResource(R.drawable.insert_photo),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    },
+                    title = { Text(text = stringResource(R.string.choose_from_library)) },
+                    onClick = {
+                        onEdit()
+                        onDismiss()
+                    },
+                ),
+                Material3MenuItemData(
+                    icon = {
+                        Icon(
+                            painter = painterResource(R.drawable.delete),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    },
+                    title = { Text(text = stringResource(R.string.remove_custom_image)) },
+                    onClick = {
+                        onRemove()
+                        onDismiss()
+                    },
+                ),
+            ),
+        )
     }
 }

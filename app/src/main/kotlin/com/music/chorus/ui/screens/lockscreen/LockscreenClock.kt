@@ -646,6 +646,9 @@ private fun IosLiquidGlassClockText(
         val bleedVerticalDp = remember(extraStrokePx, previewScaleFactor, density) {
             with(density) { (extraStrokePx * 1.25f).toDp() } + (28f * previewScaleFactor).dp
         }
+        val effectiveScales = remember(scaleXFactor, scaleYFactor) {
+            floatArrayOf(scaleXFactor, scaleYFactor)
+        }
         Box(contentAlignment = Alignment.Center) {
             // Soft drop shadow rendered behind the shader layer so translucent glass interior stays clear
             Text(
@@ -662,8 +665,8 @@ private fun IosLiquidGlassClockText(
                 maxLines = 1,
                 modifier = Modifier.graphicsLayer {
                     clip = false
-                    scaleX = scaleXFactor
-                    scaleY = scaleYFactor
+                    scaleX = effectiveScales[0]
+                    scaleY = effectiveScales[1]
                     transformOrigin = TransformOrigin(0.5f, 0.5f)
                 },
             )
@@ -682,10 +685,30 @@ private fun IosLiquidGlassClockText(
                                 maxHeight = Constraints.Infinity,
                             )
                         )
-                        val reportedW = (placeable.width - bleedXPx * 2).coerceIn(constraints.minWidth, constraints.maxWidth)
-                        val reportedH = (placeable.height - bleedYPx * 2).coerceIn(constraints.minHeight, constraints.maxHeight)
+                        val rawTextW = (placeable.width - bleedXPx * 2).coerceAtLeast(1)
+                        val rawTextH = (placeable.height - bleedYPx * 2).coerceAtLeast(1)
+                        val targetScaledW = rawTextW * scaleXFactor
+                        val fitRatio = if (constraints.hasBoundedWidth && targetScaledW > constraints.maxWidth) {
+                            (constraints.maxWidth.toFloat() / targetScaledW).coerceIn(0.4f, 1f)
+                        } else {
+                            1f
+                        }
+                        val effScaleX = (scaleXFactor * fitRatio).coerceIn(0.55f, 1.5f)
+                        val effScaleY = (scaleYFactor * fitRatio).coerceIn(0.55f, 1.6f)
+                        effectiveScales[0] = effScaleX
+                        effectiveScales[1] = effScaleY
+
+                        val reportedW = (rawTextW * effScaleX)
+                            .roundToInt()
+                            .coerceIn(constraints.minWidth, constraints.maxWidth)
+                        val reportedH = (rawTextH * effScaleY)
+                            .roundToInt()
+                            .coerceIn(constraints.minHeight, constraints.maxHeight)
                         layout(reportedW, reportedH) {
-                            placeable.placeRelative(-bleedXPx, -bleedYPx)
+                            placeable.placeRelative(
+                                (reportedW - placeable.width) / 2,
+                                (reportedH - placeable.height) / 2,
+                            )
                         }
                     }
                     .iosLiquidGlassClock(
@@ -695,6 +718,8 @@ private fun IosLiquidGlassClockText(
                         scaleXFactor = scaleXFactor,
                         scaleYFactor = scaleYFactor,
                         palette = palette,
+                        scaleXProvider = { effectiveScales[0] },
+                        scaleYProvider = { effectiveScales[1] },
                     )
                     .padding(horizontal = bleedHorizontalDp, vertical = bleedVerticalDp),
             ) {

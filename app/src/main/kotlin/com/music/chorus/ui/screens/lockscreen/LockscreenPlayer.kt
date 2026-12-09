@@ -85,6 +85,7 @@ import androidx.media3.common.Player
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import dev.chrisbanes.haze.ExperimentalHazeApi
 import dev.chrisbanes.haze.HazeInputScale
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeTint
@@ -975,6 +976,7 @@ internal fun LockscreenStyledArtwork(
     }
 }
 
+@OptIn(ExperimentalHazeApi::class)
 @Composable
 private fun LockscreenPlayerTemplateCard(
     hazeState: HazeState,

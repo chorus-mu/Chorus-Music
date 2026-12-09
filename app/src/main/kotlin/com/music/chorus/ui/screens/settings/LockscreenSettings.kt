@@ -78,10 +78,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -99,6 +101,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -119,9 +123,15 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.media3.common.C
+import androidx.media3.common.Player
 import androidx.navigation.NavController
 import coil3.compose.AsyncImage
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import pushkar.chorus.music.LocalPlayerAwareWindowInsets
@@ -170,6 +180,8 @@ import pushkar.chorus.music.ui.component.ColorPickerDialog
 import pushkar.chorus.music.ui.component.EnumDialog
 import pushkar.chorus.music.ui.component.Material3SettingsGroup
 import pushkar.chorus.music.ui.component.Material3SettingsItem
+import pushkar.chorus.music.ui.player.LocalChromeSoftened
+import pushkar.chorus.music.ui.player.LocalDefaultChrome
 import pushkar.chorus.music.ui.screens.lockscreen.ImportedLockscreenFont
 import pushkar.chorus.music.ui.screens.lockscreen.LockscreenArtworkPalette
 import pushkar.chorus.music.ui.screens.lockscreen.LockscreenClock
@@ -177,6 +189,8 @@ import pushkar.chorus.music.ui.player.HERO_FADE_FRACTION
 import pushkar.chorus.music.ui.player.artworkBottomFade
 import pushkar.chorus.music.ui.screens.lockscreen.LockscreenCustomFontStore
 import pushkar.chorus.music.ui.screens.lockscreen.LockscreenFontRegistry
+import pushkar.chorus.music.ui.screens.lockscreen.LockscreenPlayerTemplateCard
+import pushkar.chorus.music.ui.screens.lockscreen.PureAmoledAodPlaybar
 import pushkar.chorus.music.ui.screens.lockscreen.computeIosAodDimMetrics
 import pushkar.chorus.music.ui.screens.lockscreen.rememberLockscreenPalette
 import pushkar.chorus.music.utils.dataStore
@@ -466,6 +480,11 @@ fun LockscreenSettings(
         playerAodScrollState
     }
     var previewPlaying by remember { mutableStateOf(true) }
+    var previewLiked by remember { mutableStateOf(false) }
+    var previewShuffle by remember { mutableStateOf(false) }
+    var previewRepeat by remember { mutableStateOf(Player.REPEAT_MODE_OFF) }
+    var previewPosition by remember { mutableLongStateOf(102_000L) }
+    var dragPosition by remember { mutableStateOf<Long?>(null) }
     var isFullPreviewHeld by remember { mutableStateOf(false) }
     var showUnsavedDialog by rememberSaveable { mutableStateOf(false) }
     var customiseFontRowExpanded by rememberSaveable {
@@ -495,6 +514,46 @@ fun LockscreenSettings(
         playerConnection?.mediaMetadata ?: kotlinx.coroutines.flow.flowOf(null)
     }
     val mediaMetadata by mediaMetadataFlow.collectAsState(initial = null)
+    val livePlayingFlow = remember(playerConnection) {
+        playerConnection?.isPlaying ?: kotlinx.coroutines.flow.flowOf(false)
+    }
+    val liveIsPlaying by livePlayingFlow.collectAsState(initial = false)
+    val liveShuffleFlow = remember(playerConnection) {
+        playerConnection?.shuffleModeEnabled ?: kotlinx.coroutines.flow.flowOf(false)
+    }
+    val liveShuffleMode by liveShuffleFlow.collectAsState(initial = false)
+    val liveRepeatFlow = remember(playerConnection) {
+        playerConnection?.repeatMode ?: kotlinx.coroutines.flow.flowOf(Player.REPEAT_MODE_OFF)
+    }
+    val liveRepeatMode by liveRepeatFlow.collectAsState(initial = Player.REPEAT_MODE_OFF)
+    val currentSongFlow = remember(playerConnection) {
+        playerConnection?.currentSong ?: kotlinx.coroutines.flow.flowOf(null)
+    }
+    val currentSong by currentSongFlow.collectAsState(initial = null)
+
+    val hasLiveTrack = mediaMetadata != null && playerConnection != null
+    val isPreviewDimmedAod =
+        previewMode == LockscreenPreviewMode.AOD && aodStyle == LockscreenAodStyle.IOS_DIMMED
+    var livePosition by remember { mutableLongStateOf(0L) }
+    var liveDuration by remember { mutableLongStateOf(0L) }
+
+    LaunchedEffect(playerConnection, mediaMetadata?.id, liveIsPlaying, isPreviewDimmedAod) {
+        val conn = playerConnection
+        if (conn != null && mediaMetadata != null) {
+            while (isActive) {
+                livePosition = conn.player.currentPosition
+                liveDuration = conn.player.duration
+                delay(if (isPreviewDimmedAod) 5_000L else 500L)
+            }
+        }
+    }
+
+    val effectiveIsPlaying = if (hasLiveTrack) liveIsPlaying else previewPlaying
+    val effectiveIsLiked = if (hasLiveTrack) currentSong?.song?.liked == true else previewLiked
+    val effectiveShuffleMode = if (hasLiveTrack) liveShuffleMode else previewShuffle
+    val effectiveRepeatMode = if (hasLiveTrack) liveRepeatMode else previewRepeat
+    val effectiveDuration = if (hasLiveTrack) liveDuration else 236_000L
+    val effectivePosition = dragPosition ?: if (hasLiveTrack) livePosition else previewPosition
 
     val lockscreenPalette = rememberLockscreenPalette(
         trackId = mediaMetadata?.id,
@@ -682,8 +741,57 @@ fun LockscreenSettings(
                 onEnterClockFocus = { focusMode = CustomiserFocusMode.CLOCK },
                 isFullPreviewHeld = isFullPreviewHeld,
                 onFullPreviewHoldChange = { isFullPreviewHeld = it },
-                previewPlaying = previewPlaying,
-                onTogglePreviewPlaying = { previewPlaying = !previewPlaying },
+                previewPlaying = effectiveIsPlaying,
+                isLiked = effectiveIsLiked,
+                shuffleMode = effectiveShuffleMode,
+                repeatMode = effectiveRepeatMode,
+                position = effectivePosition,
+                duration = effectiveDuration,
+                onToggleLike = {
+                    if (hasLiveTrack) playerConnection.toggleLike()
+                    else previewLiked = !previewLiked
+                },
+                onSeekChange = { newPos -> dragPosition = newPos },
+                onSeekFinish = {
+                    val target = dragPosition ?: effectivePosition
+                    if (hasLiveTrack) {
+                        playerConnection.seekTo(target)
+                    } else {
+                        previewPosition = target
+                    }
+                    dragPosition = null
+                },
+                onToggleShuffle = {
+                    if (hasLiveTrack) {
+                        playerConnection.player.shuffleModeEnabled = !effectiveShuffleMode
+                    } else {
+                        previewShuffle = !previewShuffle
+                    }
+                },
+                onPrevious = {
+                    if (hasLiveTrack) playerConnection.seekToPrevious()
+                    else previewPosition = 0L
+                },
+                onTogglePreviewPlaying = {
+                    if (hasLiveTrack) playerConnection.togglePlayPause()
+                    else previewPlaying = !previewPlaying
+                },
+                onNext = {
+                    if (hasLiveTrack) playerConnection.seekToNext()
+                    else previewPosition = 0L
+                },
+                onCycleRepeat = {
+                    val nextMode = when (effectiveRepeatMode) {
+                        Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                        Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                        else -> Player.REPEAT_MODE_OFF
+                    }
+                    if (hasLiveTrack) {
+                        playerConnection.player.repeatMode = nextMode
+                    } else {
+                        previewRepeat = nextMode
+                    }
+                },
                 trackTitle = mediaMetadata?.title ?: "Midnight Echoes",
                 trackArtist = mediaMetadata?.artists?.joinToString(", ") { it.name }
                     ?.takeIf { it.isNotBlank() } ?: "Chorus Audio",
@@ -850,6 +958,7 @@ fun LockscreenSettings(
                         }
                         if (targetFocusMode == CustomiserFocusMode.CLOCK) {
                             // === CLOCK ADJUSTMENT MODE (ONLY Clock Controls) ===
+                            Column(modifier = Modifier.fillMaxWidth()) {
                             ClockThemeThumbnailRow(
                                 selectedStyle = clockStyle,
                                 palette = lockscreenPalette,
@@ -1165,6 +1274,7 @@ fun LockscreenSettings(
                                         },
                                     )
                                 }
+                            }
                             }
                         } else {
                             // === PLAYER & AOD SETTINGS MODE ===
@@ -1624,7 +1734,19 @@ private fun LockscreenCustomiserCanvas(
     isFullPreviewHeld: Boolean,
     onFullPreviewHoldChange: (Boolean) -> Unit,
     previewPlaying: Boolean,
+    isLiked: Boolean,
+    shuffleMode: Boolean,
+    repeatMode: Int,
+    position: Long,
+    duration: Long,
+    onToggleLike: () -> Unit,
+    onSeekChange: (Long) -> Unit,
+    onSeekFinish: () -> Unit,
+    onToggleShuffle: () -> Unit,
+    onPrevious: () -> Unit,
     onTogglePreviewPlaying: () -> Unit,
+    onNext: () -> Unit,
+    onCycleRepeat: () -> Unit,
     trackTitle: String,
     trackArtist: String,
     artworkUrl: String?,
@@ -1775,6 +1897,7 @@ private fun LockscreenCustomiserCanvas(
             null
         }
     }
+    val previewHaze = remember { HazeState() }
 
     val previewElementTint = when {
         isPureAmoledAod && aodColorMode == LockscreenAodColorMode.ALBUM_COLORED -> palette.aodAccent
@@ -1829,47 +1952,60 @@ private fun LockscreenCustomiserCanvas(
             val (aodImageAlpha, aodScrimAlpha) = remember(iosAodDimIntensity) {
                 computeIosAodDimMetrics(iosAodDimIntensity)
             }
-            val bgModifier = Modifier
-                .fillMaxSize()
-                .then(if (isDimmedWallpaperAod) Modifier.alpha(aodImageAlpha) else Modifier)
-            pushkar.chorus.music.ui.player.DefaultPlayerBackdrop(
-                artworkUrl = artworkUrl,
-                gradientColors = listOf(palette.dominant, palette.muted, palette.darkBase),
-                p = { 0f },
-                theme = previewDefaultTheme,
-                seamY = {
-                    if (previewFullBleed && artworkUrl != null) {
-                        with(density) { 240.dp.toPx() } * (1f - pushkar.chorus.music.ui.player.HERO_FADE_FRACTION * 0.55f)
-                    } else {
-                        0f
-                    }
-                },
-                overlayOpen = false,
-                blurOnOverlay = false,
-                vibranceMultiplier = previewMeshIntensity,
-                fadeDurationMs = previewCrossfadeMs,
-                reduceMotion = previewReduceBlur || isDimmedWallpaperAod,
-                trackKey = previewMediaMetadata?.id ?: artworkUrl,
-                canvasFrame = if (isDimmedWallpaperAod) null else previewCanvasFrame,
-                beatPulse = { previewBeatPulseState.value },
-                modifier = bgModifier,
-            )
-            if (previewFullBleed && artworkUrl != null) {
+            if (isDimmedWallpaperAod) {
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .height(240.dp)
-                        .then(if (isDimmedWallpaperAod) Modifier.alpha(aodImageAlpha) else Modifier)
-                ) {
-                    AsyncImage(
-                        model = artworkUrl,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        colorFilter = previewDimmedFilter,
+                        .fillMaxSize()
+                        .background(Color.Black)
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .hazeSource(previewHaze)
+            ) {
+                val bgModifier = Modifier
+                    .fillMaxSize()
+                    .then(if (isDimmedWallpaperAod) Modifier.alpha(aodImageAlpha) else Modifier)
+                pushkar.chorus.music.ui.player.DefaultPlayerBackdrop(
+                    artworkUrl = artworkUrl,
+                    gradientColors = listOf(palette.dominant, palette.muted, palette.darkBase),
+                    p = { 0f },
+                    theme = previewDefaultTheme,
+                    seamY = {
+                        if (previewFullBleed && artworkUrl != null) {
+                            with(density) { 240.dp.toPx() } * (1f - pushkar.chorus.music.ui.player.HERO_FADE_FRACTION * 0.55f)
+                        } else {
+                            0f
+                        }
+                    },
+                    overlayOpen = false,
+                    blurOnOverlay = false,
+                    vibranceMultiplier = previewMeshIntensity,
+                    fadeDurationMs = previewCrossfadeMs,
+                    reduceMotion = previewReduceBlur || isDimmedWallpaperAod,
+                    trackKey = previewMediaMetadata?.id ?: artworkUrl,
+                    canvasFrame = if (isDimmedWallpaperAod) null else previewCanvasFrame,
+                    beatPulse = { previewBeatPulseState.value },
+                    modifier = bgModifier,
+                )
+                if (previewFullBleed && artworkUrl != null) {
+                    Box(
                         modifier = Modifier
-                            .fillMaxSize()
-                            .artworkBottomFade { HERO_FADE_FRACTION }
-                    )
+                            .fillMaxWidth()
+                            .height(240.dp)
+                            .then(if (isDimmedWallpaperAod) Modifier.alpha(aodImageAlpha) else Modifier)
+                    ) {
+                        AsyncImage(
+                            model = artworkUrl,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            colorFilter = previewDimmedFilter,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .artworkBottomFade { HERO_FADE_FRACTION }
+                        )
+                    }
                 }
             }
 
@@ -1885,7 +2021,43 @@ private fun LockscreenCustomiserCanvas(
                     .height(92.dp)
                     .background(
                         Brush.verticalGradient(
-                            listOf(Color.Black.copy(alpha = 0.42f), Color.Transparent)
+                            listOf(
+                                Color.Black.copy(
+                                    alpha = if (isDimmedWallpaperAod) {
+                                        (aodScrimAlpha * 0.85f).coerceIn(0.25f, 0.82f)
+                                    } else {
+                                        0.42f
+                                    }
+                                ),
+                                Color.Transparent,
+                            )
+                        )
+                    )
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.BottomCenter)
+                    .height(220.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                Color.Black.copy(
+                                    alpha = if (isDimmedWallpaperAod) {
+                                        (aodScrimAlpha * 0.85f).coerceIn(0.30f, 0.85f)
+                                    } else {
+                                        0.36f
+                                    }
+                                ),
+                                Color.Black.copy(
+                                    alpha = if (isDimmedWallpaperAod) {
+                                        (aodScrimAlpha + 0.12f).coerceIn(0.40f, 0.94f)
+                                    } else {
+                                        0.62f
+                                    }
+                                ),
+                            )
                         )
                     )
             )
@@ -2002,7 +2174,7 @@ private fun LockscreenCustomiserCanvas(
                     customAlignment = clockAlignment,
                     customVerticalOffsetDp = clockVerticalOffset,
                     customShowDate = clockShowDate,
-                    customShowSeconds = clockShowSeconds,
+                    customShowSeconds = if (isPureAmoledAod) false else clockShowSeconds,
                     colorOverride = when {
                         isPureAmoledAod -> previewElementTint
                         isDimmedWallpaperAod -> Color.White.copy(alpha = 0.72f)
@@ -2014,53 +2186,22 @@ private fun LockscreenCustomiserCanvas(
 
                 if (isPureAmoledAod) {
                     Spacer(Modifier.weight(1f))
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Text(
-                            text = trackTitle,
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = previewElementTint,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                    val secondaryPreviewTint = remember(previewElementTint) {
+                        previewElementTint.copy(
+                            alpha = (previewElementTint.alpha * 0.72f).coerceAtMost(0.70f)
                         )
-                        if (trackArtist.isNotBlank()) {
-                            Text(
-                                text = trackArtist,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = previewElementTint.copy(alpha = 0.68f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        Spacer(Modifier.height(10.dp))
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(26.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.skip_previous),
-                                contentDescription = null,
-                                tint = previewElementTint,
-                                modifier = Modifier.size(24.dp),
-                            )
-                            Icon(
-                                painter = painterResource(
-                                    if (previewPlaying) R.drawable.pause else R.drawable.play
-                                ),
-                                contentDescription = null,
-                                tint = previewElementTint,
-                                modifier = Modifier.size(30.dp),
-                            )
-                            Icon(
-                                painter = painterResource(R.drawable.skip_next),
-                                contentDescription = null,
-                                tint = previewElementTint,
-                                modifier = Modifier.size(24.dp),
-                            )
-                        }
                     }
+                    PureAmoledAodPlaybar(
+                        trackTitle = trackTitle,
+                        trackArtist = trackArtist,
+                        isPlaying = previewPlaying,
+                        elementColor = previewElementTint,
+                        secondaryElementColor = secondaryPreviewTint,
+                        onPrevious = onPrevious,
+                        onTogglePlayPause = onTogglePreviewPlaying,
+                        onNext = onNext,
+                        compact = false,
+                    )
                 } else {
                     if (!previewFullBleed) {
                         val (previewAodImageAlpha, _) = remember(iosAodDimIntensity) {
@@ -2100,15 +2241,36 @@ private fun LockscreenCustomiserCanvas(
                         Spacer(Modifier.weight(1f))
                     }
 
-                    PreviewPlayerCard(
-                        playerStyle = playerStyle,
-                        trackTitle = trackTitle,
-                        trackArtist = trackArtist,
-                        albumPrimary = palette.lightVibrant,
-                        isPlaying = previewPlaying,
-                        onTogglePlay = onTogglePreviewPlaying,
-                        isDimmedAod = isDimmedWallpaperAod,
-                    )
+                    CompositionLocalProvider(
+                        LocalDefaultChrome provides !isDimmedWallpaperAod,
+                        LocalChromeSoftened provides true,
+                    ) {
+                        LockscreenPlayerTemplateCard(
+                            hazeState = previewHaze,
+                            reduceDynamicBlur = previewReduceBlur,
+                            playerStyle = playerStyle,
+                            palette = palette,
+                            trackTitle = trackTitle,
+                            trackArtist = trackArtist,
+                            isLiked = isLiked,
+                            isPlaying = previewPlaying,
+                            shuffleMode = shuffleMode,
+                            repeatMode = repeatMode,
+                            position = position,
+                            duration = duration,
+                            isCompactHeight = true,
+                            isDimmedAod = isDimmedWallpaperAod,
+                            onToggleLike = onToggleLike,
+                            onSeekChange = onSeekChange,
+                            onSeekFinish = onSeekFinish,
+                            onToggleShuffle = onToggleShuffle,
+                            onPrevious = onPrevious,
+                            onTogglePlayPause = onTogglePreviewPlaying,
+                            onNext = onNext,
+                            onCycleRepeat = onCycleRepeat,
+                            compactPreview = false,
+                        )
+                    }
                 }
 
                 Spacer(Modifier.height(10.dp))
@@ -2185,7 +2347,7 @@ private fun LockscreenCustomiserCanvas(
                         customAlignment = clockAlignment,
                         customVerticalOffsetDp = clockVerticalOffset,
                         customShowDate = clockShowDate,
-                        customShowSeconds = clockShowSeconds,
+                        customShowSeconds = if (isPureAmoledAod) false else clockShowSeconds,
                         colorOverride = when {
                             isPureAmoledAod -> previewElementTint
                             isDimmedWallpaperAod -> Color.White.copy(alpha = 0.72f)
@@ -2228,7 +2390,7 @@ private fun LockscreenCustomiserCanvas(
                         customAlignment = clockAlignment,
                         customVerticalOffsetDp = clockVerticalOffset,
                         customShowDate = clockShowDate,
-                        customShowSeconds = clockShowSeconds,
+                        customShowSeconds = if (isPureAmoledAod) false else clockShowSeconds,
                         colorOverride = when {
                             isPureAmoledAod -> previewElementTint
                             isDimmedWallpaperAod -> Color.White.copy(alpha = 0.72f)
@@ -2242,65 +2404,53 @@ private fun LockscreenCustomiserCanvas(
                 Spacer(Modifier.weight(0.5f))
 
                 if (isPureAmoledAod) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Text(
-                            text = trackTitle,
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                            color = previewElementTint,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                    val secondaryPreviewTint = remember(previewElementTint) {
+                        previewElementTint.copy(
+                            alpha = (previewElementTint.alpha * 0.72f).coerceAtMost(0.70f)
                         )
-                        if (trackArtist.isNotBlank()) {
-                            Text(
-                                text = trackArtist,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = previewElementTint.copy(alpha = 0.68f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        Spacer(Modifier.height(6.dp))
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(22.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.skip_previous),
-                                contentDescription = "Previous",
-                                tint = previewElementTint,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Icon(
-                                painter = painterResource(
-                                    if (previewPlaying) R.drawable.pause else R.drawable.play
-                                ),
-                                contentDescription = "Play/Pause",
-                                tint = previewElementTint,
-                                modifier = Modifier
-                                    .size(22.dp)
-                                    .clickable { onTogglePreviewPlaying() },
-                            )
-                            Icon(
-                                painter = painterResource(R.drawable.skip_next),
-                                contentDescription = "Next",
-                                tint = previewElementTint,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
                     }
-                } else {
-                    PreviewPlayerCard(
-                        playerStyle = playerStyle,
+                    PureAmoledAodPlaybar(
                         trackTitle = trackTitle,
                         trackArtist = trackArtist,
-                        albumPrimary = palette.lightVibrant,
                         isPlaying = previewPlaying,
-                        onTogglePlay = onTogglePreviewPlaying,
-                        isDimmedAod = isDimmedWallpaperAod,
+                        elementColor = previewElementTint,
+                        secondaryElementColor = secondaryPreviewTint,
+                        onPrevious = onPrevious,
+                        onTogglePlayPause = onTogglePreviewPlaying,
+                        onNext = onNext,
+                        compact = true,
                     )
+                } else {
+                    CompositionLocalProvider(
+                        LocalDefaultChrome provides !isDimmedWallpaperAod,
+                        LocalChromeSoftened provides true,
+                    ) {
+                        LockscreenPlayerTemplateCard(
+                            hazeState = previewHaze,
+                            reduceDynamicBlur = previewReduceBlur,
+                            playerStyle = playerStyle,
+                            palette = palette,
+                            trackTitle = trackTitle,
+                            trackArtist = trackArtist,
+                            isLiked = isLiked,
+                            isPlaying = previewPlaying,
+                            shuffleMode = shuffleMode,
+                            repeatMode = repeatMode,
+                            position = position,
+                            duration = duration,
+                            isCompactHeight = true,
+                            isDimmedAod = isDimmedWallpaperAod,
+                            onToggleLike = onToggleLike,
+                            onSeekChange = onSeekChange,
+                            onSeekFinish = onSeekFinish,
+                            onToggleShuffle = onToggleShuffle,
+                            onPrevious = onPrevious,
+                            onTogglePlayPause = onTogglePreviewPlaying,
+                            onNext = onNext,
+                            onCycleRepeat = onCycleRepeat,
+                            compactPreview = true,
+                        )
+                    }
                 }
 
                 Spacer(Modifier.height(6.dp))
@@ -2721,105 +2871,6 @@ private fun CustomFontThumbnailRow(
                     maxLines = 1,
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun PreviewPlayerCard(
-    playerStyle: LockscreenPlayerStyle,
-    trackTitle: String,
-    trackArtist: String,
-    albumPrimary: Color,
-    isPlaying: Boolean,
-    onTogglePlay: () -> Unit,
-    isDimmedAod: Boolean,
-) {
-    val tintAlpha = if (isDimmedAod) 0.72f else 1f
-    val cardModifier = if (!isDimmedAod) {
-        val shape = RoundedCornerShape(20.dp)
-        Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(Color(0xFF141418).copy(alpha = 0.64f))
-            .padding(horizontal = 12.dp, vertical = 8.dp)
-    } else {
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 4.dp, vertical = 2.dp)
-    }
-
-    Column(modifier = cardModifier) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = trackTitle,
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                    color = Color.White.copy(alpha = tintAlpha),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = trackArtist,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.75f * tintAlpha),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-
-        Spacer(Modifier.height(4.dp))
-
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(2.5.dp)
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.22f))
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(0.42f)
-                    .height(2.5.dp)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.90f * tintAlpha))
-            )
-        }
-
-        Spacer(Modifier.height(4.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                painter = painterResource(R.drawable.skip_previous),
-                contentDescription = null,
-                tint = Color.White.copy(alpha = tintAlpha),
-                modifier = Modifier.size(16.dp)
-            )
-            IconButton(
-                onClick = onTogglePlay,
-                modifier = Modifier.size(24.dp)
-            ) {
-                Icon(
-                    painter = painterResource(if (isPlaying) R.drawable.pause else R.drawable.play),
-                    contentDescription = null,
-                    tint = Color.White.copy(alpha = tintAlpha),
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-            Icon(
-                painter = painterResource(R.drawable.skip_next),
-                contentDescription = null,
-                tint = Color.White.copy(alpha = tintAlpha),
-                modifier = Modifier.size(16.dp)
-            )
         }
     }
 }

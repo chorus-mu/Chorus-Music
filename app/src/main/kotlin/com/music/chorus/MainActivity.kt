@@ -29,6 +29,7 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
@@ -758,20 +759,22 @@ class MainActivity : ComponentActivity() {
 
                 val inSearchScreen = currentRoute?.startsWith("search/") == true
                 val inLockscreenSettings = currentRoute?.startsWith("settings/lockscreen") == true
+                val inAmbientMode = currentRoute == "ambient_mode"
                 val navigationItemRoutes = remember(navigationItems) {
                     navigationItems.map { it.route }.toSet()
                 }
 
+                // Keep navigation bar and mini-player height bounds stable so AnimatedVisibility
+                // fades bottom chrome out smoothly in place on settings/lockscreen without jumping.
                 val shouldShowNavigationBar =
-                    currentRoute != null && currentRoute != "ambient_mode" && !inLockscreenSettings
+                    currentRoute != null && !inAmbientMode
 
-                val shouldShowMiniPlayer =
-                    currentRoute != "ambient_mode" && !inLockscreenSettings
+                val shouldShowMiniPlayer = !inAmbientMode
 
                 val isLandscape = configuration.containerDpSize.width > configuration.containerDpSize.height
 
                 val showRail =
-                    isLandscape && !inSearchScreen && currentRoute != "ambient_mode" && !inLockscreenSettings
+                    isLandscape && !inSearchScreen && !inAmbientMode
 
                 val navPadding = if (shouldShowNavigationBar && !showRail) {
                     NavigationBarHeight + FloatingToolbarBottomPadding
@@ -823,20 +826,23 @@ class MainActivity : ComponentActivity() {
 
                 val playerMediaMetadata = playerConnection?.player?.currentMediaItem?.mediaMetadata
                 val hasDockedPlayerAccessory =
-                    playerMediaMetadata != null && !showRail && shouldShowNavigationBar
+                    playerMediaMetadata != null && !showRail && shouldShowNavigationBar && !inLockscreenSettings
 
                 val playerAwareWindowInsets = remember(
                     bottomInset,
                     shouldShowNavigationBar,
                     shouldShowMiniPlayer,
+                    inLockscreenSettings,
                     playerBottomSheetState.isDismissed,
                     showRail,
                 ) {
                     var bottom = bottomInset
-                    if (shouldShowNavigationBar && !showRail) {
+                    if (shouldShowNavigationBar && !showRail && !inLockscreenSettings) {
                         bottom += NavigationBarHeight + FloatingToolbarBottomPadding
                     }
-                    if (!playerBottomSheetState.isDismissed && shouldShowMiniPlayer) bottom += MiniPlayerHeight
+                    if (!playerBottomSheetState.isDismissed && shouldShowMiniPlayer && !inLockscreenSettings) {
+                        bottom += MiniPlayerHeight
+                    }
                     windowsInsets
                         .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)
                         .add(WindowInsets(top = AppBarHeight, bottom = bottom))
@@ -1064,23 +1070,33 @@ class MainActivity : ComponentActivity() {
                             }
                         },
                         bottomBar = {
-                            AppBottomBar(
-                                navController = navController,
-                                currentRoute = currentRoute,
-                                navigationItems = navigationItems,
-                                playerBottomSheetState = playerBottomSheetState,
-                                shouldShowNavigationBar = shouldShowNavigationBar,
-                                shouldShowMiniPlayer = shouldShowMiniPlayer,
-                                showRail = showRail,
-                                isOffline = isOffline,
-                                useNewMiniPlayerDesign = useNewMiniPlayerDesign,
-                                pureBlack = pureBlack,
-                                bottomInset = bottomInset,
-                                bottomInsetDp = bottomInsetDp,
-                                topAppBarScrollBehavior = topAppBarScrollBehavior,
-                                onShuffleClick = onShuffleClick,
-                                isNavBarHidden = floatingNavBarScrollConnection.isNavBarHidden,
-                            )
+                            AnimatedVisibility(
+                                visible = !inLockscreenSettings,
+                                enter = fadeIn(
+                                    animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing)
+                                ),
+                                exit = fadeOut(
+                                    animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing)
+                                ),
+                            ) {
+                                AppBottomBar(
+                                    navController = navController,
+                                    currentRoute = currentRoute,
+                                    navigationItems = navigationItems,
+                                    playerBottomSheetState = playerBottomSheetState,
+                                    shouldShowNavigationBar = shouldShowNavigationBar,
+                                    shouldShowMiniPlayer = shouldShowMiniPlayer,
+                                    showRail = showRail,
+                                    isOffline = isOffline,
+                                    useNewMiniPlayerDesign = useNewMiniPlayerDesign,
+                                    pureBlack = pureBlack,
+                                    bottomInset = bottomInset,
+                                    bottomInsetDp = bottomInsetDp,
+                                    topAppBarScrollBehavior = topAppBarScrollBehavior,
+                                    onShuffleClick = onShuffleClick,
+                                    isNavBarHidden = floatingNavBarScrollConnection.isNavBarHidden,
+                                )
+                            }
                         },
                         modifier = Modifier
                             .fillMaxSize()
@@ -1119,7 +1135,15 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
 
-                            if (showRail && currentRoute != "update") {
+                            AnimatedVisibility(
+                                visible = showRail && !inLockscreenSettings && currentRoute != "update",
+                                enter = fadeIn(
+                                    animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing)
+                                ),
+                                exit = fadeOut(
+                                    animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing)
+                                ),
+                            ) {
                                 AppNavigationRail(
                                     navigationItems = navigationItems,
                                     currentRoute = currentRoute,

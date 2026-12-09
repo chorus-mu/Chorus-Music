@@ -4,6 +4,11 @@ package pushkar.chorus.music.ui.screens.library
 
 import pushkar.chorus.music.utils.listItemShape
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
@@ -14,7 +19,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -49,6 +56,7 @@ import pushkar.chorus.music.ui.component.TopBarIconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,9 +73,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.only
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -123,6 +134,14 @@ fun FollowedArtistsScreen(
 
     val lazyListState = rememberLazyListState()
     val lazyGridState = rememberLazyGridState()
+    val showCollapsedTitle by remember(viewType) {
+        derivedStateOf {
+            when (viewType) {
+                LibraryViewType.LIST -> lazyListState.firstVisibleItemIndex > 0
+                LibraryViewType.GRID -> lazyGridState.firstVisibleItemIndex > 0
+            }
+        }
+    }
     val backStackEntry by navController.currentBackStackEntryAsState()
     val scrollToTop =
         backStackEntry?.savedStateHandle?.getStateFlow("scrollToTop", false)?.collectAsState()
@@ -210,29 +229,16 @@ fun FollowedArtistsScreen(
                 LibraryViewType.LIST ->
                     LazyColumn(
                         state = lazyListState,
-                        contentPadding = LocalPlayerAwareWindowInsets.current.asPaddingValues(),
+                        contentPadding = LocalPlayerAwareWindowInsets.current
+                            .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+                            .asPaddingValues(),
                         modifier = Modifier.hazeSource(state = hazeState),
                     ) {
                         item(
                             key = "hero_banner",
                             contentType = CONTENT_TYPE_HEADER,
                         ) {
-                            Box(
-                                modifier = Modifier.fillMaxWidth(),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                pushkar.chorus.music.ui.component.LibraryCardBlurBackground(
-                                    style = pushkar.chorus.music.ui.component.LibraryCardStyle.FOLLOWED_ARTISTS,
-                                    modifier = Modifier.matchParentSize(),
-                                )
-                                pushkar.chorus.music.ui.component.LibraryPlaylistHeroCard(
-                                    style = pushkar.chorus.music.ui.component.LibraryCardStyle.FOLLOWED_ARTISTS,
-                                    icon = R.drawable.subscribed,
-                                    modifier = Modifier
-                                        .padding(vertical = 16.dp)
-                                        .size(200.dp),
-                                )
-                            }
+                            FollowedArtistsHeroBanner()
                         }
 
                         item(
@@ -276,7 +282,9 @@ fun FollowedArtistsScreen(
                         columns = GridCells.Adaptive(
                             minSize = GridThumbnailHeight + if (gridItemSize == GridItemSize.BIG) 24.dp else (-24).dp,
                         ),
-                        contentPadding = LocalPlayerAwareWindowInsets.current.asPaddingValues(),
+                        contentPadding = LocalPlayerAwareWindowInsets.current
+                            .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+                            .asPaddingValues(),
                         modifier = Modifier.hazeSource(state = hazeState),
                     ) {
                         item(
@@ -284,22 +292,7 @@ fun FollowedArtistsScreen(
                             span = { GridItemSpan(maxLineSpan) },
                             contentType = CONTENT_TYPE_HEADER,
                         ) {
-                            Box(
-                                modifier = Modifier.fillMaxWidth(),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                pushkar.chorus.music.ui.component.LibraryCardBlurBackground(
-                                    style = pushkar.chorus.music.ui.component.LibraryCardStyle.FOLLOWED_ARTISTS,
-                                    modifier = Modifier.matchParentSize(),
-                                )
-                                pushkar.chorus.music.ui.component.LibraryPlaylistHeroCard(
-                                    style = pushkar.chorus.music.ui.component.LibraryCardStyle.FOLLOWED_ARTISTS,
-                                    icon = R.drawable.subscribed,
-                                    modifier = Modifier
-                                        .padding(vertical = 16.dp)
-                                        .size(200.dp),
-                                )
-                            }
+                            FollowedArtistsHeroBanner()
                         }
 
                         item(
@@ -369,7 +362,13 @@ fun FollowedArtistsScreen(
                         focusRequester.requestFocus()
                     }
                 } else {
-                    pushkar.chorus.music.ui.component.AppTopBarTitle("Followed Artists")
+                    AnimatedVisibility(
+                        visible = showCollapsedTitle,
+                        enter = fadeIn(spring(stiffness = Spring.StiffnessMediumLow)),
+                        exit = fadeOut(spring(stiffness = Spring.StiffnessMediumLow)),
+                    ) {
+                        pushkar.chorus.music.ui.component.AppTopBarTitle("Followed Artists")
+                    }
                 }
             },
             navigationIcon = {
@@ -407,5 +406,47 @@ fun FollowedArtistsScreen(
                 scrolledContainerColor = Color.Transparent,
             ),
         )
+    }
+}
+
+@Composable
+private fun FollowedArtistsHeroBanner(
+    modifier: Modifier = Modifier,
+) {
+    val systemBarsTopPadding = WindowInsets.systemBars.asPaddingValues().calculateTopPadding()
+    Box(
+        modifier = modifier.fillMaxWidth(),
+        contentAlignment = Alignment.Center,
+    ) {
+        pushkar.chorus.music.ui.component.LibraryCardBlurBackground(
+            style = pushkar.chorus.music.ui.component.LibraryCardStyle.FOLLOWED_ARTISTS,
+            modifier = Modifier.matchParentSize(),
+        )
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 16.dp),
+        ) {
+            Spacer(Modifier.height(systemBarsTopPadding + 64.dp + 8.dp))
+            pushkar.chorus.music.ui.component.LibraryPlaylistHeroCard(
+                style = pushkar.chorus.music.ui.component.LibraryCardStyle.FOLLOWED_ARTISTS,
+                icon = R.drawable.subscribed,
+                modifier = Modifier.size(
+                    if (LocalConfiguration.current.screenWidthDp > 600) 240.dp else 200.dp
+                ),
+            )
+            Spacer(Modifier.height(24.dp))
+            Text(
+                text = "Followed Artists",
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 32.dp),
+            )
+        }
     }
 }

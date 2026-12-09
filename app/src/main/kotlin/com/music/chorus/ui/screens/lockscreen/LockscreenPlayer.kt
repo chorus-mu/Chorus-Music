@@ -978,7 +978,7 @@ internal fun LockscreenStyledArtwork(
 
 @OptIn(ExperimentalHazeApi::class)
 @Composable
-private fun LockscreenPlayerTemplateCard(
+internal fun LockscreenPlayerTemplateCard(
     hazeState: HazeState,
     reduceDynamicBlur: Boolean,
     playerStyle: LockscreenPlayerStyle,
@@ -1001,6 +1001,7 @@ private fun LockscreenPlayerTemplateCard(
     onTogglePlayPause: () -> Unit,
     onNext: () -> Unit,
     onCycleRepeat: () -> Unit,
+    compactPreview: Boolean = false,
 ) {
     val useChrome = !isDimmedAod
     val contentAlpha = if (isDimmedAod) 0.72f else 1f
@@ -1038,11 +1039,36 @@ private fun LockscreenPlayerTemplateCard(
                 ),
                 shape = cardShape,
             )
-            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .padding(
+                horizontal = if (compactPreview) 10.dp else 14.dp,
+                vertical = if (compactPreview) 6.dp else 10.dp,
+            )
     } else {
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 4.dp, vertical = 2.dp)
+    }
+
+    val titleFontSize = when {
+        compactPreview -> 15.sp
+        isCompactHeight -> 16.sp
+        else -> 17.sp
+    }
+    val artistFontSize = when {
+        compactPreview -> 11.5.sp
+        isCompactHeight -> 12.sp
+        else -> 13.sp
+    }
+    val starBoxSize = if (compactPreview) 30.dp else 34.dp
+    val starIconSize = if (compactPreview) 16.dp else 19.dp
+    val secondaryActionSize = if (compactPreview) 30.dp else 34.dp
+    val secondaryActionIconSize = if (compactPreview) 16.dp else 18.dp
+    val skipButtonSize = if (compactPreview) 38.dp else 44.dp
+    val skipIconSize = if (compactPreview) 22.dp else 26.dp
+    val playPauseButtonSize = when {
+        compactPreview -> 44.dp
+        isCompactHeight -> 48.dp
+        else -> 54.dp
     }
 
     Column(modifier = containerModifier) {
@@ -1057,7 +1083,7 @@ private fun LockscreenPlayerTemplateCard(
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontFamily = SFProDisplay,
                         fontWeight = FontWeight.Bold,
-                        fontSize = if (isCompactHeight) 16.sp else 17.sp
+                        fontSize = titleFontSize
                     ),
                     color = Color.White.copy(alpha = contentAlpha),
                     maxLines = 1,
@@ -1070,7 +1096,7 @@ private fun LockscreenPlayerTemplateCard(
                         text = trackArtist,
                         style = MaterialTheme.typography.bodySmall.copy(
                             fontFamily = SFProDisplay,
-                            fontSize = if (isCompactHeight) 12.sp else 13.sp
+                            fontSize = artistFontSize
                         ),
                         color = Color.White.copy(alpha = 0.74f * contentAlpha),
                         maxLines = 1,
@@ -1083,7 +1109,7 @@ private fun LockscreenPlayerTemplateCard(
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(34.dp)
+                    .size(starBoxSize)
                     .clip(CircleShape)
                     .clickable(onClick = onToggleLike),
             ) {
@@ -1102,12 +1128,12 @@ private fun LockscreenPlayerTemplateCard(
                     imageVector = if (isLiked) Icons.Rounded.Star else Icons.Rounded.StarOutline,
                     contentDescription = null,
                     tint = Color.White.copy(alpha = contentAlpha),
-                    modifier = Modifier.size(19.dp)
+                    modifier = Modifier.size(starIconSize)
                 )
             }
         }
 
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(if (compactPreview) 3.dp else 4.dp))
 
         val effectiveDuration = if (duration > 0 && duration != C.TIME_UNSET) duration else 0L
         val effectivePos = position.coerceIn(0L, effectiveDuration)
@@ -1147,7 +1173,7 @@ private fun LockscreenPlayerTemplateCard(
                                 colors = seekColors,
                             )
                         },
-                        modifier = Modifier.fillMaxWidth().height(28.dp),
+                        modifier = Modifier.fillMaxWidth().height(if (compactPreview) 24.dp else 28.dp),
                     )
                 }
                 SliderStyle.WAVY -> {
@@ -1257,7 +1283,11 @@ private fun LockscreenPlayerTemplateCard(
             )
         }
 
-        Spacer(Modifier.height(if (isCompactHeight) 4.dp else 6.dp))
+        Spacer(Modifier.height(when {
+            compactPreview -> 2.dp
+            isCompactHeight -> 4.dp
+            else -> 6.dp
+        }))
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1267,7 +1297,7 @@ private fun LockscreenPlayerTemplateCard(
             IconButton(
                 onClick = onToggleShuffle,
                 modifier = Modifier
-                    .size(34.dp)
+                    .size(secondaryActionSize)
                     .vibrantChrome(useChrome)
             ) {
                 Icon(
@@ -1276,19 +1306,19 @@ private fun LockscreenPlayerTemplateCard(
                     ),
                     contentDescription = null,
                     tint = if (shuffleMode) rowInk else rowInk.copy(alpha = 0.55f),
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(secondaryActionIconSize)
                 )
             }
 
             IconButton(
                 onClick = onPrevious,
-                modifier = Modifier.size(44.dp)
+                modifier = Modifier.size(skipButtonSize)
             ) {
                 Icon(
                     painter = painterResource(R.drawable.skip_previous),
                     contentDescription = "Previous",
                     tint = Color.White.copy(alpha = contentAlpha),
-                    modifier = Modifier.size(26.dp)
+                    modifier = Modifier.size(skipIconSize)
                 )
             }
 
@@ -1298,25 +1328,25 @@ private fun LockscreenPlayerTemplateCard(
                 isBuffering = false,
                 interactionSource = playPauseInteractionSource,
                 onClick = onTogglePlayPause,
-                modifier = Modifier.size(if (isCompactHeight) 48.dp else 54.dp)
+                modifier = Modifier.size(playPauseButtonSize)
             )
 
             IconButton(
                 onClick = onNext,
-                modifier = Modifier.size(44.dp)
+                modifier = Modifier.size(skipButtonSize)
             ) {
                 Icon(
                     painter = painterResource(R.drawable.skip_next),
                     contentDescription = "Next",
                     tint = Color.White.copy(alpha = contentAlpha),
-                    modifier = Modifier.size(26.dp)
+                    modifier = Modifier.size(skipIconSize)
                 )
             }
 
             IconButton(
                 onClick = onCycleRepeat,
                 modifier = Modifier
-                    .size(34.dp)
+                    .size(secondaryActionSize)
                     .vibrantChrome(useChrome)
             ) {
                 val (iconRes, active) = when (repeatMode) {
@@ -1328,7 +1358,7 @@ private fun LockscreenPlayerTemplateCard(
                     painter = painterResource(iconRes),
                     contentDescription = null,
                     tint = if (active) rowInk else rowInk.copy(alpha = 0.55f),
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(secondaryActionIconSize)
                 )
             }
         }

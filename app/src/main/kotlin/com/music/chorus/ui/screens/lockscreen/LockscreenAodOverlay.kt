@@ -216,24 +216,73 @@ fun PureAmoledAodOverlay(
 
             Spacer(Modifier.weight(1f))
 
-            // 2. Song Name & 3. Artist Name (static ellipsis — no marquee ticker in AOD)
-            Text(
-                text = trackTitle,
-                style = MaterialTheme.typography.titleLarge.copy(
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 20.sp,
-                ),
-                color = elementColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth()
+            // 2. Song Name, 3. Artist Name, and 4. Working Player Control Buttons
+            PureAmoledAodPlaybar(
+                trackTitle = trackTitle,
+                trackArtist = trackArtist,
+                isPlaying = isPlaying,
+                elementColor = elementColor,
+                secondaryElementColor = secondaryElementColor,
+                onPrevious = onPrevious,
+                onTogglePlayPause = onTogglePlayPause,
+                onNext = onNext,
             )
-            Spacer(Modifier.height(4.dp))
+
+            Spacer(Modifier.height(44.dp))
+        }
+    }
+}
+
+/**
+ * Shared Pure AMOLED Black AOD track info + circular-bordered transport playbar.
+ * Keeps live [PureAmoledAodOverlay] untouched while allowing scaled rendering in compact previews.
+ */
+@Composable
+internal fun PureAmoledAodPlaybar(
+    trackTitle: String,
+    trackArtist: String,
+    isPlaying: Boolean,
+    elementColor: Color,
+    secondaryElementColor: Color,
+    onPrevious: () -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onNext: () -> Unit,
+    compact: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    val titleSize = if (compact) 15.sp else 20.sp
+    val artistSize = if (compact) 12.sp else 14.sp
+    val controlsSpacer = if (compact) 12.dp else 28.dp
+    val buttonSpacing = if (compact) 18.dp else 28.dp
+    val sideButtonSize = if (compact) 38.dp else 56.dp
+    val sideIconSize = if (compact) 18.dp else 26.dp
+    val sideBorderWidth = if (compact) 1.dp else 1.25.dp
+    val centerButtonSize = if (compact) 46.dp else 68.dp
+    val centerIconSize = if (compact) 22.dp else 30.dp
+    val centerBorderWidth = if (compact) 1.5.dp else 1.75.dp
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Text(
+            text = trackTitle,
+            style = MaterialTheme.typography.titleLarge.copy(
+                fontWeight = FontWeight.SemiBold,
+                fontSize = titleSize,
+            ),
+            color = elementColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
+        )
+        if (trackArtist.isNotEmpty()) {
+            Spacer(Modifier.height(if (compact) 2.dp else 4.dp))
             Text(
                 text = trackArtist,
                 style = MaterialTheme.typography.bodyMedium.copy(
-                    fontSize = 14.sp,
+                    fontSize = artistSize,
                 ),
                 color = secondaryElementColor,
                 maxLines = 1,
@@ -241,63 +290,60 @@ fun PureAmoledAodOverlay(
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth()
             )
+        }
 
-            Spacer(Modifier.height(28.dp))
+        Spacer(Modifier.height(controlsSpacer))
 
-            // 4. Working Player Control Buttons (Previous, Play/Pause, Next)
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(28.dp),
-                verticalAlignment = Alignment.CenterVertically,
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(buttonSpacing),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(
+                onClick = onPrevious,
+                modifier = Modifier
+                    .size(sideButtonSize)
+                    .clip(CircleShape)
+                    .border(sideBorderWidth, elementColor.copy(alpha = 0.45f), CircleShape)
             ) {
-                IconButton(
-                    onClick = onPrevious,
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(CircleShape)
-                        .border(1.25.dp, elementColor.copy(alpha = 0.45f), CircleShape)
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.skip_previous),
-                        contentDescription = "Previous",
-                        tint = elementColor,
-                        modifier = Modifier.size(26.dp)
-                    )
-                }
-
-                IconButton(
-                    onClick = onTogglePlayPause,
-                    modifier = Modifier
-                        .size(68.dp)
-                        .clip(CircleShape)
-                        .border(1.75.dp, elementColor.copy(alpha = 0.78f), CircleShape)
-                ) {
-                    Icon(
-                        painter = painterResource(
-                            if (isPlaying) R.drawable.pause else R.drawable.play
-                        ),
-                        contentDescription = if (isPlaying) "Pause" else "Play",
-                        tint = elementColor,
-                        modifier = Modifier.size(30.dp)
-                    )
-                }
-
-                IconButton(
-                    onClick = onNext,
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(CircleShape)
-                        .border(1.25.dp, elementColor.copy(alpha = 0.45f), CircleShape)
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.skip_next),
-                        contentDescription = "Next",
-                        tint = elementColor,
-                        modifier = Modifier.size(26.dp)
-                    )
-                }
+                Icon(
+                    painter = painterResource(R.drawable.skip_previous),
+                    contentDescription = "Previous",
+                    tint = elementColor,
+                    modifier = Modifier.size(sideIconSize)
+                )
             }
 
-            Spacer(Modifier.height(44.dp))
+            IconButton(
+                onClick = onTogglePlayPause,
+                modifier = Modifier
+                    .size(centerButtonSize)
+                    .clip(CircleShape)
+                    .border(centerBorderWidth, elementColor.copy(alpha = 0.78f), CircleShape)
+            ) {
+                Icon(
+                    painter = painterResource(
+                        if (isPlaying) R.drawable.pause else R.drawable.play
+                    ),
+                    contentDescription = if (isPlaying) "Pause" else "Play",
+                    tint = elementColor,
+                    modifier = Modifier.size(centerIconSize)
+                )
+            }
+
+            IconButton(
+                onClick = onNext,
+                modifier = Modifier
+                    .size(sideButtonSize)
+                    .clip(CircleShape)
+                    .border(sideBorderWidth, elementColor.copy(alpha = 0.45f), CircleShape)
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.skip_next),
+                    contentDescription = "Next",
+                    tint = elementColor,
+                    modifier = Modifier.size(sideIconSize)
+                )
+            }
         }
     }
 }

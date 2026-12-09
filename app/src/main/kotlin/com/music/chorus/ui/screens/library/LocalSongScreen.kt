@@ -87,6 +87,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
@@ -143,6 +144,9 @@ fun LocalSongScreen(
     val songs by viewModel.songs.collectAsState()
     val scanState by viewModel.scanState.collectAsState()
     val listState = rememberLazyListState()
+    val showCollapsedTitle by remember {
+        derivedStateOf { listState.firstVisibleItemIndex > 0 }
+    }
     val scanSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showScanSheet by rememberSaveable { mutableStateOf(false) }
     var isSearchActive by rememberSaveable { mutableStateOf(false) }
@@ -337,9 +341,15 @@ fun LocalSongScreen(
                             )
                             CenterAlignedTopAppBar(
                             title = {
-                                pushkar.chorus.music.ui.component.AppTopBarTitle(
-                                    text = stringResource(R.string.local_history),
-                                )
+                                AnimatedVisibility(
+                                    visible = showCollapsedTitle,
+                                    enter = fadeIn(spring(stiffness = Spring.StiffnessMediumLow)),
+                                    exit = fadeOut(spring(stiffness = Spring.StiffnessMediumLow)),
+                                ) {
+                                    pushkar.chorus.music.ui.component.AppTopBarTitle(
+                                        text = stringResource(R.string.local_history),
+                                    )
+                                }
                             },
                             navigationIcon = {
                                 TopBarBackButton(
@@ -380,6 +390,7 @@ fun LocalSongScreen(
         } else {
             paddingValues.calculateTopPadding()
         }
+        val useFullBleedHeroTop = !isEmbedded && !isSearchActive
         LazyColumn(
             state = listState,
             modifier = Modifier
@@ -387,7 +398,7 @@ fun LocalSongScreen(
                 .hazeSource(state = hazeState),
             verticalArrangement = Arrangement.spacedBy(2.dp),
             contentPadding = PaddingValues(
-                top = embeddedTopPadding,
+                top = if (useFullBleedHeroTop) 0.dp else embeddedTopPadding,
                 bottom = bottomContentPadding,
             ),
         ) {
@@ -407,12 +418,28 @@ fun LocalSongScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 16.dp),
+                            .padding(
+                                top = if (useFullBleedHeroTop) embeddedTopPadding + 8.dp else 16.dp,
+                                bottom = 16.dp,
+                            ),
                     ) {
                         pushkar.chorus.music.ui.component.LibraryPlaylistHeroCard(
                             style = pushkar.chorus.music.ui.component.LibraryCardStyle.LOCAL,
                             icon = R.drawable.snippet_folder,
-                            modifier = Modifier.size(200.dp),
+                            modifier = Modifier.size(
+                                if (LocalConfiguration.current.screenWidthDp > 600) 240.dp else 200.dp
+                            ),
+                        )
+                        Spacer(Modifier.height(24.dp))
+                        Text(
+                            text = stringResource(R.string.local_history),
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 32.dp),
                         )
                     }
                 }

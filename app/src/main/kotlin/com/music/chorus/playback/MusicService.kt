@@ -3449,8 +3449,13 @@ class MusicService :
         if (limit <= 0) return
 
         val upcomingMediaIds = mutableListOf<String>()
-        for (i in 1..limit) {
-            upcomingMediaIds.add(player.getMediaItemAt(currentIndex + i).mediaId)
+        if (currentIndex >= 0) {
+            for (i in 1..limit) {
+                val targetIndex = currentIndex + i
+                if (targetIndex in 0 until player.mediaItemCount) {
+                    upcomingMediaIds.add(player.getMediaItemAt(targetIndex).mediaId)
+                }
+            }
         }
 
         preloadJob?.cancel()

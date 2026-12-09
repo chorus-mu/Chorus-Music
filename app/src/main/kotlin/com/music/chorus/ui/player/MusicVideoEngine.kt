@@ -503,7 +503,7 @@ internal fun MusicVideoSurface(
             targetView.getBitmap(96, 96)?.let(callback)
         }
         while (kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]?.isActive == true) {
-            kotlinx.coroutines.delay(750L)
+            kotlinx.coroutines.delay(350L)
             if (targetView.isAvailable) {
                 targetView.getBitmap(96, 96)?.let(callback)
             }

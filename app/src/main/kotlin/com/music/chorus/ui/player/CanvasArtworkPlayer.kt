@@ -131,19 +131,22 @@ internal object CanvasVideoEngine {
 
     private fun buildPlayer(context: Context): ExoPlayer {
         val appContext = context.applicationContext
+        val trackSelector = androidx.media3.exoplayer.trackselection.DefaultTrackSelector(appContext).apply {
+            parameters = buildUponParameters()
+                .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
+                .setForceHighestSupportedBitrate(true)
+                .setMaxVideoSize(4096, 4096)
+                .build()
+        }
         val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(500, 4_000, 50, 150)
+            .setBufferDurationsMs(1_500, 8_000, 50, 150)
             .build()
         return ExoPlayer.Builder(appContext)
+            .setTrackSelector(trackSelector)
             .setMediaSourceFactory(getMediaSourceFactory(appContext))
             .setLoadControl(loadControl)
             .build()
             .apply {
-                trackSelectionParameters = trackSelectionParameters
-                    .buildUpon()
-                    .setMaxVideoFrameRate(60)
-                    .setMaxVideoBitrate(8_000_000)
-                    .build()
                 setAudioAttributes(
                     AudioAttributes.Builder()
                         .setUsage(C.USAGE_MEDIA)
@@ -363,7 +366,7 @@ fun CanvasArtworkPlayer(
         }
         if (!isPlaying) return@LaunchedEffect
         while (isActive) {
-            delay(750L)
+            delay(350L)
             textureViewRef?.let { tv ->
                 if (tv.isAvailable) {
                     tv.getBitmap(128, 128)?.let { currentOnFrameSampled?.invoke(it) }

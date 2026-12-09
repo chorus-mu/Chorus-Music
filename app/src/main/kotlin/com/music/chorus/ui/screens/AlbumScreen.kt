@@ -114,6 +114,7 @@ import pushkar.chorus.music.playback.queues.LocalAlbumRadio
 import pushkar.chorus.music.ui.component.AlbumGradient
 import pushkar.chorus.music.ui.component.ExpandableText
 import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
 import pushkar.chorus.music.constants.AppBarHeight
 import pushkar.chorus.music.ui.component.TopFadeBlur
@@ -388,14 +389,19 @@ fun AlbumScreen(
                 ) {
 
                     val isAlbumLiveCanvasActive = albumCanvasEnabled && canvasArtwork != null
+                    val heroHazeState = remember { HazeState() }
+                    val bgColor = MaterialTheme.colorScheme.background
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(artSizeDp)
+                            .clipToBounds()
                             .then(if (isAlbumLiveCanvasActive) Modifier else Modifier.fadingEdge(top = 18.dp))
                     ) {
                         Box(
-                            modifier = Modifier.fillMaxSize()
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .hazeSource(state = heroHazeState)
                         ) {
                             if (!isAlbumLiveCanvasActive) {
                                 AsyncImage(
@@ -429,7 +435,7 @@ fun AlbumScreen(
                                     fallbackUrl = canvasArtwork.videoUrl,
                                     isPlaying = true,
                                     surfaceTag = "album",
-                                    modifier = Modifier.fillMaxSize()
+                                    modifier = Modifier.fillMaxSize().clipToBounds()
                                 )
                             }
 
@@ -442,44 +448,57 @@ fun AlbumScreen(
                                         .background(
                                             brush = Brush.verticalGradient(
                                                 colors = listOf(
-                                                    MaterialTheme.colorScheme.background.copy(alpha = 0.65f),
+                                                    bgColor.copy(alpha = 0.65f),
                                                     Color.Transparent
                                                 )
                                             )
                                         )
                                 )
                             }
+                        }
 
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(160.dp)
-                                    .align(Alignment.BottomCenter)
-                                    .background(
-                                        brush = Brush.verticalGradient(
-                                            colors = listOf(
-                                                Color.Transparent,
-                                                Color.Black.copy(alpha = 0.55f),
-                                                Color.Black.copy(alpha = 0.80f)
-                                            )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(150.dp)
+                                .align(Alignment.BottomCenter)
+                                .hazeEffect(state = heroHazeState) {
+                                    backgroundColor = bgColor
+                                    tints = listOf(dev.chrisbanes.haze.HazeTint(bgColor.copy(alpha = 0.50f)))
+                                    blurRadius = 24.dp
+                                    noiseFactor = 0f
+                                    inputScale = dev.chrisbanes.haze.HazeInputScale.Fixed(0.33f)
+                                    progressive = dev.chrisbanes.haze.HazeProgressive.verticalGradient(
+                                        easing = androidx.compose.animation.core.EaseInOut,
+                                        startIntensity = 0f,
+                                        endIntensity = 1f,
+                                    )
+                                }
+                                .background(
+                                    brush = Brush.verticalGradient(
+                                        colors = listOf(
+                                            Color.Transparent,
+                                            bgColor.copy(alpha = 0.45f),
+                                            bgColor.copy(alpha = 0.92f),
                                         )
                                     )
-                            )
+                                )
+                        )
 
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(24.dp)
-                                    .align(Alignment.BottomCenter)
-                                    .background(
-                                        brush = Brush.verticalGradient(
-                                            colors = listOf(
-                                                Color.Transparent,
-                                                MaterialTheme.colorScheme.background.copy(alpha = 0.85f)
-                                            )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(24.dp)
+                                .align(Alignment.BottomCenter)
+                                .background(
+                                    brush = Brush.verticalGradient(
+                                        colors = listOf(
+                                            Color.Transparent,
+                                            bgColor
                                         )
                                     )
-                            )
+                                )
+                        )
 
                             Column(
                                 modifier = Modifier
@@ -495,7 +514,7 @@ fun AlbumScreen(
                                     style = MaterialTheme.typography.headlineMedium,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 30.sp,
-                                    color = Color.White,
+                                    color = MaterialTheme.colorScheme.onBackground,
                                     textAlign = TextAlign.Center,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
@@ -571,7 +590,6 @@ fun AlbumScreen(
                                 }
                             }
                         }
-                    }
 
                     Column(
                         modifier = Modifier

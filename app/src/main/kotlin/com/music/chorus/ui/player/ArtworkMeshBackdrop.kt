@@ -311,7 +311,7 @@ fun ArtworkMeshBackdrop(
     var shown by remember { mutableStateOf<ImageBitmap?>(mesh) }
     var incoming by remember { mutableStateOf<ImageBitmap?>(null) }
     val fade = remember { Animatable(0f) }
-    val effectiveFadeMs = if (isLiveCanvas) minOf(fadeDurationMs, 650).coerceAtLeast(450) else fadeDurationMs
+    val effectiveFadeMs = if (isLiveCanvas) minOf(fadeDurationMs, 360).coerceAtLeast(240) else fadeDurationMs
 
     var ambientTime by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(reduceMotion) {

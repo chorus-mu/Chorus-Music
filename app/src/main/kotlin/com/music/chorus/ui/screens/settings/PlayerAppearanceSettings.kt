@@ -1029,8 +1029,7 @@ fun PlayerAppearanceSettings(
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            val isFullBleedActive = (playerStyle == PlayerStyle.DEFAULT && defaultFullBleedArt) ||
-                (playerStyle == PlayerStyle.CLASSIC && classicFullBleedArt)
+            val isFullBleedActive = defaultFullBleedArt || (playerStyle == PlayerStyle.CLASSIC && classicFullBleedArt)
             Material3SettingsGroup(
                 scrollState = scrollState,
                 title = stringResource(R.string.player),
@@ -1042,12 +1041,15 @@ fun PlayerAppearanceSettings(
                             description = { Text(stringResource(R.string.default_full_bleed_art_desc)) },
                             trailingContent = {
                                 Switch(
-                                    checked = classicFullBleedArt,
-                                    onCheckedChange = onClassicFullBleedArtChange,
+                                    checked = isFullBleedActive,
+                                    onCheckedChange = { enabled ->
+                                        onDefaultFullBleedArtChange(enabled)
+                                        onClassicFullBleedArtChange(enabled)
+                                    },
                                     thumbContent = {
                                         Icon(
                                             painter = painterResource(
-                                                id = if (classicFullBleedArt) R.drawable.check else R.drawable.close,
+                                                id = if (isFullBleedActive) R.drawable.check else R.drawable.close,
                                             ),
                                             contentDescription = null,
                                             modifier = Modifier.size(SwitchDefaults.IconSize),
@@ -1055,7 +1057,11 @@ fun PlayerAppearanceSettings(
                                     },
                                 )
                             },
-                            onClick = { onClassicFullBleedArtChange(!classicFullBleedArt) },
+                            onClick = {
+                                val next = !isFullBleedActive
+                                onDefaultFullBleedArtChange(next)
+                                onClassicFullBleedArtChange(next)
+                            },
                         )
                     } else null,
                     if (!isFullBleedActive) {

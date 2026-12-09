@@ -448,11 +448,12 @@ fun BottomSheetPlayer(
         if (!enableCanvas) return@LaunchedEffect
         val player = playerConnection.player
         val currentIdx = player.currentMediaItemIndex
-        val neighborIndices = listOf(currentIdx + 1, currentIdx - 1)
-            .filter { it in 0 until player.mediaItemCount }
-        for (idx in neighborIndices) {
-            val item = player.getMediaItemAt(idx)
-            val meta = item.metadata ?: continue
+        val count = player.mediaItemCount
+        if (currentIdx < 0 || count <= 0) return@LaunchedEffect
+        val neighborMetas = listOf(currentIdx + 1, currentIdx - 1)
+            .filter { it in 0 until count }
+            .mapNotNull { idx -> runCatching { player.getMediaItemAt(idx).metadata }.getOrNull() }
+        for (meta in neighborMetas) {
             val resolved = CanvasArtworkResolver.resolveTrackCanvas(
                 mediaId = meta.id,
                 songTitle = meta.title,
@@ -1113,13 +1114,13 @@ fun BottomSheetPlayer(
         ?: playerConnection.player.currentMediaItem?.mediaMetadata?.artworkUri?.toString()
     val heroDensity = LocalDensity.current
     val isBgLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val activeFullBleedArt = if (playerStyle == PlayerStyle.DEFAULT) defaultFullBleedArt else classicFullBleedArt
+    val activeFullBleedArt = defaultFullBleedArt || (playerStyle == PlayerStyle.CLASSIC && classicFullBleedArt)
     val songFullBleedMode = activeFullBleedArt && !isBgLandscape && !videoMode
-    LaunchedEffect(songFullBleedMode, videoMode, enableCanvas) {
+    LaunchedEffect(videoMode, enableCanvas) {
         if (videoMode) {
             // Clear stale canvas frame once when shifting to video; MusicVideoSurface will sample fresh frames
             liveCanvasFrame = null
-        } else if (!enableCanvas || !songFullBleedMode) {
+        } else if (!enableCanvas) {
             liveCanvasFrame = null
         }
     }
@@ -1734,7 +1735,7 @@ fun BottomSheetPlayer(
                                 val targetCenterY = with(density) { (6.dp + 24.dp).toPx() }
                                 val targetThumbPx = with(density) { (if (videoMode) thumbWidthDp else 48.dp).toPx() }
                                 val effectiveCardScale = if (videoMode) 1f else artScale + (1f - artScale) * defaultCollapseProgress()
-                                val heroHideInResting = (if (playerStyle == PlayerStyle.DEFAULT) defaultFullBleedArt else classicFullBleedArt) && !videoMode
+                                val heroHideInResting = activeFullBleedArt && !videoMode
                                 val reservedBottomDp = with(density) { headerRowHeightPx.toDp() } + 14.dp
                                 val topPadPx = with(density) { 8.dp.toPx() }
                                 Box(

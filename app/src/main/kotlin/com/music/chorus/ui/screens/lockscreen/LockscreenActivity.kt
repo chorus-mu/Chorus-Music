@@ -36,12 +36,8 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
-import coil3.imageLoader
-import coil3.request.CachePolicy
-import coil3.request.ImageRequest
-import coil3.request.allowHardware
-import coil3.request.crossfade
-import coil3.toBitmap
+import pushkar.chorus.music.ui.theme.AlbumThemeRepository
+import pushkar.chorus.music.ui.theme.CoverPalette
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -63,10 +59,8 @@ import pushkar.chorus.music.playback.LockscreenPlayerManager
 import pushkar.chorus.music.playback.MusicService
 import pushkar.chorus.music.playback.PlayerConnection
 import pushkar.chorus.music.ui.screens.settings.DarkMode
-import pushkar.chorus.music.ui.theme.ColorSaver
 import pushkar.chorus.music.ui.theme.DefaultThemeColor
 import pushkar.chorus.music.ui.theme.chorusmusicTheme
-import pushkar.chorus.music.ui.theme.extractThemeColor
 import pushkar.chorus.music.utils.dataStore
 import pushkar.chorus.music.utils.rememberEnumPreference
 import pushkar.chorus.music.utils.rememberPreference
@@ -233,44 +227,23 @@ class LockscreenActivity : ComponentActivity() {
             )
             val selectedThemeColor = Color(selectedThemeColorInt)
 
-            var themeColor by rememberSaveable(stateSaver = ColorSaver) {
-                mutableStateOf(selectedThemeColor)
-            }
-
-            LaunchedEffect(selectedThemeColor) {
-                if (!enableDynamicTheme) {
-                    themeColor = selectedThemeColor
-                }
+            var coverPalette by remember {
+                mutableStateOf<CoverPalette?>(null)
             }
 
             val currentConnection = playerConnection
-            LaunchedEffect(currentConnection, enableDynamicTheme, selectedThemeColor) {
+            LaunchedEffect(currentConnection, enableDynamicTheme) {
                 if (!enableDynamicTheme || currentConnection == null) {
-                    themeColor = selectedThemeColor
+                    coverPalette = null
                     return@LaunchedEffect
                 }
                 currentConnection.mediaMetadata.collectLatest { song ->
-                    if (song?.thumbnailUrl != null) {
-                        withContext(Dispatchers.IO) {
-                            try {
-                                val result = imageLoader.execute(
-                                    ImageRequest.Builder(this@LockscreenActivity)
-                                        .data(song.thumbnailUrl)
-                                        .size(128)
-                                        .allowHardware(false)
-                                        .memoryCachePolicy(CachePolicy.ENABLED)
-                                        .diskCachePolicy(CachePolicy.ENABLED)
-                                        .networkCachePolicy(CachePolicy.ENABLED)
-                                        .crossfade(false)
-                                        .build()
-                                )
-                                themeColor = result.image?.toBitmap()?.extractThemeColor() ?: selectedThemeColor
-                            } catch (_: Exception) {
-                                themeColor = selectedThemeColor
-                            }
-                        }
+                    val url = song?.thumbnailUrl
+                    coverPalette = if (url != null) {
+                        AlbumThemeRepository.getCached(url)
+                            ?: AlbumThemeRepository.getPalette(this@LockscreenActivity, url)
                     } else {
-                        themeColor = selectedThemeColor
+                        null
                     }
                 }
             }
@@ -286,7 +259,8 @@ class LockscreenActivity : ComponentActivity() {
             chorusmusicTheme(
                 darkTheme = useDarkTheme,
                 pureBlack = pureBlack,
-                themeColor = themeColor
+                themeColor = selectedThemeColor,
+                coverPalette = if (enableDynamicTheme) coverPalette else null,
             ) {
                 if (currentConnection != null) {
                     CompositionLocalProvider(

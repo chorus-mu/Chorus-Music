@@ -1,5 +1,6 @@
 package pushkar.chorus.music.ui.player
 
+import androidx.activity.compose.BackHandler
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -170,12 +171,9 @@ import androidx.media3.exoplayer.offline.Download
 import androidx.media3.exoplayer.offline.DownloadRequest
 import androidx.media3.exoplayer.offline.DownloadService
 import androidx.navigation.NavController
-import androidx.palette.graphics.Palette
+import pushkar.chorus.music.ui.theme.AlbumThemeRepository
 import coil3.compose.AsyncImage
-import coil3.imageLoader
 import coil3.request.ImageRequest
-import coil3.request.allowHardware
-import coil3.toBitmap
 import pushkar.chorus.music.LocalDatabase
 import pushkar.chorus.music.LocalDownloadUtil
 import pushkar.chorus.music.LocalPlayerConnection
@@ -237,7 +235,6 @@ import pushkar.chorus.music.ui.menu.OldPlayerMenu
 import pushkar.chorus.music.ui.menu.PlayerMenu
 import pushkar.chorus.music.ui.component.VolumeSlider
 import pushkar.chorus.music.ui.screens.settings.DarkMode
-import pushkar.chorus.music.ui.theme.PlayerColorExtractor
 import pushkar.chorus.music.ui.theme.PlayerSliderColors
 import pushkar.chorus.music.ui.utils.ShowMediaInfo
 import pushkar.chorus.music.ui.utils.ShowOffsetDialog
@@ -604,7 +601,6 @@ fun BottomSheetPlayer(
     var gradientColors by remember {
         mutableStateOf<List<Color>>(emptyList())
     }
-    val gradientColorsCache = remember { mutableMapOf<String, List<Color>>() }
 
     if (!canSkipNext && automix.isNotEmpty()) {
         playerConnection.service.addToQueueAutomix(automix[0], 0)
@@ -682,118 +678,40 @@ fun BottomSheetPlayer(
     }
 
     val defaultGradientColors = listOf(MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.surfaceVariant)
-    val fallbackColor = MaterialTheme.colorScheme.surface.toArgb()
+    val fallbackColor = MaterialTheme.colorScheme.surface
 
-    LaunchedEffect(mediaMetadata?.id, playerBackground, playerStyle) {
-        if (playerStyle == PlayerStyle.DEFAULT || playerBackground == PlayerBackgroundStyle.GRADIENT || playerBackground == PlayerBackgroundStyle.GLOW_ANIMATED) {
-            val currentMetadata = mediaMetadata
-            if (currentMetadata != null && currentMetadata.thumbnailUrl != null) {
-                val cachedColors = gradientColorsCache[currentMetadata.id]
-                if (cachedColors != null) {
-                    gradientColors = cachedColors
-                    return@LaunchedEffect
-                }
-                withContext(Dispatchers.IO) {
-                    val request = ImageRequest.Builder(context)
-                        .data(currentMetadata.thumbnailUrl)
-                        .size(100, 100)
-                        .allowHardware(false)
-                        .memoryCacheKey("gradient_${currentMetadata.id}")
-                        .build()
-
-                    val result = runCatching { context.imageLoader.execute(request) }.getOrNull()
-                    if (result != null) {
-                        val bitmap = result.image?.toBitmap()
-                        if (bitmap != null) {
-                            val palette = withContext(Dispatchers.Default) {
-                                Palette.from(bitmap)
-                                    .maximumColorCount(8)
-                                    .resizeBitmapArea(100 * 100)
-                                    .generate()
-                            }
-                            val extractedColors = if (playerBackground == PlayerBackgroundStyle.GLOW_ANIMATED) {
-                                listOfNotNull(
-                                    palette.getVibrantColor(fallbackColor).let { Color(it) },
-                                    palette.getLightVibrantColor(fallbackColor).let { Color(it) },
-                                    palette.getDarkVibrantColor(fallbackColor).let { Color(it) },
-                                    palette.getMutedColor(fallbackColor).let { Color(it) },
-                                    palette.getLightMutedColor(fallbackColor).let { Color(it) },
-                                    palette.getDarkMutedColor(fallbackColor).let { Color(it) }
-                                ).distinct()
-                            } else {
-                                PlayerColorExtractor.extractGradientColors(
-                                    palette = palette,
-                                    fallbackColor = fallbackColor
-                                )
-                            }
-                            gradientColorsCache[currentMetadata.id] = extractedColors
-                            withContext(Dispatchers.Main) { gradientColors = extractedColors }
-                        }
-                    }
-                }
-            }
+    LaunchedEffect(mediaMetadata?.id, defaultPlayerTheme, playerStyle) {
+        val url = mediaMetadata?.thumbnailUrl
+        if (url != null) {
+            val palette = AlbumThemeRepository.getCached(url)
+                ?: AlbumThemeRepository.getPalette(context, url)
+            gradientColors = palette.toGradientColors(fallbackColor)
         } else {
             gradientColors = emptyList()
         }
     }
 
     val TextBackgroundColor by animateColorAsState(
-        targetValue = when {
-            isLocalMedia -> Color.White
-            playerStyle == PlayerStyle.DEFAULT -> Color.White
-            playerBackground == PlayerBackgroundStyle.DEFAULT -> MaterialTheme.colorScheme.onBackground
-            else -> Color.White
-        },
+        targetValue = Color.White,
         label = "TextBackgroundColor"
     )
 
     val icBackgroundColor by animateColorAsState(
-        targetValue = when {
-            isLocalMedia -> Color.Black
-            playerStyle == PlayerStyle.DEFAULT -> Color.Black
-            playerBackground == PlayerBackgroundStyle.DEFAULT -> MaterialTheme.colorScheme.surface
-            else -> Color.Black
-        },
+        targetValue = Color.Black,
         label = "icBackgroundColor"
     )
 
-    val (textButtonColor, iconButtonColor) = when {
-        isLocalMedia ||
-                playerBackground == PlayerBackgroundStyle.BLUR ||
-                playerBackground == PlayerBackgroundStyle.GRADIENT ||
-                playerBackground == PlayerBackgroundStyle.GLOW_ANIMATED ||
-                playerBackground == PlayerBackgroundStyle.LIVE_MESH -> {
-            when (playerButtonsStyle) {
-                PlayerButtonsStyle.DEFAULT -> Pair(Color.White, Color.Black)
-                PlayerButtonsStyle.PRIMARY -> Pair(
-                    MaterialTheme.colorScheme.primary,
-                    MaterialTheme.colorScheme.onPrimary
-                )
+    val (textButtonColor, iconButtonColor) = when (playerButtonsStyle) {
+        PlayerButtonsStyle.DEFAULT -> Pair(Color.White, Color.Black)
+        PlayerButtonsStyle.PRIMARY -> Pair(
+            MaterialTheme.colorScheme.primary,
+            MaterialTheme.colorScheme.onPrimary
+        )
 
-                PlayerButtonsStyle.TERTIARY -> Pair(
-                    MaterialTheme.colorScheme.tertiary,
-                    MaterialTheme.colorScheme.onTertiary
-                )
-            }
-        }
-
-        else -> {
-            when (playerButtonsStyle) {
-                PlayerButtonsStyle.DEFAULT ->
-                    if (useDarkTheme) Pair(Color.White, Color.Black)
-                    else Pair(Color.Black, Color.White)
-
-                PlayerButtonsStyle.PRIMARY -> Pair(
-                    MaterialTheme.colorScheme.primary,
-                    MaterialTheme.colorScheme.onPrimary
-                )
-
-                PlayerButtonsStyle.TERTIARY -> Pair(
-                    MaterialTheme.colorScheme.tertiary,
-                    MaterialTheme.colorScheme.onTertiary
-                )
-            }
-        }
+        PlayerButtonsStyle.TERTIARY -> Pair(
+            MaterialTheme.colorScheme.tertiary,
+            MaterialTheme.colorScheme.onTertiary
+        )
     }
 
     val (sideButtonContainerColor, sideButtonContentColor) = when (playerButtonsStyle) {
@@ -992,24 +910,12 @@ fun BottomSheetPlayer(
         initialAnchor = 1
     )
 
-    val bottomSheetBackgroundColor = when {
-        isLocalMedia -> Color.Black
-        playerStyle == PlayerStyle.DEFAULT -> Color.Transparent
-        playerBackground in listOf(
-            PlayerBackgroundStyle.BLUR,
-            PlayerBackgroundStyle.GRADIENT,
-            PlayerBackgroundStyle.GLOW_ANIMATED
-        ) ->
-            MaterialTheme.colorScheme.surfaceContainer
-
-        playerBackground == PlayerBackgroundStyle.LIVE_MESH -> Color.Black
-        else ->
-            if (useBlackBackground) Color.Black
-            else MaterialTheme.colorScheme.surfaceContainer
-    }
+    val bottomSheetBackgroundColor = Color.Transparent
 
     val backgroundAlpha = state.progress.coerceIn(0f, 1f)
-    val isDefaultOverlayOpen = showInlineLyrics || showInlineQueue
+    val isDefaultOverlayOpen = showInlineLyrics ||
+        showInlineQueue ||
+        (playerStyle == PlayerStyle.CLASSIC && !queueSheetState.isCollapsed && !queueSheetState.isDismissed && queueSheetState.progress > 0.1f)
     var restingUpperBoxHeightPx by remember { mutableIntStateOf(0) }
 
     val queueSlide = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
@@ -1018,10 +924,10 @@ fun BottomSheetPlayer(
     var deckControlsOpen by remember { mutableStateOf(true) }
     val fullScreenLyrics by rememberPreference(FullScreenLyricsKey, true)
 
-    val overlayEasing = remember { androidx.compose.animation.core.CubicBezierEasing(0.41f, 0f, 0.12f, 0.99f) }
+    val overlayEasing = FastOutSlowInEasing
     val animatedOverlayCollapse = animateFloatAsState(
         targetValue = if (showInlineLyrics || showInlineQueue) 1f else 0f,
-        animationSpec = tween(durationMillis = 380, easing = overlayEasing),
+        animationSpec = tween(durationMillis = 420, easing = overlayEasing),
         label = "overlayCollapseFlight"
     )
     LaunchedEffect(showInlineQueue, queueDragging, queueReleased) {
@@ -1032,7 +938,7 @@ fun BottomSheetPlayer(
             queueSlide.floatValue = target
             return@LaunchedEffect
         }
-        val duration = (380f * kotlin.math.abs(target - from)).toInt().coerceAtLeast(80)
+        val duration = (420f * kotlin.math.abs(target - from)).toInt().coerceAtLeast(80)
         androidx.compose.animation.core.animate(
             initialValue = from,
             targetValue = target,
@@ -1103,6 +1009,9 @@ fun BottomSheetPlayer(
     val hasMusicVideo by MusicVideoEngine.hasVideo.collectAsState()
     val videoMode = musicVideoEnabled && hasMusicVideo
     val showVideoFullscreen by MusicVideoEngine.isFullscreen.collectAsState()
+    BackHandler(enabled = showVideoFullscreen && !state.isCollapsed && !state.isDismissed) {
+        MusicVideoEngine.setFullscreen(false)
+    }
     var showVideoQualitySheet by remember { mutableStateOf(false) }
 
     LaunchedEffect(playerConnection.player, enableMusicVideoPref, dataSaverEnabled) {
@@ -1168,6 +1077,7 @@ fun BottomSheetPlayer(
                     trackKey = mediaMetadata?.id,
                     canvasFrame = liveCanvasFrame,
                     beatPulse = { beatPulseState.value },
+                    spotifyCanvasActive = songFullBleedMode && enableCanvas && prewarmedCanvas != null,
                     modifier = if (playerStyle == PlayerStyle.DEFAULT) Modifier else Modifier.alpha(backgroundAlpha)
                 )
             }
@@ -1192,30 +1102,20 @@ fun BottomSheetPlayer(
         },
     ) {
     CompositionLocalProvider(
-        LocalDefaultChrome provides (playerStyle == PlayerStyle.DEFAULT),
+        LocalDefaultChrome provides !showVideoFullscreen,
         LocalChromeSoftened provides (
-            playerStyle == PlayerStyle.DEFAULT &&
+            !showVideoFullscreen &&
                 !isDefaultOverlayOpen &&
-                defaultPlayerTheme == pushkar.chorus.music.constants.DefaultPlayerTheme.MESH
+                (defaultPlayerTheme == pushkar.chorus.music.constants.DefaultPlayerTheme.MESH ||
+                    defaultPlayerTheme == pushkar.chorus.music.constants.DefaultPlayerTheme.LEGACY)
             ),
         LocalDefaultGradientColors provides gradientColors,
     ) {
-    val isDarkPlayerSurface = playerStyle == PlayerStyle.DEFAULT || playerBackground != PlayerBackgroundStyle.DEFAULT || useDarkTheme
-    val dominantPlayerTint = remember(playerStyle, playerBackground, gradientColors, staticColor, gradientStops) {
-        when {
-            playerStyle == PlayerStyle.DEFAULT -> gradientColors.firstOrNull()
-            playerBackground == PlayerBackgroundStyle.STATIC -> Color(staticColor)
-            playerBackground == PlayerBackgroundStyle.CUSTOM_GRADIENT -> gradientStops.firstOrNull()
-            else -> gradientColors.firstOrNull()
-        }
+    val isDarkPlayerSurface = true
+    val dominantPlayerTint = remember(gradientColors) {
+        gradientColors.firstOrNull()
     }
     val popoverSurfaceColor = when {
-        playerStyle != PlayerStyle.DEFAULT && playerBackground == PlayerBackgroundStyle.DEFAULT && !useDarkTheme ->
-            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f)
-        playerStyle != PlayerStyle.DEFAULT && playerBackground == PlayerBackgroundStyle.DEFAULT && pureBlack ->
-            Color(0xFF141416).copy(alpha = 0.96f)
-        playerStyle != PlayerStyle.DEFAULT && playerBackground == PlayerBackgroundStyle.DEFAULT ->
-            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f)
         dominantPlayerTint != null ->
             androidx.compose.ui.graphics.lerp(Color(0xFF141418), dominantPlayerTint, 0.42f).copy(alpha = 0.94f)
         else -> Color(0xFF1C1C1E).copy(alpha = 0.92f)
@@ -1515,16 +1415,56 @@ fun BottomSheetPlayer(
 
                     if (songFullBleedMode && backgroundThumbnailUrl != null && !state.isDismissed) {
                         val heroCanvas = if (enableCanvas) prewarmedCanvas else null
+                        val heroReturnToArtwork: () -> Unit = {
+                            showInlineLyrics = false
+                            showInlineQueue = false
+                        }
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(with(heroDensity) { heroHeightPx.toDp() })
-                                .graphicsLayer {
-                                    val sheetAlpha = state.progress.coerceIn(0f, 1f)
-                                    val overlayAlpha = (1f - defaultCollapseProgress() * 1.15f).coerceIn(0f, 1f)
-                                    alpha = sheetAlpha * overlayAlpha
+                                .offset {
+                                    val p = defaultCollapseProgress().coerceIn(0f, 1f)
+                                    val targetLeft = 30.dp.toPx()
+                                    val targetTop = statusTopPx + 32.dp.toPx() + 6.dp.toPx()
+                                    IntOffset(
+                                        androidx.compose.ui.util.lerp(0f, targetLeft, p).roundToInt(),
+                                        androidx.compose.ui.util.lerp(0f, targetTop, p).roundToInt(),
+                                    )
                                 }
-                                .artworkBottomFade { HERO_FADE_FRACTION }
+                                .layout { measurable, constraints ->
+                                    val p = defaultCollapseProgress().coerceIn(0f, 1f)
+                                    val fullW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
+                                    val fullH = heroHeightPx.coerceAtLeast(1f)
+                                    val thumbSizePx = 48.dp.toPx()
+
+                                    val w = androidx.compose.ui.util.lerp(fullW, thumbSizePx, p).roundToInt().coerceAtLeast(1)
+                                    val h = androidx.compose.ui.util.lerp(fullH, thumbSizePx, p).roundToInt().coerceAtLeast(1)
+
+                                    val placeable = measurable.measure(
+                                        constraints.copy(minWidth = w, maxWidth = w, minHeight = h, maxHeight = h)
+                                    )
+                                    layout(w, h) {
+                                        placeable.placeRelative(0, 0)
+                                    }
+                                }
+                                .graphicsLayer {
+                                    alpha = state.progress.coerceIn(0f, 1f)
+                                    val corner = androidx.compose.ui.unit.lerp(0.dp, 8.dp, defaultCollapseProgress()).toPx()
+                                    shape = RoundedCornerShape(corner)
+                                    clip = true
+                                }
+                                .artworkBottomFade { HERO_FADE_FRACTION * (1f - defaultCollapseProgress()) }
+                                .then(
+                                    if (isDefaultOverlayOpen) {
+                                        Modifier.clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null,
+                                            onClick = heroReturnToArtwork,
+                                        )
+                                    } else {
+                                        Modifier
+                                    }
+                                )
                         ) {
                             AsyncImage(
                                 model = ImageRequest.Builder(context)
@@ -1535,14 +1475,18 @@ fun BottomSheetPlayer(
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()
                             )
-                            if (heroCanvas != null && state.progress > 0.001f) {
+                            if (heroCanvas != null && state.progress > 0.001f && defaultCollapseProgress() < 0.5f) {
                                 CanvasArtworkPlayer(
                                     primaryUrl = heroCanvas.animated,
                                     fallbackUrl = heroCanvas.videoUrl,
-                                    isPlaying = isPlaying && state.progress > 0.05f,
+                                    isPlaying = isPlaying && state.progress > 0.05f && !isDefaultOverlayOpen && !queueDragging,
                                     surfaceTag = "player",
                                     onFrameSampled = { liveCanvasFrame = it },
-                                    modifier = Modifier.fillMaxSize()
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .graphicsLayer {
+                                            alpha = (1f - 2f * defaultCollapseProgress()).coerceIn(0f, 1f)
+                                        }
                                 )
                             }
                         }
@@ -1569,7 +1513,7 @@ fun BottomSheetPlayer(
                     ) {
                         run {
                             val topStripHeight = 32.dp
-                            val stripTint = if (playerStyle == PlayerStyle.DEFAULT) Color.White else TextBackgroundColor
+                            val stripTint = Color.White
                             val queueTitle by playerConnection.queueTitle.collectAsState()
                             val originText = mediaMetadata?.let { meta ->
                                 val source = queueTitle?.takeIf { it.isNotBlank() }
@@ -1723,7 +1667,9 @@ fun BottomSheetPlayer(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .onSizeChanged {
-                                        if (restingUpperBoxHeightPx == 0 || (!isDefaultOverlayOpen && deckVisible && deckReveal.value > 0.99f)) {
+                                        if (restingUpperBoxHeightPx == 0 ||
+                                            (!isDefaultOverlayOpen && !queueDragging && defaultCollapseProgress() < 0.001f && deckVisible && deckReveal.value > 0.99f)
+                                        ) {
                                             restingUpperBoxHeightPx = it.height
                                         }
                                     }
@@ -1735,7 +1681,7 @@ fun BottomSheetPlayer(
                                 val targetCenterY = with(density) { (6.dp + 24.dp).toPx() }
                                 val targetThumbPx = with(density) { (if (videoMode) thumbWidthDp else 48.dp).toPx() }
                                 val effectiveCardScale = if (videoMode) 1f else artScale + (1f - artScale) * defaultCollapseProgress()
-                                val heroHideInResting = activeFullBleedArt && !videoMode
+                                val heroHideInResting = songFullBleedMode
                                 val reservedBottomDp = with(density) { headerRowHeightPx.toDp() } + 14.dp
                                 val topPadPx = with(density) { 8.dp.toPx() }
                                 Box(
@@ -1748,19 +1694,19 @@ fun BottomSheetPlayer(
                                         .graphicsLayer {
                                             val p = defaultCollapseProgress()
                                             val baseH = if (restingUpperBoxHeightPx > 0) restingUpperBoxHeightPx.toFloat() else size.height
-                                            val artSide = minOf(size.width, baseH).coerceAtLeast(1f) - with(density) { 40.dp.toPx() }
-                                            val targetScale = (targetThumbPx / artSide.coerceAtLeast(1f)).coerceIn(0.12f, if (videoMode) 0.42f else 0.35f)
+                                            val artSide = (minOf(size.width, baseH) - with(density) { 40.dp.toPx() }).coerceAtLeast(1f)
+                                            val targetScale = (targetThumbPx / artSide).coerceIn(0.10f, 0.50f)
                                             val s = (1f - (1f - targetScale) * p) * effectiveCardScale
                                             scaleX = s
                                             scaleY = s
                                             translationX = (targetCenterX - size.width / 2f) * p
                                             translationY = (targetCenterY - (topPadPx + size.height / 2f)) * p
                                             if (heroHideInResting) {
-                                                alpha = ((p - 0.08f) / 0.32f).coerceIn(0f, 1f)
+                                                alpha = 0f
                                             }
                                         }
                                         .then(
-                                            if (isDefaultOverlayOpen) {
+                                            if (isDefaultOverlayOpen && !heroHideInResting) {
                                                 Modifier.clickable(
                                                     interactionSource = remember { MutableInteractionSource() },
                                                     indication = null,
@@ -1934,12 +1880,7 @@ fun BottomSheetPlayer(
                     state = queueSheetState,
                     playerBottomSheetState = state,
                     navController = navController,
-                    background =
-                        if (useBlackBackground) {
-                            Color.Black
-                        } else {
-                            MaterialTheme.colorScheme.surface
-                        },
+                    background = Color.Black.copy(alpha = 0.18f),
                     onBackgroundColor = onBackgroundColor,
                     TextBackgroundColor = TextBackgroundColor,
                     textButtonColor = textButtonColor,

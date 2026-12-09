@@ -84,6 +84,9 @@ val EnableBetterLyricsKey = booleanPreferencesKey("enableBetterLyrics")
 val EnableSimpMusicKey = booleanPreferencesKey("enableSimpMusic")
 val EnableYouLyPlusKey = booleanPreferencesKey("enableYouLyPlus")
 val EnablePaxsenixKey = booleanPreferencesKey("enablePaxsenix")
+val EnableGeniusKey = booleanPreferencesKey("enableGenius")
+val EnablePetitLyricsKey = booleanPreferencesKey("enablePetitLyrics")
+val EnableJioSaavnLyricsKey = booleanPreferencesKey("enableJioSaavnLyrics")
 val HideExplicitKey = booleanPreferencesKey("hideExplicit")
 val SponsorBlockEnabledKey = booleanPreferencesKey("sponsor_block_enabled")
 val HideVideoSongsKey = booleanPreferencesKey("hideVideoSongs")
@@ -409,6 +412,7 @@ enum class PlayerStyle {
 
 enum class DefaultPlayerTheme {
     MESH,
+    LEGACY,
     SIMPLE,
 }
 
@@ -459,6 +463,7 @@ val MiniPlayerBackgroundStyleKey = stringPreferencesKey("miniPlayerBackgroundSty
 val ReduceDynamicBlurKey = booleanPreferencesKey("reduce_dynamic_blur")
 val ShowLyricsKey = booleanPreferencesKey("showLyrics")
 val LyricsLineToWordSyncKey = booleanPreferencesKey("lyricsLineToWordSync")
+val LyricsPlainTextToTtmlKey = booleanPreferencesKey("lyricsPlainTextToTtml")
 val NeuralForcedAlignmentKey = booleanPreferencesKey("neuralForcedAlignment")
 val FullScreenLyricsKey = booleanPreferencesKey("fullScreenLyrics")
 val SwipeLyricsKey = booleanPreferencesKey("swipeLyrics")

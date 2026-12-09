@@ -7,6 +7,7 @@ import pushkar.chorus.music.utils.PlaybackLogManager
 import pushkar.chorus.music.utils.PlaybackLogLevel
 import androidx.media3.common.PlaybackException
 import com.music.innertube.NewPipeExtractor
+import com.music.innertube.SharedHttpClient
 import com.music.innertube.YouTube
 import com.music.innertube.models.YouTubeClient
 import com.music.innertube.models.YouTubeClient.Companion.ANDROID_VR_1_43_32
@@ -21,6 +22,12 @@ import com.music.innertube.models.response.PlayerResponse
 import pushkar.chorus.music.utils.reportException
 
 import pushkar.chorus.music.constants.AudioQuality
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import pushkar.chorus.music.utils.cipher.CipherDeobfuscator
 import pushkar.chorus.music.utils.YTPlayerUtils.MAIN_CLIENT
@@ -29,8 +36,9 @@ import pushkar.chorus.music.utils.YTPlayerUtils.validateStatus
 import pushkar.chorus.music.utils.potoken.PoTokenGenerator
 import pushkar.chorus.music.utils.potoken.PoTokenResult
 import pushkar.chorus.music.utils.sabr.EjsNTransformSolver
-import okhttp3.OkHttpClient
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import timber.log.Timber
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 enum class PlaybackEngine { POTOKEN, BRAVEPIPE, AUTO }
@@ -42,17 +50,20 @@ object YTPlayerUtils {
     @Volatile
     var playbackEngine: PlaybackEngine = PlaybackEngine.AUTO
 
-    private val httpClient = OkHttpClient.Builder()
-        .proxy(YouTube.proxy)
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
-        .writeTimeout(20, TimeUnit.SECONDS)
-        .retryOnConnectionFailure(true)
-        .build()
+    private val prober by lazy {
+        SharedHttpClient.client.newBuilder()
+            .callTimeout(PROBE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .build()
+    }
+
+    private val resolverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val inFlight = ConcurrentHashMap<String, Deferred<Result<PlaybackData>>>()
 
     private val poTokenGenerator = PoTokenGenerator()
 
-    private const val VALIDATION_CHUNK_LENGTH = 512 * 1024L
+    private const val PROBE_TIMEOUT_SECONDS = 6L
+    private const val AUTH_BOUNDARY_BYTES = 1024L * 1024
+    private const val PROBE_READ_BYTES = 16L * 1024
 
     private fun describeStreamUrl(url: String): String =
         try {
@@ -134,6 +145,27 @@ object YTPlayerUtils {
     )
 
     suspend fun playerResponseForPlayback(
+        videoId: String,
+        playlistId: String? = null,
+        audioQuality: AudioQuality,
+        connectivityManager: ConnectivityManager,
+    ): Result<PlaybackData> {
+        val key = "${videoId}_${audioQuality.name}_${playlistId.orEmpty()}"
+        inFlight[key]?.let { return it.await() }
+        val walk = resolverScope.async(start = CoroutineStart.LAZY) {
+            resolvePlaybackUncached(videoId, playlistId, audioQuality, connectivityManager)
+        }
+        val running = inFlight.putIfAbsent(key, walk)
+        if (running != null) {
+            walk.cancel()
+            return running.await()
+        }
+        walk.invokeOnCompletion { inFlight.remove(key, walk) }
+        walk.start()
+        return walk.await()
+    }
+
+    private suspend fun resolvePlaybackUncached(
         videoId: String,
         playlistId: String? = null,
         audioQuality: AudioQuality,
@@ -708,44 +740,43 @@ object YTPlayerUtils {
 
     private fun validateStatus(url: String, contentLength: Long? = null, label: String = ""): Boolean {
         Timber.tag(logTag).d("Validating stream URL status")
-        try {
-            val range = if (contentLength != null && contentLength > 0) {
-                "bytes=${contentLength - 1}-${contentLength - 1}"
+        return try {
+            val length = contentLength ?: url.toHttpUrlOrNull()?.queryParameter("clen")?.toLongOrNull()
+            val start = if (length != null && length > AUTH_BOUNDARY_BYTES + PROBE_READ_BYTES) {
+                AUTH_BOUNDARY_BYTES
             } else {
-                "bytes=0-${VALIDATION_CHUNK_LENGTH - 1}"
+                0L
+            }
+            val range = if (length != null && length > start) {
+                "bytes=$start-${minOf(start + AUTH_BOUNDARY_BYTES, length) - 1}"
+            } else {
+                "bytes=$start-${start + AUTH_BOUNDARY_BYTES - 1}"
             }
             val requestBuilder = okhttp3.Request.Builder()
-                .head()
                 .url(url)
                 .addHeader("Range", range)
 
             YouTube.cookie?.let { cookie ->
                 requestBuilder.addHeader("Cookie", cookie)
             }
-            val response = httpClient.newCall(requestBuilder.build()).execute()
-            response.close()
-            val code = response.code
-            val accepted = response.isSuccessful || code == 405
-            when {
-                !accepted ->
+            prober.newCall(requestBuilder.build()).execute().use { response ->
+                val code = response.code
+                val contentType = response.header("Content-Type")
+                val accepted = (code in 200..299 || code == 416) &&
+                    contentType?.startsWith("audio/") == true &&
+                    response.body.source().request(PROBE_READ_BYTES)
+                if (!accepted) {
                     Timber.tag(logTag)
-                        .w("Stream URL REJECTED: code=$code range=$range $label ${describeStreamUrl(url)}")
-
-                !response.isSuccessful ->
-                    Timber.tag(logTag).w("Stream URL accepted on non-2xx code=$code (HEAD refused) range=$range $label")
-
-                else ->
+                        .w("Stream URL REJECTED: code=$code type=$contentType range=$range $label ${describeStreamUrl(url)}")
+                } else {
                     Timber.tag(logTag).d("Stream URL validation: code=$code range=$range accepted $label")
+                }
+                accepted
             }
-            return accepted
-        } catch (e: java.io.IOException) {
-            Timber.tag(logTag).w(e, "Stream URL HEAD probe failed (IO); accepting optimistically")
-            return true
         } catch (e: Exception) {
-            Timber.tag(logTag).e(e, "Stream URL validation failed with exception")
-            reportException(e)
+            Timber.tag(logTag).w(e, "Stream URL probe failed $label")
+            false
         }
-        return false
     }
 
     data class SignatureTimestampResult(

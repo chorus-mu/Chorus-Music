@@ -601,7 +601,7 @@ fun LockscreenPlayer(
         // Foreground Content (shifts every 60s when in iOS-Style Dimmed Wallpaper AOD)
         CompositionLocalProvider(
             LocalDefaultChrome provides !isDimmedWallpaperAod,
-            LocalChromeSoftened provides true,
+            LocalChromeSoftened provides (!isDimmedWallpaperAod && defaultPlayerTheme != DefaultPlayerTheme.SIMPLE),
         ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -1012,6 +1012,7 @@ private fun LockscreenPlayerTemplateCard(
 
     val containerModifier = if (!isDimmedAod) {
         val cardShape = RoundedCornerShape(24.dp)
+        val glassTintBase = androidx.compose.ui.graphics.lerp(Color(0xFF141418), palette.dominant, 0.28f)
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 4.dp)
@@ -1019,15 +1020,23 @@ private fun LockscreenPlayerTemplateCard(
             .then(
                 if (!reduceDynamicBlur) {
                     Modifier.hazeEffect(state = hazeState) {
-                        backgroundColor = Color(0xFF141418)
-                        tints = listOf(HazeTint(Color(0xFF141418).copy(alpha = 0.44f)))
-                        blurRadius = 24.dp
+                        backgroundColor = Color.Transparent
+                        tints = listOf(HazeTint(glassTintBase.copy(alpha = 0.22f)))
+                        blurRadius = 28.dp
                         noiseFactor = 0f
                         inputScale = HazeInputScale.Fixed(0.33f)
                     }
                 } else {
-                    Modifier.background(Color(0xFF141418).copy(alpha = 0.72f))
+                    Modifier.background(glassTintBase.copy(alpha = 0.48f))
                 }
+            )
+            .border(
+                width = 0.8.dp,
+                brush = Brush.verticalGradient(
+                    0f to Color.White.copy(alpha = 0.34f),
+                    1f to Color.White.copy(alpha = 0.10f),
+                ),
+                shape = cardShape,
             )
             .padding(horizontal = 14.dp, vertical = 10.dp)
     } else {

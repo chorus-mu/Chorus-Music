@@ -30,10 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import coil3.compose.AsyncImage
-import coil3.imageLoader
 import coil3.request.ImageRequest
-import coil3.request.allowHardware
-import coil3.toBitmap
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.collectLatest
 import pushkar.chorus.music.LocalPlayerAwareWindowInsets
@@ -53,8 +50,7 @@ import pushkar.chorus.music.ui.component.ListPreference
 import pushkar.chorus.music.ui.component.PreferenceEntry
 
 import pushkar.chorus.music.ui.component.SwitchPreference
-import pushkar.chorus.music.ui.theme.PlayerColorExtractor
-import pushkar.chorus.music.ui.theme.extractThemeColor
+import pushkar.chorus.music.ui.theme.AlbumThemeRepository
 import pushkar.chorus.music.ui.utils.backToMain
 import pushkar.chorus.music.utils.makeTimeString
 import pushkar.chorus.music.utils.rememberEnumPreference
@@ -737,26 +733,8 @@ private fun DiscordAccountGroupCard(
             return@LaunchedEffect
         }
 
-        val bitmap =
-            runCatching {
-                context.imageLoader
-                    .execute(
-                        ImageRequest
-                            .Builder(context)
-                            .data(avatarUrl)
-                            .size(PlayerColorExtractor.Config.IMAGE_SIZE, PlayerColorExtractor.Config.IMAGE_SIZE)
-                            .allowHardware(false)
-                            .build(),
-                    ).image
-                    ?.toBitmap()
-            }.getOrNull()
-
-        extractedGlowColor =
-            if (bitmap != null) {
-                withContext(Dispatchers.Default) { bitmap.extractThemeColor() }
-            } else {
-                Color.Transparent
-            }
+        val palette = AlbumThemeRepository.getPalette(context, avatarUrl)
+        extractedGlowColor = palette.toThemeSeedColor(darkTheme = true) ?: Color.Transparent
     }
 
     val sessionSummary =

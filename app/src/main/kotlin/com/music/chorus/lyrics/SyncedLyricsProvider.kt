@@ -94,31 +94,6 @@ object BiniLyricsProvider : LyricsProvider {
     }
 }
 
-object GeniusLyricsProvider : LyricsProvider {
-    override val name: String = "Genius"
-
-    override fun isEnabled(context: Context): Boolean = true
-
-    override suspend fun getLyrics(
-        id: String,
-        title: String,
-        artist: String,
-        duration: Int,
-        album: String?,
-    ): Result<String> = try {
-        val lines = Genius.lyrics(
-            title = title.forLyricsSearch(),
-            artist = artist.artistForLyricsSearch()
-        )
-        if (lines.isNullOrEmpty()) Result.failure(NoSuchElementException("No lyrics found on Genius"))
-        else Result.success(lines.toChorusLyrics())
-    } catch (c: CancellationException) {
-        throw c
-    } catch (e: Exception) {
-        Result.failure(e)
-    }
-}
-
 object MegalobizLyricsProvider : LyricsProvider {
     override val name: String = "Megalobiz"
 

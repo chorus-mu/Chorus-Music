@@ -434,7 +434,14 @@ fun OnlineSearchResult(
                 },
                 leadingIcon = {
                     IconButton(
-                        onClick = { navController.navigateUp() }
+                        onClick = {
+                            if (isSearchFocused) {
+                                isSearchFocused = false
+                                focusManager.clearFocus()
+                            } else {
+                                navController.navigateUp()
+                            }
+                        }
                     ) {
                         Icon(
                             painter = painterResource(R.drawable.arrow_back),
@@ -518,20 +525,6 @@ fun OnlineSearchResult(
                 modifier = Modifier.fillMaxWidth()
             )
         }
-
-            if (isSearchFocused) {
-                OnlineSearchScreen(
-                    query = query.text,
-                    onQueryChange = { query = it },
-                    navController = navController,
-                    onSearch = onSearch,
-                    onDismiss = {
-                        isSearchFocused = false
-                        focusManager.clearFocus()
-                    },
-                    pureBlack = pureBlack
-                )
-            }
     }
 }
 

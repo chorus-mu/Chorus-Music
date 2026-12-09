@@ -76,6 +76,7 @@ import pushkar.chorus.music.constants.HidePlayerThumbnailKey
 import pushkar.chorus.music.constants.HideStatusBarOnFullscreenKey
 import pushkar.chorus.music.constants.LyricsClickKey
 import pushkar.chorus.music.constants.LyricsLineToWordSyncKey
+import pushkar.chorus.music.constants.LyricsPlainTextToTtmlKey
 import pushkar.chorus.music.constants.LyricsScrollKey
 import pushkar.chorus.music.constants.LyricsStandardBlurKey
 import pushkar.chorus.music.constants.MiniPlayerBackgroundStyleKey
@@ -228,6 +229,10 @@ fun PlayerAppearanceSettings(
         LyricsLineToWordSyncKey,
         defaultValue = true,
     )
+    val (lyricsPlainTextToTtml, onLyricsPlainTextToTtmlChange) = rememberPreference(
+        LyricsPlainTextToTtmlKey,
+        defaultValue = true,
+    )
     val (neuralForcedAlignment, onNeuralForcedAlignmentChange) = rememberPreference(
         NeuralForcedAlignmentKey,
         defaultValue = true,
@@ -330,6 +335,7 @@ fun PlayerAppearanceSettings(
             valueText = {
                 when (it) {
                     DefaultPlayerTheme.MESH -> stringResource(R.string.default_player_theme_mesh)
+                    DefaultPlayerTheme.LEGACY -> stringResource(R.string.default_player_theme_legacy)
                     DefaultPlayerTheme.SIMPLE -> stringResource(R.string.default_player_theme_simple)
                 }
             },
@@ -870,6 +876,7 @@ fun PlayerAppearanceSettings(
                                 Text(
                                     when (defaultPlayerTheme) {
                                         DefaultPlayerTheme.MESH -> stringResource(R.string.default_player_theme_mesh)
+                                        DefaultPlayerTheme.LEGACY -> stringResource(R.string.default_player_theme_legacy)
                                         DefaultPlayerTheme.SIMPLE -> stringResource(R.string.default_player_theme_simple)
                                     },
                                 )
@@ -936,7 +943,10 @@ fun PlayerAppearanceSettings(
                             trailingContent = {
                                 Switch(
                                     checked = defaultFullBleedArt,
-                                    onCheckedChange = onDefaultFullBleedArtChange,
+                                    onCheckedChange = { enabled ->
+                                        onDefaultFullBleedArtChange(enabled)
+                                        onClassicFullBleedArtChange(enabled)
+                                    },
                                     thumbContent = {
                                         Icon(
                                             painter = painterResource(
@@ -948,7 +958,11 @@ fun PlayerAppearanceSettings(
                                     },
                                 )
                             },
-                            onClick = { onDefaultFullBleedArtChange(!defaultFullBleedArt) },
+                            onClick = {
+                                val next = !defaultFullBleedArt
+                                onDefaultFullBleedArtChange(next)
+                                onClassicFullBleedArtChange(next)
+                            },
                         ),
                         Material3SettingsItem(
                             icon = painterResource(R.drawable.tune),
@@ -1297,6 +1311,27 @@ fun PlayerAppearanceSettings(
                             )
                         },
                         onClick = { onLyricsLineToWordSyncChange(!lyricsLineToWordSync) },
+                    ),
+                    Material3SettingsItem(
+                        icon = painterResource(R.drawable.lyrics),
+                        title = { Text("Plain-text to TTML") },
+                        description = { Text("Sync untimed lyrics (e.g. Genius) with vocal AI and convert to word-by-word TTML") },
+                        trailingContent = {
+                            Switch(
+                                checked = lyricsPlainTextToTtml,
+                                onCheckedChange = onLyricsPlainTextToTtmlChange,
+                                thumbContent = {
+                                    Icon(
+                                        painter = painterResource(
+                                            id = if (lyricsPlainTextToTtml) R.drawable.check else R.drawable.close,
+                                        ),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(SwitchDefaults.IconSize),
+                                    )
+                                },
+                            )
+                        },
+                        onClick = { onLyricsPlainTextToTtmlChange(!lyricsPlainTextToTtml) },
                     ),
                     Material3SettingsItem(
                         icon = painterResource(R.drawable.tune),

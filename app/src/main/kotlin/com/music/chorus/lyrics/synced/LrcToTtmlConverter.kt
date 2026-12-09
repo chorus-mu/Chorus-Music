@@ -175,8 +175,8 @@ object LrcToTtmlConverter {
             val leadAvailableMs = if (splitTrailingBg) {
                 val leadW = metricsPerLine[index]?.totalWeight ?: measureLineWeights(line.text)?.totalWeight ?: 1f
                 val bgW = measureLineWeights(bg.text)?.totalWeight ?: 1f
-                val share = (leadW / (leadW + bgW).coerceAtLeast(0.1f)).coerceIn(0.35f, 0.80f)
-                (availableMs * share).toLong().coerceAtLeast(300L)
+                val share = (leadW / (leadW + bgW).coerceAtLeast(0.1f)).coerceIn(0.38f, 0.72f)
+                (availableMs * share).toLong().coerceAtLeast(350L)
             } else {
                 availableMs
             }
@@ -199,16 +199,16 @@ object LrcToTtmlConverter {
                 } else {
                     val bgStart = if (splitTrailingBg) {
                         val leadEnd = words.lastOrNull()?.endMs ?: (line.timeMs + leadAvailableMs)
-                        (leadEnd - 60L).coerceAtLeast(line.timeMs + 120L)
+                        (leadEnd - 40L).coerceAtLeast(line.timeMs + 140L)
                     } else if (it.timeMs > 0L) {
                         it.timeMs
                     } else {
                         line.timeMs
                     }
                     val bgAvailable = if (rawEndMs != null) {
-                        (rawEndMs - bgStart - 80L).coerceAtLeast(320L)
+                        (rawEndMs - bgStart).coerceAtLeast(700L)
                     } else {
-                        (line.timeMs + availableMs - bgStart).coerceAtLeast(450L)
+                        (line.timeMs + availableMs - bgStart).coerceAtLeast(700L)
                     }
                     val bgWords = buildWordTimings(
                         text = it.text,
@@ -216,6 +216,7 @@ object LrcToTtmlConverter {
                         availableMs = bgAvailable,
                         msPerWeight = localPace,
                         fillPhrase = rawEndMs != null && bgAvailable <= 5_500L,
+                        minEstimatedMs = 650L,
                     )
                     if (bgWords.isEmpty()) {
                         it
@@ -251,6 +252,7 @@ object LrcToTtmlConverter {
         availableMs: Long,
         msPerWeight: Float,
         fillPhrase: Boolean = false,
+        minEstimatedMs: Long = 480L,
     ): List<LyricWord> {
         val metrics = measureLineWeights(text) ?: return emptyList()
         val tokens = metrics.tokens
@@ -258,8 +260,12 @@ object LrcToTtmlConverter {
         val pauseWeights = metrics.pauseWeights
         val totalWeight = metrics.totalWeight
 
-        val estimatedMs = (totalWeight * msPerWeight).toLong().coerceIn(480L, 7_200L)
-        val phraseFloorMs = if (fillPhrase) (availableMs * 0.88f).toLong() else 300L
+        val estimatedMs = (totalWeight * msPerWeight).toLong().coerceIn(minEstimatedMs, 7_200L)
+        val phraseFloorMs = if (fillPhrase) {
+            minOf((availableMs * 0.88f).toLong(), (estimatedMs * 1.25f).toLong())
+        } else {
+            300L
+        }
         val baseWindowMs = minOf(availableMs, maxOf(estimatedMs, phraseFloorMs)).coerceAtLeast(300L)
 
         // Keep converted words flowing smoothly like natural TTML, with a modest

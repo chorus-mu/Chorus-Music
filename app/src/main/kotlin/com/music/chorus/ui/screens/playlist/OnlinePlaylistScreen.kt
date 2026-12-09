@@ -5,6 +5,7 @@ package pushkar.chorus.music.ui.screens.playlist
 import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.shape.CircleShape
@@ -423,7 +424,10 @@ fun OnlinePlaylistScreen(
                                                         is AlbumItem -> navController.navigate("album/${item.browseId}")
                                                         is ArtistItem -> navController.navigate("artist/${item.id}")
                                                         is SongItem -> playerConnection.playQueue(
-                                                            YouTubeQueue(WatchEndpoint(videoId = item.id))
+                                                            YouTubeQueue(
+                                                                WatchEndpoint(videoId = item.id),
+                                                                item.toMediaMetadata(),
+                                                            )
                                                         )
                                                     }
                                                 },
@@ -470,13 +474,26 @@ fun OnlinePlaylistScreen(
             }
         }
 
-        TopFadeBlur(
-            hazeState = hazeState,
-            pageColor = MaterialTheme.colorScheme.background,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(statusBarTop + AppBarHeight + 16.dp),
+        val isScrolled by remember {
+            derivedStateOf {
+                lazyListState.firstVisibleItemIndex > 0 || lazyListState.firstVisibleItemScrollOffset > 0
+            }
+        }
+        val topBlurAlpha by androidx.compose.animation.core.animateFloatAsState(
+            targetValue = if (isScrolled || isSearching) 1f else 0f,
+            animationSpec = androidx.compose.animation.core.tween(durationMillis = 220),
+            label = "onlinePlaylistTopBlurAlpha",
         )
+        if (topBlurAlpha > 0.01f) {
+            TopFadeBlur(
+                hazeState = hazeState,
+                pageColor = MaterialTheme.colorScheme.background,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(statusBarTop + AppBarHeight + 16.dp)
+                    .graphicsLayer { alpha = topBlurAlpha },
+            )
+        }
 
         TopAppBar(
             title = {

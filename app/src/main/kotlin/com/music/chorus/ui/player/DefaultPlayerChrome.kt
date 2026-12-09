@@ -2,20 +2,29 @@ package pushkar.chorus.music.ui.player
 
 import android.graphics.Bitmap
 import android.util.LruCache
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import pushkar.chorus.music.constants.DefaultPlayerTheme
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -25,15 +34,21 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.isSupported
 import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.core.graphics.ColorUtils
 import coil3.imageLoader
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
 import coil3.toBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sin
 
 /**
  * Enables additive / dodge chrome blending for Default player controls so the
@@ -162,12 +177,17 @@ fun rememberPreBlurredArtworkBackdrop(
 }
 
 /**
- * Default player backdrop with smooth color & section transition rules:
+ * Unified player backdrop with smooth color & section transition rules across
+ * both Default and Classic player styles, and both Full-Bleed and Card art modes:
  * - [DefaultPlayerTheme.MESH]: Seam-anchored 32x32 [ArtworkMeshBackdrop] on main view,
  *   crossfading (`360ms`) to [FullArtworkBlurBackdrop] when Lyrics or Queue opens
  *   (if [blurOnOverlay] is true), holding the mesh at `alpha = 1f` until the blur
  *   reaches `1f` so there is no dark dip.
+ * - [DefaultPlayerTheme.LEGACY]: Four quantised drifting radial-gradient blobs across
+ *   Main, Lyrics, and Queue (never crossfading to blurred cover).
  * - [DefaultPlayerTheme.SIMPLE]: Pre-blurred 128px [FullArtworkBlurBackdrop] across all views.
+ * - Full-screen Spotify Canvas ([spotifyCanvasActive]): Canvas owns the main view, and
+ *   crossfades to [FullArtworkBlurBackdrop] when Lyrics or Queue opens.
  */
 @Composable
 fun DefaultPlayerBackdrop(
@@ -184,15 +204,23 @@ fun DefaultPlayerBackdrop(
     trackKey: Any? = artworkUrl,
     canvasFrame: android.graphics.Bitmap? = null,
     beatPulse: () -> Float = { 0f },
+    spotifyCanvasActive: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val blurredCover = rememberPreBlurredArtworkBackdrop(
         artworkUrl = artworkUrl,
     )
 
+    val legacyMeshBackdrop = !spotifyCanvasActive && theme == DefaultPlayerTheme.LEGACY
+    val artworkMeshBackdrop = theme == DefaultPlayerTheme.MESH
+    val shouldShowBlur = !legacyMeshBackdrop &&
+        blurredCover != null &&
+        (!spotifyCanvasActive || overlayOpen) &&
+        (!artworkMeshBackdrop || (overlayOpen && blurOnOverlay))
+
     val fullArtworkBackdropAlpha by animateFloatAsState(
-        targetValue = if (blurredCover != null) 1f else 0f,
-        animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+        targetValue = if (shouldShowBlur) 1f else 0f,
+        animationSpec = if (reduceMotion) snap() else tween(durationMillis = 360, easing = FastOutSlowInEasing),
         label = "defaultBackdropBlurCrossfade",
     )
 
@@ -201,6 +229,35 @@ fun DefaultPlayerBackdrop(
             .fillMaxSize()
             .background(FallbackBackdropColor),
     ) {
+        if (legacyMeshBackdrop) {
+            LegacyMeshGradientBackdrop(
+                paletteColors = gradientColors,
+                trackKey = trackKey,
+                reduceMotion = reduceMotion,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = 1f - fullArtworkBackdropAlpha },
+            )
+        }
+        if (artworkMeshBackdrop) {
+            val mesh = rememberArtworkMesh(
+                artworkUrl = artworkUrl,
+                vibranceMultiplier = vibranceMultiplier,
+                canvasFrame = canvasFrame,
+            )
+            ArtworkMeshBackdrop(
+                mesh = mesh,
+                seamY = seamY,
+                fadeDurationMs = fadeDurationMs,
+                isLiveCanvas = canvasFrame != null,
+                reduceMotion = reduceMotion,
+                beatPulse = beatPulse,
+                alpha = {
+                    if (spotifyCanvasActive || fullArtworkBackdropAlpha >= 1f) 0f else 1f
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
         if (fullArtworkBackdropAlpha > 0f && blurredCover != null) {
             FullArtworkBlurBackdrop(
                 blurredCover = blurredCover,
@@ -210,6 +267,120 @@ fun DefaultPlayerBackdrop(
             )
         }
     }
+}
+
+private val LegacyFallbackColors = listOf(
+    Color(0xFF3A1C71),
+    Color(0xFFD76D77),
+    Color(0xFF2B5876),
+    Color(0xFFFFAF7B),
+)
+
+private const val LEGACY_BLOB_ALPHA = 0.85f
+private const val LEGACY_DRIFT_RADIANS = 2.4f
+private const val LEGACY_FADE_CURVE_STOPS = 12
+
+@Composable
+private fun LegacyMeshGradientBackdrop(
+    paletteColors: List<Color>,
+    trackKey: Any?,
+    reduceMotion: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val tuned = remember(paletteColors) {
+        (paletteColors.ifEmpty { LegacyFallbackColors } + LegacyFallbackColors)
+            .take(4)
+            .map { it.legacyTuned() }
+    }
+    val colorSpec = if (reduceMotion) snap<Color>() else tween<Color>(durationMillis = 1400)
+    val animatedColors = tuned.mapIndexed { index, color ->
+        animateColorAsState(color, colorSpec, label = "legacyMeshColor$index")
+    }
+    val baseColor by animateColorAsState(
+        targetValue = tuned.first().legacyDimmed(),
+        animationSpec = colorSpec,
+        label = "legacyMeshBase",
+    )
+
+    val phase = remember { Animatable(0f) }
+    LaunchedEffect(trackKey, reduceMotion) {
+        if (reduceMotion) {
+            phase.snapTo(0f)
+        } else {
+            phase.animateTo(
+                targetValue = phase.value + LEGACY_DRIFT_RADIANS,
+                animationSpec = tween(durationMillis = 8_000, easing = FastOutSlowInEasing),
+            )
+        }
+    }
+
+    Canvas(
+        modifier = modifier
+            .fillMaxSize()
+            .clipToBounds()
+            .graphicsLayer {
+                scaleX = 1.3f
+                scaleY = 1.3f
+            }
+            .background(baseColor)
+            .blur(64.dp),
+    ) {
+        val anchors = listOf(
+            Offset(0.20f, 0.25f),
+            Offset(0.80f, 0.20f),
+            Offset(0.75f, 0.80f),
+            Offset(0.25f, 0.75f),
+        )
+        val speeds = listOf(1f, -0.7f, 0.85f, -1.15f)
+        val drift = phase.value
+
+        animatedColors.forEachIndexed { index, slot ->
+            val color = slot.value
+            val anchor = anchors[index]
+            val center = Offset(
+                x = (anchor.x + 0.16f * cos(drift * speeds[index] + index * 1.7f)) * size.width,
+                y = (anchor.y + 0.16f * sin(drift * speeds[index] * 0.9f + index * 2.3f)) * size.height,
+            )
+            val radius = size.maxDimension * 0.62f
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colorStops = Array(LEGACY_FADE_CURVE_STOPS + 1) { i ->
+                        val t = i / LEGACY_FADE_CURVE_STOPS.toFloat()
+                        val smooth = t * t * t * (t * (t * 6f - 15f) + 10f)
+                        t to color.copy(alpha = LEGACY_BLOB_ALPHA * (1f - smooth))
+                    },
+                    center = center,
+                    radius = radius,
+                ),
+                radius = radius,
+                center = center,
+            )
+        }
+
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(
+                    Color.Black.copy(alpha = 0.10f),
+                    Color.Black.copy(alpha = 0.38f),
+                ),
+            ),
+        )
+    }
+}
+
+private fun Color.legacyTuned(): Color {
+    val hsl = FloatArray(3)
+    ColorUtils.colorToHSL(toArgb(), hsl)
+    hsl[1] = (hsl[1] * 1.35f).coerceAtMost(1f)
+    hsl[2] = hsl[2].coerceIn(0.28f, 0.58f)
+    return Color(ColorUtils.HSLToColor(hsl))
+}
+
+private fun Color.legacyDimmed(): Color {
+    val hsl = FloatArray(3)
+    ColorUtils.colorToHSL(toArgb(), hsl)
+    hsl[2] = 0.12f
+    return Color(ColorUtils.HSLToColor(hsl))
 }
 
 /**

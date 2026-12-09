@@ -627,6 +627,17 @@ fun HomeScreen(
     val networkObserver = remember(context) { pushkar.chorus.music.utils.NetworkConnectivityObserver(context) }
     val isOnline by networkObserver.networkStatus.collectAsState(initial = networkObserver.isCurrentlyConnected())
     val isOffline = !isOnline
+    LaunchedEffect(isOffline, speedDialItems, quickPicks, homePage) {
+        if (isOffline) return@LaunchedEffect
+        val candidateIds = buildList {
+            speedDialItems.filterIsInstance<SongItem>().take(2).forEach { add(it.id) }
+            quickPicks?.take(2)?.forEach { add(it.id) }
+            homePage?.sections?.firstOrNull()?.items?.filterIsInstance<SongItem>()?.take(2)?.forEach { add(it.id) }
+        }.distinct().take(4)
+        if (candidateIds.isNotEmpty()) {
+            playerConnection.prewarmTracks(candidateIds)
+        }
+    }
     var randomizeJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
     val showOfflinePopup: () -> Unit = remember(scope, snackbarHostState) {

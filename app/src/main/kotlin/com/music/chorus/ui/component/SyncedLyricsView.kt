@@ -124,6 +124,7 @@ import pushkar.chorus.music.LocalPlayerConnection
 import pushkar.chorus.music.constants.FullScreenLyricsKey
 import pushkar.chorus.music.constants.LyricsClickKey
 import pushkar.chorus.music.constants.LyricsLineToWordSyncKey
+import pushkar.chorus.music.constants.LyricsPlainTextToTtmlKey
 import pushkar.chorus.music.constants.LyricsGlowEffectKey
 import pushkar.chorus.music.constants.LyricsRomanizeAsMainKey
 import pushkar.chorus.music.constants.LyricsRomanizeBelarusianKey
@@ -149,6 +150,7 @@ import pushkar.chorus.music.lyrics.synced.EnhancedLrc
 import pushkar.chorus.music.lyrics.synced.GrowingWord
 import pushkar.chorus.music.lyrics.synced.LrcLib
 import pushkar.chorus.music.lyrics.synced.LrcToTtmlConverter
+import pushkar.chorus.music.lyrics.synced.PlainTextToTtmlConverter
 import pushkar.chorus.music.lyrics.synced.LyricAlignment
 import pushkar.chorus.music.lyrics.synced.LyricLine
 import pushkar.chorus.music.lyrics.synced.LyricWord
@@ -179,9 +181,9 @@ private val DUET_LANE = 44.dp
 private val BACKING_FONT_SIZE = 23.sp
 private val BACKING_LINE_HEIGHT = 29.sp
 private const val BACKING_ALPHA = 0.72f
-private const val BACKING_OPEN_MS = 400
+private const val BACKING_OPEN_MS = 320
 private const val BACKING_CLOSE_MS = 450
-private const val BACKING_LEAD_MS = 250L
+private const val BACKING_LEAD_MS = 340L
 private val BACKING_RISE = 6.dp
 private const val BACKING_REST_SCALE = 0.94f
 private const val BACKING_FADE_LEAD = 1.6f
@@ -320,6 +322,15 @@ private fun activeLyricRows(lines: List<LyricLine>, positionMs: Long): List<Int>
     }
 }
 
+private fun parsePlainTextLyrics(raw: String): List<LyricLine> =
+    PlainTextToTtmlConverter.extractSingableLines(raw).map { line ->
+        LyricLine(
+            timeMs = 0L,
+            text = line.text,
+            alignment = if (line.agent == "v2") LyricAlignment.End else LyricAlignment.Start,
+        )
+    }
+
 internal fun parseChorusLyricsToSynced(raw: String): List<LyricLine> {
     val linePattern = Regex("""^\[(\d{1,3}:\d{2}[.:]\d{2,3})](.*)$""")
     val agentPattern = Regex("""\{agent:([^}]+)\}""")
@@ -355,14 +366,17 @@ internal fun parseChorusLyricsToSynced(raw: String): List<LyricLine> {
         }
     }.toList()
 
-    if (taggedLines.isEmpty()) return emptyList()
+    if (taggedLines.isEmpty()) return parsePlainTextLyrics(raw)
 
     val hasAnyTags = taggedLines.any { it.isBg || it.alignment == LyricAlignment.End }
     if (!hasAnyTags) {
         val joined = taggedLines.joinToString("\n") { it.cleaned }
         val enhanced = EnhancedLrc.parse(joined)
         val base = if (enhanced.isNotEmpty()) enhanced else LrcLib.parseLrc(joined)
-        return base.withBackgroundVocals().withInstrumentalGaps()
+        if (base.isNotEmpty()) {
+            return base.withBackgroundVocals().withInstrumentalGaps()
+        }
+        return parsePlainTextLyrics(raw)
     }
 
     val merged = ArrayList<LyricLine>(taggedLines.size)
@@ -402,7 +416,10 @@ internal fun parseChorusLyricsToSynced(raw: String): List<LyricLine> {
         }
     }
 
-    return withDuetOverlap.withBackgroundVocals().withInstrumentalGaps()
+    if (withDuetOverlap.isNotEmpty()) {
+        return withDuetOverlap.withBackgroundVocals().withInstrumentalGaps()
+    }
+    return parsePlainTextLyrics(raw)
 }
 
 @Composable
@@ -427,6 +444,7 @@ fun SyncedLyricsView(
     val clickToSeek by rememberPreference(LyricsClickKey, true)
     val autoScroll by rememberPreference(LyricsScrollKey, true)
     val lineToWordSync by rememberPreference(LyricsLineToWordSyncKey, true)
+    val plainTextToTtml by rememberPreference(LyricsPlainTextToTtmlKey, true)
     val neuralForcedAlignment by rememberPreference(NeuralForcedAlignmentKey, true)
     val (fullScreenLyrics, onFullScreenLyricsChange) = rememberPreference(FullScreenLyricsKey, true)
     val (romanizationEnabled, onRomanizationEnabledChange) = rememberPreference(LyricsRomanizeEnabledKey, true)
@@ -447,10 +465,21 @@ fun SyncedLyricsView(
     val trackRomanizeEnabled = currentSong?.song?.romanizeLyrics ?: true
     val effectiveRomanization = romanizationEnabled && trackRomanizeEnabled
 
-    var lines by remember(rawLyrics, lineToWordSync) {
+    val trackDurationMs = ((currentSong?.song?.duration ?: 0) * 1000L).coerceAtLeast(0L)
+    var lines by remember(rawLyrics, lineToWordSync, plainTextToTtml, trackDurationMs) {
         val base = parseChorusLyricsToSynced(rawLyrics)
-        val withWords = if (lineToWordSync) LrcToTtmlConverter.convertToTtmlLines(base) else base
+        val withWords = when {
+            plainTextToTtml && PlainTextToTtmlConverter.isPlainTextOnly(base) ->
+                PlainTextToTtmlConverter.convertToTtmlLines(rawLyrics, trackDurationMs)
+            lineToWordSync -> LrcToTtmlConverter.convertToTtmlLines(base)
+            else -> base
+        }
         mutableStateOf(withWords.withInstrumentalGaps())
+    }
+    val isConvertedLineSynced = remember(rawLyrics, lineToWordSync, plainTextToTtml) {
+        val base = parseChorusLyricsToSynced(rawLyrics)
+        (lineToWordSync && base.any { !it.isGap && !it.isWordSynced }) ||
+            (plainTextToTtml && PlainTextToTtmlConverter.isPlainTextOnly(base))
     }
     val isSynced = remember(lines) { lines.any { it.timeMs > 0L } }
     val hasNonLatin = remember(lines) {
@@ -659,7 +688,7 @@ fun SyncedLyricsView(
     var pendingSeekTargetMs by remember(currentSong?.song?.id, rawLyrics) { mutableStateOf<Long?>(null) }
     var pendingSeekSetAtMs by remember(currentSong?.song?.id, rawLyrics) { mutableStateOf(0.0) }
 
-    LaunchedEffect(currentSong?.song?.id, rawLyrics, neuralForcedAlignment, lineToWordSync) {
+    LaunchedEffect(currentSong?.song?.id, rawLyrics, neuralForcedAlignment, lineToWordSync, plainTextToTtml) {
         VocalEnergyMonitor.resetTrackState()
         if (neuralForcedAlignment) {
             if (!NeuralVocalAligner.isModelDownloaded(context.filesDir)) {
@@ -671,17 +700,28 @@ fun SyncedLyricsView(
         if (neuralForcedAlignment && mediaUri?.scheme == "file") {
             val path = mediaUri.path
             if (!path.isNullOrBlank() && NeuralVocalAligner.isModelDownloaded(context.filesDir)) {
-                val aligned = NeuralVocalAligner.alignFileLines(context.filesDir, path, lines)
-                if (aligned !== lines) {
+                val isPlain = plainTextToTtml &&
+                    PlainTextToTtmlConverter.isPlainTextOnly(parseChorusLyricsToSynced(rawLyrics))
+                val aligned = if (isPlain) {
+                    PlainTextToTtmlConverter.alignPlainTextWithAudio(
+                        filesDir = context.filesDir,
+                        audioPath = path,
+                        rawText = rawLyrics,
+                        trackDurationMs = trackDurationMs,
+                    )
+                } else {
+                    NeuralVocalAligner.alignFileLines(context.filesDir, path, lines)
+                }
+                if (aligned !== lines && aligned.isNotEmpty()) {
                     lines = aligned.withInstrumentalGaps()
                 }
             }
         }
     }
 
-    DisposableEffect(currentSong?.song?.id, rawLyrics, lineToWordSync) {
+    DisposableEffect(currentSong?.song?.id, rawLyrics, lineToWordSync, plainTextToTtml) {
         onDispose {
-            if (lineToWordSync && lines.any { it.isWordSynced }) {
+            if ((lineToWordSync || plainTextToTtml) && lines.any { it.isWordSynced }) {
                 LrcToTtmlConverter.saveCachedTtml(context.cacheDir, currentSong?.song?.id, rawLyrics.hashCode(), lines)
             }
         }
@@ -806,13 +846,35 @@ fun SyncedLyricsView(
                         }
                     } else if (curLine?.isGap != true) {
                         midGapHoldStartMs = null
-                        if (curLine != null && (rawPos - curLine.timeMs) in -140L..280L && !VocalEnergyMonitor.isSingingActive) {
+                        val neuralLive = NeuralVocalAligner.isLiveNeuralActive(nowNanos)
+                        val neuralProb = if (neuralLive) NeuralVocalAligner.currentLiveProb() else -1f
+                        val isSingingNow = if (neuralLive) neuralProb >= 0.35f else VocalEnergyMonitor.isSingingActive
+                        val isSustainedNow = VocalEnergyMonitor.isSustainedNote || (neuralLive && neuralProb >= 0.60f)
+
+                        if (isConvertedLineSynced && curLine != null) {
+                            when {
+                                // Mid-line or onset vocal silence: hold sweep instead of forcing through pauses
+                                !isSingingNow && rawPos < curLine.endMs - 150L -> {
+                                    liveMicroWarpMs = (liveMicroWarpMs - 14L).coerceAtLeast(-2_500L)
+                                }
+                                // Sustained vocal hold / long take: slow sweep to stay locked on held notes
+                                isSingingNow && isSustainedNow && rawPos < curLine.endMs - 180L -> {
+                                    liveMicroWarpMs = (liveMicroWarpMs - 6L).coerceAtLeast(-2_500L)
+                                }
+                                // Singing resumed: catch up smoothly toward LRC baseline
+                                liveMicroWarpMs < 0L -> {
+                                    liveMicroWarpMs = (liveMicroWarpMs + 10L).coerceAtMost(0L)
+                                }
+                            }
+                        } else if (curLine != null && (rawPos - curLine.timeMs) in -140L..280L && !isSingingNow) {
                             liveMicroWarpMs = (liveMicroWarpMs - 4L).coerceAtLeast(-180L)
-                        } else if (curLine != null && VocalEnergyMonitor.isSustainedNote && rawPos < curLine.endMs - 220L) {
+                        } else if (curLine != null && isSustainedNow && rawPos < curLine.endMs - 220L) {
                             liveMicroWarpMs = (liveMicroWarpMs - 2L).coerceAtLeast(-120L)
                         } else if (liveMicroWarpMs < 0L) {
                             liveMicroWarpMs = (liveMicroWarpMs + 4L).coerceAtMost(0L)
                         }
+                    } else if (liveMicroWarpMs < 0L) {
+                        liveMicroWarpMs = (liveMicroWarpMs + 24L).coerceAtMost(0L)
                     }
                 } else if (liveMicroWarpMs != 0L) {
                     liveMicroWarpMs = if (liveMicroWarpMs < 0L) (liveMicroWarpMs + 4L).coerceAtMost(0L) else (liveMicroWarpMs - 4L).coerceAtLeast(0L)
@@ -1298,7 +1360,7 @@ fun SyncedLyricsView(
                                     glowAlpha = 0f,
                                     style = voiceStyle(subStyle, subText, alignEnd, laneLocked = true),
                                     glowRoom = 0.dp,
-                                    feather = false,
+                                    feather = isActive,
                                     rise = false,
                                     alignEnd = alignEnd,
                                     laneLocked = true,
@@ -1383,7 +1445,7 @@ fun SyncedLyricsView(
                                         glowAlpha = 0f,
                                         style = voiceStyle(bStyle, backing.text, alignEnd, duet),
                                         glowRoom = 0.dp,
-                                        feather = isActive,
+                                        feather = isActive || wanted,
                                         rise = false,
                                         alignEnd = alignEnd,
                                         laneLocked = duet,
@@ -1666,11 +1728,26 @@ private fun Modifier.lyricParticles(
 private fun String.differsFrom(other: String): Boolean =
     !trim().equals(other.trim(), ignoreCase = true)
 
+private val ROMANIZED_WORD_REGEX = Regex("\\S+\\s*")
+
 private fun LyricLine.romanizedSubLine(romaji: String): LyricLine {
     val projectedWords = if (words.isEmpty() || romaji.isEmpty()) {
         emptyList()
     } else {
-        listOf(LyricWord(words.first().startMs, words.last().endMs, romaji))
+        val startMs = words.first().startMs
+        val endMs = words.last().endMs
+        val span = (endMs - startMs).coerceAtLeast(1L)
+        val totalLen = romaji.length.coerceAtLeast(1)
+        val tokens = ROMANIZED_WORD_REGEX.findAll(romaji).toList()
+        if (tokens.isEmpty()) {
+            listOf(LyricWord(startMs, endMs, romaji))
+        } else {
+            tokens.map { match ->
+                val wStart = startMs + (span * match.range.first / totalLen)
+                val wEnd = startMs + (span * (match.range.last + 1) / totalLen)
+                LyricWord(wStart, wEnd.coerceAtLeast(wStart + 1L), match.value)
+            }
+        }
     }
     return copy(
         text = romaji,
@@ -1762,20 +1839,76 @@ internal fun SweptLyricLine(
         modifier = modifier.lyricParticles(layout, particleProgress, glowRoom),
         contentAlignment = if (right) AbsoluteAlignment.TopRight else AbsoluteAlignment.TopLeft,
     ) {
-        Text(
-            text = line.text,
-            style = style,
-            color = color.copy(alpha = dimAlpha),
-            maxLines = maxLines,
-            overflow = overflow,
-            onTextLayout = { layout = it },
-            modifier = riseAgainst(room),
-        )
-        if (glowAlpha > 0.01f) {
-            val glowAlphaLayer = if (glowLayerOutset > 0.dp) {
-                Modifier.alphaLayerWithOutset(alpha = { glowAlpha }, outset = glowLayerOutset)
-            } else {
-                Modifier.graphicsLayer { alpha = glowAlpha }
+        if (!rise && glowAlpha <= 0.01f) {
+            Text(
+                text = line.text,
+                style = style,
+                color = color,
+                maxLines = maxLines,
+                overflow = overflow,
+                onTextLayout = { layout = it },
+                modifier = Modifier
+                    .graphicsLayer {
+                        compositingStrategy = CompositingStrategy.Offscreen
+                    }
+                    .then(room)
+                    .drawWithContent {
+                        drawContent()
+                        val measured = layout ?: return@drawWithContent
+                        val position = drawnAt()
+                        val dimColor = color.copy(alpha = dimAlpha)
+                        when {
+                            position >= line.endMs -> drawRect(color = color, blendMode = BlendMode.SrcIn)
+                            position <= line.timeMs -> drawRect(color = dimColor, blendMode = BlendMode.SrcIn)
+                            else -> maskSweep(
+                                layout = measured,
+                                revealedChars = line.revealedChars(position),
+                                spans = line.sweepSpans,
+                                litColor = color,
+                                dimColor = dimColor,
+                                feather = feather,
+                            )
+                        }
+                    },
+            )
+        } else {
+            Text(
+                text = line.text,
+                style = style,
+                color = color.copy(alpha = dimAlpha),
+                maxLines = maxLines,
+                overflow = overflow,
+                onTextLayout = { layout = it },
+                modifier = riseAgainst(room),
+            )
+            if (glowAlpha > 0.01f) {
+                val glowAlphaLayer = if (glowLayerOutset > 0.dp) {
+                    Modifier.alphaLayerWithOutset(alpha = { glowAlpha }, outset = glowLayerOutset)
+                } else {
+                    Modifier.graphicsLayer { alpha = glowAlpha }
+                }
+                Text(
+                    text = line.text,
+                    style = style,
+                    color = color,
+                    maxLines = maxLines,
+                    overflow = overflow,
+                    modifier = glowAlphaLayer
+                        .blur(glowRadius, BlurredEdgeTreatment.Unbounded)
+                        .then(room)
+                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                        .drawWithContent {
+                            val measured = layout ?: return@drawWithContent
+                            glowGrown(
+                                layout = measured,
+                                line = line,
+                                positionMs = drawnAt(),
+                                inset = glowRoom.toPx(),
+                                peak = WORD_RISE.toPx(),
+                                growth = growth,
+                            )
+                        },
+                )
             }
             Text(
                 text = line.text,
@@ -1783,42 +1916,20 @@ internal fun SweptLyricLine(
                 color = color,
                 maxLines = maxLines,
                 overflow = overflow,
-                modifier = glowAlphaLayer
-                    .blur(glowRadius, BlurredEdgeTreatment.Unbounded)
-                    .then(room)
-                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                    .drawWithContent {
-                        val measured = layout ?: return@drawWithContent
-                        glowGrown(
-                            layout = measured,
-                            line = line,
-                            positionMs = drawnAt(),
-                            inset = glowRoom.toPx(),
-                            peak = WORD_RISE.toPx(),
-                            growth = growth,
-                        )
-                    },
+                modifier = riseAgainst(
+                    Modifier
+                        .graphicsLayer {
+                            compositingStrategy = if (feather) {
+                                CompositingStrategy.Offscreen
+                            } else {
+                                CompositingStrategy.Auto
+                            }
+                        }
+                        .then(room)
+                        .then(sweep),
+                ),
             )
         }
-        Text(
-            text = line.text,
-            style = style,
-            color = color,
-            maxLines = maxLines,
-            overflow = overflow,
-            modifier = riseAgainst(
-                Modifier
-                    .graphicsLayer {
-                        compositingStrategy = if (feather) {
-                            CompositingStrategy.Offscreen
-                        } else {
-                            CompositingStrategy.Auto
-                        }
-                    }
-                    .then(room)
-                    .then(sweep),
-            ),
-        )
     }
 }
 
@@ -2119,6 +2230,7 @@ private fun ContentDrawScope.sweepTo(
 
         val top = layout.getLineTop(visualLine)
         val bottom = layout.getLineBottom(visualLine)
+        if (bottom <= top) continue
         clipRect(
             left = clipLeft,
             top = top,
@@ -2140,6 +2252,129 @@ private fun ContentDrawScope.sweepTo(
                 ),
                 blendMode = BlendMode.DstIn,
             )
+        }
+    }
+}
+
+private fun ContentDrawScope.maskSweep(
+    layout: TextLayoutResult,
+    revealedChars: Float,
+    spans: List<IntRange>,
+    litColor: Color,
+    dimColor: Color,
+    feather: Boolean,
+) {
+    if (revealedChars <= 0f) {
+        drawRect(color = dimColor, blendMode = BlendMode.SrcIn)
+        return
+    }
+    val textLen = layout.layoutInput.text.length
+    if (revealedChars >= textLen) {
+        drawRect(color = litColor, blendMode = BlendMode.SrcIn)
+        return
+    }
+    val offset = layout.getLineStart(0).coerceIn(0, (textLen - 1).coerceAtLeast(0))
+    val rtl = layout.getParagraphDirection(offset) == ResolvedTextDirection.Rtl
+
+    for (visualLine in 0 until layout.lineCount) {
+        val lineStart = layout.getLineStart(visualLine)
+        val lineEndAll = layout.getLineEnd(visualLine, visibleEnd = false)
+        val top = layout.getLineTop(visualLine)
+        val bottom = layout.getLineBottom(visualLine)
+        if (bottom <= top) continue
+
+        if (revealedChars <= lineStart) {
+            clipRect(top = top, bottom = bottom) {
+                drawRect(color = dimColor, blendMode = BlendMode.SrcIn)
+            }
+            continue
+        }
+
+        val cut = revealedChars < lineEndAll
+        if (!cut) {
+            clipRect(top = top, bottom = bottom) {
+                drawRect(color = litColor, blendMode = BlendMode.SrcIn)
+            }
+            continue
+        }
+
+        val lineLeft = layout.getLineLeft(visualLine)
+        val lineRight = layout.getLineRight(visualLine)
+        val charPos = horizontalAt(layout, revealedChars, visualLine, spans).coerceIn(lineLeft, lineRight)
+
+        val featherPx = if (feather) {
+            minOf(
+                WIPE_FEATHER.toPx(),
+                if (rtl) lineRight - charPos else charPos - lineLeft,
+            )
+        } else {
+            0f
+        }
+
+        clipRect(top = top, bottom = bottom) {
+            if (rtl) {
+                val lead = (charPos - featherPx).coerceAtLeast(lineLeft)
+                if (lead > 0f) {
+                    drawRect(
+                        color = dimColor,
+                        topLeft = androidx.compose.ui.geometry.Offset(0f, top),
+                        size = androidx.compose.ui.geometry.Size(lead, bottom - top),
+                        blendMode = BlendMode.SrcIn,
+                    )
+                }
+                if (featherPx >= 0.5f && charPos > lead) {
+                    drawRect(
+                        brush = Brush.horizontalGradient(
+                            0f to dimColor,
+                            1f to litColor,
+                            startX = lead,
+                            endX = charPos,
+                        ),
+                        topLeft = androidx.compose.ui.geometry.Offset(lead, top),
+                        size = androidx.compose.ui.geometry.Size(charPos - lead, bottom - top),
+                        blendMode = BlendMode.SrcIn,
+                    )
+                }
+                if (size.width > charPos) {
+                    drawRect(
+                        color = litColor,
+                        topLeft = androidx.compose.ui.geometry.Offset(charPos, top),
+                        size = androidx.compose.ui.geometry.Size(size.width - charPos, bottom - top),
+                        blendMode = BlendMode.SrcIn,
+                    )
+                }
+            } else {
+                val lead = (charPos + featherPx).coerceAtMost(lineRight)
+                if (charPos > 0f) {
+                    drawRect(
+                        color = litColor,
+                        topLeft = androidx.compose.ui.geometry.Offset(0f, top),
+                        size = androidx.compose.ui.geometry.Size(charPos, bottom - top),
+                        blendMode = BlendMode.SrcIn,
+                    )
+                }
+                if (featherPx >= 0.5f && lead > charPos) {
+                    drawRect(
+                        brush = Brush.horizontalGradient(
+                            0f to litColor,
+                            1f to dimColor,
+                            startX = charPos,
+                            endX = lead,
+                        ),
+                        topLeft = androidx.compose.ui.geometry.Offset(charPos, top),
+                        size = androidx.compose.ui.geometry.Size(lead - charPos, bottom - top),
+                        blendMode = BlendMode.SrcIn,
+                    )
+                }
+                if (size.width > lead) {
+                    drawRect(
+                        color = dimColor,
+                        topLeft = androidx.compose.ui.geometry.Offset(lead, top),
+                        size = androidx.compose.ui.geometry.Size(size.width - lead, bottom - top),
+                        blendMode = BlendMode.SrcIn,
+                    )
+                }
+            }
         }
     }
 }

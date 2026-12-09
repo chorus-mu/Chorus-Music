@@ -8,15 +8,18 @@ object LyricsProviderRegistry {
         "BiniLyrics"      to BiniLyricsProvider,
         "YouLyPlus"       to YouLyPlusLyricsProvider,
         "Paxsenix"        to PaxSenixLyricsProvider,
-        "BetterLyrics"    to BetterLyricsProvider,
+        "BetterLyrics"        to BetterLyricsProvider,
+        "BetterLyricsPortato" to BetterLyricsPortatoProvider,
         "Unison"          to UnisonLyricsProvider,
         "SimpMusic"       to SimpMusicLyricsProvider,
+        "PetitLyrics"     to PetitLyricsProvider,
         "Musixmatch"      to MusixmatchLyricsProvider,
         "LrcLib"          to LrcLibLyricsProvider,
         "Kugou"           to KuGouLyricsProvider,
         "YouTubeSubtitle" to YouTubeSubtitleLyricsProvider,
         "YouTubeMusic"    to YouTubeLyricsProvider,
         "Megalobiz"       to MegalobizLyricsProvider,
+        "JioSaavn"        to JioSaavnLyricsProvider,
         "Genius"          to GeniusLyricsProvider,
     )
 
@@ -26,7 +29,8 @@ object LyricsProviderRegistry {
 
     fun deserializeProviderOrder(orderString: String): List<String> {
         if (orderString.isBlank()) return getDefaultProviderOrder()
-        return orderString.split(",").map { it.trim() }.filter { it in providerNames }
+        val parsed = orderString.split(",").map { it.trim() }.filter { it in providerNames }.distinct()
+        return parsed + getDefaultProviderOrder().filter { it !in parsed }
     }
 
     fun serializeProviderOrder(providers: List<String>): String =
@@ -36,16 +40,19 @@ object LyricsProviderRegistry {
         "LrcRed",
         "BiniLyrics",
         "BetterLyrics",
+        "BetterLyricsPortato",
         "YouLyPlus",
         "Paxsenix",
         "Unison",
         "SimpMusic",
+        "PetitLyrics",
         "LrcLib",
         "Kugou",
         "Musixmatch",
         "YouTubeSubtitle",
         "YouTubeMusic",
         "Megalobiz",
+        "JioSaavn",
         "Genius",
     )
 
@@ -70,9 +77,11 @@ object LyricsProviderRegistry {
     fun getDisplayName(name: String): String = when (name) {
         "YouLyPlus"       -> "YouLyPlus"
         "Paxsenix"        -> "PaxSenix"
-        "BetterLyrics"    -> "Better Lyrics"
+        "BetterLyrics"        -> "Better Lyrics"
+        "BetterLyricsPortato" -> "BetterLyrics Portato"
         "Unison"          -> "Unison"
         "SimpMusic"       -> "SimpMusic"
+        "PetitLyrics"     -> "PetitLyrics"
         "LrcLib"          -> "LrcLib"
         "Kugou"           -> "KuGou"
         "YouTubeSubtitle" -> "YouTube Subtitle"
@@ -80,6 +89,7 @@ object LyricsProviderRegistry {
         "Musixmatch"      -> "Musixmatch"
         "LrcRed"          -> "lrc.red"
         "BiniLyrics"      -> "BiniLyrics"
+        "JioSaavn"        -> "JioSaavn"
         "Genius"          -> "Genius"
         "Megalobiz"       -> "Megalobiz"
         else              -> name

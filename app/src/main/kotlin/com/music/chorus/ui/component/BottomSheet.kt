@@ -4,20 +4,26 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.DraggableState
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitVerticalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.verticalDrag
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.systemGestures
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -36,6 +42,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.platform.LocalDensity
@@ -59,6 +66,9 @@ fun BottomSheet(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val density = LocalDensity.current
+    val bottomSystemGesturePx = with(density) {
+        maxOf(36.dp.toPx(), WindowInsets.systemGestures.getBottom(density).toFloat())
+    }
 
     if (!state.isDismissed) {
         Box(
@@ -86,25 +96,49 @@ fun BottomSheet(
                     .coerceAtLeast(0f)
                 translationY = y
             }
-            .pointerInput(state, isExpandable) {
+            .pointerInput(state, isExpandable, bottomSystemGesturePx) {
                 if (!isExpandable) return@pointerInput
                 val velocityTracker = VelocityTracker()
 
-                detectVerticalDragGestures(
-                    onVerticalDrag = { change, dragAmount ->
-                        velocityTracker.addPointerInputChange(change)
-                        state.dispatchRawDelta(dragAmount)
-                    },
-                    onDragCancel = {
+                while (true) {
+                    awaitPointerEventScope {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        // Exclude the bottom Android system-gesture edge when expanded so
+                        // swiping up to go Home/Recents never drags or snaps the player.
+                        if (!state.isCollapsed && down.position.y >= size.height - bottomSystemGesturePx) {
+                            return@awaitPointerEventScope
+                        }
+
                         velocityTracker.resetTracking()
-                        state.snapTo(state.collapsedBound)
-                    },
-                    onDragEnd = {
-                        val velocity = -velocityTracker.calculateVelocity().y
-                        velocityTracker.resetTracking()
-                        state.performFling(velocity, onDismiss)
+                        var dragged = false
+                        val slopResult = awaitVerticalTouchSlopOrCancellation(down.id) { change, over ->
+                            velocityTracker.addPointerInputChange(change)
+                            change.consume()
+                            state.dispatchRawDelta(over)
+                            dragged = true
+                        }
+                        if (slopResult != null) {
+                            val completed = verticalDrag(slopResult.id) { change ->
+                                val delta = change.positionChange().y
+                                velocityTracker.addPointerInputChange(change)
+                                change.consume()
+                                state.dispatchRawDelta(delta)
+                                dragged = true
+                            }
+                            if (completed) {
+                                val velocity = -velocityTracker.calculateVelocity().y
+                                velocityTracker.resetTracking()
+                                state.performFling(velocity, onDismiss)
+                            } else if (dragged) {
+                                velocityTracker.resetTracking()
+                                state.performFling(0f, onDismiss)
+                            }
+                        } else if (dragged) {
+                            velocityTracker.resetTracking()
+                            state.performFling(0f, onDismiss)
+                        }
                     }
-                )
+                }
             }
             .graphicsLayer {
                 val isSliding = state.progress < 0.995f
@@ -222,20 +256,30 @@ class BottomSheetState(
     }
 
     fun collapseSoft() {
-        collapse(spring(stiffness = Spring.StiffnessMediumLow))
+        collapse(
+            tween(
+                durationMillis = 300,
+                easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f),
+            )
+        )
     }
 
     fun collapseForNavigation() {
         collapse(
-            androidx.compose.animation.core.tween(
+            tween(
                 durationMillis = 340,
-                easing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f),
+                easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f),
             )
         )
     }
 
     fun expandSoft() {
-        expand(spring(stiffness = Spring.StiffnessMediumLow))
+        expand(
+            tween(
+                durationMillis = 300,
+                easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f),
+            )
+        )
     }
 
     fun dismiss() {
@@ -353,6 +397,9 @@ fun rememberBottomSheetState(
     initialAnchor: Int = dismissedAnchor,
 ): BottomSheetState {
     val density = LocalDensity.current
+    val bottomSystemGesturePx = with(density) {
+        maxOf(36.dp.toPx(), WindowInsets.systemGestures.getBottom(density).toFloat())
+    }
     val coroutineScope = rememberCoroutineScope()
 
     var previousAnchor by rememberSaveable {

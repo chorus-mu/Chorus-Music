@@ -17,6 +17,9 @@ import androidx.navigation.compose.NavHost
 import pushkar.chorus.music.ui.screens.Screens
 import pushkar.chorus.music.ui.screens.navigationBuilder
 
+private fun isLockscreenSettingsRoute(route: String?) =
+    route?.startsWith("settings/lockscreen") == true
+
 @Composable
 fun AppNavHost(
     navController: NavHostController,
@@ -36,57 +39,85 @@ fun AppNavHost(
         navController = navController,
         startDestination = startDestination,
         enterTransition = {
-            val targetRouteIndex = navigationItems.indexOfFirst { it.route == targetState.destination.route }
-            val initialRouteIndex = navigationItems.indexOfFirst { it.route == initialState.destination.route }
-
-            if (targetRouteIndex != -1 && initialRouteIndex != -1) {
-                val direction = if (targetRouteIndex >= initialRouteIndex) 1 else -1
-                slideInHorizontally(animationSpec = tabSlideSpec) { direction * (it / 12) } +
-                    fadeIn(animationSpec = tabFadeSpec)
+            val isLockscreenSettingsTransition =
+                isLockscreenSettingsRoute(targetState.destination.route) ||
+                    isLockscreenSettingsRoute(initialState.destination.route)
+            if (isLockscreenSettingsTransition) {
+                fadeIn(animationSpec = detailFadeSpec)
             } else {
-                val direction = if (targetRouteIndex == -1 || targetRouteIndex > initialRouteIndex) 1 else -1
-                slideInHorizontally(animationSpec = detailSlideSpec) { direction * (it / 8) } +
-                    fadeIn(animationSpec = detailFadeSpec)
+                val targetRouteIndex = navigationItems.indexOfFirst { it.route == targetState.destination.route }
+                val initialRouteIndex = navigationItems.indexOfFirst { it.route == initialState.destination.route }
+
+                if (targetRouteIndex != -1 && initialRouteIndex != -1) {
+                    val direction = if (targetRouteIndex >= initialRouteIndex) 1 else -1
+                    slideInHorizontally(animationSpec = tabSlideSpec) { direction * (it / 12) } +
+                        fadeIn(animationSpec = tabFadeSpec)
+                } else {
+                    val direction = if (targetRouteIndex == -1 || targetRouteIndex > initialRouteIndex) 1 else -1
+                    slideInHorizontally(animationSpec = detailSlideSpec) { direction * (it / 8) } +
+                        fadeIn(animationSpec = detailFadeSpec)
+                }
             }
         },
         exitTransition = {
-            val targetRouteIndex = navigationItems.indexOfFirst { it.route == targetState.destination.route }
-            val initialRouteIndex = navigationItems.indexOfFirst { it.route == initialState.destination.route }
-
-            if (targetRouteIndex != -1 && initialRouteIndex != -1) {
-                val direction = if (targetRouteIndex >= initialRouteIndex) -1 else 1
-                slideOutHorizontally(animationSpec = tabSlideSpec) { direction * (it / 12) } +
-                    fadeOut(animationSpec = tabFadeSpec)
+            val isLockscreenSettingsTransition =
+                isLockscreenSettingsRoute(targetState.destination.route) ||
+                    isLockscreenSettingsRoute(initialState.destination.route)
+            if (isLockscreenSettingsTransition) {
+                fadeOut(animationSpec = detailFadeSpec)
             } else {
-                val direction = if (targetRouteIndex == -1 || targetRouteIndex > initialRouteIndex) -1 else 1
-                slideOutHorizontally(animationSpec = detailSlideSpec) { direction * (it / 8) } +
-                    fadeOut(animationSpec = detailFadeSpec)
+                val targetRouteIndex = navigationItems.indexOfFirst { it.route == targetState.destination.route }
+                val initialRouteIndex = navigationItems.indexOfFirst { it.route == initialState.destination.route }
+
+                if (targetRouteIndex != -1 && initialRouteIndex != -1) {
+                    val direction = if (targetRouteIndex >= initialRouteIndex) -1 else 1
+                    slideOutHorizontally(animationSpec = tabSlideSpec) { direction * (it / 12) } +
+                        fadeOut(animationSpec = tabFadeSpec)
+                } else {
+                    val direction = if (targetRouteIndex == -1 || targetRouteIndex > initialRouteIndex) -1 else 1
+                    slideOutHorizontally(animationSpec = detailSlideSpec) { direction * (it / 8) } +
+                        fadeOut(animationSpec = detailFadeSpec)
+                }
             }
         },
         popEnterTransition = {
-            val targetRouteIndex = navigationItems.indexOfFirst { it.route == targetState.destination.route }
-            val initialRouteIndex = navigationItems.indexOfFirst { it.route == initialState.destination.route }
-
-            if (targetRouteIndex != -1 && initialRouteIndex != -1) {
-                val direction = if (targetRouteIndex >= initialRouteIndex) 1 else -1
-                slideInHorizontally(animationSpec = tabSlideSpec) { direction * (it / 12) } +
-                    fadeIn(animationSpec = tabFadeSpec)
+            val isLockscreenSettingsTransition =
+                isLockscreenSettingsRoute(targetState.destination.route) ||
+                    isLockscreenSettingsRoute(initialState.destination.route)
+            if (isLockscreenSettingsTransition) {
+                fadeIn(animationSpec = detailFadeSpec)
             } else {
-                slideInHorizontally(animationSpec = detailSlideSpec) { -it / 8 } +
-                    fadeIn(animationSpec = detailFadeSpec)
+                val targetRouteIndex = navigationItems.indexOfFirst { it.route == targetState.destination.route }
+                val initialRouteIndex = navigationItems.indexOfFirst { it.route == initialState.destination.route }
+
+                if (targetRouteIndex != -1 && initialRouteIndex != -1) {
+                    val direction = if (targetRouteIndex >= initialRouteIndex) 1 else -1
+                    slideInHorizontally(animationSpec = tabSlideSpec) { direction * (it / 12) } +
+                        fadeIn(animationSpec = tabFadeSpec)
+                } else {
+                    slideInHorizontally(animationSpec = detailSlideSpec) { -it / 8 } +
+                        fadeIn(animationSpec = detailFadeSpec)
+                }
             }
         },
         popExitTransition = {
-            val targetRouteIndex = navigationItems.indexOfFirst { it.route == targetState.destination.route }
-            val initialRouteIndex = navigationItems.indexOfFirst { it.route == initialState.destination.route }
-
-            if (targetRouteIndex != -1 && initialRouteIndex != -1) {
-                val direction = if (targetRouteIndex >= initialRouteIndex) -1 else 1
-                slideOutHorizontally(animationSpec = tabSlideSpec) { direction * (it / 12) } +
-                    fadeOut(animationSpec = tabFadeSpec)
+            val isLockscreenSettingsTransition =
+                isLockscreenSettingsRoute(targetState.destination.route) ||
+                    isLockscreenSettingsRoute(initialState.destination.route)
+            if (isLockscreenSettingsTransition) {
+                fadeOut(animationSpec = detailFadeSpec)
             } else {
-                slideOutHorizontally(animationSpec = detailSlideSpec) { it / 8 } +
-                    fadeOut(animationSpec = detailFadeSpec)
+                val targetRouteIndex = navigationItems.indexOfFirst { it.route == targetState.destination.route }
+                val initialRouteIndex = navigationItems.indexOfFirst { it.route == initialState.destination.route }
+
+                if (targetRouteIndex != -1 && initialRouteIndex != -1) {
+                    val direction = if (targetRouteIndex >= initialRouteIndex) -1 else 1
+                    slideOutHorizontally(animationSpec = tabSlideSpec) { direction * (it / 12) } +
+                        fadeOut(animationSpec = tabFadeSpec)
+                } else {
+                    slideOutHorizontally(animationSpec = detailSlideSpec) { it / 8 } +
+                        fadeOut(animationSpec = detailFadeSpec)
+                }
             }
         },
         modifier = modifier,

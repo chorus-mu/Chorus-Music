@@ -309,7 +309,18 @@ class AudioExportService : Service() {
                 putExtra(EXTRA_ARTWORK_URL, artworkUrl)
                 putExtra(EXTRA_TARGET_DIRECTORY_URI, targetDirectoryUri)
             }
-            androidx.core.content.ContextCompat.startForegroundService(context, intent)
+            try {
+                androidx.core.content.ContextCompat.startForegroundService(context, intent)
+            } catch (e: Exception) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    e is android.app.ForegroundServiceStartNotAllowedException
+                ) {
+                    Timber.w(e, "Suppressed ForegroundServiceStartNotAllowedException starting AudioExportService")
+                    runCatching { context.startService(intent) }
+                } else {
+                    throw e
+                }
+            }
         }
 
         private fun sanitizeTitle(title: String): String =

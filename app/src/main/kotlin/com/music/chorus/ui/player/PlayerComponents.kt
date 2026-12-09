@@ -111,6 +111,7 @@ import kotlinx.coroutines.launch
 import pushkar.chorus.music.LocalPlayerConnection
 import pushkar.chorus.music.R
 import pushkar.chorus.music.constants.LyricsLineToWordSyncKey
+import pushkar.chorus.music.constants.LyricsPlainTextToTtmlKey
 import pushkar.chorus.music.constants.LyricsRomanizeEnabledKey
 import pushkar.chorus.music.constants.PlayerHorizontalPadding
 import pushkar.chorus.music.db.entities.LyricsEntity
@@ -123,6 +124,7 @@ import pushkar.chorus.music.lyrics.LyricsUtils
 import pushkar.chorus.music.lyrics.synced.EnhancedLrc
 import pushkar.chorus.music.lyrics.synced.LrcLib
 import pushkar.chorus.music.lyrics.synced.LrcToTtmlConverter
+import pushkar.chorus.music.lyrics.synced.PlainTextToTtmlConverter
 import pushkar.chorus.music.lyrics.synced.LyricWord
 import pushkar.chorus.music.models.MediaMetadata
 import pushkar.chorus.music.playback.LyricsAvailability
@@ -1077,17 +1079,24 @@ internal fun DefaultLyricPreviewStrip(
     val currentSong by playerConnection.currentSong.collectAsState(initial = null)
     val romanizationEnabled by rememberPreference(LyricsRomanizeEnabledKey, true)
     val lineToWordSync by rememberPreference(LyricsLineToWordSyncKey, true)
+    val plainTextToTtml by rememberPreference(LyricsPlainTextToTtmlKey, true)
     val effectiveRomanization = romanizationEnabled && (currentSong?.song?.romanizeLyrics ?: true)
     val isPlaying by playerConnection.isPlaying.collectAsState()
     val lyricsAvailability by playerConnection.lyricsAvailability.collectAsState()
     val raw = currentLyrics?.lyrics?.trim()
+    val trackDurationMs = ((currentSong?.song?.duration ?: 0) * 1000L).coerceAtLeast(0L)
 
-    val parsedLines = remember(raw, lineToWordSync) {
+    val parsedLines = remember(raw, lineToWordSync, plainTextToTtml, trackDurationMs) {
         if (raw.isNullOrBlank() || raw == LyricsEntity.LYRICS_NOT_FOUND) {
             emptyList()
         } else {
             val base = parseChorusLyricsToSynced(raw)
-            if (lineToWordSync) LrcToTtmlConverter.convertToTtmlLines(base) else base
+            when {
+                plainTextToTtml && PlainTextToTtmlConverter.isPlainTextOnly(base) ->
+                    PlainTextToTtmlConverter.convertToTtmlLines(raw, trackDurationMs)
+                lineToWordSync -> LrcToTtmlConverter.convertToTtmlLines(base)
+                else -> base
+            }
         }
     }
     val isSynced = remember(parsedLines) { parsedLines.any { it.timeMs > 0L } }

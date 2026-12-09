@@ -5,6 +5,7 @@ package pushkar.chorus.music.ui.player
 import android.content.Intent
 import android.os.Build
 import android.view.WindowManager
+import kotlinx.coroutines.launch
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.spring
@@ -169,7 +170,7 @@ internal fun PlayerMoreMenuButton(
         }
     }
 
-    val useButtonChrome = LocalDefaultChrome.current && usePopover
+    val useButtonChrome = LocalDefaultChrome.current
     Box(
         contentAlignment = Alignment.Center,
         modifier =
@@ -188,7 +189,14 @@ internal fun PlayerMoreMenuButton(
             Box(
                 Modifier
                     .matchParentSize()
-                    .border(0.5.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(24.dp))
+                    .border(
+                        width = 0.8.dp,
+                        brush = Brush.verticalGradient(
+                            0f to Color.White.copy(alpha = 0.42f),
+                            1f to Color.White.copy(alpha = 0.14f),
+                        ),
+                        shape = RoundedCornerShape(24.dp),
+                    )
             )
         } else {
             Box(
@@ -203,26 +211,54 @@ internal fun PlayerMoreMenuButton(
             colorFilter = ColorFilter.tint(if (useButtonChrome) Color.White else iconButtonColor),
             modifier = Modifier.size(22.dp),
         )
-        if (usePopover && showPopover) {
+        var popoverMounted by remember { mutableStateOf(false) }
+        val scaleAnim = remember { Animatable(0.72f) }
+        val alphaAnim = remember { Animatable(0f) }
+        LaunchedEffect(usePopover, showPopover) {
+            if (!usePopover) {
+                popoverMounted = false
+                return@LaunchedEffect
+            }
+            if (showPopover) {
+                popoverMounted = true
+                kotlinx.coroutines.coroutineScope {
+                    launch {
+                        scaleAnim.animateTo(
+                            targetValue = 1f,
+                            animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
+                        )
+                    }
+                    launch {
+                        alphaAnim.animateTo(
+                            targetValue = 1f,
+                            animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing),
+                        )
+                    }
+                }
+            } else if (popoverMounted) {
+                kotlinx.coroutines.coroutineScope {
+                    launch {
+                        scaleAnim.animateTo(
+                            targetValue = 0.72f,
+                            animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+                        )
+                    }
+                    launch {
+                        alphaAnim.animateTo(
+                            targetValue = 0f,
+                            animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
+                        )
+                    }
+                }
+                popoverMounted = false
+            }
+        }
+        if (usePopover && popoverMounted) {
             val shape = RoundedCornerShape(18.dp)
             val useChrome = LocalDefaultChrome.current
             val meshColors = LocalDefaultGradientColors.current
             val rowContentColor = if (useChrome) defaultChromeWhite(0.95f) else popoverContentColor
             val effectiveSurfaceColor = if (useChrome) Color(0xFF16161B).copy(alpha = 0.78f) else popoverSurfaceColor
-            val scaleAnim = remember { Animatable(0.72f) }
-            val alphaAnim = remember { Animatable(0f) }
-            LaunchedEffect(Unit) {
-                scaleAnim.animateTo(
-                    targetValue = 1f,
-                    animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
-                )
-            }
-            LaunchedEffect(Unit) {
-                alphaAnim.animateTo(
-                    targetValue = 1f,
-                    animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing),
-                )
-            }
             Popup(
                 alignment = Alignment.TopEnd,
                 onDismissRequest = { showPopover = false },
@@ -253,6 +289,14 @@ internal fun PlayerMoreMenuButton(
                             alpha = alphaAnim.value
                             transformOrigin = TransformOrigin(0.90f, 0f)
                         }
+                        .border(
+                            width = 0.8.dp,
+                            brush = Brush.verticalGradient(
+                                0f to Color.White.copy(alpha = 0.28f),
+                                1f to Color.White.copy(alpha = 0.10f),
+                            ),
+                            shape = shape,
+                        )
                 ) {
                     Box(
                         modifier = Modifier.drawBehind {

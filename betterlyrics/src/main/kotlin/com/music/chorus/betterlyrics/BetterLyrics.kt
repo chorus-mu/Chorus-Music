@@ -44,8 +44,9 @@ object BetterLyrics {
         title: String,
         duration: Int = -1,
         album: String? = null,
+        endpoint: String = "/getLyrics",
     ): String? = runCatching {
-        val response = client.get("/getLyrics") {
+        val response = client.get(endpoint) {
             parameter("s", title)
             parameter("a", artist)
             if (duration > 0) {
@@ -67,9 +68,24 @@ object BetterLyrics {
         artist: String,
         duration: Int,
         album: String? = null,
-    ) = runCatching {
+    ) = fetchAndConvert(title, artist, duration, album, "/getLyrics")
 
-        val ttml = fetchTTML(artist, title, duration, album)
+    /** QQ Music karaoke timings through BetterLyrics' Portato endpoint. */
+    suspend fun getPortatoLyrics(
+        title: String,
+        artist: String,
+        duration: Int,
+        album: String? = null,
+    ) = fetchAndConvert(title, artist, duration, album, "/qq/getLyrics")
+
+    private suspend fun fetchAndConvert(
+        title: String,
+        artist: String,
+        duration: Int,
+        album: String?,
+        endpoint: String,
+    ) = runCatching {
+        val ttml = fetchTTML(artist, title, duration, album, endpoint)
             ?: throw IllegalStateException("Lyrics unavailable")
 
         val parsedLines = TTMLParser.parseTTML(ttml)
@@ -88,6 +104,19 @@ object BetterLyrics {
         callback: (String) -> Unit,
     ) {
         getLyrics(title, artist, duration, album)
+            .onSuccess { lrcString ->
+                callback(lrcString)
+            }
+    }
+
+    suspend fun getAllPortatoLyrics(
+        title: String,
+        artist: String,
+        duration: Int,
+        album: String? = null,
+        callback: (String) -> Unit,
+    ) {
+        getPortatoLyrics(title, artist, duration, album)
             .onSuccess { lrcString ->
                 callback(lrcString)
             }

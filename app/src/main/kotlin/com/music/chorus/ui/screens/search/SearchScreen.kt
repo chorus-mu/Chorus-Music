@@ -99,6 +99,9 @@ fun SearchScreen(
             if (trimmed.isNotEmpty()) {
                 keyboardController?.hide()
                 focusManager.clearFocus()
+                if (searchSource == SearchSource.LOCAL) {
+                    return@remember
+                }
                 if (searchSource == SearchSource.ONLINE && isOffline) {
                     coroutineScope.launch {
                         snackbarHostState?.currentSnackbarData?.dismiss()

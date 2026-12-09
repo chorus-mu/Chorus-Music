@@ -77,7 +77,7 @@ Implemented in `app/src/main/kotlin/com/music/chorus/lyrics/LyricsUtils.kt`:
 - **Musixmatch**: `MusixmatchClient.subtitleToLrc` converts `MxmSubtitleLine` JSON to `[mm:ss.SSS]text`.
 - **YouLyPlus**: `YouLyPlus.convertToLrc` converts `LyricsItem` + `syllabus` to `[mm:ss.SSS]<mm:ss.SSS>word`.
 - **Synced helpers**: `EnhancedLrc.parse` and `LrcLib.parseLrc` (used by `Megalobiz`).
-- **Plain text**: Handled in `Lyrics.kt` when `!lyrics.startsWith("[")` by splitting `lyrics.lines()` into `LyricsEntry(index * 100L, line)`.
+- **Plain text providers**: Genius, JioSaavn, and PetitLyrics fallback can return untimed text. `parseChorusLyricsToSynced` retains those lines instead of dropping them; `SyncedLyricsView` then routes them through `PlainTextToTtmlConverter` (or renders them untimed when conversion is disabled). The existing neural alignment path can refine these converted lines for local audio files.
 
 ---
 

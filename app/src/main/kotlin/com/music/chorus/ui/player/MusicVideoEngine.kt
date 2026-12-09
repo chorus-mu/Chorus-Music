@@ -37,8 +37,10 @@ import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import com.music.innertube.SharedHttpClient
 import com.music.innertube.YouTube
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -51,7 +53,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
 import pushkar.chorus.music.playback.ChunkingDataSourceFactory
 import pushkar.chorus.music.utils.YTPlayerUtils
 import pushkar.chorus.music.utils.isLocalMediaId
@@ -94,19 +95,6 @@ object MusicVideoEngine {
 
     private val scope = MainScope()
 
-    private val videoHttpClient: OkHttpClient by lazy {
-        OkHttpClient.Builder()
-            .proxy(YouTube.proxy)
-            .proxyAuthenticator { _, response ->
-                YouTube.proxyAuth?.let { auth ->
-                    response.request.newBuilder()
-                        .header("Proxy-Authorization", auth)
-                        .build()
-                } ?: response.request
-            }
-            .build()
-    }
-
     private class SurfaceSlot(val view: TextureView, val priority: Int)
     private val surfaces = ArrayList<SurfaceSlot>()
 
@@ -117,6 +105,8 @@ object MusicVideoEngine {
     private var syncJob: Job? = null
     private var releaseJob: Job? = null
     private var lastSeekAt = 0L
+    private var seekStartedAt = 0L
+    private var seekLeadMs = 250L
     private var enabled = false
 
     private val _manualVideoIds = MutableStateFlow<Set<String>>(emptySet())
@@ -174,6 +164,11 @@ object MusicVideoEngine {
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (playbackState == Player.STATE_READY) {
+                if (seekStartedAt > 0L) {
+                    val took = System.currentTimeMillis() - seekStartedAt
+                    seekLeadMs = ((seekLeadMs + took) / 2).coerceIn(0L, 1_500L)
+                    seekStartedAt = 0L
+                }
                 sync()
             }
         }
@@ -313,6 +308,16 @@ object MusicVideoEngine {
     }
 
     private fun ensurePlayer(context: Context): ExoPlayer = videoPlayer ?: ExoPlayer.Builder(context)
+        .setLoadControl(
+            DefaultLoadControl.Builder()
+                .setBufferDurationsMs(
+                    DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
+                    DefaultLoadControl.DEFAULT_MAX_BUFFER_MS,
+                    500,
+                    1_500,
+                )
+                .build()
+        )
         .build()
         .apply {
             volume = 0f
@@ -383,7 +388,7 @@ object MusicVideoEngine {
                 return@launch
             }
             val exo = videoPlayer ?: return@launch
-            val upstream = OkHttpDataSource.Factory(videoHttpClient).setUserAgent(stream.userAgent)
+            val upstream = OkHttpDataSource.Factory(SharedHttpClient.client).setUserAgent(stream.userAgent)
             val source = ProgressiveMediaSource.Factory(ChunkingDataSourceFactory(upstream, CHUNK_BYTES))
                 .createMediaSource(MediaItem.fromUri(stream.url))
             _aspect.value = stream.aspect
@@ -393,10 +398,11 @@ object MusicVideoEngine {
             )
             loadedClient = stream.clientName
             val startPos = controller?.currentPosition?.coerceAtLeast(0L) ?: 0L
-            exo.setMediaSource(source, startPos)
+            exo.setMediaSource(source, startPos + seekLeadMs)
             exo.playWhenReady = controller?.isPlaying == true
             exo.prepare()
             lastSeekAt = System.currentTimeMillis()
+            seekStartedAt = lastSeekAt
             startSync()
         }
     }
@@ -444,8 +450,9 @@ object MusicVideoEngine {
                 val now = System.currentTimeMillis()
                 if (now - lastSeekAt >= SEEK_COOLDOWN_MS) {
                     lastSeekAt = now
+                    seekStartedAt = now
                     video.playbackParameters = PlaybackParameters(baseSpeed)
-                    video.seekTo(audioPos)
+                    video.seekTo(audioPos + seekLeadMs)
                 }
             }
         }

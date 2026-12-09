@@ -12,6 +12,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -802,13 +803,26 @@ fun LocalPlaylistScreen(
             headerItems = 2
         )
 
-        TopFadeBlur(
-            hazeState = hazeState,
-            pageColor = MaterialTheme.colorScheme.background,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(statusBarTop + AppBarHeight + 16.dp),
+        val isScrolled by remember {
+            derivedStateOf {
+                lazyListState.firstVisibleItemIndex > 0 || lazyListState.firstVisibleItemScrollOffset > 0
+            }
+        }
+        val topBlurAlpha by androidx.compose.animation.core.animateFloatAsState(
+            targetValue = if (isScrolled || isSearching) 1f else 0f,
+            animationSpec = androidx.compose.animation.core.tween(durationMillis = 220),
+            label = "localPlaylistTopBlurAlpha",
         )
+        if (topBlurAlpha > 0.01f) {
+            TopFadeBlur(
+                hazeState = hazeState,
+                pageColor = MaterialTheme.colorScheme.background,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(statusBarTop + AppBarHeight + 16.dp)
+                    .graphicsLayer { alpha = topBlurAlpha },
+            )
+        }
 
         TopAppBar(
             title = {

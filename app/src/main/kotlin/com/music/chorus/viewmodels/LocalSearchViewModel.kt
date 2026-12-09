@@ -40,43 +40,41 @@ constructor(
             context.dataStore.data.map { it[HideVideoSongsKey] ?: false }.distinctUntilChanged()
         ) { query, filter, hideVideoSongs ->
             Triple(query, filter, hideVideoSongs)
-        }.flatMapLatest { (query, filter, hideVideoSongs) ->
-            if (query.isEmpty()) {
-                flowOf(LocalSearchResult("", filter, emptyMap()))
-            } else {
-                when (filter) {
-                    LocalFilter.ALL ->
-                        combine(
-                            database.searchSongs(query, PREVIEW_SIZE),
-                            database.searchAlbums(query, PREVIEW_SIZE),
-                            database.searchArtists(query, PREVIEW_SIZE),
-                            database.searchPlaylists(query, PREVIEW_SIZE),
-                        ) { songs, albums, artists, playlists ->
-                            val filteredSongs = if (hideVideoSongs) songs.filter { !it.song.isVideo } else songs
-                            filteredSongs + albums + artists + playlists
-                        }
-
-                    LocalFilter.SONG -> database.searchSongs(query).map { songs ->
-                        if (hideVideoSongs) songs.filter { !it.song.isVideo } else songs
+        }.flatMapLatest { (rawQuery, filter, hideVideoSongs) ->
+            val q = rawQuery.trim()
+            val previewLimit = if (q.isEmpty()) BROWSE_PREVIEW_SIZE else PREVIEW_SIZE
+            when (filter) {
+                LocalFilter.ALL ->
+                    combine(
+                        database.searchSongs(q, previewLimit),
+                        database.searchAlbums(q, previewLimit),
+                        database.searchArtists(q, previewLimit),
+                        database.searchPlaylists(q, previewLimit),
+                    ) { songs, albums, artists, playlists ->
+                        val filteredSongs = if (hideVideoSongs) songs.filter { !it.song.isVideo } else songs
+                        filteredSongs + albums + artists + playlists
                     }
-                    LocalFilter.ALBUM -> database.searchAlbums(query)
-                    LocalFilter.ARTIST -> database.searchArtists(query)
-                    LocalFilter.PLAYLIST -> database.searchPlaylists(query)
-                }.map { list ->
-                    LocalSearchResult(
-                        query = query,
-                        filter = filter,
-                        map =
-                        list.groupBy {
-                            when (it) {
-                                is Song -> LocalFilter.SONG
-                                is Album -> LocalFilter.ALBUM
-                                is Artist -> LocalFilter.ARTIST
-                                is Playlist -> LocalFilter.PLAYLIST
-                            }
-                        },
-                    )
+
+                LocalFilter.SONG -> database.searchSongs(q).map { songs ->
+                    if (hideVideoSongs) songs.filter { !it.song.isVideo } else songs
                 }
+                LocalFilter.ALBUM -> database.searchAlbums(q)
+                LocalFilter.ARTIST -> database.searchArtists(q)
+                LocalFilter.PLAYLIST -> database.searchPlaylists(q)
+            }.map { list ->
+                LocalSearchResult(
+                    query = q,
+                    filter = filter,
+                    map =
+                    list.groupBy {
+                        when (it) {
+                            is Song -> LocalFilter.SONG
+                            is Album -> LocalFilter.ALBUM
+                            is Artist -> LocalFilter.ARTIST
+                            is Playlist -> LocalFilter.PLAYLIST
+                        }
+                    },
+                )
             }
         }.stateIn(
             viewModelScope,
@@ -86,6 +84,7 @@ constructor(
 
     companion object {
         const val PREVIEW_SIZE = 3
+        const val BROWSE_PREVIEW_SIZE = 5
     }
 }
 

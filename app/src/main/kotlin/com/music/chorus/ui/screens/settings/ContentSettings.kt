@@ -69,6 +69,9 @@ import pushkar.chorus.music.constants.SuggestionRegionSlugToName
 import pushkar.chorus.music.ui.screens.search.suggestions.SuggestionRegionSheet
 import pushkar.chorus.music.constants.CountryCodeToName
 import pushkar.chorus.music.constants.EnableBetterLyricsKey
+import pushkar.chorus.music.constants.EnableGeniusKey
+import pushkar.chorus.music.constants.EnableJioSaavnLyricsKey
+import pushkar.chorus.music.constants.EnablePetitLyricsKey
 import pushkar.chorus.music.constants.EnableKugouKey
 import pushkar.chorus.music.constants.EnableLrcLibKey
 import pushkar.chorus.music.constants.EnableSimpMusicKey
@@ -155,6 +158,9 @@ highlightKey: String? = null) {
     val (enableSimpMusic, onEnableSimpMusicChange) = rememberPreference(key = EnableSimpMusicKey, defaultValue = true)
     val (enableYouLyPlus, onEnableYouLyPlusChange) = rememberPreference(key = EnableYouLyPlusKey, defaultValue = true)
     val (enablePaxsenix, onEnablePaxsenixChange) = rememberPreference(key = EnablePaxsenixKey, defaultValue = true)
+    val (enableGenius, onEnableGeniusChange) = rememberPreference(key = EnableGeniusKey, defaultValue = true)
+    val (enablePetitLyrics, onEnablePetitLyricsChange) = rememberPreference(key = EnablePetitLyricsKey, defaultValue = true)
+    val (enableJioSaavn, onEnableJioSaavnChange) = rememberPreference(key = EnableJioSaavnLyricsKey, defaultValue = true)
     val (lyricsProviderOrder, onLyricsProviderOrderChange) = rememberPreference(
         key = LyricsProviderOrderKey,
         defaultValue = "",
@@ -366,15 +372,19 @@ highlightKey: String? = null) {
     if (showProviderPriorityDialog) {
         val defaultOrder = LyricsProviderRegistry.getDefaultProviderOrder()
 
-        val userToggleable = setOf("YouLyPlus", "Paxsenix", "BetterLyrics", "SimpMusic", "LrcLib", "Kugou")
-        val enabledProviders = setOfNotNull(
-            "LrcLib".takeIf { enableLrclib },
-            "Kugou".takeIf { enableKugou },
-            "BetterLyrics".takeIf { enableBetterLyrics },
-            "SimpMusic".takeIf { enableSimpMusic },
-            "YouLyPlus".takeIf { enableYouLyPlus },
-            "Paxsenix".takeIf { enablePaxsenix },
+        val disabledProviders = setOfNotNull(
+            "LrcLib".takeIf { !enableLrclib },
+            "Kugou".takeIf { !enableKugou },
+            "BetterLyrics".takeIf { !enableBetterLyrics },
+            "BetterLyricsPortato".takeIf { !enableBetterLyrics },
+            "SimpMusic".takeIf { !enableSimpMusic },
+            "YouLyPlus".takeIf { !enableYouLyPlus },
+            "Paxsenix".takeIf { !enablePaxsenix },
+            "Genius".takeIf { !enableGenius },
+            "PetitLyrics".takeIf { !enablePetitLyrics },
+            "JioSaavn".takeIf { !enableJioSaavn },
         )
+        val enabledProviders = defaultOrder.filterNot { it in disabledProviders }.toSet()
 
         val savedOrder = LyricsProviderRegistry.deserializeProviderOrder(lyricsProviderOrder)
         val normalizedOrder = savedOrder + defaultOrder.filter { it !in savedOrder }
@@ -1079,6 +1089,72 @@ highlightKey: String? = null) {
                         )
                     },
                     onClick = { onEnablePaxsenixChange(!enablePaxsenix) }
+                ),
+                Material3SettingsItem(
+    isHighlighted = (highlightKey == "Genius"),
+                    icon = painterResource(R.drawable.lyrics),
+                    title = { Text("Genius") },
+                    description = { Text("Plain text fallback from Genius's web catalogue") },
+                    trailingContent = {
+                        Switch(
+                            checked = enableGenius,
+                            onCheckedChange = onEnableGeniusChange,
+                            thumbContent = {
+                                Icon(
+                                    painter = painterResource(
+                                        id = if (enableGenius) R.drawable.check else R.drawable.close
+                                    ),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(SwitchDefaults.IconSize)
+                                )
+                            }
+                        )
+                    },
+                    onClick = { onEnableGeniusChange(!enableGenius) }
+                ),
+                Material3SettingsItem(
+    isHighlighted = (highlightKey == "PetitLyrics"),
+                    icon = painterResource(R.drawable.lyrics),
+                    title = { Text("PetitLyrics") },
+                    description = { Text("Word-by-word and plain lyrics for Japanese, anime, and global tracks") },
+                    trailingContent = {
+                        Switch(
+                            checked = enablePetitLyrics,
+                            onCheckedChange = onEnablePetitLyricsChange,
+                            thumbContent = {
+                                Icon(
+                                    painter = painterResource(
+                                        id = if (enablePetitLyrics) R.drawable.check else R.drawable.close
+                                    ),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(SwitchDefaults.IconSize)
+                                )
+                            }
+                        )
+                    },
+                    onClick = { onEnablePetitLyricsChange(!enablePetitLyrics) }
+                ),
+                Material3SettingsItem(
+    isHighlighted = (highlightKey == "JioSaavn"),
+                    icon = painterResource(R.drawable.lyrics),
+                    title = { Text("JioSaavn") },
+                    description = { Text("Indian, Bollywood, Punjabi, and global lyrics fallback") },
+                    trailingContent = {
+                        Switch(
+                            checked = enableJioSaavn,
+                            onCheckedChange = onEnableJioSaavnChange,
+                            thumbContent = {
+                                Icon(
+                                    painter = painterResource(
+                                        id = if (enableJioSaavn) R.drawable.check else R.drawable.close
+                                    ),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(SwitchDefaults.IconSize)
+                                )
+                            }
+                        )
+                    },
+                    onClick = { onEnableJioSaavnChange(!enableJioSaavn) }
                 ),
                 Material3SettingsItem(
     isHighlighted = (highlightKey == stringResource(R.string.lyrics_provider_priority)),

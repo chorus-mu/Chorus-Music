@@ -215,7 +215,6 @@ import pushkar.chorus.music.ui.menu.OldPlayerMenu
 import pushkar.chorus.music.ui.menu.PlayerMenu
 import pushkar.chorus.music.ui.component.VolumeSlider
 import pushkar.chorus.music.ui.screens.settings.DarkMode
-import pushkar.chorus.music.ui.theme.PlayerColorExtractor
 import pushkar.chorus.music.ui.theme.PlayerSliderColors
 import pushkar.chorus.music.ui.utils.ShowMediaInfo
 import pushkar.chorus.music.ui.utils.ShowOffsetDialog
@@ -593,7 +592,7 @@ internal fun ColumnScope.PlayerControls(
                         if (playerStyle == PlayerStyle.DEFAULT) {
                             val useChrome = LocalDefaultChrome.current
                             val liked = currentSong?.song?.liked == true
-                            val defaultBtnTint = if (useChrome) Color.White else Color.White
+                            val defaultBtnTint = Color.White
                             val defaultBtnBg = Color.White.copy(alpha = 0.16f)
                             Box(
                                 contentAlignment = Alignment.Center,
@@ -611,7 +610,14 @@ internal fun ColumnScope.PlayerControls(
                                 Box(
                                     Modifier
                                         .matchParentSize()
-                                        .border(0.5.dp, Color.White.copy(alpha = 0.18f), CircleShape),
+                                        .border(
+                                            width = 0.8.dp,
+                                            brush = Brush.verticalGradient(
+                                                0f to Color.White.copy(alpha = 0.42f),
+                                                1f to Color.White.copy(alpha = 0.14f),
+                                            ),
+                                            shape = CircleShape,
+                                        ),
                                 )
                                 Icon(
                                     imageVector = if (liked) Icons.Rounded.Star else Icons.Rounded.StarOutline,
@@ -633,24 +639,39 @@ internal fun ColumnScope.PlayerControls(
                                 popoverDividerColor = popoverDividerColor,
                             )
                         } else {
-                            val classicActionBg = textButtonColor.copy(alpha = 0.16f)
-                            val classicActionTint = TextBackgroundColor.copy(alpha = 0.90f)
-                            FilledIconButton(
-                                onClick = playerConnection::toggleLike,
-                                shape = CircleShape,
-                                colors = IconButtonDefaults.filledIconButtonColors(
-                                    containerColor = classicActionBg,
-                                    contentColor = classicActionTint,
-                                ),
-                                modifier = Modifier.size(40.dp),
+                            val useChrome = LocalDefaultChrome.current
+                            val liked = currentSong?.song?.liked == true
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .clickable(onClick = playerConnection::toggleLike),
                             ) {
+                                Box(
+                                    Modifier
+                                        .matchParentSize()
+                                        .vibrantChrome(useChrome)
+                                        .background(defaultDiscFill(useChrome, if (liked) 0.34f else 0.18f)),
+                                )
+                                Box(
+                                    Modifier
+                                        .matchParentSize()
+                                        .border(
+                                            width = 0.8.dp,
+                                            brush = Brush.verticalGradient(
+                                                0f to Color.White.copy(alpha = 0.42f),
+                                                1f to Color.White.copy(alpha = 0.14f),
+                                            ),
+                                            shape = CircleShape,
+                                        ),
+                                )
                                 Icon(
                                     painter = painterResource(
-                                        if (currentSong?.song?.liked == true)
-                                            R.drawable.favorite
-                                        else R.drawable.favorite_border
+                                        if (liked) R.drawable.favorite else R.drawable.favorite_border
                                     ),
                                     contentDescription = null,
+                                    tint = Color.White,
                                     modifier = Modifier.size(22.dp)
                                 )
                             }
@@ -660,8 +681,13 @@ internal fun ColumnScope.PlayerControls(
                                 mediaMetadata = mediaMetadata,
                                 navController = navController,
                                 state = state,
-                                textButtonColor = classicActionBg,
-                                iconButtonColor = classicActionTint,
+                                textButtonColor = Color.White.copy(alpha = 0.16f),
+                                iconButtonColor = Color.White,
+                                usePopover = true,
+                                popoverSurfaceColor = popoverSurfaceColor,
+                                popoverContentColor = popoverContentColor,
+                                popoverBorderColor = popoverBorderColor,
+                                popoverDividerColor = popoverDividerColor,
                                 onOpenLyricsOptions = {
                                     menuState.show {
                                         pushkar.chorus.music.ui.menu.LyricsMenu(
@@ -704,11 +730,14 @@ internal fun ColumnScope.PlayerControls(
                 if (isSwitchingVideo || (playbackState == Player.STATE_BUFFERING && effectiveIsPlaying && (sliderPosition
                         ?: effectivePosition) <= 0L)
                 ) {
+                    val useBufferingChrome = LocalDefaultChrome.current
+                    val bufferingColor = if (useBufferingChrome) defaultSliderInk() else textButtonColor
                     androidx.compose.foundation.layout.Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp)
-                            .padding(horizontal = PlayerHorizontalPadding + 14.dp),
+                            .padding(horizontal = PlayerHorizontalPadding + 14.dp)
+                            .vibrantChrome(useBufferingChrome),
                         contentAlignment = Alignment.Center
                     ) {
                         androidx.compose.material3.LinearProgressIndicator(
@@ -716,8 +745,8 @@ internal fun ColumnScope.PlayerControls(
                                 .fillMaxWidth()
                                 .height(10.dp)
                                 .clip(RoundedCornerShape(5.dp)),
-                            color = textButtonColor,
-                            trackColor = textButtonColor.copy(alpha = 0.2f)
+                            color = bufferingColor,
+                            trackColor = bufferingColor.copy(alpha = 0.2f)
                         )
                     }
                 } else {
@@ -1094,18 +1123,20 @@ internal fun ColumnScope.PlayerControls(
                                     )
                                 }
                             } else {
+                                val useSideChrome = LocalDefaultChrome.current && sideButtonContentColor == Color.White
                                 FilledIconButton(
                                     onClick = playerConnection::seekToPrevious,
                                     enabled = canSkipPrevious,
                                     shape = CircleShape,
                                     interactionSource = backInteractionSource,
                                     colors = IconButtonDefaults.filledIconButtonColors(
-                                        containerColor = sideButtonContainerColor,
+                                        containerColor = if (useSideChrome) defaultDiscFill(true, 0.18f) else sideButtonContainerColor,
                                         contentColor = sideButtonContentColor,
                                     ),
                                     modifier = Modifier
                                         .size(68.dp)
                                         .graphicsLayer { scaleX = backButtonScale; scaleY = backButtonScale }
+                                        .vibrantChrome(useSideChrome)
                                 ) {
                                     Icon(
                                         painter = painterResource(R.drawable.skip_previous),
@@ -1217,18 +1248,20 @@ internal fun ColumnScope.PlayerControls(
                                     )
                                 }
                             } else {
+                                val useSideChrome = LocalDefaultChrome.current && sideButtonContentColor == Color.White
                                 FilledIconButton(
                                     onClick = playerConnection::seekToNext,
                                     enabled = canSkipNext,
                                     shape = CircleShape,
                                     interactionSource = nextInteractionSource,
                                     colors = IconButtonDefaults.filledIconButtonColors(
-                                        containerColor = sideButtonContainerColor,
+                                        containerColor = if (useSideChrome) defaultDiscFill(true, 0.18f) else sideButtonContainerColor,
                                         contentColor = sideButtonContentColor,
                                     ),
                                     modifier = Modifier
                                         .size(68.dp)
                                         .graphicsLayer { scaleX = nextButtonScale; scaleY = nextButtonScale }
+                                        .vibrantChrome(useSideChrome)
                                 ) {
                                     Icon(
                                         painter = painterResource(R.drawable.skip_next),

@@ -9,6 +9,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -284,7 +286,6 @@ fun LockscreenSettings(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     val coroutineScope = rememberCoroutineScope()
-    val scrollState = rememberScrollState()
     val playerConnection = LocalPlayerConnection.current
 
     // Snapshot pre-session preferences so Cancel cleanly reverts any edits made in this session
@@ -456,6 +457,13 @@ fun LockscreenSettings(
                 CustomiserFocusMode.CLOCK
             }
         )
+    }
+    val clockScrollState = rememberScrollState()
+    val playerAodScrollState = rememberScrollState()
+    val scrollState = if (focusMode == CustomiserFocusMode.CLOCK) {
+        clockScrollState
+    } else {
+        playerAodScrollState
     }
     var previewPlaying by remember { mutableStateOf(true) }
     var isFullPreviewHeld by remember { mutableStateOf(false) }
@@ -657,60 +665,67 @@ fun LockscreenSettings(
         )
 
         // 1. Upper Live Lock-Screen Canvas (expands to 100% full-screen lock preview during 0.5s press-and-hold)
-        LockscreenCustomiserCanvas(
+        Crossfade(
+            targetState = previewMode,
+            animationSpec = tween(220, easing = FastOutSlowInEasing),
             modifier = Modifier
                 .fillMaxWidth()
                 .height(maxHeight * canvasHeightFraction)
                 .align(Alignment.TopCenter),
-            previewMode = previewMode,
-            onPreviewModeChange = { previewMode = it },
-            focusMode = focusMode,
-            onEnterClockFocus = { focusMode = CustomiserFocusMode.CLOCK },
-            isFullPreviewHeld = isFullPreviewHeld,
-            onFullPreviewHoldChange = { isFullPreviewHeld = it },
-            previewPlaying = previewPlaying,
-            onTogglePreviewPlaying = { previewPlaying = !previewPlaying },
-            trackTitle = mediaMetadata?.title ?: "Midnight Echoes",
-            trackArtist = mediaMetadata?.artists?.joinToString(", ") { it.name }
-                ?.takeIf { it.isNotBlank() } ?: "Chorus Audio",
-            artworkUrl = mediaMetadata?.thumbnailUrl,
-            palette = lockscreenPalette,
-            clockStyle = clockStyle,
-            iosLiquidGlass = true,
-            iosHeightScale = iosHeightScale,
-            iosWidthScale = iosWidthScale,
-            iosSpacingSp = iosSpacingSp,
-            iosScale = iosScale,
-            iosNumberWidth = iosNumberWidth,
-            clockFontFamily = clockFontFamily,
-            clockFontStyle = clockFontStyle,
-            clockScale = clockScale,
-            clockHeightScale = clockHeightScale,
-            clockWidthScale = clockWidthScale,
-            clockLetterSpacing = clockLetterSpacing,
-            clockNumberWidth = clockNumberWidth,
-            customSelectedFontId = selectedCustomFontId,
-            importedFonts = importedFonts,
-            clockColorMode = clockColorMode,
-            clockCustomColor = Color(clockCustomColorInt),
-            clockAlignment = clockAlignment,
-            clockVerticalOffset = clockVerticalOffset,
-            onClockVerticalOffsetDelta = { deltaDp ->
-                if (clockStyle == LockscreenClockStyle.CUSTOM) {
-                    onClockVerticalOffsetChange((clockVerticalOffset + deltaDp).coerceIn(-24f, 48f))
-                }
-            },
-            clockShowDate = clockShowDate,
-            clockShowSeconds = clockShowSeconds,
-            playerStyle = playerStyle,
-            artworkBlur = artworkBlur,
-            artworkDim = artworkDim,
-            aodStyle = aodStyle,
-            aodColorMode = aodColorMode,
-            iosAodDimIntensity = iosAodDimIntensity,
-            onCancel = handleAttemptExit,
-            onDone = { navController.navigateUp() },
-        )
+            label = "lockscreenPreviewMode",
+        ) { targetPreviewMode ->
+            LockscreenCustomiserCanvas(
+                modifier = Modifier.fillMaxSize(),
+                previewMode = targetPreviewMode,
+                onPreviewModeChange = { previewMode = it },
+                focusMode = focusMode,
+                onEnterClockFocus = { focusMode = CustomiserFocusMode.CLOCK },
+                isFullPreviewHeld = isFullPreviewHeld,
+                onFullPreviewHoldChange = { isFullPreviewHeld = it },
+                previewPlaying = previewPlaying,
+                onTogglePreviewPlaying = { previewPlaying = !previewPlaying },
+                trackTitle = mediaMetadata?.title ?: "Midnight Echoes",
+                trackArtist = mediaMetadata?.artists?.joinToString(", ") { it.name }
+                    ?.takeIf { it.isNotBlank() } ?: "Chorus Audio",
+                artworkUrl = mediaMetadata?.thumbnailUrl,
+                palette = lockscreenPalette,
+                clockStyle = clockStyle,
+                iosLiquidGlass = true,
+                iosHeightScale = iosHeightScale,
+                iosWidthScale = iosWidthScale,
+                iosSpacingSp = iosSpacingSp,
+                iosScale = iosScale,
+                iosNumberWidth = iosNumberWidth,
+                clockFontFamily = clockFontFamily,
+                clockFontStyle = clockFontStyle,
+                clockScale = clockScale,
+                clockHeightScale = clockHeightScale,
+                clockWidthScale = clockWidthScale,
+                clockLetterSpacing = clockLetterSpacing,
+                clockNumberWidth = clockNumberWidth,
+                customSelectedFontId = selectedCustomFontId,
+                importedFonts = importedFonts,
+                clockColorMode = clockColorMode,
+                clockCustomColor = Color(clockCustomColorInt),
+                clockAlignment = clockAlignment,
+                clockVerticalOffset = clockVerticalOffset,
+                onClockVerticalOffsetDelta = { deltaDp ->
+                    if (clockStyle == LockscreenClockStyle.CUSTOM) {
+                        onClockVerticalOffsetChange((clockVerticalOffset + deltaDp).coerceIn(-24f, 48f))
+                    }
+                },
+                clockShowDate = clockShowDate,
+                clockShowSeconds = clockShowSeconds,
+                playerStyle = playerStyle,
+                artworkBlur = artworkBlur,
+                artworkDim = artworkDim,
+                aodStyle = aodStyle,
+                aodColorMode = aodColorMode,
+                iosAodDimIntensity = iosAodDimIntensity,
+                onCancel = handleAttemptExit,
+                onDone = { navController.navigateUp() },
+            )
+        }
 
         // 2. Bottom Rounded Dark Customiser Sheet
         AnimatedVisibility(
@@ -823,540 +838,551 @@ fun LockscreenSettings(
 
                     Spacer(Modifier.height(12.dp))
 
-                    if (focusMode == CustomiserFocusMode.CLOCK) {
-                        // === CLOCK ADJUSTMENT MODE (ONLY Clock Controls) ===
-                        ClockThemeThumbnailRow(
-                            selectedStyle = clockStyle,
-                            palette = lockscreenPalette,
-                            iosLiquidGlass = true,
-                            customFontFamily = clockFontFamily,
-                            customSelectedFontId = selectedCustomFontId,
-                            importedFonts = importedFonts,
-                            customAccentColor = Color(clockCustomColorInt),
-                            onSelectStyle = { selected ->
-                                onClockStyleChange(selected)
-                                customiseFontRowExpanded = (selected == LockscreenClockStyle.CUSTOM)
-                            },
-                        )
-
-                        // Expandable Secondary Font Row when "Customise" is active
-                        AnimatedVisibility(
-                            visible = customiseFontRowExpanded,
-                            enter = expandVertically() + fadeIn(),
-                            exit = shrinkVertically() + fadeOut(),
-                        ) {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                Spacer(Modifier.height(12.dp))
-                                Text(
-                                    text = "Custom fonts",
-                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.padding(horizontal = 20.dp),
-                                )
-                                Spacer(Modifier.height(8.dp))
-                                CustomFontThumbnailRow(
-                                    selectedFont = clockFontFamily,
-                                    selectedCustomFontId = selectedCustomFontId,
-                                    importedFonts = importedFonts,
-                                    accentColor = when (clockColorMode) {
-                                        LockscreenClockColorMode.ALBUM_ADAPTIVE -> lockscreenPalette.lightVibrant
-                                        LockscreenClockColorMode.WHITE -> Color.White
-                                        LockscreenClockColorMode.CUSTOM -> Color(clockCustomColorInt)
-                                    },
-                                    onImportTtfClick = {
-                                        fontPickerLauncher.launch(
-                                            arrayOf(
-                                                "font/ttf",
-                                                "application/x-font-ttf",
-                                                "application/font-sfnt",
-                                                "*/*",
-                                            )
-                                        )
-                                    },
-                                    onSelectImportedFont = { chosen ->
-                                        onSelectedCustomFontIdChange(chosen.id)
-                                        if (clockStyle != LockscreenClockStyle.CUSTOM) {
-                                            onClockStyleChange(LockscreenClockStyle.CUSTOM)
-                                        }
-                                    },
-                                    onRemoveImportedFont = { target ->
-                                        LockscreenCustomFontStore.deleteImportedFontFile(context, target)
-                                        val remaining = importedFonts.filterNot { it.id == target.id }
-                                        onImportedFontsJsonChange(
-                                            LockscreenCustomFontStore.serializeImportedFonts(remaining)
-                                        )
-                                        if (selectedCustomFontId == target.id) {
-                                            onSelectedCustomFontIdChange("")
-                                        }
-                                    },
-                                    onSelectBundledFont = { chosenFont ->
-                                        onSelectedCustomFontIdChange("")
-                                        onClockFontFamilyChange(chosenFont)
-                                        if (clockStyle != LockscreenClockStyle.CUSTOM) {
-                                            onClockStyleChange(LockscreenClockStyle.CUSTOM)
-                                        }
-                                    },
-                                )
-                            }
+                    Crossfade(
+                        targetState = focusMode,
+                        animationSpec = tween(180, easing = FastOutSlowInEasing),
+                        label = "lockscreenSettingsFocus",
+                    ) { targetFocusMode ->
+                        val targetScrollState = if (targetFocusMode == CustomiserFocusMode.CLOCK) {
+                            clockScrollState
+                        } else {
+                            playerAodScrollState
                         }
-
-                        Spacer(Modifier.height(14.dp))
-
-                        // Exactly 4 Collapsible Dimension Buttons: Height, Width, Spacing, Number Width
-                        val isIos = (clockStyle == LockscreenClockStyle.IOS)
-                        val activeHeight = if (isIos) iosHeightScale else clockHeightScale
-                        val activeWidth = if (isIos) iosWidthScale else clockWidthScale
-                        val activeSpacing = if (isIos) iosSpacingSp else clockLetterSpacing
-                        val activeNumberWidth = if (isIos) iosNumberWidth else clockNumberWidth
-
-                        ClockDimensionSelectorRow(
-                            expandedOption = expandedDimension,
-                            onToggleOption = { tapped ->
-                                expandedDimension = if (expandedDimension == tapped) null else tapped
-                            },
-                            heightValue = activeHeight,
-                            widthValue = activeWidth,
-                            spacingValue = activeSpacing,
-                            numberWidthValue = activeNumberWidth,
-                        )
-
-                        // Collapsible slider directly below the 4 dimension buttons
-                        AnimatedVisibility(
-                            visible = expandedDimension != null,
-                            enter = expandVertically() + fadeIn(),
-                            exit = shrinkVertically() + fadeOut(),
-                        ) {
-                            val currentDim = expandedDimension
-                            if (currentDim != null) {
-                                val (sliderVal, sliderRange, valueDisplay, onSliderChange, onResetOne) = when (currentDim) {
-                                    ClockDimensionOption.HEIGHT -> DimensionSliderSpec(
-                                        value = activeHeight,
-                                        range = 0.7f..1.6f,
-                                        label = "${String.format("%.2f", activeHeight)}x",
-                                        onChange = { v ->
-                                            if (isIos) onIosHeightScaleChange(v) else onClockHeightScaleChange(v)
-                                        },
-                                        onReset = {
-                                            if (isIos) onIosHeightScaleChange(1.60f) else onClockHeightScaleChange(1.0f)
-                                        },
-                                    )
-
-                                    ClockDimensionOption.WIDTH -> DimensionSliderSpec(
-                                        value = activeWidth,
-                                        range = 0.7f..1.5f,
-                                        label = "${String.format("%.2f", activeWidth)}x",
-                                        onChange = { v ->
-                                            if (isIos) onIosWidthScaleChange(v) else onClockWidthScaleChange(v)
-                                        },
-                                        onReset = {
-                                            if (isIos) onIosWidthScaleChange(1.50f) else onClockWidthScaleChange(1.0f)
-                                        },
-                                    )
-
-                                    ClockDimensionOption.SPACING -> DimensionSliderSpec(
-                                        value = activeSpacing,
-                                        range = if (isIos) -6.0f..8.0f else -4.0f..12.0f,
-                                        label = "${String.format("%.1f", activeSpacing)} sp",
-                                        onChange = { v ->
-                                            if (isIos) onIosSpacingChange(v) else onClockLetterSpacingChange(v)
-                                        },
-                                        onReset = {
-                                            if (isIos) onIosSpacingChange(-6.0f) else onClockLetterSpacingChange(0f)
-                                        },
-                                    )
-
-                                    ClockDimensionOption.NUMBER_WIDTH -> DimensionSliderSpec(
-                                        value = activeNumberWidth,
-                                        range = 0.65f..1.45f,
-                                        label = "${(activeNumberWidth * 100).roundToInt()}%",
-                                        onChange = { v ->
-                                            if (isIos) onIosNumberWidthChange(v) else onClockNumberWidthChange(v)
-                                        },
-                                        onReset = {
-                                            if (isIos) onIosNumberWidthChange(1.45f) else onClockNumberWidthChange(1.0f)
-                                        },
-                                    )
-                                }
-
-                                Surface(
-                                    shape = RoundedCornerShape(18.dp),
-                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 10.dp)
-                                        .border(
-                                            1.dp,
-                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
-                                            RoundedCornerShape(18.dp),
-                                        ),
-                                ) {
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Text(
-                                                text = "${currentDim.label}: $valueDisplay",
-                                                style = MaterialTheme.typography.labelLarge.copy(
-                                                    fontWeight = FontWeight.SemiBold,
-                                                ),
-                                                color = MaterialTheme.colorScheme.primary,
-                                            )
-                                            TextButton(
-                                                onClick = onResetOne,
-                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                                            ) {
-                                                Text("Reset", style = MaterialTheme.typography.labelMedium)
-                                            }
-                                        }
-                                        ChorusSlider(
-                                            value = sliderVal,
-                                            onValueChange = onSliderChange,
-                                            valueRange = sliderRange,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        // Essential non-redundant Clock options only (Customised clock only)
-                        if (clockStyle == LockscreenClockStyle.CUSTOM) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                            ) {
-                                Material3SettingsGroup(
-                                    scrollState = scrollState,
-                                    items = buildList {
-                                        add(
-                                            Material3SettingsItem(
-                                                isHighlighted = (highlightKey == "Clock color mode"),
-                                                icon = painterResource(R.drawable.palette),
-                                                title = { Text("Clock color mode") },
-                                                description = { Text(clockColorMode.displayName) },
-                                                onClick = { showColorModeDialog = true },
-                                            )
-                                        )
-
-                                        if (clockColorMode == LockscreenClockColorMode.CUSTOM) {
-                                            add(
-                                                Material3SettingsItem(
-                                                    isHighlighted = (highlightKey == "Clock accent color"),
-                                                    customIcon = {
-                                                        Box(
-                                                            modifier = Modifier
-                                                                .size(22.dp)
-                                                                .clip(CircleShape)
-                                                                .background(Color(clockCustomColorInt))
-                                                                .border(
-                                                                    1.dp,
-                                                                    MaterialTheme.colorScheme.outline,
-                                                                    CircleShape,
-                                                                ),
-                                                        )
-                                                    },
-                                                    title = { Text("Custom accent color") },
-                                                    description = { Text("Tap to pick clock accent color") },
-                                                    onClick = { showCustomColorPicker = true },
-                                                )
-                                            )
-                                        }
-
-                                        add(
-                                            Material3SettingsItem(
-                                                isHighlighted = (highlightKey == "Clock alignment"),
-                                                customIcon = {
-                                                    val alignIcon = when (clockAlignment) {
-                                                        LockscreenClockAlignment.START -> Icons.AutoMirrored.Rounded.FormatAlignLeft
-                                                        LockscreenClockAlignment.CENTER -> Icons.Rounded.FormatAlignCenter
-                                                        LockscreenClockAlignment.END -> Icons.AutoMirrored.Rounded.FormatAlignRight
-                                                    }
-                                                    Icon(
-                                                        imageVector = alignIcon,
-                                                        contentDescription = null,
-                                                        tint = MaterialTheme.colorScheme.primary,
-                                                        modifier = Modifier.size(24.dp),
-                                                    )
-                                                },
-                                                title = { Text("Alignment") },
-                                                description = { Text(clockAlignment.displayName) },
-                                                onClick = { showAlignmentDialog = true },
-                                            )
-                                        )
-
-                                        add(
-                                            Material3SettingsItem(
-                                                isHighlighted = (highlightKey == "Show date on clock"),
-                                                icon = painterResource(R.drawable.check),
-                                                title = { Text("Show date") },
-                                                trailingContent = {
-                                                    Switch(
-                                                        checked = clockShowDate,
-                                                        onCheckedChange = onClockShowDateChange,
-                                                        thumbContent = {
-                                                            Icon(
-                                                                painter = painterResource(
-                                                                    if (clockShowDate) R.drawable.check else R.drawable.close
-                                                                ),
-                                                                contentDescription = null,
-                                                                modifier = Modifier.size(SwitchDefaults.IconSize),
-                                                            )
-                                                        },
-                                                    )
-                                                },
-                                                onClick = { onClockShowDateChange(!clockShowDate) },
-                                            )
-                                        )
-
-                                        add(
-                                            Material3SettingsItem(
-                                                isHighlighted = (highlightKey == "Show seconds on clock"),
-                                                icon = painterResource(R.drawable.timer),
-                                                title = { Text("Show seconds") },
-                                                trailingContent = {
-                                                    Switch(
-                                                        checked = clockShowSeconds,
-                                                        onCheckedChange = onClockShowSecondsChange,
-                                                        thumbContent = {
-                                                            Icon(
-                                                                painter = painterResource(
-                                                                    if (clockShowSeconds) R.drawable.check else R.drawable.close
-                                                                ),
-                                                                contentDescription = null,
-                                                                modifier = Modifier.size(SwitchDefaults.IconSize),
-                                                            )
-                                                        },
-                                                    )
-                                                },
-                                                onClick = { onClockShowSecondsChange(!clockShowSeconds) },
-                                            )
-                                        )
-                                    },
-                                )
-                            }
-                        }
-                    } else {
-                        // === PLAYER & AOD SETTINGS MODE ===
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp),
-                        ) {
-                            // Single Lock Screen Player toggle switch (zero duplicate buttons!)
-                            Material3SettingsGroup(
-                                scrollState = scrollState,
-                                title = "Lock Screen Player",
-                                items = buildList {
-                                    add(
-                                        Material3SettingsItem(
-                                            isHighlighted = (highlightKey == "Lock screen player"),
-                                            icon = painterResource(R.drawable.lock),
-                                            title = { Text("Lock screen player") },
-                                            description = { Text("Show Chorus player over the lock screen during playback") },
-                                            trailingContent = {
-                                                Switch(
-                                                    checked = lockscreenEnabled,
-                                                    onCheckedChange = onLockscreenEnabledChange,
-                                                    thumbContent = {
-                                                        Icon(
-                                                            painter = painterResource(
-                                                                if (lockscreenEnabled) R.drawable.check else R.drawable.close
-                                                            ),
-                                                            contentDescription = null,
-                                                            modifier = Modifier.size(SwitchDefaults.IconSize),
-                                                        )
-                                                    },
-                                                )
-                                            },
-                                            onClick = { onLockscreenEnabledChange(!lockscreenEnabled) },
-                                        )
-                                    )
-
-                                    if (lockscreenEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !hasOverlayPermission) {
-                                        add(
-                                            Material3SettingsItem(
-                                                icon = painterResource(R.drawable.warning),
-                                                title = { Text("Overlay Permission (Recommended)") },
-                                                description = {
-                                                    Text("Allow 'Display over other apps' so the lock screen player can wake instantly while Chorus plays in the background")
-                                                },
-                                                onClick = { launchOverlayPermissionSetting(context) },
-                                            )
-                                        )
-                                    }
+                        if (targetFocusMode == CustomiserFocusMode.CLOCK) {
+                            // === CLOCK ADJUSTMENT MODE (ONLY Clock Controls) ===
+                            ClockThemeThumbnailRow(
+                                selectedStyle = clockStyle,
+                                palette = lockscreenPalette,
+                                iosLiquidGlass = true,
+                                customFontFamily = clockFontFamily,
+                                customSelectedFontId = selectedCustomFontId,
+                                importedFonts = importedFonts,
+                                customAccentColor = Color(clockCustomColorInt),
+                                onSelectStyle = { selected ->
+                                    onClockStyleChange(selected)
+                                    customiseFontRowExpanded = (selected == LockscreenClockStyle.CUSTOM)
                                 },
                             )
 
-                            Spacer(Modifier.height(18.dp))
-
-                            // Player & Album Art ("Player Style" — renamed from "Player template", no duplicate!)
-                            Material3SettingsGroup(
-                                scrollState = scrollState,
-                                title = "Player & Album Art",
-                                items = listOf(
-                                    Material3SettingsItem(
-                                        isHighlighted = (highlightKey == "Player Style" || highlightKey == "Lock screen player style"),
-                                        icon = painterResource(R.drawable.image),
-                                        title = { Text("Player Style") },
-                                        description = { Text(playerStyle.displayName) },
-                                        onClick = { showPlayerStyleDialog = true },
-                                    ),
-                                    clockSliderItem(
-                                        isHighlighted = (highlightKey == "Artwork blur"),
-                                        title = "Artwork blur",
-                                        valueText = "${(artworkBlur * 100).roundToInt()}%",
-                                        value = artworkBlur,
-                                        onValueChange = onArtworkBlurChange,
-                                        valueRange = 0f..1f,
-                                    ),
-                                    Material3SettingsItem(
-                                        isHighlighted = (highlightKey == "Background dim"),
-                                        customIcon = {
-                                            Icon(
-                                                imageVector = Icons.Rounded.BrightnessLow,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.size(24.dp),
+                            // Expandable Secondary Font Row when "Customise" is active
+                            AnimatedVisibility(
+                                visible = customiseFontRowExpanded,
+                                enter = expandVertically() + fadeIn(),
+                                exit = shrinkVertically() + fadeOut(),
+                            ) {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    Spacer(Modifier.height(12.dp))
+                                    Text(
+                                        text = "Custom fonts",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.padding(horizontal = 20.dp),
+                                    )
+                                    Spacer(Modifier.height(8.dp))
+                                    CustomFontThumbnailRow(
+                                        selectedFont = clockFontFamily,
+                                        selectedCustomFontId = selectedCustomFontId,
+                                        importedFonts = importedFonts,
+                                        accentColor = when (clockColorMode) {
+                                            LockscreenClockColorMode.ALBUM_ADAPTIVE -> lockscreenPalette.lightVibrant
+                                            LockscreenClockColorMode.WHITE -> Color.White
+                                            LockscreenClockColorMode.CUSTOM -> Color(clockCustomColorInt)
+                                        },
+                                        onImportTtfClick = {
+                                            fontPickerLauncher.launch(
+                                                arrayOf(
+                                                    "font/ttf",
+                                                    "application/x-font-ttf",
+                                                    "application/font-sfnt",
+                                                    "*/*",
+                                                )
                                             )
                                         },
-                                        title = { Text("Background dim") },
-                                        description = {
-                                            Column {
-                                                Text("${(artworkDim * 100).roundToInt()}%")
-                                                ChorusSlider(
-                                                    value = artworkDim,
-                                                    onValueChange = onArtworkDimChange,
-                                                    valueRange = 0f..0.85f,
-                                                )
+                                        onSelectImportedFont = { chosen ->
+                                            onSelectedCustomFontIdChange(chosen.id)
+                                            if (clockStyle != LockscreenClockStyle.CUSTOM) {
+                                                onClockStyleChange(LockscreenClockStyle.CUSTOM)
                                             }
                                         },
-                                    ),
-                                ),
+                                        onRemoveImportedFont = { target ->
+                                            LockscreenCustomFontStore.deleteImportedFontFile(context, target)
+                                            val remaining = importedFonts.filterNot { it.id == target.id }
+                                            onImportedFontsJsonChange(
+                                                LockscreenCustomFontStore.serializeImportedFonts(remaining)
+                                            )
+                                            if (selectedCustomFontId == target.id) {
+                                                onSelectedCustomFontIdChange("")
+                                            }
+                                        },
+                                        onSelectBundledFont = { chosenFont ->
+                                            onSelectedCustomFontIdChange("")
+                                            onClockFontFamilyChange(chosenFont)
+                                            if (clockStyle != LockscreenClockStyle.CUSTOM) {
+                                                onClockStyleChange(LockscreenClockStyle.CUSTOM)
+                                            }
+                                        },
+                                    )
+                                }
+                            }
+
+                            Spacer(Modifier.height(14.dp))
+
+                            // Exactly 4 Collapsible Dimension Buttons: Height, Width, Spacing, Number Width
+                            val isIos = (clockStyle == LockscreenClockStyle.IOS)
+                            val activeHeight = if (isIos) iosHeightScale else clockHeightScale
+                            val activeWidth = if (isIos) iosWidthScale else clockWidthScale
+                            val activeSpacing = if (isIos) iosSpacingSp else clockLetterSpacing
+                            val activeNumberWidth = if (isIos) iosNumberWidth else clockNumberWidth
+
+                            ClockDimensionSelectorRow(
+                                expandedOption = expandedDimension,
+                                onToggleOption = { tapped ->
+                                    expandedDimension = if (expandedDimension == tapped) null else tapped
+                                },
+                                heightValue = activeHeight,
+                                widthValue = activeWidth,
+                                spacingValue = activeSpacing,
+                                numberWidthValue = activeNumberWidth,
                             )
 
-                            Spacer(Modifier.height(18.dp))
+                            // Collapsible slider directly below the 4 dimension buttons
+                            AnimatedVisibility(
+                                visible = expandedDimension != null,
+                                enter = expandVertically() + fadeIn(),
+                                exit = shrinkVertically() + fadeOut(),
+                            ) {
+                                val currentDim = expandedDimension
+                                if (currentDim != null) {
+                                    val (sliderVal, sliderRange, valueDisplay, onSliderChange, onResetOne) = when (currentDim) {
+                                        ClockDimensionOption.HEIGHT -> DimensionSliderSpec(
+                                            value = activeHeight,
+                                            range = 0.7f..1.6f,
+                                            label = "${String.format("%.2f", activeHeight)}x",
+                                            onChange = { v ->
+                                                if (isIos) onIosHeightScaleChange(v) else onClockHeightScaleChange(v)
+                                            },
+                                            onReset = {
+                                                if (isIos) onIosHeightScaleChange(1.60f) else onClockHeightScaleChange(1.0f)
+                                            },
+                                        )
 
-                            // Always-On Display (AOD)
-                            Material3SettingsGroup(
-                                scrollState = scrollState,
-                                title = "Always-On Display (AOD)",
-                                items = buildList {
-                                    add(
+                                        ClockDimensionOption.WIDTH -> DimensionSliderSpec(
+                                            value = activeWidth,
+                                            range = 0.7f..1.5f,
+                                            label = "${String.format("%.2f", activeWidth)}x",
+                                            onChange = { v ->
+                                                if (isIos) onIosWidthScaleChange(v) else onClockWidthScaleChange(v)
+                                            },
+                                            onReset = {
+                                                if (isIos) onIosWidthScaleChange(1.50f) else onClockWidthScaleChange(1.0f)
+                                            },
+                                        )
+
+                                        ClockDimensionOption.SPACING -> DimensionSliderSpec(
+                                            value = activeSpacing,
+                                            range = if (isIos) -6.0f..8.0f else -4.0f..12.0f,
+                                            label = "${String.format("%.1f", activeSpacing)} sp",
+                                            onChange = { v ->
+                                                if (isIos) onIosSpacingChange(v) else onClockLetterSpacingChange(v)
+                                            },
+                                            onReset = {
+                                                if (isIos) onIosSpacingChange(-6.0f) else onClockLetterSpacingChange(0f)
+                                            },
+                                        )
+
+                                        ClockDimensionOption.NUMBER_WIDTH -> DimensionSliderSpec(
+                                            value = activeNumberWidth,
+                                            range = 0.65f..1.45f,
+                                            label = "${(activeNumberWidth * 100).roundToInt()}%",
+                                            onChange = { v ->
+                                                if (isIos) onIosNumberWidthChange(v) else onClockNumberWidthChange(v)
+                                            },
+                                            onReset = {
+                                                if (isIos) onIosNumberWidthChange(1.45f) else onClockNumberWidthChange(1.0f)
+                                            },
+                                        )
+                                    }
+
+                                    Surface(
+                                        shape = RoundedCornerShape(18.dp),
+                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                                            .border(
+                                                1.dp,
+                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+                                                RoundedCornerShape(18.dp),
+                                            ),
+                                    ) {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Text(
+                                                    text = "${currentDim.label}: $valueDisplay",
+                                                    style = MaterialTheme.typography.labelLarge.copy(
+                                                        fontWeight = FontWeight.SemiBold,
+                                                    ),
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                )
+                                                TextButton(
+                                                    onClick = onResetOne,
+                                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                                ) {
+                                                    Text("Reset", style = MaterialTheme.typography.labelMedium)
+                                                }
+                                            }
+                                            ChorusSlider(
+                                                value = sliderVal,
+                                                onValueChange = onSliderChange,
+                                                valueRange = sliderRange,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Essential non-redundant Clock options only (Customised clock only)
+                            if (clockStyle == LockscreenClockStyle.CUSTOM) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                                ) {
+                                    Material3SettingsGroup(
+                                        scrollState = targetScrollState,
+                                        items = buildList {
+                                            add(
+                                                Material3SettingsItem(
+                                                    isHighlighted = (highlightKey == "Clock color mode"),
+                                                    icon = painterResource(R.drawable.palette),
+                                                    title = { Text("Clock color mode") },
+                                                    description = { Text(clockColorMode.displayName) },
+                                                    onClick = { showColorModeDialog = true },
+                                                )
+                                            )
+
+                                            if (clockColorMode == LockscreenClockColorMode.CUSTOM) {
+                                                add(
+                                                    Material3SettingsItem(
+                                                        isHighlighted = (highlightKey == "Clock accent color"),
+                                                        customIcon = {
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .size(22.dp)
+                                                                    .clip(CircleShape)
+                                                                    .background(Color(clockCustomColorInt))
+                                                                    .border(
+                                                                        1.dp,
+                                                                        MaterialTheme.colorScheme.outline,
+                                                                        CircleShape,
+                                                                    ),
+                                                            )
+                                                        },
+                                                        title = { Text("Custom accent color") },
+                                                        description = { Text("Tap to pick clock accent color") },
+                                                        onClick = { showCustomColorPicker = true },
+                                                    )
+                                                )
+                                            }
+
+                                            add(
+                                                Material3SettingsItem(
+                                                    isHighlighted = (highlightKey == "Clock alignment"),
+                                                    customIcon = {
+                                                        val alignIcon = when (clockAlignment) {
+                                                            LockscreenClockAlignment.START -> Icons.AutoMirrored.Rounded.FormatAlignLeft
+                                                            LockscreenClockAlignment.CENTER -> Icons.Rounded.FormatAlignCenter
+                                                            LockscreenClockAlignment.END -> Icons.AutoMirrored.Rounded.FormatAlignRight
+                                                        }
+                                                        Icon(
+                                                            imageVector = alignIcon,
+                                                            contentDescription = null,
+                                                            tint = MaterialTheme.colorScheme.primary,
+                                                            modifier = Modifier.size(24.dp),
+                                                        )
+                                                    },
+                                                    title = { Text("Alignment") },
+                                                    description = { Text(clockAlignment.displayName) },
+                                                    onClick = { showAlignmentDialog = true },
+                                                )
+                                            )
+
+                                            add(
+                                                Material3SettingsItem(
+                                                    isHighlighted = (highlightKey == "Show date on clock"),
+                                                    icon = painterResource(R.drawable.check),
+                                                    title = { Text("Show date") },
+                                                    trailingContent = {
+                                                        Switch(
+                                                            checked = clockShowDate,
+                                                            onCheckedChange = onClockShowDateChange,
+                                                            thumbContent = {
+                                                                Icon(
+                                                                    painter = painterResource(
+                                                                        if (clockShowDate) R.drawable.check else R.drawable.close
+                                                                    ),
+                                                                    contentDescription = null,
+                                                                    modifier = Modifier.size(SwitchDefaults.IconSize),
+                                                                )
+                                                            },
+                                                        )
+                                                    },
+                                                    onClick = { onClockShowDateChange(!clockShowDate) },
+                                                )
+                                            )
+
+                                            add(
+                                                Material3SettingsItem(
+                                                    isHighlighted = (highlightKey == "Show seconds on clock"),
+                                                    icon = painterResource(R.drawable.timer),
+                                                    title = { Text("Show seconds") },
+                                                    trailingContent = {
+                                                        Switch(
+                                                            checked = clockShowSeconds,
+                                                            onCheckedChange = onClockShowSecondsChange,
+                                                            thumbContent = {
+                                                                Icon(
+                                                                    painter = painterResource(
+                                                                        if (clockShowSeconds) R.drawable.check else R.drawable.close
+                                                                    ),
+                                                                    contentDescription = null,
+                                                                    modifier = Modifier.size(SwitchDefaults.IconSize),
+                                                                )
+                                                            },
+                                                        )
+                                                    },
+                                                    onClick = { onClockShowSecondsChange(!clockShowSeconds) },
+                                                )
+                                            )
+                                        },
+                                    )
+                                }
+                            }
+                        } else {
+                            // === PLAYER & AOD SETTINGS MODE ===
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp),
+                            ) {
+                                // Single Lock Screen Player toggle switch (zero duplicate buttons!)
+                                Material3SettingsGroup(
+                                    scrollState = targetScrollState,
+                                    title = "Lock Screen Player",
+                                    items = buildList {
+                                        add(
+                                            Material3SettingsItem(
+                                                isHighlighted = (highlightKey == "Lock screen player"),
+                                                icon = painterResource(R.drawable.lock),
+                                                title = { Text("Lock screen player") },
+                                                description = { Text("Show Chorus player over the lock screen during playback") },
+                                                trailingContent = {
+                                                    Switch(
+                                                        checked = lockscreenEnabled,
+                                                        onCheckedChange = onLockscreenEnabledChange,
+                                                        thumbContent = {
+                                                            Icon(
+                                                                painter = painterResource(
+                                                                    if (lockscreenEnabled) R.drawable.check else R.drawable.close
+                                                                ),
+                                                                contentDescription = null,
+                                                                modifier = Modifier.size(SwitchDefaults.IconSize),
+                                                            )
+                                                        },
+                                                    )
+                                                },
+                                                onClick = { onLockscreenEnabledChange(!lockscreenEnabled) },
+                                            )
+                                        )
+
+                                        if (lockscreenEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !hasOverlayPermission) {
+                                            add(
+                                                Material3SettingsItem(
+                                                    icon = painterResource(R.drawable.warning),
+                                                    title = { Text("Overlay Permission (Recommended)") },
+                                                    description = {
+                                                        Text("Allow 'Display over other apps' so the lock screen player can wake instantly while Chorus plays in the background")
+                                                    },
+                                                    onClick = { launchOverlayPermissionSetting(context) },
+                                                )
+                                            )
+                                        }
+                                    },
+                                )
+
+                                Spacer(Modifier.height(18.dp))
+
+                                // Player & Album Art ("Player Style" — renamed from "Player template", no duplicate!)
+                                Material3SettingsGroup(
+                                    scrollState = targetScrollState,
+                                    title = "Player & Album Art",
+                                    items = listOf(
                                         Material3SettingsItem(
-                                            isHighlighted = (highlightKey == "Always-On Display (AOD)"),
+                                            isHighlighted = (highlightKey == "Player Style" || highlightKey == "Lock screen player style"),
+                                            icon = painterResource(R.drawable.image),
+                                            title = { Text("Player Style") },
+                                            description = { Text(playerStyle.displayName) },
+                                            onClick = { showPlayerStyleDialog = true },
+                                        ),
+                                        clockSliderItem(
+                                            isHighlighted = (highlightKey == "Artwork blur"),
+                                            title = "Artwork blur",
+                                            valueText = "${(artworkBlur * 100).roundToInt()}%",
+                                            value = artworkBlur,
+                                            onValueChange = onArtworkBlurChange,
+                                            valueRange = 0f..1f,
+                                        ),
+                                        Material3SettingsItem(
+                                            isHighlighted = (highlightKey == "Background dim"),
                                             customIcon = {
                                                 Icon(
-                                                    imageVector = Icons.Rounded.NightsStay,
+                                                    imageVector = Icons.Rounded.BrightnessLow,
                                                     contentDescription = null,
                                                     tint = MaterialTheme.colorScheme.primary,
                                                     modifier = Modifier.size(24.dp),
                                                 )
                                             },
-                                            title = { Text("Always-On Display (AOD)") },
-                                            description = { Text("Low-power AOD view on the lock screen with 60s pixel-shift burn-in protection") },
-                                            trailingContent = {
-                                                Switch(
-                                                    checked = aodEnabled,
-                                                    onCheckedChange = onAodEnabledChange,
-                                                    thumbContent = {
-                                                        Icon(
-                                                            painter = painterResource(
-                                                                if (aodEnabled) R.drawable.check else R.drawable.close
-                                                            ),
-                                                            contentDescription = null,
-                                                            modifier = Modifier.size(SwitchDefaults.IconSize),
-                                                        )
-                                                    },
-                                                )
+                                            title = { Text("Background dim") },
+                                            description = {
+                                                Column {
+                                                    Text("${(artworkDim * 100).roundToInt()}%")
+                                                    ChorusSlider(
+                                                        value = artworkDim,
+                                                        onValueChange = onArtworkDimChange,
+                                                        valueRange = 0f..0.85f,
+                                                    )
+                                                }
                                             },
-                                            onClick = { onAodEnabledChange(!aodEnabled) },
-                                        )
-                                    )
+                                        ),
+                                    ),
+                                )
 
-                                    if (aodEnabled) {
+                                Spacer(Modifier.height(18.dp))
+
+                                // Always-On Display (AOD)
+                                Material3SettingsGroup(
+                                    scrollState = targetScrollState,
+                                    title = "Always-On Display (AOD)",
+                                    items = buildList {
                                         add(
                                             Material3SettingsItem(
-                                                isHighlighted = (highlightKey == "AOD style"),
-                                                icon = painterResource(R.drawable.palette),
-                                                title = { Text("AOD style") },
-                                                description = { Text(aodStyle.displayName) },
-                                                onClick = { showAodStyleDialog = true },
+                                                isHighlighted = (highlightKey == "Always-On Display (AOD)"),
+                                                customIcon = {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.NightsStay,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.size(24.dp),
+                                                    )
+                                                },
+                                                title = { Text("Always-On Display (AOD)") },
+                                                description = { Text("Low-power AOD view on the lock screen with 60s pixel-shift burn-in protection") },
+                                                trailingContent = {
+                                                    Switch(
+                                                        checked = aodEnabled,
+                                                        onCheckedChange = onAodEnabledChange,
+                                                        thumbContent = {
+                                                            Icon(
+                                                                painter = painterResource(
+                                                                    if (aodEnabled) R.drawable.check else R.drawable.close
+                                                                ),
+                                                                contentDescription = null,
+                                                                modifier = Modifier.size(SwitchDefaults.IconSize),
+                                                            )
+                                                        },
+                                                    )
+                                                },
+                                                onClick = { onAodEnabledChange(!aodEnabled) },
                                             )
                                         )
 
-                                        if (aodStyle == LockscreenAodStyle.IOS_DIMMED) {
-                                            add(
-                                                clockSliderItem(
-                                                    isHighlighted = (highlightKey == "AOD artwork dimness"),
-                                                    title = "AOD artwork dimness",
-                                                    valueText = "${(iosAodDimIntensity * 100).roundToInt()}%",
-                                                    value = iosAodDimIntensity,
-                                                    onValueChange = { next ->
-                                                        previewMode = LockscreenPreviewMode.AOD
-                                                        onIosAodDimIntensityChange(next)
-                                                    },
-                                                    valueRange = 0.10f..0.95f,
-                                                )
-                                            )
-                                        }
-
-                                        if (aodStyle == LockscreenAodStyle.AMOLED_BLACK) {
+                                        if (aodEnabled) {
                                             add(
                                                 Material3SettingsItem(
-                                                    isHighlighted = (highlightKey == "AOD element colors"),
+                                                    isHighlighted = (highlightKey == "AOD style"),
                                                     icon = painterResource(R.drawable.palette),
-                                                    title = { Text("AMOLED element colors") },
-                                                    description = { Text(aodColorMode.displayName) },
-                                                    onClick = { showAodColorModeDialog = true },
+                                                    title = { Text("AOD style") },
+                                                    description = { Text(aodStyle.displayName) },
+                                                    onClick = { showAodStyleDialog = true },
+                                                )
+                                            )
+
+                                            if (aodStyle == LockscreenAodStyle.IOS_DIMMED) {
+                                                add(
+                                                    clockSliderItem(
+                                                        isHighlighted = (highlightKey == "AOD artwork dimness"),
+                                                        title = "AOD artwork dimness",
+                                                        valueText = "${(iosAodDimIntensity * 100).roundToInt()}%",
+                                                        value = iosAodDimIntensity,
+                                                        onValueChange = { next ->
+                                                            previewMode = LockscreenPreviewMode.AOD
+                                                            onIosAodDimIntensityChange(next)
+                                                        },
+                                                        valueRange = 0.10f..0.95f,
+                                                    )
+                                                )
+                                            }
+
+                                            if (aodStyle == LockscreenAodStyle.AMOLED_BLACK) {
+                                                add(
+                                                    Material3SettingsItem(
+                                                        isHighlighted = (highlightKey == "AOD element colors"),
+                                                        icon = painterResource(R.drawable.palette),
+                                                        title = { Text("AMOLED element colors") },
+                                                        description = { Text(aodColorMode.displayName) },
+                                                        onClick = { showAodColorModeDialog = true },
+                                                    )
+                                                )
+                                            }
+
+                                            add(
+                                                Material3SettingsItem(
+                                                    isHighlighted = (highlightKey == "AOD idle timeout"),
+                                                    icon = painterResource(R.drawable.timer),
+                                                    title = { Text("AOD idle timeout") },
+                                                    description = { Text(formatAodTimeout(aodTimeoutSeconds)) },
+                                                    onClick = { showAodTimeoutDialog = true },
                                                 )
                                             )
                                         }
 
                                         add(
                                             Material3SettingsItem(
-                                                isHighlighted = (highlightKey == "AOD idle timeout"),
-                                                icon = painterResource(R.drawable.timer),
-                                                title = { Text("AOD idle timeout") },
-                                                description = { Text(formatAodTimeout(aodTimeoutSeconds)) },
-                                                onClick = { showAodTimeoutDialog = true },
+                                                isHighlighted = (highlightKey == "Pocket mode"),
+                                                icon = painterResource(R.drawable.lock),
+                                                title = { Text("Pocket mode") },
+                                                description = {
+                                                    Text("Blank lock screen & AOD and block accidental touches when proximity sensor is covered")
+                                                },
+                                                trailingContent = {
+                                                    Switch(
+                                                        checked = pocketModeEnabled,
+                                                        onCheckedChange = onPocketModeEnabledChange,
+                                                        thumbContent = {
+                                                            Icon(
+                                                                painter = painterResource(
+                                                                    if (pocketModeEnabled) R.drawable.check else R.drawable.close
+                                                                ),
+                                                                contentDescription = null,
+                                                                modifier = Modifier.size(SwitchDefaults.IconSize),
+                                                            )
+                                                        },
+                                                    )
+                                                },
+                                                onClick = { onPocketModeEnabledChange(!pocketModeEnabled) },
                                             )
                                         )
-                                    }
-
-                                    add(
-                                        Material3SettingsItem(
-                                            isHighlighted = (highlightKey == "Pocket mode"),
-                                            icon = painterResource(R.drawable.lock),
-                                            title = { Text("Pocket mode") },
-                                            description = {
-                                                Text("Blank lock screen & AOD and block accidental touches when proximity sensor is covered")
-                                            },
-                                            trailingContent = {
-                                                Switch(
-                                                    checked = pocketModeEnabled,
-                                                    onCheckedChange = onPocketModeEnabledChange,
-                                                    thumbContent = {
-                                                        Icon(
-                                                            painter = painterResource(
-                                                                if (pocketModeEnabled) R.drawable.check else R.drawable.close
-                                                            ),
-                                                            contentDescription = null,
-                                                            modifier = Modifier.size(SwitchDefaults.IconSize),
-                                                        )
-                                                    },
-                                                )
-                                            },
-                                            onClick = { onPocketModeEnabledChange(!pocketModeEnabled) },
-                                        )
-                                    )
-                                },
-                            )
+                                    },
+                                )
+                            }
                         }
                     }
 

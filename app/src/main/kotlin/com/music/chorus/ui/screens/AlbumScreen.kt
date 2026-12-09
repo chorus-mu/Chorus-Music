@@ -357,7 +357,7 @@ fun AlbumScreen(
             state = lazyListState,
             contentPadding = androidx.compose.foundation.layout.PaddingValues(
                 start = baseInsets.calculateLeftPadding(androidx.compose.ui.platform.LocalLayoutDirection.current),
-                top = statusBarTop + AppBarHeight * 0.45f,
+                top = 0.dp,
                 end = baseInsets.calculateRightPadding(androidx.compose.ui.platform.LocalLayoutDirection.current),
                 bottom = baseInsets.calculateBottomPadding(),
             ),
@@ -393,12 +393,12 @@ fun AlbumScreen(
                     val isAlbumLiveCanvasActive = albumCanvasEnabled && canvasArtwork != null
                     val heroHazeState = remember { HazeState() }
                     val bgColor = MaterialTheme.colorScheme.background
+                    val topSafeInset = statusBarTop + AppBarHeight * 0.65f
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(artSizeDp)
+                            .height(artSizeDp + topSafeInset)
                             .clipToBounds()
-                            .then(if (isAlbumLiveCanvasActive) Modifier else Modifier.fadingEdge(top = 18.dp))
                     ) {
                         Box(
                             modifier = Modifier
@@ -417,7 +417,9 @@ fun AlbumScreen(
                                 AsyncImage(
                                     model = albumWithSongs.album.thumbnailUrl?.resize(1200, 1200),
                                     contentDescription = null,
-                                    modifier = Modifier.fillMaxSize(),
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(top = topSafeInset),
                                     contentScale = ContentScale.Fit,
                                     alignment = Alignment.Center
                                 )
@@ -438,23 +440,6 @@ fun AlbumScreen(
                                     isPlaying = true,
                                     surfaceTag = "album",
                                     modifier = Modifier.fillMaxSize().clipToBounds()
-                                )
-                            }
-
-                            if (!isAlbumLiveCanvasActive) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(64.dp)
-                                        .align(Alignment.TopCenter)
-                                        .background(
-                                            brush = Brush.verticalGradient(
-                                                colors = listOf(
-                                                    bgColor.copy(alpha = 0.65f),
-                                                    Color.Transparent
-                                                )
-                                            )
-                                        )
                                 )
                             }
                         }
@@ -490,14 +475,13 @@ fun AlbumScreen(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(24.dp)
+                                .height(48.dp)
                                 .align(Alignment.BottomCenter)
                                 .background(
                                     brush = Brush.verticalGradient(
-                                        colors = listOf(
-                                            Color.Transparent,
-                                            bgColor
-                                        )
+                                        0f to Color.Transparent,
+                                        0.5f to bgColor.copy(alpha = 0.6f),
+                                        1f to bgColor,
                                     )
                                 )
                         )
@@ -1041,18 +1025,19 @@ fun AlbumScreen(
             lazyListState.firstVisibleItemIndex == 0 && lazyListState.firstVisibleItemScrollOffset == 0
         }
     }
-    val topBlurColor by androidx.compose.animation.animateColorAsState(
-        targetValue = if (isAtAlbumTop && albumThumbnail != null) Color.Transparent else MaterialTheme.colorScheme.background,
+    val topBlurAlpha by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (isAtAlbumTop && (albumThumbnail != null || (albumCanvasEnabled && canvasArtwork != null))) 0f else 1f,
         animationSpec = androidx.compose.animation.core.tween(durationMillis = 220),
-        label = "albumTopBlurColor",
+        label = "albumTopBlurAlpha",
     )
 
     TopFadeBlur(
         hazeState = hazeState,
-        pageColor = topBlurColor,
+        pageColor = MaterialTheme.colorScheme.background,
         modifier = Modifier
             .fillMaxWidth()
-            .height(statusBarTop + AppBarHeight + 16.dp),
+            .height(statusBarTop + AppBarHeight + 16.dp)
+            .graphicsLayer { alpha = topBlurAlpha },
     )
 
     TopAppBar(

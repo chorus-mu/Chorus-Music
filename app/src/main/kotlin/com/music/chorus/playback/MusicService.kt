@@ -120,6 +120,7 @@ import pushkar.chorus.music.constants.SimilarContent
 import pushkar.chorus.music.constants.SkipSilenceInstantKey
 import pushkar.chorus.music.constants.SkipSilenceKey
 import pushkar.chorus.music.constants.IpVersionKey
+import com.music.innertube.SharedHttpClient
 import com.music.innertube.models.IpVersion
 import okhttp3.Dns
 import java.net.InetAddress
@@ -923,7 +924,14 @@ class MusicService :
             .setRenderersFactory(createRenderersFactory(eqProcessor, silenceProcessor))
             .setLoadControl(
                 DefaultLoadControl.Builder()
-                    .setBufferDurationsMs(50_000, 50_000, 750, 2_000)
+                    .setBufferDurationsMs(
+                        DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
+                        15 * 60 * 1000,
+                        250,
+                        2_000,
+                    )
+                    .setTargetBufferBytes(8 * 1024 * 1024)
+                    .setBackBuffer(30_000, true)
                     .build()
             )
             .setHandleAudioBecomingNoisy(true)
@@ -2558,46 +2566,35 @@ class MusicService :
         }
     }
 
-    private fun createPlayerCacheDataSourceFactory(): CacheDataSource.Factory =
+    private fun createPlayerCacheDataSourceFactory(
+        upstreamFactory: androidx.media3.datasource.DataSource.Factory =
+            ChunkingDataSourceFactory(OkHttpDataSource.Factory(SharedHttpClient.client), STREAM_CHUNK_BYTES),
+    ): CacheDataSource.Factory =
+        CacheDataSource
+            .Factory()
+            .setCache(playerCache)
+            .setUpstreamDataSourceFactory(upstreamFactory)
+            .setFlags(FLAG_IGNORE_CACHE_ON_ERROR)
+
+    private fun createReadAheadCacheDataSourceFactory(): CacheDataSource.Factory =
         CacheDataSource
             .Factory()
             .setCache(playerCache)
             .setUpstreamDataSourceFactory(
-                OkHttpDataSource.Factory(
-                    OkHttpClient
-                        .Builder()
-                        .dns(object : Dns {
-                            override fun lookup(hostname: String): List<InetAddress> {
-                                val addresses = Dns.SYSTEM.lookup(hostname)
-                                return when (this@MusicService.ipVersion) {
-                                    IpVersion.IPV4 -> addresses.filter { it is Inet4Address }
-                                        .ifEmpty { addresses }
-
-                                    IpVersion.IPV6 -> addresses.filter { it is Inet6Address }
-                                        .ifEmpty { addresses }
-
-                                    IpVersion.AUTO -> addresses
-                                }
-                            }
-                        })
-                        .proxy(YouTube.proxy)
-                        .proxyAuthenticator { _, response ->
-                            YouTube.proxyAuth?.let { auth ->
-                                response.request.newBuilder()
-                                    .header("Proxy-Authorization", auth)
-                                    .build()
-                            } ?: response.request
-                        }
-                        .build()
+                ChunkingDataSourceFactory(
+                    OkHttpDataSource.Factory(SharedHttpClient.client),
+                    PREFETCH_CHUNK_BYTES,
                 )
             )
-            .setFlags(FLAG_IGNORE_CACHE_ON_ERROR)
 
-    private fun createCacheDataSource(): CacheDataSource.Factory =
+    private fun createCacheDataSource(
+        upstreamFactory: androidx.media3.datasource.DataSource.Factory =
+            ChunkingDataSourceFactory(OkHttpDataSource.Factory(SharedHttpClient.client), STREAM_CHUNK_BYTES),
+    ): CacheDataSource.Factory =
         CacheDataSource
             .Factory()
             .setCache(downloadCache)
-            .setUpstreamDataSourceFactory(createPlayerCacheDataSourceFactory())
+            .setUpstreamDataSourceFactory(createPlayerCacheDataSourceFactory(upstreamFactory))
             .setCacheWriteDataSinkFactory(null)
             .setFlags(FLAG_IGNORE_CACHE_ON_ERROR)
 
@@ -2739,40 +2736,28 @@ class MusicService :
         }
     }
 
-    private fun createDataSourceFactory(): DataSource.Factory {
-        return ResolvingDataSource.Factory(
-            DefaultDataSource.Factory(this, createCacheDataSource())
-        ) { dataSpec ->
-            val mediaId = dataSpec.key ?: error("No media id")
-            if (mediaId.isLocalMediaId()) {
-                val localUri = android.net.Uri.parse(mediaId)
-                try {
-                    contentResolver.openFileDescriptor(localUri, "r")?.close()
-                } catch (e: java.io.FileNotFoundException) {
-                    throw androidx.media3.common.PlaybackException(
-                        "Local file deleted",
-                        e,
-                        androidx.media3.common.PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND
-                    )
-                }
+    private fun localMediaUri(dataSpec: DataSpec): android.net.Uri? {
+        val requestUri = dataSpec.uri
+        if (requestUri.toString().isLocalMediaId()) return requestUri
+
+        return dataSpec.key
+            ?.takeIf { it.isLocalMediaId() }
+            ?.let { android.net.Uri.parse(it) }
+    }
+
+    private fun createResolvingUpstreamFactory(): androidx.media3.datasource.DataSource.Factory {
+        val chunkedHttpFactory = ChunkingDataSourceFactory(
+            OkHttpDataSource.Factory(SharedHttpClient.client),
+            STREAM_CHUNK_BYTES,
+        )
+        return ResolvingDataSource.Factory(chunkedHttpFactory) { dataSpec ->
+            if (localMediaUri(dataSpec) != null) {
                 return@Factory dataSpec
             }
 
-            var shouldBypassCache = bypassCacheForQualityChange.contains(mediaId)
+            val mediaId = dataSpec.key ?: error("No media id")
 
-            val dbFormat = runBlocking(Dispatchers.IO) { database.format(mediaId).firstOrNull() }
-
-            val cachedLength = androidx.media3.datasource.cache.ContentMetadata.getContentLength(
-                downloadCache.getContentMetadata(mediaId)
-            )
-                .takeIf { it != androidx.media3.common.C.LENGTH_UNSET.toLong() } ?: dbFormat?.contentLength ?: -1L
-            val isFullyDownloaded = cachedLength > 0 && downloadCache.isCached(mediaId, 0, cachedLength)
-
-            val playerCachedLength = androidx.media3.datasource.cache.ContentMetadata.getContentLength(
-                playerCache.getContentMetadata(mediaId)
-            ).takeIf { it != androidx.media3.common.C.LENGTH_UNSET.toLong() } ?: dbFormat?.contentLength ?: -1L
-            val isFullyPlayerCached = playerCachedLength > 0 && playerCache.isCached(mediaId, 0, playerCachedLength)
-
+            val shouldBypassCache = bypassCacheForQualityChange.contains(mediaId)
             val activeQualityInCache =
                 songUrlCache.keys.find { it.startsWith("${mediaId}_") }?.substringAfter("_")?.let {
                     runCatching { pushkar.chorus.music.constants.AudioQuality.valueOf(it) }.getOrNull()
@@ -2780,38 +2765,15 @@ class MusicService :
             val lockedQuality = activeQualityInCache ?: audioQuality
 
             if (!shouldBypassCache) {
-                if (isFullyDownloaded || isFullyPlayerCached) {
-                    scope.launch(Dispatchers.IO) { recoverSong(mediaId, isOfflinePlayback = true) }
-                    return@Factory dataSpec
-                }
-
-                if (downloadCache.isCached(
-                        mediaId,
-                        dataSpec.position,
-                        if (dataSpec.length >= 0) dataSpec.length else 1
-                    )
-                ) {
-                    songUrlCache["${mediaId}_${lockedQuality.name}"]?.takeIf { it.second > System.currentTimeMillis() }
-                        ?.let {
-                            scope.launch(Dispatchers.IO) { recoverSong(mediaId, isOfflinePlayback = true) }
-                            return@Factory dataSpec.withUri(it.first.toUri())
-                        }
-                }
-
-                if (playerCache.isCached(mediaId, dataSpec.position, CHUNK_LENGTH)) {
-                    songUrlCache["${mediaId}_${lockedQuality.name}"]?.takeIf { it.second > System.currentTimeMillis() }
-                        ?.let {
-                            scope.launch(Dispatchers.IO) { recoverSong(mediaId, isOfflinePlayback = true) }
-                            return@Factory dataSpec.withUri(it.first.toUri())
-                        }
-                    Timber.tag(TAG).w("Ghost cache entry for $mediaId, re-fetching")
-                    playerCache.removeResource(mediaId)
-                }
-
                 songUrlCache["${mediaId}_${lockedQuality.name}"]?.takeIf { it.second > System.currentTimeMillis() }
                     ?.let {
+                        val headers = mutableMapOf("User-Agent" to it.third)
+                        YouTube.cookie?.let { cookie -> headers["Cookie"] = cookie }
                         scope.launch(Dispatchers.IO) { recoverSong(mediaId, isOfflinePlayback = true) }
-                        return@Factory dataSpec.withUri(it.first.toUri())
+                        return@Factory dataSpec.buildUpon()
+                            .setUri(it.first.toUri())
+                            .setHttpRequestHeaders(headers)
+                            .build()
                     }
             } else {
                 Timber.tag("MusicService").i("BYPASSING CACHE for $mediaId due to quality change")
@@ -2819,11 +2781,6 @@ class MusicService :
 
             Timber.tag("MusicService").i("FETCHING STREAM: $mediaId | quality=$lockedQuality")
             val playbackData = runBlocking(Dispatchers.IO) {
-                val dbSong = database.song(mediaId).firstOrNull()
-                val knownArtist = dbSong?.artists?.joinToString { it.name }?.replace(" - Topic", "")
-                val knownTitle = dbSong?.song?.title
-                val knownDuration = dbSong?.song?.duration?.let { if (it > 0) it * 1000L else null }
-
                 YTPlayerUtils.playerResponseForPlayback(
                     mediaId,
                     audioQuality = lockedQuality,
@@ -2860,64 +2817,160 @@ class MusicService :
             val nonNullPlayback = requireNotNull(playbackData) {
                 getString(R.string.error_unknown)
             }
-            run {
-                val format = nonNullPlayback.format
+            val format = nonNullPlayback.format
+            val dbFormat = runBlocking(Dispatchers.IO) { database.format(mediaId).firstOrNull() }
+            var targetCacheKey = mediaId
+            if (dbFormat != null && shouldBypassCache) {
+                Timber.tag(TAG).i("Bypassed cache. Using custom cache key to prevent intercept.")
+                targetCacheKey = "${mediaId}_diff"
+            }
 
-                var targetCacheKey = mediaId
+            val cachedLength = androidx.media3.datasource.cache.ContentMetadata.getContentLength(
+                downloadCache.getContentMetadata(mediaId)
+            ).takeIf { it != androidx.media3.common.C.LENGTH_UNSET.toLong() } ?: dbFormat?.contentLength ?: -1L
+            val isFullyDownloaded = cachedLength > 0 && downloadCache.isCached(mediaId, 0, cachedLength)
 
-                if (dbFormat != null && shouldBypassCache) {
-                    Timber.tag(TAG).i("Bypassed cache. Using custom cache key to prevent intercept.")
-                    targetCacheKey = "${mediaId}_diff"
-                }
+            val loudnessDb = nonNullPlayback.audioConfig?.loudnessDb
+            val perceptualLoudnessDb = nonNullPlayback.audioConfig?.perceptualLoudnessDb
 
-                val loudnessDb = nonNullPlayback.audioConfig?.loudnessDb
-                val perceptualLoudnessDb = nonNullPlayback.audioConfig?.perceptualLoudnessDb
-
-                Timber.tag(TAG)
-                    .d("Storing format for $mediaId with loudnessDb: $loudnessDb, perceptualLoudnessDb: $perceptualLoudnessDb")
-                if (loudnessDb == null && perceptualLoudnessDb == null) {
-                    Timber.tag(TAG).w("No loudness data available from YouTube for video: $mediaId")
-                }
-
-                if (!isFullyDownloaded || targetCacheKey == mediaId) {
-                    database.query {
-                        upsert(
-                            FormatEntity(
-                                id = mediaId,
-                                itag = format.itag,
-                                mimeType = format.mimeType.split(";")[0],
-                                codecs = format.mimeType.substringAfter("codecs=", "\"\"").substringBefore(";")
-                                    .removeSurrounding("\"").takeIf { it.isNotEmpty() } ?: "unknown",
-                                bitrate = format.bitrate,
-                                sampleRate = format.audioSampleRate,
-                                contentLength = format.contentLength ?: 0L,
-                                loudnessDb = loudnessDb,
-                                perceptualLoudnessDb = perceptualLoudnessDb,
-                                playbackUrl = nonNullPlayback.playbackTracking?.videostatsPlaybackUrl?.baseUrl
-                            )
+            if (!isFullyDownloaded || targetCacheKey == mediaId) {
+                database.query {
+                    upsert(
+                        FormatEntity(
+                            id = mediaId,
+                            itag = format.itag,
+                            mimeType = format.mimeType.split(";")[0],
+                            codecs = format.mimeType.substringAfter("codecs=", "\"\"").substringBefore(";")
+                                .removeSurrounding("\"").takeIf { it.isNotEmpty() } ?: "unknown",
+                            bitrate = format.bitrate,
+                            sampleRate = format.audioSampleRate,
+                            contentLength = format.contentLength ?: 0L,
+                            loudnessDb = loudnessDb,
+                            perceptualLoudnessDb = perceptualLoudnessDb,
+                            playbackUrl = nonNullPlayback.playbackTracking?.videostatsPlaybackUrl?.baseUrl
                         )
+                    )
+                }
+            }
+            scope.launch(Dispatchers.IO) { recoverSong(mediaId, nonNullPlayback) }
+
+            if (bypassCacheForQualityChange.remove(mediaId)) {
+                Timber.tag("MusicService").d("Cleared bypass cache flag for $mediaId after fresh fetch")
+            }
+
+            val streamUrl = nonNullPlayback.streamUrl
+            songUrlCache["${mediaId}_${lockedQuality.name}"] =
+                Triple(
+                    streamUrl,
+                    System.currentTimeMillis() + (nonNullPlayback.streamExpiresInSeconds * 1000L),
+                    com.music.innertube.models.YouTubeClient.USER_AGENT_WEB
+                )
+
+            val headers = mutableMapOf("User-Agent" to com.music.innertube.models.YouTubeClient.USER_AGENT_WEB)
+            YouTube.cookie?.let { cookie -> headers["Cookie"] = cookie }
+
+            dataSpec.buildUpon()
+                .setKey(targetCacheKey)
+                .setUri(streamUrl.toUri())
+                .setHttpRequestHeaders(headers)
+                .build()
+        }
+    }
+
+    private fun createDataSourceFactory(): androidx.media3.datasource.DataSource.Factory {
+        val resolvingUpstream = createResolvingUpstreamFactory()
+        val cachedFactory = createCacheDataSource(resolvingUpstream)
+        val localFactory = DefaultDataSource.Factory(this, resolvingUpstream)
+        return androidx.media3.datasource.DataSource.Factory {
+            val cacheDs = cachedFactory.createDataSource()
+            val localDs = localFactory.createDataSource()
+            object : androidx.media3.datasource.DataSource {
+                private var activeDs: androidx.media3.datasource.DataSource = cacheDs
+
+                override fun addTransferListener(transferListener: androidx.media3.datasource.TransferListener) {
+                    cacheDs.addTransferListener(transferListener)
+                    localDs.addTransferListener(transferListener)
+                }
+
+                override fun open(dataSpec: DataSpec): Long {
+                    val localUri = localMediaUri(dataSpec)
+                    if (localUri != null) {
+                        activeDs = localDs
+                        val localDataSpec = if (dataSpec.uri == localUri) {
+                            dataSpec
+                        } else {
+                            dataSpec.buildUpon().setUri(localUri).build()
+                        }
+                        return activeDs.open(localDataSpec)
+                    }
+                    val mediaId = dataSpec.key
+                    if (mediaId != null && bypassCacheForQualityChange.contains(mediaId)) {
+                        runCatching { playerCache.removeResource(mediaId) }
+                    }
+                    activeDs = cacheDs
+                    return activeDs.open(dataSpec)
+                }
+
+                override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
+                    activeDs.read(buffer, offset, length)
+
+                override fun getUri(): android.net.Uri? = activeDs.uri
+
+                override fun getResponseHeaders(): Map<String, List<String>> = activeDs.responseHeaders
+
+                override fun close() {
+                    activeDs.close()
+                }
+            }
+        }
+    }
+
+    private var candidatePrewarmJob: kotlinx.coroutines.Job? = null
+
+    /**
+     * Pre-warms stream URLs and a small audio head chunk for visible Home/Search candidates
+     * so tapping a song starts playback immediately without waiting for `player` + initial bytes.
+     */
+    fun prewarmCandidateTracks(mediaIds: List<String>, prebufferBytes: Long = 128L * 1024L) {
+        val candidates = mediaIds.asSequence()
+            .filter { it.isNotBlank() && !it.isLocalMediaId() }
+            .distinct()
+            .take(4)
+            .toList()
+        if (candidates.isEmpty() || !playerInitialized.value) return
+
+        candidatePrewarmJob?.cancel()
+        candidatePrewarmJob = scope.launch(Dispatchers.IO) {
+            val cacheFactory = createReadAheadCacheDataSourceFactory()
+            candidates.forEachIndexed { idx, mediaId ->
+                if (!isActive) return@launch
+                if (downloadCache.getCachedSpans(mediaId).isNotEmpty()) return@forEachIndexed
+
+                val warmed = kotlin.runCatching { prewarmAudioStream(mediaId) }.getOrDefault(false)
+                if (!warmed || !isActive) return@forEachIndexed
+
+                if (idx < 2 && !connectivityManager.isActiveNetworkMetered && !playerCache.isCached(mediaId, 0, prebufferBytes)) {
+                    val cachedEntry = songUrlCache["${mediaId}_${audioQuality.name}"]
+                        ?.takeIf { it.second > System.currentTimeMillis() }
+                        ?: return@forEachIndexed
+                    val headers = mutableMapOf("User-Agent" to cachedEntry.third)
+                    YouTube.cookie?.let { cookie -> headers["Cookie"] = cookie }
+                    kotlin.runCatching {
+                        val dataSpec = DataSpec.Builder()
+                            .setUri(cachedEntry.first.toUri())
+                            .setKey(mediaId)
+                            .setPosition(0)
+                            .setLength(prebufferBytes)
+                            .setHttpRequestHeaders(headers)
+                            .build()
+                        CacheWriter(
+                            cacheFactory.createDataSource(),
+                            dataSpec,
+                            null,
+                            null,
+                        ).cache()
                     }
                 }
-                scope.launch(Dispatchers.IO) { recoverSong(mediaId, nonNullPlayback) }
-
-                if (bypassCacheForQualityChange.remove(mediaId)) {
-                    Timber.tag("MusicService").d("Cleared bypass cache flag for $mediaId after fresh fetch")
-                }
-
-                val streamUrl = nonNullPlayback.streamUrl
-
-                songUrlCache["${mediaId}_${lockedQuality.name}"] =
-                    Triple(
-                        streamUrl,
-                        System.currentTimeMillis() + (nonNullPlayback.streamExpiresInSeconds * 1000L),
-                        com.music.innertube.models.YouTubeClient.USER_AGENT_WEB
-                    )
-
-                val headers = mutableMapOf("User-Agent" to com.music.innertube.models.YouTubeClient.USER_AGENT_WEB)
-                YouTube.cookie?.let { cookie -> headers["Cookie"] = cookie }
-
-                return@Factory dataSpec.buildUpon().setKey(targetCacheKey).setUri(streamUrl.toUri())
-                    .setHttpRequestHeaders(headers).build()
             }
         }
     }
@@ -3267,6 +3320,23 @@ class MusicService :
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? =
         if (::mediaSession.isInitialized && !isMediaSessionReleased) mediaSession else null
 
+    override fun onUpdateNotification(session: MediaSession, startInForegroundRequired: Boolean) {
+        try {
+            super.onUpdateNotification(session, startInForegroundRequired)
+        } catch (e: Exception) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                e is android.app.ForegroundServiceStartNotAllowedException
+            ) {
+                Timber.tag(TAG).w(e, "Suppressed ForegroundServiceStartNotAllowedException in onUpdateNotification")
+                if (startInForegroundRequired) {
+                    runCatching { super.onUpdateNotification(session, false) }
+                }
+            } else {
+                throw e
+            }
+        }
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             MusicWidgetReceiver.ACTION_PLAY_PAUSE -> {
@@ -3416,7 +3486,11 @@ class MusicService :
         const val NOTIFICATION_ID = 888
         const val ERROR_CODE_NO_STREAM = 1000001
         const val CHUNK_LENGTH = 512 * 1024L
+        const val STREAM_CHUNK_BYTES = 1024 * 1024L
+        const val PREFETCH_CHUNK_BYTES = 2 * 1024 * 1024L
         const val PRELOAD_BYTES = 1024 * 1024L
+        const val PREFETCH_DELAY_MS = 8_000L
+        const val QUEUE_RESOLVE_STAGGER_MS = 500L
         const val PERSISTENT_QUEUE_FILE = "persistent_queue.data"
         const val PERSISTENT_AUTOMIX_FILE = "persistent_automix.data"
         const val PERSISTENT_PLAYER_STATE_FILE = "persistent_player_state.data"
@@ -3460,8 +3534,9 @@ class MusicService :
 
         preloadJob?.cancel()
         preloadJob = scope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            val preloadCacheDataSourceFactory = createPlayerCacheDataSourceFactory()
-            for (mediaId in upcomingMediaIds) {
+            kotlinx.coroutines.delay(PREFETCH_DELAY_MS)
+            val preloadCacheDataSourceFactory = createReadAheadCacheDataSourceFactory()
+            upcomingMediaIds.forEachIndexed { idx, mediaId ->
                 if (!isActive) return@launch
 
                 val isFullyDownloaded = downloadCache.getCachedSpans(mediaId).isNotEmpty()
@@ -3470,6 +3545,7 @@ class MusicService :
                     var resolvedStreamUrl = songUrlCache[cacheKey]
                         ?.takeIf { it.second > System.currentTimeMillis() }
                         ?.first
+                    var resolvedContentLength: Long? = null
 
                     if (resolvedStreamUrl == null) {
                         Timber.tag(TAG).d("Preloading stream for $mediaId")
@@ -3485,36 +3561,76 @@ class MusicService :
 
                         result?.getOrNull()?.let { pd ->
                             resolvedStreamUrl = pd.streamUrl
+                            resolvedContentLength = pd.format.contentLength
                             songUrlCache[cacheKey] =
                                 Triple(
                                     pd.streamUrl,
-                                    System.currentTimeMillis() + 1000 * 60 * 60,
+                                    System.currentTimeMillis() + (pd.streamExpiresInSeconds * 1000L),
                                     com.music.innertube.models.YouTubeClient.USER_AGENT_WEB
                                 )
                             Timber.tag(TAG).d("Preloaded stream for $mediaId")
                         }
                     }
 
-                    // Pre-buffer up to PRELOAD_BYTES (1 MB) into playerCache so next-track playback starts immediately.
-                    if (isActive && resolvedStreamUrl != null && !playerCache.isCached(mediaId, 0, PRELOAD_BYTES)) {
-                        kotlin.runCatching {
-                            val dataSpec = DataSpec.Builder()
-                                .setUri(resolvedStreamUrl.toUri())
-                                .setKey(mediaId)
-                                .setPosition(0)
-                                .setLength(PRELOAD_BYTES)
-                                .build()
-                            CacheWriter(
-                                preloadCacheDataSourceFactory.createDataSource(),
-                                dataSpec,
-                                null,
-                                null,
-                            ).cache()
-                            Timber.tag(TAG).d("Pre-buffered ${PRELOAD_BYTES / 1024} KB for $mediaId")
-                        }.onFailure { e ->
-                            if (e is kotlinx.coroutines.CancellationException) throw e
-                            Timber.tag(TAG).d(e, "Failed pre-buffering chunk for $mediaId")
+                    // Only the immediate next track (n+1) spends bytes: 1 MB head first, then whole track on unmetered networks.
+                    if (idx == 0 && isActive && resolvedStreamUrl != null) {
+                        val streamUrl = resolvedStreamUrl
+                        val headers = mutableMapOf("User-Agent" to com.music.innertube.models.YouTubeClient.USER_AGENT_WEB)
+                        YouTube.cookie?.let { cookie -> headers["Cookie"] = cookie }
+                        if (!playerCache.isCached(mediaId, 0, PRELOAD_BYTES)) {
+                            kotlin.runCatching {
+                                val dataSpec = DataSpec.Builder()
+                                    .setUri(streamUrl.toUri())
+                                    .setKey(mediaId)
+                                    .setPosition(0)
+                                    .setLength(PRELOAD_BYTES)
+                                    .setHttpRequestHeaders(headers)
+                                    .build()
+                                CacheWriter(
+                                    preloadCacheDataSourceFactory.createDataSource(),
+                                    dataSpec,
+                                    null,
+                                    null,
+                                ).cache()
+                                Timber.tag(TAG).d("Pre-buffered ${PRELOAD_BYTES / 1024} KB for $mediaId")
+                            }.onFailure { e ->
+                                if (e is kotlinx.coroutines.CancellationException) throw e
+                                Timber.tag(TAG).d(e, "Failed pre-buffering chunk for $mediaId")
+                            }
                         }
+                        val total = resolvedContentLength
+                            ?: streamUrl.toUri().getQueryParameter("clen")?.toLongOrNull()
+                        if (total != null && !connectivityManager.isActiveNetworkMetered) {
+                            var pos = PRELOAD_BYTES
+                            while (pos < total && isActive) {
+                                val len = minOf(PREFETCH_CHUNK_BYTES, total - pos)
+                                if (playerCache.getCachedBytes(mediaId, pos, len) < len) {
+                                    val cachedOk = kotlin.runCatching {
+                                        val chunkSpec = DataSpec.Builder()
+                                            .setUri(streamUrl.toUri())
+                                            .setKey(mediaId)
+                                            .setPosition(pos)
+                                            .setLength(len)
+                                            .setHttpRequestHeaders(headers)
+                                            .build()
+                                        CacheWriter(
+                                            preloadCacheDataSourceFactory.createDataSource(),
+                                            chunkSpec,
+                                            null,
+                                            null,
+                                        ).cache()
+                                        playerCache.getCachedBytes(mediaId, pos, len) >= len
+                                    }.getOrElse { e ->
+                                        if (e is kotlinx.coroutines.CancellationException) throw e
+                                        false
+                                    }
+                                    if (!cachedOk) break
+                                }
+                                pos += len
+                            }
+                        }
+                    } else if (idx > 0) {
+                        kotlinx.coroutines.delay(QUEUE_RESOLVE_STAGGER_MS)
                     }
                 }
 

@@ -2,10 +2,11 @@
 
 package pushkar.chorus.music.ui.component
 
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDp
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -38,7 +39,6 @@ import kotlinx.coroutines.launch
 import pushkar.chorus.music.R
 import pushkar.chorus.music.constants.FloatingToolbarBottomPadding
 import pushkar.chorus.music.constants.FloatingToolbarHorizontalPadding
-import pushkar.chorus.music.constants.NavigationBarAnimationSpec
 import pushkar.chorus.music.constants.NavigationBarHeight
 import pushkar.chorus.music.ui.screens.Screens
 import pushkar.chorus.music.ui.utils.resetHeightOffset
@@ -65,11 +65,23 @@ fun AppBottomBar(
     val coroutineScope = rememberCoroutineScope()
     val baseBg = if (pureBlack) Color.Black else MaterialTheme.colorScheme.surfaceContainer
 
-    val navigationBarHeight by animateDpAsState(
-        targetValue = if (shouldShowNavigationBar && !showRail) NavigationBarHeight else 0.dp,
-        animationSpec = NavigationBarAnimationSpec,
-        label = "navBarHeight",
+    val showPlayerChrome = shouldShowMiniPlayer || shouldShowNavigationBar
+    val chromeTransition = updateTransition(
+        targetState = showPlayerChrome,
+        label = "playerChromeVisibility",
     )
+    val miniPlayerVisibility by chromeTransition.animateFloat(
+        transitionSpec = { tween(260, easing = FastOutSlowInEasing) },
+        label = "miniPlayerVisibility",
+    ) { visible ->
+        if (visible && shouldShowMiniPlayer) 1f else 0f
+    }
+    val navigationBarHeight by chromeTransition.animateDp(
+        transitionSpec = { tween(260, easing = FastOutSlowInEasing) },
+        label = "navBarHeight",
+    ) { visible ->
+        if (visible && shouldShowNavigationBar && !showRail) NavigationBarHeight else 0.dp
+    }
 
     val scrollHideOffset = 0f
 
@@ -110,16 +122,7 @@ fun AppBottomBar(
             }
         }
 
-    val miniPlayerVisibility by animateFloatAsState(
-        targetValue = if (shouldShowMiniPlayer) 1f else 0f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMediumLow,
-        ),
-        label = "miniPlayerVisibility",
-    )
-
-    if (!showRail && (shouldShowMiniPlayer || miniPlayerVisibility > 0.001f)) {
+    if (!showRail && (showPlayerChrome || miniPlayerVisibility > 0.001f || navigationBarHeight > 0.dp)) {
         Box(modifier = modifier) {
             val isPlayerExpandingOrExpanded = playerBottomSheetState.progress > 0.05f
             val navBarZIndex = if (isPlayerExpandingOrExpanded) 1f else 3f

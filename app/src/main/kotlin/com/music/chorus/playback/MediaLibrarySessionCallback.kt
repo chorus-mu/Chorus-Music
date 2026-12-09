@@ -322,11 +322,7 @@ constructor(
             try {
                 val searchResults = mutableListOf<MediaItem>()
 
-                val localSongs = database.allSongs().first().filter { song ->
-                    song.song.title.contains(query, ignoreCase = true) ||
-                    song.artists.any { it.name.contains(query, ignoreCase = true) } ||
-                    song.album?.title?.contains(query, ignoreCase = true) == true
-                }
+                val localSongs = database.searchSongs(query).first()
 
                 val artistSongs = database.searchArtists(query).first().flatMap { artist ->
                     database.artistSongsByCreateDateAsc(artist.id).first()
@@ -342,6 +338,7 @@ constructor(
 
                 val allLocalSongs = (localSongs + artistSongs + albumSongs + playlistSongs)
                     .distinctBy { it.id }
+                    .filterNot { it.song.isLocal }
 
                 allLocalSongs.forEach { song ->
                     searchResults.add(song.toMediaItem(
@@ -521,11 +518,7 @@ constructor(
 
                     val searchResults = mutableListOf<Song>()
 
-                    val localSongs = database.allSongs().first().filter { song ->
-                        song.song.title.contains(searchQuery, ignoreCase = true) ||
-                        song.artists.any { it.name.contains(searchQuery, ignoreCase = true) } ||
-                        song.album?.title?.contains(searchQuery, ignoreCase = true) == true
-                    }
+                    val localSongs = database.searchSongs(searchQuery).first()
 
                     val artistSongs = database.searchArtists(searchQuery).first().flatMap { artist ->
                         database.artistSongsByCreateDateAsc(artist.id).first()
@@ -541,6 +534,7 @@ constructor(
 
                     val allLocalSongs = (localSongs + artistSongs + albumSongs + playlistSongs)
                         .distinctBy { it.id }
+                        .filterNot { it.song.isLocal }
 
                     searchResults.addAll(allLocalSongs)
 

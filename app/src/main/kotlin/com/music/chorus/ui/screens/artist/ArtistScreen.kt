@@ -337,7 +337,7 @@ fun ArtistScreen(
                 state = lazyListState,
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(
                     start = baseInsets.calculateLeftPadding(androidx.compose.ui.platform.LocalLayoutDirection.current),
-                    top = statusBarTop + AppBarHeight * 0.45f,
+                    top = 0.dp,
                     end = baseInsets.calculateRightPadding(androidx.compose.ui.platform.LocalLayoutDirection.current),
                     bottom = baseInsets.calculateBottomPadding(),
                 ),
@@ -348,7 +348,7 @@ fun ArtistScreen(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(290.dp),
+                                .height(290.dp + statusBarTop),
                         ) {
                             Spacer(
                                 modifier = Modifier
@@ -356,7 +356,7 @@ fun ArtistScreen(
                                     .shimmer()
                                     .background(MaterialTheme.colorScheme.onSurface)
                                     .fadingEdge(
-                                        top = 28.dp,
+                                        top = 0.dp,
                                         bottom = 180.dp,
                                     ),
                             )
@@ -487,6 +487,7 @@ fun ArtistScreen(
                     ArtistHero(
                         thumbnail = thumbnail,
                         artistName = artistName,
+                        topInset = statusBarTop + AppBarHeight * 0.65f,
                         backgroundVideoUrl = backgroundVideoUrl,
                         showArtistBackgroundVideo = showArtistBackgroundVideo,
                         showArtistVideo = showArtistVideo,
@@ -900,18 +901,19 @@ fun ArtistScreen(
             lazyListState.firstVisibleItemIndex == 0 && lazyListState.firstVisibleItemScrollOffset == 0
         }
     }
-    val topBlurColor by androidx.compose.animation.animateColorAsState(
-        targetValue = if (isAtHeroTopForBar && heroThumbnailForBar != null) Color.Transparent else MaterialTheme.colorScheme.background,
+    val topBlurAlpha by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (isAtHeroTopForBar && heroThumbnailForBar != null) 0f else 1f,
         animationSpec = androidx.compose.animation.core.tween(durationMillis = 220),
-        label = "artistTopBlurColor",
+        label = "artistTopBlurAlpha",
     )
 
     TopFadeBlur(
         hazeState = hazeState,
-        pageColor = topBlurColor,
+        pageColor = MaterialTheme.colorScheme.background,
         modifier = Modifier
             .fillMaxWidth()
-            .height(statusBarTop + AppBarHeight + 16.dp),
+            .height(statusBarTop + AppBarHeight + 16.dp)
+            .graphicsLayer { alpha = topBlurAlpha },
     )
 
     TopAppBar(

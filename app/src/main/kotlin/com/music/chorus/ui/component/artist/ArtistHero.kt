@@ -48,6 +48,7 @@ import pushkar.chorus.music.ui.utils.resize
 fun ArtistHero(
     thumbnail: String?,
     artistName: String?,
+    topInset: androidx.compose.ui.unit.Dp = 0.dp,
     backgroundVideoUrl: String?,
     showArtistBackgroundVideo: Boolean,
     showArtistVideo: Boolean,
@@ -68,6 +69,7 @@ fun ArtistHero(
     val artSizeDp = if (isTablet) 300.dp else configuration.screenWidthDp.dp
 
     val visibleMonthlyListeners = monthlyListenerCount?.takeIf { showMonthlyListeners && it.isNotBlank() }
+    val bgColor = MaterialTheme.colorScheme.background
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -76,8 +78,7 @@ fun ArtistHero(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(artSizeDp)
-                .fadingEdge(top = 18.dp)
+                .height(artSizeDp + topInset)
         ) {
             if (backgroundVideoUrl != null && showArtistBackgroundVideo) {
                 ArtistVideo(
@@ -99,7 +100,9 @@ fun ArtistHero(
                 AsyncImage(
                     model = thumbnail.resize(1200, 1200),
                     contentDescription = artistName,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(top = topInset),
                     contentScale = ContentScale.Fit,
                     alignment = Alignment.Center
                 )
@@ -108,30 +111,14 @@ fun ArtistHero(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(150.dp)
+                    .height(170.dp)
                     .align(Alignment.BottomCenter)
                     .background(
                         brush = Brush.verticalGradient(
-                            colors = listOf(
-                                Color.Transparent,
-                                Color.Black.copy(alpha = 0.55f),
-                                Color.Black.copy(alpha = 0.78f)
-                            )
-                        )
-                    )
-            )
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(24.dp)
-                    .align(Alignment.BottomCenter)
-                    .background(
-                        brush = Brush.verticalGradient(
-                            colors = listOf(
-                                Color.Transparent,
-                                MaterialTheme.colorScheme.background.copy(alpha = 0.85f)
-                            )
+                            0f to Color.Transparent,
+                            0.38f to bgColor.copy(alpha = 0.35f),
+                            0.72f to bgColor.copy(alpha = 0.85f),
+                            1f to bgColor,
                         )
                     )
             )
@@ -167,7 +154,7 @@ fun ArtistHero(
                         text = artistName ?: "Unknown Artist",
                         style = MaterialTheme.typography.headlineLarge,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White,
+                        color = MaterialTheme.colorScheme.onBackground,
                         textAlign = TextAlign.Center,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
@@ -306,14 +293,14 @@ private fun ArtistStatPill(
     Surface(
         modifier = modifier,
         shape = CircleShape,
-        color = Color.White.copy(alpha = 0.16f),
-        border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.25f))
+        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.10f),
+        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.onBackground.copy(alpha = 0.18f))
     ) {
         Text(
             text = text,
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.Medium,
-            color = Color.White,
+            color = MaterialTheme.colorScheme.onBackground,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)

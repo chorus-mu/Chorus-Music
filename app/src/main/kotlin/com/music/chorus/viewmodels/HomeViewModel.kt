@@ -385,25 +385,7 @@ class HomeViewModel @Inject constructor(
             .filterVideoSongs(hideVideoSongs)
             .take(10)
 
-        val recentSong = database.events().first().firstOrNull()?.song
-        val youWillLikeIt = mutableListOf<Song>()
-        val isConnected = pushkar.chorus.music.utils.NetworkConnectivityObserver(context).isCurrentlyConnected()
-        if (recentSong != null && isConnected) {
-            val endpoint = YouTube.next(WatchEndpoint(videoId = recentSong.id)).getOrNull()?.relatedEndpoint
-            if (endpoint != null) {
-                YouTube.related(endpoint).onSuccess { page ->
-                    page.songs.take(15).forEach { ytSong ->
-                        database.song(ytSong.id).first()?.let { localSong ->
-                            if ((!hideVideoSongs || !localSong.song.isVideo) && klSongs.none { it.id == localSong.id }) {
-                                youWillLikeIt.add(localSong)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        val speedDialExtraItems = (klSongs + youWillLikeIt).distinctBy { it.id }.take(27)
+        val speedDialExtraItems = klSongs.distinctBy { it.id }.take(27)
         usedIds.addAll(speedDialExtraItems.map { it.id })
 
         database.speedDialDao.clearAll()
@@ -539,9 +521,7 @@ class HomeViewModel @Inject constructor(
         val hideYoutubeShorts = context.dataStore.get(HideYoutubeShortsKey, false)
 
         coroutineScope {
-            launch(Dispatchers.IO) { getDailyDiscover() }
-            launch(Dispatchers.IO) { getCommunityPlaylists() }
-            launch(Dispatchers.IO) { loadSimilarRecommendations() }
+            // Primary feeds fire immediately at t=0ms without waiting behind recommendation fans.
             launch(Dispatchers.IO) {
                 YouTube.home().onSuccess { page ->
                     val filteredHome = page.copy(
@@ -567,6 +547,12 @@ class HomeViewModel @Inject constructor(
             if (YouTube.cookie != null) {
                 launch(Dispatchers.IO) { loadAccountPlaylists() }
             }
+            launch(Dispatchers.IO) {
+                kotlinx.coroutines.delay(150L)
+                launch { getDailyDiscover() }
+                launch { getCommunityPlaylists() }
+                launch { loadSimilarRecommendations() }
+            }
         }
 
         allYtItems.value = similarRecommendations.value?.flatMap { it.items }.orEmpty() +
@@ -574,25 +560,35 @@ class HomeViewModel @Inject constructor(
     }
 
     private suspend fun load() {
+        val isConnected = pushkar.chorus.music.utils.NetworkConnectivityObserver(context).isCurrentlyConnected()
         isLoading.value = true
         try {
-            loadLocalDataPhase()
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            reportException(e)
+            coroutineScope {
+                launch(Dispatchers.IO) {
+                    try {
+                        loadLocalDataPhase()
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        reportException(e)
+                    } finally {
+                        isLoading.value = false
+                    }
+                }
+                if (isConnected) {
+                    launch(Dispatchers.IO) {
+                        try {
+                            loadNetworkDataPhase()
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            reportException(e)
+                        }
+                    }
+                }
+            }
         } finally {
             isLoading.value = false
-        }
-
-        if (pushkar.chorus.music.utils.NetworkConnectivityObserver(context).isCurrentlyConnected()) {
-            try {
-                loadNetworkDataPhase()
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                reportException(e)
-            }
         }
     }
 

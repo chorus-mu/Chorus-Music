@@ -148,12 +148,8 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import coil3.compose.AsyncImage
-import coil3.imageLoader
-import coil3.request.CachePolicy
-import coil3.request.ImageRequest
-import coil3.request.allowHardware
-import coil3.request.crossfade
-import coil3.toBitmap
+import pushkar.chorus.music.ui.theme.AlbumThemeRepository
+import pushkar.chorus.music.ui.theme.CoverPalette
 import com.music.innertube.YouTube
 import pushkar.chorus.music.utils.isLocalMediaId
 import com.music.innertube.models.SongItem
@@ -214,10 +210,9 @@ import pushkar.chorus.music.ui.component.AppNavHost
 import pushkar.chorus.music.ui.component.AppTopBar
 import pushkar.chorus.music.ui.screens.settings.DarkMode
 import pushkar.chorus.music.ui.screens.settings.NavigationTab
-import pushkar.chorus.music.ui.theme.ColorSaver
+import pushkar.chorus.music.extensions.metadata
 import pushkar.chorus.music.ui.theme.DefaultThemeColor
 import pushkar.chorus.music.ui.theme.chorusmusicTheme
-import pushkar.chorus.music.ui.theme.extractThemeColor
 import pushkar.chorus.music.ui.utils.appBarScrollBehavior
 import pushkar.chorus.music.ui.utils.resetHeightOffset
 import pushkar.chorus.music.constants.EnableDynamicIconKey
@@ -627,46 +622,44 @@ class MainActivity : ComponentActivity() {
         val (selectedThemeColorInt) = rememberPreference(SelectedThemeColorKey, defaultValue = DefaultThemeColor.toArgb())
         val selectedThemeColor = Color(selectedThemeColorInt)
 
-        var themeColor by rememberSaveable(stateSaver = ColorSaver) {
-            mutableStateOf(selectedThemeColor)
+        var coverPalette by remember {
+            mutableStateOf<CoverPalette?>(null)
         }
 
-        LaunchedEffect(selectedThemeColor) {
-            if (!enableDynamicTheme) {
-                themeColor = selectedThemeColor
-            }
-        }
-
-        LaunchedEffect(playerConnection, enableDynamicTheme, selectedThemeColor) {
-            val playerConnection = playerConnection
-            if (!enableDynamicTheme || playerConnection == null) {
-                themeColor = selectedThemeColor
+        LaunchedEffect(playerConnection, enableDynamicTheme) {
+            val connection = playerConnection
+            if (!enableDynamicTheme || connection == null) {
+                coverPalette = null
                 return@LaunchedEffect
             }
 
-            playerConnection.service.currentMediaMetadata.collectLatest { song ->
-                if (song?.thumbnailUrl != null) {
-                    withContext(Dispatchers.IO) {
-                        try {
-                            val result = imageLoader.execute(
-                                ImageRequest.Builder(this@MainActivity)
-                                    .data(song.thumbnailUrl)
-                                    .allowHardware(false)
-                                    .memoryCachePolicy(CachePolicy.ENABLED)
-                                    .diskCachePolicy(CachePolicy.ENABLED)
-                                    .networkCachePolicy(CachePolicy.ENABLED)
-                                    .crossfade(false)
-                                    .build()
-                            )
-                            themeColor = result.image?.toBitmap()?.extractThemeColor() ?: selectedThemeColor
-                        } catch (e: Exception) {
-
-                            themeColor = selectedThemeColor
-                        }
-                    }
+            connection.service.currentMediaMetadata.collectLatest { song ->
+                val url = song?.thumbnailUrl
+                coverPalette = if (url != null) {
+                    AlbumThemeRepository.getCached(url)
+                        ?: AlbumThemeRepository.getPalette(this@MainActivity, url)
                 } else {
-                    themeColor = selectedThemeColor
+                    null
                 }
+            }
+        }
+
+        LaunchedEffect(playerConnection, enableDynamicTheme) {
+            val connection = playerConnection
+            if (!enableDynamicTheme || connection == null) return@LaunchedEffect
+
+            kotlinx.coroutines.flow.combine(
+                connection.queueWindows,
+                connection.currentWindowIndex,
+            ) { windows, index ->
+                val nextIndex = index + 1
+                if (nextIndex in windows.indices) {
+                    windows[nextIndex].mediaItem.metadata?.thumbnailUrl
+                } else {
+                    null
+                }
+            }.collectLatest { nextUrl ->
+                AlbumThemeRepository.prefetch(this@MainActivity, nextUrl)
             }
         }
 
@@ -677,7 +670,8 @@ class MainActivity : ComponentActivity() {
         chorusmusicTheme(
             darkTheme = useDarkTheme,
             pureBlack = pureBlack,
-            themeColor = themeColor,
+            themeColor = selectedThemeColor,
+            coverPalette = if (enableDynamicTheme) coverPalette else null,
         ) {
             BoxWithConstraints(
                 modifier = Modifier
@@ -800,6 +794,12 @@ class MainActivity : ComponentActivity() {
                     collapsedBound = if (!showRail && shouldShowNavigationBar) {
                         bottomInset +
                             (if (!showRail && shouldShowNavigationBar) navPadding else 0.dp) +
+                            (if (useNewMiniPlayerDesign) MiniPlayerBottomSpacing else 0.dp) +
+                            MiniPlayerHeight
+                    } else if (!showRail && inLockscreenSettings) {
+                        bottomInset +
+                            NavigationBarHeight +
+                            FloatingToolbarBottomPadding +
                             (if (useNewMiniPlayerDesign) MiniPlayerBottomSpacing else 0.dp) +
                             MiniPlayerHeight
                     } else {

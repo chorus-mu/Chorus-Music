@@ -17,6 +17,7 @@ import com.music.innertube.YouTube
 import com.music.innertube.models.SongItem
 import com.music.innertube.models.ArtistItem
 import com.music.innertube.models.WatchEndpoint
+import pushkar.chorus.music.models.toMediaMetadata
 import pushkar.chorus.music.playback.PlayerConnection
 import pushkar.chorus.music.playback.queues.YouTubeQueue
 import androidx.navigation.NavController
@@ -142,7 +143,12 @@ class SuggestionsViewModel @Inject constructor() : ViewModel() {
 
                 if (bestMatch != null) {
                     withContext(Dispatchers.Main) {
-                        playerConnection?.playQueue(YouTubeQueue(WatchEndpoint(videoId = bestMatch.id)))
+                        playerConnection?.playQueue(
+                            YouTubeQueue(
+                                WatchEndpoint(videoId = bestMatch.id),
+                                bestMatch.toMediaMetadata(),
+                            )
+                        )
                     }
                 }
             }
@@ -201,7 +207,12 @@ class SuggestionsViewModel @Inject constructor() : ViewModel() {
 
                     if (bestMatch != null) {
                         withContext(Dispatchers.Main) {
-                            playerConnection?.playQueue(YouTubeQueue(WatchEndpoint(videoId = bestMatch.id)))
+                            playerConnection?.playQueue(
+                                YouTubeQueue(
+                                    WatchEndpoint(videoId = bestMatch.id),
+                                    bestMatch.toMediaMetadata(),
+                                )
+                            )
                         }
                     }
                 }

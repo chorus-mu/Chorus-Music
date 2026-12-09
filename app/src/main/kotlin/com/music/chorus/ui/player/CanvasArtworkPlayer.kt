@@ -40,11 +40,13 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
+import com.music.innertube.SharedHttpClient
 import com.music.innertube.YouTube
 import com.music.innertube.models.YouTubeClient
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import okhttp3.OkHttpClient
+import pushkar.chorus.music.playback.ChunkingDataSourceFactory
 import java.io.File
 import java.util.Locale
 
@@ -71,8 +73,7 @@ internal object CanvasVideoEngine {
         synchronized(lock) {
             sharedMediaSourceFactory?.let { return it }
             val appContext = context.applicationContext
-            val client = sharedClient ?: OkHttpClient.Builder()
-                .proxy(YouTube.proxy)
+            val client = sharedClient ?: SharedHttpClient.client.newBuilder()
                 .addInterceptor { chain ->
                     val request = chain.request()
                     val host = request.url.host
@@ -118,7 +119,7 @@ internal object CanvasVideoEngine {
 
             val upstreamFactory = DefaultDataSource.Factory(
                 appContext,
-                OkHttpDataSource.Factory(client),
+                ChunkingDataSourceFactory(OkHttpDataSource.Factory(client), 1L * 1024 * 1024),
             )
             val cacheFactory = CacheDataSource.Factory()
                 .setCache(cache)
@@ -182,7 +183,7 @@ internal object CanvasVideoEngine {
         surfaceTag: String = "default",
     ): Pair<ExoPlayer, Boolean> {
         val normalized = url.trim()
-        val slotKey = "$normalized|$surfaceTag"
+        val slotKey = normalized
         synchronized(lock) {
             pool[slotKey]?.let { existing ->
                 val ready = existing.hasRenderedFirstFrame &&
@@ -190,7 +191,9 @@ internal object CanvasVideoEngine {
                 return existing.player to ready
             }
             while (pool.size >= MAX_WARM_PLAYERS) {
-                val eldestKey = pool.keys.firstOrNull() ?: break
+                val eldestKey = pool.keys.firstOrNull { key -> pool[key]?.activeView == null }
+                    ?: pool.keys.firstOrNull()
+                    ?: break
                 val evicted = pool.remove(eldestKey)
                 evicted?.player?.release()
             }
@@ -204,14 +207,6 @@ internal object CanvasVideoEngine {
                 .build()
             player.setMediaItem(mediaItem)
             player.prepare()
-
-            // Sync playback position if another surface (e.g. AlbumScreen -> Player) is already playing this URL
-            val peerPosition = pool.values
-                .firstOrNull { it !== slot && it.url == normalized && it.player.playbackState == Player.STATE_READY }
-                ?.player?.currentPosition
-            if (peerPosition != null && peerPosition > 0L) {
-                player.seekTo(peerPosition)
-            }
             return player to false
         }
     }
@@ -230,9 +225,8 @@ internal object CanvasVideoEngine {
 
     fun markFirstFrame(url: String, aspectRatio: Float?, surfaceTag: String = "default") {
         val normalized = url.trim()
-        val slotKey = "$normalized|$surfaceTag"
         synchronized(lock) {
-            pool[slotKey]?.let { slot ->
+            pool[normalized]?.let { slot ->
                 slot.hasRenderedFirstFrame = true
                 if (aspectRatio != null && aspectRatio > 0f) {
                     slot.aspectRatio = aspectRatio
@@ -243,19 +237,15 @@ internal object CanvasVideoEngine {
 
     fun cachedAspectRatio(url: String, surfaceTag: String = "default"): Float {
         val normalized = url.trim()
-        val slotKey = "$normalized|$surfaceTag"
         synchronized(lock) {
-            return pool[slotKey]?.aspectRatio
-                ?: pool.values.firstOrNull { it.url == normalized && it.aspectRatio != 1f }?.aspectRatio
-                ?: 1f
+            return pool[normalized]?.aspectRatio ?: 1f
         }
     }
 
     fun attachView(url: String, textureView: TextureView, surfaceTag: String = "default") {
         val normalized = url.trim()
-        val slotKey = "$normalized|$surfaceTag"
         synchronized(lock) {
-            pool[slotKey]?.let { slot ->
+            pool[normalized]?.let { slot ->
                 if (slot.activeView !== textureView) {
                     slot.activeView = textureView
                     slot.player.setVideoTextureView(textureView)
@@ -266,13 +256,11 @@ internal object CanvasVideoEngine {
 
     fun detachView(url: String, textureView: TextureView?, surfaceTag: String = "default") {
         val normalized = url.trim()
-        val slotKey = "$normalized|$surfaceTag"
         synchronized(lock) {
-            pool[slotKey]?.let { slot ->
+            pool[normalized]?.let { slot ->
                 if (textureView == null || slot.activeView === textureView) {
                     slot.player.clearVideoTextureView(textureView)
                     slot.activeView = null
-                    slot.player.playWhenReady = false
                 }
             }
         }
@@ -382,6 +370,21 @@ fun CanvasArtworkPlayer(
                 if (!next.isNullOrBlank()) {
                     currentUrl = next
                     isVideoReady = false
+                } else if (isPlaying && isAppForeground) {
+                    exoPlayer.prepare()
+                    exoPlayer.playWhenReady = true
+                }
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                val shouldPlay = isPlaying && isAppForeground
+                if (shouldPlay && playbackState == Player.STATE_ENDED) {
+                    exoPlayer.seekTo(0L)
+                    exoPlayer.playWhenReady = true
+                    exoPlayer.play()
+                } else if (shouldPlay && playbackState == Player.STATE_READY && !exoPlayer.isPlaying) {
+                    exoPlayer.playWhenReady = true
+                    exoPlayer.play()
                 }
             }
 

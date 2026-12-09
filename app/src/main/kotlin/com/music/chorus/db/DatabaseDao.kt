@@ -1125,7 +1125,34 @@ interface DatabaseDao {
     }.map { it.reversed(descending) }
 
     @Transaction
-    @Query("SELECT * FROM song WHERE title LIKE '%' || :query || '%' AND inLibrary IS NOT NULL LIMIT :previewSize")
+    @Query(
+        """
+        SELECT * FROM song
+        WHERE isLocal = 0
+          AND (
+              inLibrary IS NOT NULL
+              OR liked = 1
+              OR EXISTS (
+                  SELECT 1 FROM playlist_song_map
+                  WHERE playlist_song_map.songId = song.id
+              )
+          )
+          AND (
+              title LIKE '%' || :query || '%'
+              OR EXISTS (
+                  SELECT 1
+                  FROM song_artist_map
+                  JOIN artist ON song_artist_map.artistId = artist.id
+                  WHERE song_artist_map.songId = song.id
+                    AND artist.name LIKE '%' || :query || '%'
+              )
+          )
+        ORDER BY COALESCE(inLibrary, likedDate, dateModified) DESC,
+                 title COLLATE NOCASE ASC,
+                 id ASC
+        LIMIT :previewSize
+        """,
+    )
     fun searchSongs(
         query: String,
         previewSize: Int = Int.MAX_VALUE,
@@ -1134,7 +1161,29 @@ interface DatabaseDao {
     @Transaction
     @SuppressWarnings(RoomWarnings.QUERY_MISMATCH)
     @Query(
-        "SELECT *, (SELECT COUNT(1) FROM song_artist_map JOIN song ON song_artist_map.songId = song.id WHERE artistId = artist.id AND song.inLibrary IS NOT NULL) AS songCount FROM artist WHERE name LIKE '%' || :query || '%' AND songCount > 0 LIMIT :previewSize",
+        """
+        SELECT artist.*, (
+            SELECT COUNT(1)
+            FROM song_artist_map
+            JOIN song ON song_artist_map.songId = song.id
+            WHERE song_artist_map.artistId = artist.id
+              AND song.isLocal = 0
+              AND (
+                  song.inLibrary IS NOT NULL
+                  OR song.liked = 1
+                  OR EXISTS (
+                      SELECT 1 FROM playlist_song_map
+                      WHERE playlist_song_map.songId = song.id
+                  )
+              )
+        ) AS songCount
+        FROM artist
+        WHERE artist.isLocal = 0
+          AND artist.name LIKE '%' || :query || '%'
+          AND (songCount > 0 OR artist.bookmarkedAt IS NOT NULL)
+        ORDER BY artist.name COLLATE NOCASE ASC, artist.id ASC
+        LIMIT :previewSize
+        """,
     )
     fun searchArtists(
         query: String,
@@ -1144,7 +1193,29 @@ interface DatabaseDao {
     @Transaction
     @SuppressWarnings(RoomWarnings.QUERY_MISMATCH)
     @Query(
-        "SELECT * FROM album WHERE title LIKE '%' || :query || '%' AND EXISTS(SELECT * FROM song WHERE song.albumId = album.id AND song.inLibrary IS NOT NULL) LIMIT :previewSize",
+        """
+        SELECT * FROM album
+        WHERE isLocal = 0
+          AND title LIKE '%' || :query || '%'
+          AND (
+              bookmarkedAt IS NOT NULL
+              OR EXISTS (
+                  SELECT 1 FROM song
+                  WHERE song.albumId = album.id
+                    AND song.isLocal = 0
+                    AND (
+                        song.inLibrary IS NOT NULL
+                        OR song.liked = 1
+                        OR EXISTS (
+                            SELECT 1 FROM playlist_song_map
+                            WHERE playlist_song_map.songId = song.id
+                        )
+                    )
+              )
+          )
+        ORDER BY title COLLATE NOCASE ASC, id ASC
+        LIMIT :previewSize
+        """,
     )
     fun searchAlbums(
         query: String,
@@ -1153,7 +1224,16 @@ interface DatabaseDao {
 
     @Transaction
     @Query(
-        "SELECT *, (SELECT COUNT(*) FROM playlist_song_map WHERE playlistId = playlist.id) AS songCount FROM playlist WHERE name LIKE '%' || :query || '%' LIMIT :previewSize",
+        """
+        SELECT *, (
+            SELECT COUNT(*) FROM playlist_song_map
+            WHERE playlistId = playlist.id
+        ) AS songCount
+        FROM playlist
+        WHERE name LIKE '%' || :query || '%'
+        ORDER BY name COLLATE NOCASE ASC, id ASC
+        LIMIT :previewSize
+        """,
     )
     fun searchPlaylists(
         query: String,

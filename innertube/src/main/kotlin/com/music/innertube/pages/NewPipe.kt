@@ -1,11 +1,10 @@
 package com.music.innertube
 
+import com.music.innertube.SharedHttpClient
 import com.music.innertube.models.YouTubeClient
 import com.music.innertube.models.response.PlayerResponse
 import io.ktor.http.URLBuilder
 import io.ktor.http.parseQueryString
-import com.music.innertube.models.IpVersion
-import okhttp3.Dns
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.schabi.newpipe.extractor.NewPipe
@@ -15,49 +14,32 @@ import org.schabi.newpipe.extractor.downloader.Response
 import org.schabi.newpipe.extractor.exceptions.ParsingException
 import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
 import org.schabi.newpipe.extractor.services.youtube.YoutubeJavaScriptPlayerManager
-import org.schabi.newpipe.extractor.stream.StreamInfo
 import java.io.IOException
-import java.net.Inet4Address
-import java.net.Inet6Address
-import java.net.InetAddress
 import java.net.Proxy
-import java.net.ProxySelector
-import java.net.SocketAddress
-import java.net.URI
+import java.util.concurrent.TimeUnit
+
+private const val NEXT_ENDPOINT = "/youtubei/v1/next"
+private const val EMPTY_NEXT_RESPONSE =
+    """{"responseContext":{},"contents":{},"currentVideoEndpoint":{},"trackingParams":""}"""
+private const val EXTRACTOR_TIMEOUT_SECONDS = 5L
 
 class NewPipeDownloaderImpl(
     proxy: Proxy?,
     proxyAuth: String? = null,
 ) : Downloader() {
-    private val client =
-        OkHttpClient.Builder()
-            .dns(object : Dns {
-                override fun lookup(hostname: String): List<InetAddress> {
-                    val addresses = Dns.SYSTEM.lookup(hostname)
-                    return when (YouTube.ipVersion) {
-                        IpVersion.IPV4 -> addresses.filter { it is Inet4Address }.ifEmpty { addresses }
-                        IpVersion.IPV6 -> addresses.filter { it is Inet6Address }.ifEmpty { addresses }
-                        IpVersion.AUTO -> addresses
-                    }
-                }
-            })
-            .proxySelector(object : ProxySelector() {
-                override fun select(uri: URI?): List<Proxy> = listOfNotNull(YouTube.proxy ?: Proxy.NO_PROXY)
-                override fun connectFailed(uri: URI?, sa: SocketAddress?, ioe: IOException?) {}
-            })
-            .proxyAuthenticator { _, response ->
-                YouTube.proxyAuth?.let { auth ->
-                    response.request.newBuilder()
-                        .header("Proxy-Authorization", auth)
-                        .build()
-                } ?: response.request
-            }
+    private val client: OkHttpClient by lazy {
+        SharedHttpClient.client.newBuilder()
+            .callTimeout(EXTRACTOR_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .build()
+    }
 
     @Throws(IOException::class, ReCaptchaException::class)
     override fun execute(request: Request): Response {
         val httpMethod = request.httpMethod()
         val url = request.url()
+        if (NEXT_ENDPOINT in url) {
+            return Response(200, "OK", emptyMap(), EMPTY_NEXT_RESPONSE, url)
+        }
         val headers = request.headers()
         val dataToSend = request.dataToSend()
 
@@ -176,13 +158,11 @@ object NewPipeExtractor {
         val streamsList = mutableListOf<org.schabi.newpipe.extractor.stream.Stream>()
 
         try {
-            val streamInfo = StreamInfo.getInfo(
-                NewPipe.getService(0),
-                "https://www.youtube.com/watch?v=$videoId"
-            )
-            streamsList.addAll(streamInfo.audioStreams + streamInfo.videoStreams + streamInfo.videoOnlyStreams)
+            val extractor = NewPipe.getService(0)
+                .getStreamExtractor("https://www.youtube.com/watch?v=$videoId")
+            extractor.fetchPage()
+            streamsList.addAll(extractor.audioStreams)
         } catch (e: Exception) {
-
             e.printStackTrace()
         }
 

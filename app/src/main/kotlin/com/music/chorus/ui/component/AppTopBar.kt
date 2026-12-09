@@ -268,8 +268,19 @@ fun TopFadeBlur(
     pageColor: Color,
     modifier: Modifier = Modifier,
 ) {
+    val backdropBrush = remember(pageColor) {
+        if (pageColor == Color.Transparent) null
+        else Brush.verticalGradient(
+            colors = listOf(
+                pageColor.copy(alpha = 0.78f),
+                pageColor.copy(alpha = 0.42f),
+                Color.Transparent,
+            ),
+        )
+    }
     Box(
         modifier = modifier
+            .then(if (backdropBrush != null) Modifier.background(backdropBrush) else Modifier)
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .drawWithContent {
                 drawContent()

@@ -248,6 +248,11 @@ class PlayerConnection(
         }
     }
 
+    fun prewarmTracks(mediaIds: List<String>) {
+        if (!playerReadinessFlow.value || mediaIds.isEmpty()) return
+        runCatching { service.prewarmCandidateTracks(mediaIds) }
+    }
+
     fun startRadioSeamlessly() {
 
         if (shouldBlockPlaybackChanges?.invoke() == true) {

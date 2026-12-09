@@ -30,3 +30,28 @@ object BetterLyricsProvider : LyricsProvider {
         BetterLyrics.getAllLyrics(title, artist, duration, album, callback)
     }
 }
+
+object BetterLyricsPortatoProvider : LyricsProvider {
+    override val name = "BetterLyricsPortato"
+
+    override fun isEnabled(context: Context): Boolean = context.dataStore[EnableBetterLyricsKey] ?: true
+
+    override suspend fun getLyrics(
+        id: String,
+        title: String,
+        artist: String,
+        duration: Int,
+        album: String?,
+    ): Result<String> = BetterLyrics.getPortatoLyrics(title, artist, duration, album)
+
+    override suspend fun getAllLyrics(
+        id: String,
+        title: String,
+        artist: String,
+        duration: Int,
+        album: String?,
+        callback: (String) -> Unit,
+    ) {
+        BetterLyrics.getAllPortatoLyrics(title, artist, duration, album, callback)
+    }
+}

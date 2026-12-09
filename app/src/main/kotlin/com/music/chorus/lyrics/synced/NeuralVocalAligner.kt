@@ -292,27 +292,60 @@ object NeuralVocalAligner {
             if (line.isGap || line.words.isEmpty()) return@map line
             val startFrame = (line.timeMs / frameMs).toInt().coerceIn(0, probs.lastIndex)
             val endFrame = (line.endMs / frameMs).toInt().coerceIn(startFrame, probs.lastIndex)
-            // Snap line start forward if neural model sees silence at line.timeMs followed by vocal onset within 800ms
-            var firstActive = startFrame
-            while (firstActive <= endFrame && probs[firstActive] < 0.35f && (firstActive - startFrame) * frameMs < 800f) {
-                firstActive++
+            val frameCount = endFrame - startFrame + 1
+            if (frameCount <= 1) return@map line
+
+            // Build cumulative ONNX vocal-activity density across [line.timeMs, line.endMs].
+            // Active vocal frames (>= 0.35) carry full weight; silent pauses get a 0.04 floor
+            // so initial silence, mid-line breaths, and sustained vocal holds map naturally.
+            val cdf = FloatArray(frameCount + 1)
+            for (k in 0 until frameCount) {
+                val p = probs[startFrame + k]
+                val activity = if (p >= 0.35f) p else 0.04f
+                cdf[k + 1] = cdf[k] + activity
             }
-            val shiftMs = if (firstActive in (startFrame + 1)..endFrame) {
-                ((firstActive - startFrame) * frameMs).toLong()
-            } else {
-                0L
+            val totalActivity = cdf[frameCount]
+            if (totalActivity <= 0f) return@map line
+
+            fun timeAtRatio(ratio: Float): Long {
+                val target = ratio.coerceIn(0f, 1f) * totalActivity
+                var lo = 0
+                var hi = frameCount
+                while (lo < hi) {
+                    val mid = (lo + hi) ushr 1
+                    if (cdf[mid] < target) lo = mid + 1 else hi = mid
+                }
+                val idx = lo.coerceIn(1, frameCount)
+                val prev = cdf[idx - 1]
+                val seg = (cdf[idx] - prev).coerceAtLeast(1e-5f)
+                val frac = ((target - prev) / seg).coerceIn(0f, 1f)
+                val frameOffset = (idx - 1) + frac
+                return (line.timeMs + (frameOffset * frameMs).toLong())
+                    .coerceIn(line.timeMs, line.endMs)
             }
-            if (shiftMs <= 0L) return@map line
-            val shiftedWords = line.words.map { w ->
-                val newStart = (w.startMs + shiftMs).coerceAtMost(line.endMs)
-                val newEnd = (w.endMs + shiftMs).coerceAtLeast(newStart + 60L).coerceAtMost(line.endMs + 200L)
-                w.copy(startMs = newStart, endMs = newEnd)
+
+            val lineSpan = (line.endMs - line.timeMs).coerceAtLeast(1L).toFloat()
+            val alignedWords = line.words.map { w ->
+                val startRatio = ((w.startMs - line.timeMs) / lineSpan).coerceIn(0f, 1f)
+                val endRatio = ((w.endMs - line.timeMs) / lineSpan).coerceIn(startRatio, 1f)
+                val newStart = timeAtRatio(startRatio)
+                val newEnd = timeAtRatio(endRatio).coerceAtLeast(newStart + 60L).coerceAtMost(line.endMs)
+                val oldWordSpan = (w.endMs - w.startMs).coerceAtLeast(1L).toFloat()
+                val newWordSpan = (newEnd - newStart).coerceAtLeast(1L)
+                val alignedSyllables = w.syllables.map { syl ->
+                    val sStartRatio = ((syl.startMs - w.startMs) / oldWordSpan).coerceIn(0f, 1f)
+                    val sEndRatio = ((syl.endMs - w.startMs) / oldWordSpan).coerceIn(sStartRatio, 1f)
+                    val sStart = newStart + (newWordSpan * sStartRatio).toLong()
+                    val sEnd = (newStart + (newWordSpan * sEndRatio).toLong()).coerceAtLeast(sStart + 20L).coerceAtMost(newEnd)
+                    syl.copy(startMs = sStart, endMs = sEnd)
+                }
+                w.copy(startMs = newStart, endMs = newEnd, syllables = alignedSyllables)
             }
-            line.copy(words = shiftedWords, sungUntilMs = shiftedWords.last().endMs)
+            line.copy(words = alignedWords, sungUntilMs = alignedWords.last().endMs)
         }
     }
 
-    private fun decodeTo16kMono(path: String, maxSeconds: Int): FloatArray? {
+    internal fun decodeTo16kMono(path: String, maxSeconds: Int): FloatArray? {
         val extractor = MediaExtractor()
         return try {
             extractor.setDataSource(path)
@@ -387,8 +420,8 @@ object NeuralVocalAligner {
                     }
                 }
             } finally {
-                codec.stop()
-                codec.release()
+                runCatching { codec.stop() }
+                runCatching { codec.release() }
             }
             out.copyOf(outCount)
         } catch (_: Exception) {

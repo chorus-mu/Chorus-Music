@@ -96,12 +96,10 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
-import androidx.palette.graphics.Palette
+import pushkar.chorus.music.ui.theme.AlbumThemeRepository
 import coil3.compose.AsyncImage
-import coil3.imageLoader
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
-import coil3.toBitmap
 import pushkar.chorus.music.LocalDatabase
 import pushkar.chorus.music.LocalPlayerConnection
 import pushkar.chorus.music.R
@@ -125,7 +123,6 @@ import pushkar.chorus.music.playback.CastConnectionHandler
 import pushkar.chorus.music.playback.PlayerConnection
 import pushkar.chorus.music.ui.screens.settings.DarkMode
 
-import pushkar.chorus.music.ui.theme.PlayerColorExtractor
 import pushkar.chorus.music.ui.theme.decodeGradientStops
 import pushkar.chorus.music.ui.theme.tiltedGradient
 import pushkar.chorus.music.utils.rememberEnumPreference
@@ -877,48 +874,20 @@ private fun MiniPlayerColorExtractor(
     onGradientColorsChange: (List<Color>) -> Unit
 ) {
     val context = LocalContext.current
-    val fallbackColor = MaterialTheme.colorScheme.surfaceContainer.toArgb()
+    val fallbackColor = MaterialTheme.colorScheme.surfaceContainer
 
     LaunchedEffect(mediaMetadata?.id, miniPlayerBackground) {
         if (miniPlayerBackground == PlayerBackgroundStyle.GRADIENT || miniPlayerBackground == PlayerBackgroundStyle.GLOW_ANIMATED) {
-            val currentMetadata = mediaMetadata
-            if (currentMetadata?.thumbnailUrl != null) {
-                withContext(Dispatchers.IO) {
-                    val request = ImageRequest.Builder(context)
-                        .data(currentMetadata.thumbnailUrl)
-                        .size(100, 100)
-                        .allowHardware(false)
-                        .build()
-
-                    val result = runCatching { context.imageLoader.execute(request) }.getOrNull()
-                    if (result != null) {
-                        val bitmap = result.image?.toBitmap()
-                        if (bitmap != null) {
-                            val palette = withContext(Dispatchers.Default) {
-                                Palette.from(bitmap)
-                                    .maximumColorCount(8)
-                                    .resizeBitmapArea(100 * 100)
-                                    .generate()
-                            }
-                            val extractedColors = if (miniPlayerBackground == PlayerBackgroundStyle.GLOW_ANIMATED) {
-                                listOfNotNull(
-                                    palette.getVibrantColor(fallbackColor).let { Color(it) },
-                                    palette.getLightVibrantColor(fallbackColor).let { Color(it) },
-                                    palette.getDarkVibrantColor(fallbackColor).let { Color(it) },
-                                    palette.getMutedColor(fallbackColor).let { Color(it) },
-                                    palette.getLightMutedColor(fallbackColor).let { Color(it) },
-                                    palette.getDarkMutedColor(fallbackColor).let { Color(it) }
-                                ).distinct()
-                            } else {
-                                PlayerColorExtractor.extractGradientColors(
-                                    palette = palette,
-                                    fallbackColor = fallbackColor
-                                )
-                            }
-                            withContext(Dispatchers.Main) { onGradientColorsChange(extractedColors) }
-                        }
-                    }
+            val url = mediaMetadata?.thumbnailUrl
+            if (url != null) {
+                val palette = AlbumThemeRepository.getCached(url)
+                    ?: AlbumThemeRepository.getPalette(context, url)
+                val extractedColors = if (miniPlayerBackground == PlayerBackgroundStyle.GLOW_ANIMATED) {
+                    palette.toAmbientColors(fallbackColor)
+                } else {
+                    palette.toGradientColors(fallbackColor)
                 }
+                onGradientColorsChange(extractedColors)
             }
         } else {
             onGradientColorsChange(emptyList())

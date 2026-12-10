@@ -1,0 +1,248 @@
+package pushkar.chorus.music.ui.screens.library
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.navigation.NavController
+import pushkar.chorus.music.R
+import pushkar.chorus.music.constants.ChipSortTypeKey
+import pushkar.chorus.music.constants.LibraryFilter
+import pushkar.chorus.music.ui.component.ChipsRow
+import pushkar.chorus.music.utils.rememberEnumPreference
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalDensity
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import pushkar.chorus.music.LocalPlayerAwareWindowInsets
+import pushkar.chorus.music.BindTopRefreshOverlay
+import pushkar.chorus.music.constants.FloatingToolbarBottomPadding
+import pushkar.chorus.music.constants.MiniPlayerBottomSpacing
+import pushkar.chorus.music.constants.MiniPlayerHeight
+import pushkar.chorus.music.constants.NavigationBarHeight
+import pushkar.chorus.music.ui.component.TextFieldDialog
+import pushkar.chorus.music.viewmodels.LibraryViewModel
+
+@Composable
+fun LibraryScreen(
+    navController: NavController,
+    viewModel: LibraryViewModel = hiltViewModel(),
+) {
+    var filterType by rememberEnumPreference(ChipSortTypeKey, LibraryFilter.LIBRARY)
+    var showImportMenu by remember { mutableStateOf(false) }
+    var showYoutubeImportDialog by remember { mutableStateOf(false) }
+    var showCreatePlaylistDialog by rememberSaveable { mutableStateOf(false) }
+    val context = LocalContext.current
+
+    BackHandler(enabled = filterType != LibraryFilter.LIBRARY) {
+        filterType = LibraryFilter.LIBRARY
+    }
+
+    val filterContent = @Composable {
+        Row {
+            ChipsRow(
+                chips =
+                listOf(
+                    LibraryFilter.PLAYLISTS to stringResource(R.string.filter_playlists),
+                    LibraryFilter.SONGS to stringResource(R.string.filter_songs),
+                    LibraryFilter.ALBUMS to stringResource(R.string.filter_albums),
+                    LibraryFilter.ARTISTS to stringResource(R.string.filter_artists),
+                    LibraryFilter.LOCAL to stringResource(R.string.filter_local),
+                ),
+                currentValue = filterType,
+                onValueUpdate = {
+                    filterType =
+                        if (filterType == it) {
+                            LibraryFilter.LIBRARY
+                        } else {
+                            it
+                        }
+                },
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+
+    val currentInsets = LocalPlayerAwareWindowInsets.current
+    val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
+    val fabHeightPlusSpacing = if (filterType == LibraryFilter.PLAYLISTS) 140.dp else 0.dp
+    val newInsets = remember(currentInsets, density, layoutDirection, fabHeightPlusSpacing) {
+        object : WindowInsets {
+            override fun getLeft(density: Density, layoutDirection: LayoutDirection) = currentInsets.getLeft(density, layoutDirection)
+            override fun getTop(density: Density) = currentInsets.getTop(density)
+            override fun getRight(density: Density, layoutDirection: LayoutDirection) = currentInsets.getRight(density, layoutDirection)
+            override fun getBottom(density: Density) = currentInsets.getBottom(density) + with(density) { fabHeightPlusSpacing.roundToPx() }
+        }
+    }
+
+    val isRefreshing by viewModel.isRefreshing.collectAsState()
+    val pullRefreshState = rememberPullToRefreshState()
+    BindTopRefreshOverlay(pullRefreshState = pullRefreshState, isRefreshing = isRefreshing)
+
+    CompositionLocalProvider(LocalPlayerAwareWindowInsets provides newInsets) {
+        PullToRefreshBox(
+            state = pullRefreshState,
+            isRefreshing = isRefreshing,
+            onRefresh = viewModel::refresh,
+            indicator = {},
+        ) {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                when (filterType) {
+                    LibraryFilter.LIBRARY -> LibraryMixScreen(navController, filterContent)
+                    LibraryFilter.PLAYLISTS -> LibraryPlaylistsScreen(navController, filterContent)
+                    LibraryFilter.SONGS -> LibrarySongsScreen(
+                        navController,
+                        { filterType = LibraryFilter.LIBRARY })
+
+                    LibraryFilter.ALBUMS -> LibraryAlbumsScreen(
+                        navController,
+                        { filterType = LibraryFilter.LIBRARY })
+
+                    LibraryFilter.ARTISTS -> LibraryArtistsScreen(
+                        navController,
+                        { filterType = LibraryFilter.LIBRARY })
+
+                    LibraryFilter.LOCAL -> LocalSongScreen(
+                        navController,
+                        { filterType = LibraryFilter.LIBRARY },
+                        isEmbedded = true
+                    )
+                }
+            }
+        }
+    }
+
+    if (filterType == LibraryFilter.PLAYLISTS) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding()
+                .padding(
+                    end = 16.dp,
+                    bottom = FloatingToolbarBottomPadding + NavigationBarHeight + MiniPlayerBottomSpacing + MiniPlayerHeight + 16.dp
+                )
+        ) {
+            Column(
+                modifier = Modifier.align(Alignment.BottomEnd),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalAlignment = Alignment.End
+            ) {
+                ExtendedFloatingActionButton(
+                    text = { Text(stringResource(R.string.create_playlist)) },
+                    icon = { Icon(painter = painterResource(R.drawable.add), contentDescription = "Create playlist") },
+                    onClick = { showCreatePlaylistDialog = true },
+                    shape = androidx.compose.foundation.shape.CircleShape,
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+
+                Box {
+                    ExtendedFloatingActionButton(
+                        text = { Text(stringResource(R.string.action_import)) },
+                        icon = { Icon(painter = painterResource(R.drawable.download), contentDescription = "Import playlist") },
+                        onClick = { showImportMenu = true },
+                        shape = androidx.compose.foundation.shape.CircleShape,
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+
+                    DropdownMenu(
+                        expanded = showImportMenu,
+                        onDismissRequest = { showImportMenu = false }
+                    ) {
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text("Import from Spotify") },
+                            onClick = {
+                                showImportMenu = false
+                                navController.navigate("settings/spotify_import")
+                            }
+                        )
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text("Import from YouTube Music") },
+                            onClick = {
+                                showImportMenu = false
+                                showYoutubeImportDialog = true
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showYoutubeImportDialog) {
+        var url by remember { mutableStateOf(TextFieldValue("")) }
+        pushkar.chorus.music.ui.component.TextFieldDialog(
+            icon = { Icon(painter = painterResource(R.drawable.link), contentDescription = null) },
+            title = {
+                Column {
+                    Text(text = "Import playlist from YouTube Music")
+                    Text(
+                        text = "Paste the public YouTube Music playlist link below",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                }
+            },
+            initialTextFieldValue = url,
+            autoFocus = true,
+            onDismiss = { showYoutubeImportDialog = false },
+            onDone = { finalUrl ->
+                val listId = Regex("[?&]list=([a-zA-Z0-9_-]+)").find(finalUrl)?.groupValues?.get(1)
+                if (listId != null) {
+                    navController.navigate("online_playlist/$listId")
+                } else {
+                    android.widget.Toast.makeText(context, "Invalid playlist URL", android.widget.Toast.LENGTH_SHORT).show()
+                }
+                showYoutubeImportDialog = false
+            }
+        )
+    }
+
+    if (showCreatePlaylistDialog) {
+        pushkar.chorus.music.ui.component.CreatePlaylistDialog(
+            onDismiss = { showCreatePlaylistDialog = false },
+            initialTextFieldValue = null,
+            allowSyncing = true,
+            onPlaylistCreated = { playlistId ->
+                showCreatePlaylistDialog = false
+                navController.navigate("local_playlist/$playlistId")
+            }
+        )
+    }
+}

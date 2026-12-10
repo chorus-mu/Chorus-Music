@@ -1,0 +1,912 @@
+package pushkar.chorus.music.ui.screens.settings
+
+import androidx.compose.foundation.layout.fillMaxSize
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.core.content.edit
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarScrollBehavior
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.navigation.NavController
+import pushkar.chorus.music.LocalPlayerAwareWindowInsets
+import dev.chrisbanes.haze.hazeSource
+import pushkar.chorus.music.R
+import pushkar.chorus.music.constants.CanvasThumbnailAnimationKey
+import pushkar.chorus.music.constants.ChipSortTypeKey
+import pushkar.chorus.music.constants.CropAlbumArtKey
+import pushkar.chorus.music.constants.DefaultOpenTabKey
+import pushkar.chorus.music.constants.DensityScale
+import pushkar.chorus.music.constants.DensityScaleKey
+import pushkar.chorus.music.constants.DynamicThemeKey
+import pushkar.chorus.music.constants.EnableLucentIconKey
+import pushkar.chorus.music.constants.EnableHighRefreshRateKey
+import pushkar.chorus.music.constants.EnableHapticsKey
+import pushkar.chorus.music.constants.EnableLyricsThumbnailPlayPauseKey
+import pushkar.chorus.music.constants.GridItemSize
+import pushkar.chorus.music.constants.GridItemsSizeKey
+import pushkar.chorus.music.constants.HidePlayerThumbnailKey
+import pushkar.chorus.music.constants.LibraryFilter
+import pushkar.chorus.music.constants.FullScreenLyricsKey
+import pushkar.chorus.music.constants.LyricsStandardBlurKey
+import pushkar.chorus.music.constants.LyricsTextPositionKey
+import pushkar.chorus.music.constants.LyricsTextSizeKey
+import pushkar.chorus.music.constants.PlayerBackgroundStyle
+import pushkar.chorus.music.constants.PlayerBackgroundStyleKey
+import pushkar.chorus.music.constants.DefaultPlayerTheme
+import pushkar.chorus.music.constants.DefaultPlayerThemeKey
+import pushkar.chorus.music.constants.PlayerStyle
+import pushkar.chorus.music.constants.PlayerStyleKey
+import pushkar.chorus.music.constants.PlayerButtonsStyle
+import pushkar.chorus.music.constants.PlayerButtonsStyleKey
+
+import pushkar.chorus.music.constants.PlayerArtworkStyle
+import pushkar.chorus.music.constants.PlayerArtworkStyleKey
+import pushkar.chorus.music.constants.VinylTonearmKey
+import pushkar.chorus.music.constants.CanvasSource
+import pushkar.chorus.music.constants.CanvasSourceKey
+import pushkar.chorus.music.constants.RotatingThumbnailKey
+import pushkar.chorus.music.constants.SelectedThemeColorKey
+import pushkar.chorus.music.constants.ShowCachedPlaylistKey
+import pushkar.chorus.music.constants.ShowExportedPlaylistKey
+import pushkar.chorus.music.constants.ShowDownloadedPlaylistKey
+import pushkar.chorus.music.constants.ShowLikedPlaylistKey
+import pushkar.chorus.music.constants.ShowTopPlaylistKey
+import pushkar.chorus.music.constants.ShowUploadedPlaylistKey
+import pushkar.chorus.music.constants.SliderStyle
+import pushkar.chorus.music.constants.SliderStyleKey
+import pushkar.chorus.music.constants.SquigglySliderKey
+import pushkar.chorus.music.constants.SwipeSensitivityKey
+import pushkar.chorus.music.constants.SwipeThumbnailKey
+import pushkar.chorus.music.constants.SwipeLyricsKey
+import pushkar.chorus.music.constants.SwipeToRemoveSongKey
+import pushkar.chorus.music.constants.SwipeToSongKey
+import pushkar.chorus.music.constants.ThumbnailCornerRadiusKey
+
+import pushkar.chorus.music.ui.component.CapsuleSlider
+import pushkar.chorus.music.ui.component.ChorusSlider
+import pushkar.chorus.music.ui.component.DotMatrixSlider
+import pushkar.chorus.music.ui.component.MinimalSlider
+import pushkar.chorus.music.ui.component.ThumbnailCornerRadiusModal
+import pushkar.chorus.music.ui.component.DefaultDialog
+import pushkar.chorus.music.ui.component.EnumDialog
+import pushkar.chorus.music.ui.component.IconButton
+import pushkar.chorus.music.ui.component.Material3SettingsGroup
+import pushkar.chorus.music.ui.component.Material3SettingsItem
+import pushkar.chorus.music.ui.component.PlayerSliderTrack
+import pushkar.chorus.music.ui.component.SquigglySlider
+import pushkar.chorus.music.ui.component.WaveformSlider
+import pushkar.chorus.music.ui.component.WavySlider
+import pushkar.chorus.music.ui.theme.DefaultThemeColor
+import pushkar.chorus.music.ui.theme.PlayerSliderColors
+import pushkar.chorus.music.ui.utils.backToMain
+import pushkar.chorus.music.utils.IconUtils
+import pushkar.chorus.music.utils.rememberEnumPreference
+import pushkar.chorus.music.utils.rememberPreference
+import java.io.IOException
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+import timber.log.Timber
+import pushkar.chorus.music.constants.LyricsClickKey
+import pushkar.chorus.music.constants.AppleMusicLyricsBlurKey
+import pushkar.chorus.music.constants.LyricsGlowEffectKey
+import pushkar.chorus.music.constants.LyricsLineSpacingKey
+import pushkar.chorus.music.constants.LyricsScrollKey
+import pushkar.chorus.music.constants.HideStatusBarOnFullscreenKey
+
+@Composable
+fun AppearanceSettings(
+    navController: NavController,
+    scrollBehavior: TopAppBarScrollBehavior,
+    activity: Activity,
+    snackbarHostState: SnackbarHostState,
+    highlightKey: String? = null
+) {
+    val scrollState = androidx.compose.foundation.rememberScrollState()
+
+    val (dynamicTheme, onDynamicThemeChange) = rememberPreference(
+        DynamicThemeKey,
+        defaultValue = true
+    )
+    val (enableLucentIcon) = rememberPreference(
+        EnableLucentIconKey,
+        defaultValue = false
+    )
+    val (enableHighRefreshRate, onEnableHighRefreshRateChange) = rememberPreference(
+        pushkar.chorus.music.constants.EnableHighRefreshRateKey,
+        defaultValue = true
+    )
+    val (enableHaptics, onEnableHapticsChange) = rememberPreference(
+        pushkar.chorus.music.constants.EnableHapticsKey,
+        defaultValue = false
+    )
+    val (selectedThemeColorInt) = rememberPreference(
+        SelectedThemeColorKey,
+        defaultValue = DefaultThemeColor.toArgb()
+    )
+
+    val isUsingCustomColor = selectedThemeColorInt != DefaultThemeColor.toArgb()
+    val coroutineScope = rememberCoroutineScope()
+
+    val (defaultOpenTab, onDefaultOpenTabChange) = rememberEnumPreference(
+        DefaultOpenTabKey,
+        defaultValue = NavigationTab.HOME
+    )
+    val (gridItemSize, onGridItemSizeChange) = rememberEnumPreference(
+        GridItemsSizeKey,
+        defaultValue = GridItemSize.SMALL
+    )
+
+    val context = activity as Context
+    val onLucentIconChange: (Boolean) -> Unit = remember(activity, context, snackbarHostState, coroutineScope) {
+        { enabled ->
+            coroutineScope.launch {
+                try {
+                    IconUtils.setLucentIconEnabled(context, enabled)
+                } catch (e: IOException) {
+                    Timber.e(e, "Failed to persist Lucent icon preference")
+                    snackbarHostState.showSnackbar(context.getString(R.string.icon_update_failed))
+                } catch (e: IllegalArgumentException) {
+                    Timber.e(e, "Failed to apply Lucent launcher icon")
+                    snackbarHostState.showSnackbar(context.getString(R.string.icon_update_failed))
+                } catch (e: SecurityException) {
+                    Timber.e(e, "Permission denied while applying Lucent launcher icon")
+                    snackbarHostState.showSnackbar(context.getString(R.string.icon_update_failed))
+                }
+            }
+        }
+    }
+    val sharedPreferences = remember { context.getSharedPreferences("chorusmusic_settings", Context.MODE_PRIVATE) }
+    val prefDensityScale = remember(sharedPreferences) {
+        sharedPreferences.getFloat("density_scale_factor", 1.0f)
+    }
+    val (densityScale, setDensityScale) = rememberPreference(DensityScaleKey, defaultValue = prefDensityScale)
+    var showRestartDialog by rememberSaveable { mutableStateOf(false) }
+    var showDensityScaleDialog by rememberSaveable { mutableStateOf(false) }
+
+    val onDensityScaleChange: (Float) -> Unit = { newScale ->
+        setDensityScale(newScale)
+
+        sharedPreferences.edit {
+            putFloat("density_scale_factor", newScale)
+        }
+        showRestartDialog = true
+    }
+
+    val (swipeToSong, onSwipeToSongChange) = rememberPreference(
+        SwipeToSongKey,
+        defaultValue = true
+    )
+
+    val (swipeToRemoveSong, onSwipeToRemoveSongChange) = rememberPreference(
+        SwipeToRemoveSongKey,
+        defaultValue = false
+    )
+
+    val (showLikedPlaylist, onShowLikedPlaylistChange) = rememberPreference(
+        ShowLikedPlaylistKey,
+        defaultValue = true
+    )
+    val (showDownloadedPlaylist, onShowDownloadedPlaylistChange) = rememberPreference(
+        ShowDownloadedPlaylistKey,
+        defaultValue = true
+    )
+    val (showExportedPlaylist, onShowExportedPlaylistChange) = rememberPreference(
+        ShowExportedPlaylistKey,
+        defaultValue = true
+    )
+    val (showTopPlaylist, onShowTopPlaylistChange) = rememberPreference(
+        ShowTopPlaylistKey,
+        defaultValue = true
+    )
+    val (showCachedPlaylist, onShowCachedPlaylistChange) = rememberPreference(
+        ShowCachedPlaylistKey,
+        defaultValue = true
+    )
+
+    val (defaultChip, onDefaultChipChange) = rememberEnumPreference(
+        key = ChipSortTypeKey,
+        defaultValue = LibraryFilter.LIBRARY
+    )
+
+    var showDefaultOpenTabDialog by rememberSaveable {
+        mutableStateOf(false)
+    }
+
+    if (showDefaultOpenTabDialog) {
+        EnumDialog(
+            onDismiss = { showDefaultOpenTabDialog = false },
+            onSelect = {
+                onDefaultOpenTabChange(it)
+                showDefaultOpenTabDialog = false
+            },
+            title = stringResource(R.string.default_open_tab),
+            current = defaultOpenTab,
+            values = NavigationTab.values().toList(),
+            valueText = {
+                when (it) {
+                    NavigationTab.HOME -> stringResource(R.string.home)
+                    NavigationTab.EXPLORE -> stringResource(R.string.tab_explore)
+                    NavigationTab.SEARCH -> stringResource(R.string.search)
+                    NavigationTab.LIBRARY -> stringResource(R.string.filter_library)
+                }
+            }
+        )
+    }
+
+    var showDefaultChipDialog by rememberSaveable {
+        mutableStateOf(false)
+    }
+
+    val (liveCanvasEnabled, onLiveCanvasEnabledChange) = rememberPreference(
+        CanvasThumbnailAnimationKey,
+        defaultValue = false,
+    )
+    val (canvasSource, onCanvasSourceChange) = rememberEnumPreference(
+        CanvasSourceKey,
+        defaultValue = CanvasSource.AUTO,
+    )
+    var showCanvasSourceDialog by rememberSaveable {
+        mutableStateOf(false)
+    }
+    if (showCanvasSourceDialog) {
+        EnumDialog(
+            onDismiss = { showCanvasSourceDialog = false },
+            onSelect = {
+                onCanvasSourceChange(it)
+                showCanvasSourceDialog = false
+            },
+            title = stringResource(R.string.canvas_source),
+            current = canvasSource,
+            values = listOf(CanvasSource.AUTO, CanvasSource.APPLE_MUSIC, CanvasSource.SPOTIFY),
+            valueText = {
+                when (it) {
+                    CanvasSource.AUTO -> stringResource(R.string.canvas_source_auto)
+                    CanvasSource.APPLE_MUSIC -> stringResource(R.string.canvas_source_apple)
+                    CanvasSource.SPOTIFY -> stringResource(R.string.canvas_source_spotify)
+                    else -> stringResource(R.string.canvas_source_auto)
+                }
+            },
+        )
+    }
+
+    if (showDefaultChipDialog) {
+        EnumDialog(
+            onDismiss = { showDefaultChipDialog = false },
+            onSelect = {
+                onDefaultChipChange(it)
+                showDefaultChipDialog = false
+            },
+            title = stringResource(R.string.default_lib_chips),
+            current = defaultChip,
+            values = LibraryFilter.values().toList(),
+            valueText = {
+                when (it) {
+                    LibraryFilter.SONGS -> stringResource(R.string.songs)
+                    LibraryFilter.ARTISTS -> stringResource(R.string.artists)
+                    LibraryFilter.ALBUMS -> stringResource(R.string.albums)
+                    LibraryFilter.PLAYLISTS -> stringResource(R.string.playlists)
+                    LibraryFilter.LIBRARY -> stringResource(R.string.filter_library)
+                    LibraryFilter.LOCAL -> stringResource(R.string.filter_local)
+                }
+            }
+        )
+    }
+
+    var showGridSizeDialog by rememberSaveable {
+        mutableStateOf(false)
+    }
+
+    if (showGridSizeDialog) {
+        EnumDialog(
+            onDismiss = { showGridSizeDialog = false },
+            onSelect = {
+                onGridItemSizeChange(it)
+                showGridSizeDialog = false
+            },
+            title = stringResource(R.string.grid_cell_size),
+            current = gridItemSize,
+            values = GridItemSize.values().toList(),
+            valueText = {
+                when (it) {
+                    GridItemSize.BIG -> stringResource(R.string.big)
+                    GridItemSize.SMALL -> stringResource(R.string.small)
+                }
+            }
+        )
+    }
+
+    if (showRestartDialog) {
+        DefaultDialog(
+            onDismiss = { showRestartDialog = false },
+            buttons = {
+                TextButton(
+                    onClick = { showRestartDialog = false }
+                ) {
+                    Text(text = stringResource(android.R.string.cancel))
+                }
+                TextButton(
+                    onClick = {
+                        showRestartDialog = false
+                        val intent = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                        }
+                        context.startActivity(intent)
+                        Runtime.getRuntime().exit(0)
+                    }
+                ) {
+                    Text(text = stringResource(R.string.restart))
+                }
+            }
+        ) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.restart_required),
+                    style = MaterialTheme.typography.titleLarge
+                )
+                Text(
+                    text = stringResource(R.string.density_restart_message),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+        }
+    }
+
+    if (showDensityScaleDialog) {
+        DefaultDialog(
+            onDismiss = { showDensityScaleDialog = false },
+            buttons = {
+                TextButton(
+                    onClick = { showDensityScaleDialog = false }
+                ) {
+                    Text(text = stringResource(android.R.string.cancel))
+                }
+            }
+        ) {
+            Column {
+                DensityScale.entries.forEach { scale ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                onDensityScaleChange(scale.value)
+                                showDensityScaleDialog = false
+                            }
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = scale.label,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = if (densityScale == scale.value) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    val hazeState = remember { dev.chrisbanes.haze.HazeState() }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .hazeSource(state = hazeState)
+            .windowInsetsPadding(
+                LocalPlayerAwareWindowInsets.current.only(
+                    WindowInsetsSides.Horizontal
+                )
+            )
+            .verticalScroll(scrollState)
+            .padding(horizontal = 16.dp),
+    ) {
+        Spacer(
+            Modifier.windowInsetsPadding(
+                LocalPlayerAwareWindowInsets.current.only(
+                    WindowInsetsSides.Top
+                )
+            )
+        )
+        Material3SettingsGroup(
+            scrollState = scrollState,
+            title = stringResource(R.string.theme),
+            items = buildList {
+
+                add(
+                    Material3SettingsItem(
+                        isHighlighted = (highlightKey == stringResource(R.string.theme)),
+                        icon = painterResource(R.drawable.palette),
+                        title = { Text(stringResource(R.string.theme)) },
+                        description = { Text(stringResource(R.string.theme_desc)) },
+                        onClick = { navController.navigate("settings/appearance/theme") }
+                    )
+                )
+
+                add(
+                    Material3SettingsItem(
+                        isHighlighted = (highlightKey == stringResource(R.string.enable_high_refresh_rate)),
+                        icon = painterResource(R.drawable.speed),
+                        title = { Text(stringResource(R.string.enable_high_refresh_rate)) },
+                        description = { Text(stringResource(R.string.enable_high_refresh_rate_desc)) },
+                        trailingContent = {
+                            Switch(
+                                checked = enableHighRefreshRate,
+                                onCheckedChange = onEnableHighRefreshRateChange,
+                                thumbContent = {
+                                    Icon(
+                                        painter = painterResource(
+                                            id = if (enableHighRefreshRate) R.drawable.check else R.drawable.close
+                                        ),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(SwitchDefaults.IconSize)
+                                    )
+                                }
+                            )
+                        },
+                        onClick = { onEnableHighRefreshRateChange(!enableHighRefreshRate) }
+                    )
+                )
+
+                if (!isUsingCustomColor) {
+                    add(
+                        Material3SettingsItem(
+                            isHighlighted = (highlightKey == stringResource(R.string.enable_dynamic_theme)),
+                            icon = painterResource(R.drawable.palette),
+                            title = { Text(stringResource(R.string.enable_dynamic_theme)) },
+                            trailingContent = {
+                                Switch(
+                                    checked = dynamicTheme,
+                                    onCheckedChange = onDynamicThemeChange,
+                                    thumbContent = {
+                                        Icon(
+                                            painter = painterResource(
+                                                id = if (dynamicTheme) R.drawable.check else R.drawable.close
+                                            ),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(SwitchDefaults.IconSize)
+                                        )
+                                    }
+                                )
+                            },
+                            onClick = { onDynamicThemeChange(!dynamicTheme) }
+                        )
+                    )
+                }
+
+                add(
+                    Material3SettingsItem(
+                        isHighlighted = (highlightKey == stringResource(R.string.lucent_icon)),
+                        icon = painterResource(R.drawable.palette),
+                        title = { Text(stringResource(R.string.lucent_icon)) },
+                        description = { Text(stringResource(R.string.lucent_icon_desc)) },
+                        trailingContent = {
+                            Switch(
+                                checked = enableLucentIcon,
+                                onCheckedChange = onLucentIconChange,
+                                thumbContent = {
+                                    Icon(
+                                        painter = painterResource(
+                                            id = if (enableLucentIcon) R.drawable.check else R.drawable.close
+                                        ),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(SwitchDefaults.IconSize)
+                                    )
+                                }
+                            )
+                        },
+                        onClick = { onLucentIconChange(!enableLucentIcon) }
+                    )
+                )
+            }
+        )
+
+        Spacer(modifier = Modifier.height(27.dp))
+
+        Material3SettingsGroup(
+            scrollState = scrollState,
+            title = stringResource(R.string.player),
+            items = listOfNotNull(
+                Material3SettingsItem(
+                    isHighlighted = (highlightKey == stringResource(R.string.player)),
+                    icon = painterResource(R.drawable.play),
+                    title = { Text(stringResource(R.string.player)) },
+                    description = {
+                        Text(stringResource(R.string.player_appearance_desc))
+                    },
+                    onClick = { navController.navigate("settings/appearance/player") }
+                ),
+                Material3SettingsItem(
+                    isHighlighted = (highlightKey == "Live Canvas"),
+                    icon = painterResource(R.drawable.slow_motion_video),
+                    title = { Text("Live Canvas") },
+                    description = { Text("Show animated Live Canvas on player and album screens") },
+                    trailingContent = {
+                        Switch(
+                            checked = liveCanvasEnabled,
+                            onCheckedChange = onLiveCanvasEnabledChange,
+                            thumbContent = {
+                                Icon(
+                                    painter = painterResource(
+                                        id = if (liveCanvasEnabled) R.drawable.check else R.drawable.close,
+                                    ),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(SwitchDefaults.IconSize),
+                                )
+                            },
+                        )
+                    },
+                    onClick = { onLiveCanvasEnabledChange(!liveCanvasEnabled) },
+                ),
+                if (liveCanvasEnabled) {
+                    Material3SettingsItem(
+                        isHighlighted = (highlightKey == stringResource(R.string.canvas_source)),
+                        icon = painterResource(R.drawable.palette),
+                        title = { Text(stringResource(R.string.canvas_source)) },
+                        description = {
+                            Text(
+                                when (canvasSource) {
+                                    CanvasSource.AUTO -> stringResource(R.string.canvas_source_auto)
+                                    CanvasSource.APPLE_MUSIC -> stringResource(R.string.canvas_source_apple)
+                                    CanvasSource.SPOTIFY -> stringResource(R.string.canvas_source_spotify)
+                                    else -> stringResource(R.string.canvas_source_auto)
+                                }
+                            )
+                        },
+                        onClick = { showCanvasSourceDialog = true },
+                    )
+                } else null,
+            )
+        )
+
+        Spacer(modifier = Modifier.height(27.dp))
+
+        Material3SettingsGroup(
+            scrollState = scrollState,
+            title = stringResource(R.string.misc),
+            items = listOf(
+                Material3SettingsItem(
+                    isHighlighted = (highlightKey == stringResource(R.string.default_open_tab)),
+                    icon = painterResource(R.drawable.nav_bar),
+                    title = { Text(stringResource(R.string.default_open_tab)) },
+                    description = {
+                        Text(
+                            when (defaultOpenTab) {
+                                NavigationTab.HOME -> stringResource(R.string.home)
+                                NavigationTab.EXPLORE -> stringResource(R.string.tab_explore)
+                                NavigationTab.SEARCH -> stringResource(R.string.search)
+                                NavigationTab.LIBRARY -> stringResource(R.string.filter_library)
+                            }
+                        )
+                    },
+                    onClick = { showDefaultOpenTabDialog = true }
+                ),
+                Material3SettingsItem(
+                    isHighlighted = (highlightKey == stringResource(R.string.default_lib_chips)),
+                    icon = painterResource(R.drawable.tab),
+                    title = { Text(stringResource(R.string.default_lib_chips)) },
+                    description = {
+                        Text(
+                            when (defaultChip) {
+                                LibraryFilter.SONGS -> stringResource(R.string.songs)
+                                LibraryFilter.ARTISTS -> stringResource(R.string.artists)
+                                LibraryFilter.ALBUMS -> stringResource(R.string.albums)
+                                LibraryFilter.PLAYLISTS -> stringResource(R.string.playlists)
+                                LibraryFilter.LIBRARY -> stringResource(R.string.filter_library)
+                                LibraryFilter.LOCAL -> stringResource(R.string.filter_local)
+                            }
+                        )
+                    },
+                    onClick = { showDefaultChipDialog = true }
+                ),
+                Material3SettingsItem(
+                    isHighlighted = (highlightKey == stringResource(R.string.swipe_song_to_add)),
+                    icon = painterResource(R.drawable.swipe),
+                    title = { Text(stringResource(R.string.swipe_song_to_add)) },
+                    trailingContent = {
+                        Switch(
+                            checked = swipeToSong,
+                            onCheckedChange = onSwipeToSongChange,
+                            thumbContent = {
+                                Icon(
+                                    painter = painterResource(
+                                        id = if (swipeToSong) R.drawable.check else R.drawable.close
+                                    ),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(SwitchDefaults.IconSize)
+                                )
+                            }
+                        )
+                    },
+                    onClick = { onSwipeToSongChange(!swipeToSong) }
+                ),
+                Material3SettingsItem(
+                    isHighlighted = (highlightKey == stringResource(R.string.enable_haptics)),
+                    icon = painterResource(R.drawable.vibration),
+                    title = { Text(stringResource(R.string.enable_haptics)) },
+                    description = { Text(stringResource(R.string.enable_haptics_desc)) },
+                    trailingContent = {
+                        Switch(
+                            checked = enableHaptics,
+                            onCheckedChange = onEnableHapticsChange,
+                            thumbContent = {
+                                Icon(
+                                    painter = painterResource(
+                                        id = if (enableHaptics) R.drawable.check else R.drawable.close
+                                    ),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(SwitchDefaults.IconSize)
+                                )
+                            }
+                        )
+                    },
+                    onClick = { onEnableHapticsChange(!enableHaptics) }
+                ),
+                Material3SettingsItem(
+                    isHighlighted = (highlightKey == stringResource(R.string.swipe_song_to_remove)),
+                    icon = painterResource(R.drawable.swipe),
+                    title = { Text(stringResource(R.string.swipe_song_to_remove)) },
+                    trailingContent = {
+                        Switch(
+                            checked = swipeToRemoveSong,
+                            onCheckedChange = onSwipeToRemoveSongChange,
+                            thumbContent = {
+                                Icon(
+                                    painter = painterResource(
+                                        id = if (swipeToRemoveSong) R.drawable.check else R.drawable.close
+                                    ),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(SwitchDefaults.IconSize)
+                                )
+                            }
+                        )
+                    },
+                    onClick = { onSwipeToRemoveSongChange(!swipeToRemoveSong) }
+                ),
+                Material3SettingsItem(
+                    isHighlighted = (highlightKey == stringResource(R.string.grid_cell_size)),
+                    icon = painterResource(R.drawable.grid_view),
+                    title = { Text(stringResource(R.string.grid_cell_size)) },
+                    description = {
+                        Text(
+                            when (gridItemSize) {
+                                GridItemSize.BIG -> stringResource(R.string.big)
+                                GridItemSize.SMALL -> stringResource(R.string.small)
+                            }
+                        )
+                    },
+                    onClick = { showGridSizeDialog = true }
+                ),
+                Material3SettingsItem(
+                    isHighlighted = (highlightKey == stringResource(R.string.display_density)),
+                    icon = painterResource(R.drawable.grid_view),
+                    title = { Text(stringResource(R.string.display_density)) },
+                    description = {
+                        Text(DensityScale.fromValue(densityScale).label)
+                    },
+                    onClick = { showDensityScaleDialog = true }
+                )
+            )
+        )
+
+        Spacer(modifier = Modifier.height(27.dp))
+
+        Material3SettingsGroup(
+            scrollState = scrollState,
+            title = stringResource(R.string.auto_playlists),
+            items = listOf(
+                Material3SettingsItem(
+                    isHighlighted = (highlightKey == stringResource(R.string.show_liked_playlist)),
+                    icon = painterResource(R.drawable.favorite),
+                    title = { Text(stringResource(R.string.show_liked_playlist)) },
+                    trailingContent = {
+                        Switch(
+                            checked = showLikedPlaylist,
+                            onCheckedChange = onShowLikedPlaylistChange,
+                            thumbContent = {
+                                Icon(
+                                    painter = painterResource(
+                                        id = if (showLikedPlaylist) R.drawable.check else R.drawable.close
+                                    ),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(SwitchDefaults.IconSize)
+                                )
+                            }
+                        )
+                    },
+                    onClick = { onShowLikedPlaylistChange(!showLikedPlaylist) }
+                ),
+                Material3SettingsItem(
+                    isHighlighted = (highlightKey == stringResource(R.string.show_downloaded_playlist)),
+                    icon = painterResource(R.drawable.download),
+                    title = { Text(stringResource(R.string.show_downloaded_playlist)) },
+                    trailingContent = {
+                        Switch(
+                            checked = showDownloadedPlaylist,
+                            onCheckedChange = onShowDownloadedPlaylistChange,
+                            thumbContent = {
+                                Icon(
+                                    painter = painterResource(
+                                        id = if (showDownloadedPlaylist) R.drawable.check else R.drawable.close
+                                    ),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(SwitchDefaults.IconSize)
+                                )
+                            }
+                        )
+                    },
+                    onClick = { onShowDownloadedPlaylistChange(!showDownloadedPlaylist) }
+                ),
+                Material3SettingsItem(
+                    isHighlighted = (highlightKey == stringResource(R.string.action_exported)),
+                    icon = painterResource(R.drawable.download),
+                    title = { Text(stringResource(R.string.action_exported)) },
+                    trailingContent = {
+                        Switch(
+                            checked = showExportedPlaylist,
+                            onCheckedChange = onShowExportedPlaylistChange,
+                            thumbContent = {
+                                Icon(
+                                    painter = painterResource(
+                                        id = if (showExportedPlaylist) R.drawable.check else R.drawable.close
+                                    ),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(SwitchDefaults.IconSize)
+                                )
+                            }
+                        )
+                    },
+                    onClick = { onShowExportedPlaylistChange(!showExportedPlaylist) }
+                ),
+                Material3SettingsItem(
+                    isHighlighted = (highlightKey == stringResource(R.string.show_top_playlist)),
+                    icon = painterResource(R.drawable.trending_up),
+                    title = { Text(stringResource(R.string.show_top_playlist)) },
+                    trailingContent = {
+                        Switch(
+                            checked = showTopPlaylist,
+                            onCheckedChange = onShowTopPlaylistChange,
+                            thumbContent = {
+                                Icon(
+                                    painter = painterResource(
+                                        id = if (showTopPlaylist) R.drawable.check else R.drawable.close
+                                    ),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(SwitchDefaults.IconSize)
+                                )
+                            }
+                        )
+                    },
+                    onClick = { onShowTopPlaylistChange(!showTopPlaylist) }
+                ),
+                Material3SettingsItem(
+                    isHighlighted = (highlightKey == stringResource(R.string.show_cached_playlist)),
+                    icon = painterResource(R.drawable.offline),
+                    title = { Text(stringResource(R.string.show_cached_playlist)) },
+                    trailingContent = {
+                        Switch(
+                            checked = showCachedPlaylist,
+                            onCheckedChange = onShowCachedPlaylistChange,
+                            thumbContent = {
+                                Icon(
+                                    painter = painterResource(
+                                        id = if (showCachedPlaylist) R.drawable.check else R.drawable.close
+                                    ),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(SwitchDefaults.IconSize)
+                                )
+                            }
+                        )
+                    },
+                    onClick = { onShowCachedPlaylistChange(!showCachedPlaylist) }
+                )
+            )
+        )
+        Spacer(modifier = Modifier.height(16.dp))
+
+        Spacer(Modifier.windowInsetsPadding(LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Bottom)))
+    }
+
+    pushkar.chorus.music.ui.component.TopBarHazeOverlay(hazeState = hazeState)
+
+    androidx.compose.material3.CenterAlignedTopAppBar(
+        title = {
+            pushkar.chorus.music.ui.component.AppTopBarTitle(
+                text = stringResource(R.string.appearance),
+            )
+        },
+        navigationIcon = {
+            pushkar.chorus.music.ui.component.TopBarBackButton(navController)
+        },
+        actions = {},
+        colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
+            containerColor = androidx.compose.ui.graphics.Color.Transparent,
+            scrolledContainerColor = androidx.compose.ui.graphics.Color.Transparent,
+        )
+    )
+    }
+}
+
+enum class DarkMode {
+    ON,
+    OFF,
+    AUTO,
+}
+
+enum class NavigationTab {
+    HOME,
+    EXPLORE,
+    SEARCH,
+    LIBRARY,
+}
+
+enum class LyricsPosition {
+    LEFT,
+    CENTER,
+    RIGHT,
+}
+
+enum class PlayerTextAlignment {
+    SIDED,
+    CENTER,
+}

@@ -1,0 +1,43 @@
+package com.music.innertube.models
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class PlaylistPanelRenderer(
+    val title: String?,
+    val titleText: Runs?,
+    val shortBylineText: Runs?,
+    val contents: List<Content>,
+    val isInfinite: Boolean?,
+    val numItemsToShow: Int?,
+    val playlistId: String?,
+    val continuations: List<Continuation>?,
+) {
+    @Serializable
+    data class Content(
+        val playlistPanelVideoRenderer: PlaylistPanelVideoRenderer?,
+        val playlistPanelVideoWrapperRenderer: PlaylistPanelVideoWrapperRenderer? = null,
+        val automixPreviewVideoRenderer: AutomixPreviewVideoRenderer?,
+    )
+}
+
+@Serializable
+data class PlaylistPanelVideoWrapperRenderer(
+    val primaryRenderer: PrimaryRenderer? = null,
+    val counterpart: List<Counterpart>? = null,
+) {
+    @Serializable
+    data class PrimaryRenderer(
+        val playlistPanelVideoRenderer: PlaylistPanelVideoRenderer? = null,
+    )
+
+    @Serializable
+    data class Counterpart(
+        val counterpartRenderer: CounterpartRenderer? = null,
+    ) {
+        @Serializable
+        data class CounterpartRenderer(
+            val playlistPanelVideoRenderer: PlaylistPanelVideoRenderer? = null,
+        )
+    }
+}

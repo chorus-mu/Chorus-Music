@@ -1,0 +1,28 @@
+{
+  "description": "Chorus Music v2.0 refreshes the player with Fluid and Solid styles, adds new artwork options, a dedicated Explore page with charts and albums, Online and Library search, voice search, an updated startup updater, improved lyrics and music videos, and Pocket Mode.",
+  "image": "",
+  "changelog": [
+    {
+      "title": "New Features & Improvements",
+      "items": [
+        "Fluid and Solid Player Styles: Added two distinct player experiences: Fluid brings flowing visuals and seamless gestures, while Solid offers a grounded layout, tactile covers, and a bottom queue dock",
+        "Artwork and Player Customization: Added Card, immersive full-screen, vinyl record and sleeve, and Clover artwork styles, plus an optional tonearm; customize backgrounds, button colors, and slider appearance",
+        "Explore and Charts: Added a dedicated destination in the main navigation with Explore, Charts, and Albums tabs for mood and genre discovery, recommendations, charts, and new releases",
+        "Online and Library Search: Split search into Online for the streaming catalog and Library for your collection; Library search covers songs, albums, artists, and playlists, with quick item actions",
+        "Voice Search: Added microphone search that uses the language set on your phone",
+        "Startup Update Window: Shows the version, release date, download size, and a short summary; open the updater for full release details, or choose Later or Update Now",
+        "Synced Lyrics and Music Videos: Expanded lyrics sources, improved lyric timing, and refined music-video playback, matching, and overlays",
+        "Playlist Artwork Tools: Added options to refresh playlist artwork and retry images that fail to load",
+        "Pocket Mode: Helps prevent accidental touches while your phone is in a pocket, including on the lock screen and Always-On Display"
+      ]
+    },
+    {
+      "title": "Bug Fixes & Refinements",
+      "items": [
+        "Music Video Playback: Improved video matching and stream selection so switching from a song finds a playable video more reliably",
+        "Player, Queue, and Artwork: Refined playback transitions, queue interactions, artwork animations, and image loading",
+        "Lock Screen and Interface: Polished lock-screen controls, Always-On Display previews, player visuals, and library and album screens"
+      ]
+    }
+  ]
+}

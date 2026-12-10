@@ -1,0 +1,1726 @@
+package pushkar.chorus.music
+import pushkar.chorus.music.ui.utils.navigateToArtist
+import pushkar.chorus.music.ui.utils.navigateToAlbum
+import pushkar.chorus.music.R
+import pushkar.chorus.music.BuildConfig
+import pushkar.chorus.music.ui.screens.settings.RingtoneViewModel
+import pushkar.chorus.music.ui.component.RingtoneTrimmerDialog
+import pushkar.chorus.music.ui.component.RingtoneProgressDialog
+import pushkar.chorus.music.ui.component.CreatePlaylistDialog
+
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+
+import android.Manifest
+import android.annotation.SuppressLint
+import androidx.datastore.preferences.core.edit
+import kotlinx.coroutines.flow.first
+import android.app.PendingIntent
+import android.content.ComponentName
+import android.content.Intent
+import android.content.ServiceConnection
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import android.os.IBinder
+import android.view.View
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.add
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialogDefaults
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.contentColorFor
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.layout.ContentScale
+import com.airbnb.lottie.compose.LottieAnimation
+import com.airbnb.lottie.compose.LottieCompositionSpec
+import com.airbnb.lottie.compose.animateLottieCompositionAsState
+import com.airbnb.lottie.compose.rememberLottieComposition
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.changedToDown
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.platform.LocalView
+import android.view.HapticFeedbackConstants
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.util.fastAny
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.core.app.ActivityCompat
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.core.util.Consumer
+import androidx.core.view.WindowCompat
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.coroutineScope
+import androidx.lifecycle.lifecycleScope
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import coil3.compose.AsyncImage
+import pushkar.chorus.music.ui.theme.AlbumThemeRepository
+import pushkar.chorus.music.ui.theme.CoverPalette
+import com.music.innertube.YouTube
+import pushkar.chorus.music.utils.isLocalMediaId
+import com.music.innertube.models.SongItem
+import com.music.innertube.models.WatchEndpoint
+import pushkar.chorus.music.constants.AppBarHeight
+import pushkar.chorus.music.constants.AppLanguageKey
+import pushkar.chorus.music.constants.DarkModeKey
+import pushkar.chorus.music.constants.DefaultOpenTabKey
+import pushkar.chorus.music.constants.DisableScreenshotKey
+import pushkar.chorus.music.constants.DynamicThemeKey
+import pushkar.chorus.music.constants.EnableHighRefreshRateKey
+import pushkar.chorus.music.constants.FloatingToolbarBottomPadding
+import pushkar.chorus.music.constants.FloatingToolbarHorizontalPadding
+import pushkar.chorus.music.constants.MiniPlayerBottomSpacing
+import pushkar.chorus.music.constants.MiniPlayerHeight
+import pushkar.chorus.music.constants.NavigationBarAnimationSpec
+import pushkar.chorus.music.constants.NavigationBarHeight
+import pushkar.chorus.music.chorusmusic.component.StartupUpdateDialog
+import pushkar.chorus.music.chorusmusic.updater.ChangelogSection
+import pushkar.chorus.music.chorusmusic.updater.checkForUpdate
+import pushkar.chorus.music.chorusmusic.updater.getAutoUpdateCheckSetting
+import pushkar.chorus.music.chorusmusic.updater.isNewerVersion
+import pushkar.chorus.music.chorusmusic.updater.saveUpdateAvailableState
+import pushkar.chorus.music.chorusmusic.updater.getUpdateNotificationsSetting
+import pushkar.chorus.music.chorusmusic.UpdateNotificationHelper
+import android.util.Log
+import androidx.compose.ui.platform.LocalContext
+import pushkar.chorus.music.constants.PauseListenHistoryKey
+import pushkar.chorus.music.constants.PauseSearchHistoryKey
+import pushkar.chorus.music.constants.PureBlackKey
+import pushkar.chorus.music.constants.SYSTEM_DEFAULT
+import pushkar.chorus.music.constants.SelectedThemeColorKey
+import pushkar.chorus.music.constants.StopMusicOnTaskClearKey
+import pushkar.chorus.music.constants.*
+import pushkar.chorus.music.ui.component.shimmer.getShimmerTheme
+import pushkar.chorus.music.db.MusicDatabase
+import pushkar.chorus.music.db.entities.SearchHistory
+import pushkar.chorus.music.extensions.toEnum
+import pushkar.chorus.music.models.toMediaMetadata
+import pushkar.chorus.music.playback.DownloadUtil
+import pushkar.chorus.music.playback.MusicService
+import pushkar.chorus.music.playback.MusicService.MusicBinder
+import pushkar.chorus.music.playback.PlayerConnection
+import pushkar.chorus.music.playback.queues.YouTubeQueue
+import pushkar.chorus.music.ui.component.*
+import pushkar.chorus.music.ui.menu.YouTubeSongMenu
+import pushkar.chorus.music.extensions.togglePlayPause
+import pushkar.chorus.music.ui.player.BottomSheetPlayer
+import pushkar.chorus.music.ui.player.FullscreenVideoPlayer
+import pushkar.chorus.music.ui.player.MusicVideoEngine
+import pushkar.chorus.music.ui.player.VideoQualitySheet
+import pushkar.chorus.music.ui.screens.Screens
+import pushkar.chorus.music.ui.screens.SettingDialoge
+import pushkar.chorus.music.ui.screens.WelcomeDialog
+import pushkar.chorus.music.ui.screens.navigationBuilder
+import pushkar.chorus.music.ui.component.AppBottomBar
+import pushkar.chorus.music.ui.component.AppNavHost
+import pushkar.chorus.music.ui.component.AppTopBar
+import pushkar.chorus.music.ui.screens.settings.DarkMode
+import pushkar.chorus.music.ui.screens.settings.NavigationTab
+import pushkar.chorus.music.extensions.metadata
+import pushkar.chorus.music.ui.theme.DefaultThemeColor
+import pushkar.chorus.music.ui.theme.chorusmusicTheme
+import pushkar.chorus.music.ui.utils.appBarScrollBehavior
+import pushkar.chorus.music.ui.utils.resetHeightOffset
+import pushkar.chorus.music.constants.EnableDynamicIconKey
+import pushkar.chorus.music.constants.EnableLucentIconKey
+import pushkar.chorus.music.utils.CrashHandler
+import pushkar.chorus.music.utils.IconUtils
+import pushkar.chorus.music.utils.SeasonalIcon
+import pushkar.chorus.music.utils.SyncUtils
+import pushkar.chorus.music.utils.dataStore
+import pushkar.chorus.music.utils.get
+import pushkar.chorus.music.utils.rememberEnumPreference
+import pushkar.chorus.music.utils.rememberPreference
+import pushkar.chorus.music.utils.reportException
+import pushkar.chorus.music.utils.setAppLocale
+import pushkar.chorus.music.viewmodels.HomeViewModel
+import com.valentinilk.shimmer.LocalShimmerTheme
+import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.withContext
+import pushkar.chorus.music.extensions.toMediaItem
+import timber.log.Timber
+import java.net.URLDecoder
+import java.net.URLEncoder
+import java.util.Locale
+import javax.inject.Inject
+
+@Suppress("DEPRECATION", "ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+@AndroidEntryPoint
+class MainActivity : ComponentActivity() {
+    companion object {
+        const val ACTION_SEARCH = "pushkar.chorus.music.action.SEARCH"
+        const val ACTION_LIBRARY = "pushkar.chorus.music.action.LIBRARY"
+
+    }
+
+    @Inject
+    lateinit var database: MusicDatabase
+
+    @Inject
+    lateinit var downloadUtil: DownloadUtil
+
+    @Inject
+    lateinit var syncUtils: SyncUtils
+
+    private lateinit var navController: NavHostController
+    private var pendingIntent: Intent? = null
+
+    private var playerConnection by mutableStateOf<PlayerConnection?>(null)
+    private var isServiceBound = false
+
+    private val serviceConnection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+            if (service is MusicBinder) {
+                try {
+                    playerConnection?.dispose()
+                    playerConnection = PlayerConnection(this@MainActivity, service, database, lifecycleScope)
+                    Timber.tag("MainActivity").d("PlayerConnection created successfully")
+                } catch (e: Exception) {
+                    Timber.tag("MainActivity").e(e, "Failed to create PlayerConnection")
+
+                    lifecycleScope.launch {
+                        delay(500)
+                        try {
+                            playerConnection?.dispose()
+                            playerConnection = PlayerConnection(this@MainActivity, service, database, lifecycleScope)
+                        } catch (e2: Exception) {
+                            Timber.tag("MainActivity").e(e2, "Failed to create PlayerConnection on retry")
+                        }
+                    }
+                }
+            }
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            playerConnection?.dispose()
+            playerConnection = null
+            isServiceBound = false
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1000)
+            }
+        }
+
+        if (!isServiceBound) {
+            isServiceBound = bindService(
+                Intent(this, MusicService::class.java),
+                serviceConnection,
+                BIND_AUTO_CREATE
+            )
+        }
+
+        lifecycleScope.launch {
+            IconUtils.refreshSeasonalConfig(applicationContext)
+        }
+    }
+
+    override fun onStop() {
+        IconUtils.syncSeasonalIconIfNeeded(
+            context = applicationContext,
+            isDynamic = dataStore.get(EnableDynamicIconKey, true),
+            isLegacy = false,
+            isLucent = dataStore.get(EnableLucentIconKey, false)
+        )
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        if (isFinishing) {
+            try {
+                sendBroadcast(Intent(pushkar.chorus.music.ui.screens.lockscreen.LockscreenActivity.ACTION_DISMISS).setPackage(packageName))
+                val nm = getSystemService(android.app.NotificationManager::class.java)
+                nm?.cancel(pushkar.chorus.music.playback.LockscreenPlayerManager.LOCKSCREEN_NOTIFICATION_ID)
+            } catch (_: Exception) {}
+        }
+        if (isFinishing && dataStore.get(StopMusicOnTaskClearKey, true)) {
+            try {
+                stopService(Intent(this, MusicService::class.java))
+            } catch (e: Exception) {
+                Timber.e(e, "Failed to stop MusicService on onDestroy")
+            }
+        }
+        if (isServiceBound) {
+            try {
+                unbindService(serviceConnection)
+            } catch (_: Exception) {}
+            isServiceBound = false
+        }
+        playerConnection?.dispose()
+        playerConnection = null
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (::navController.isInitialized) {
+            handleDeepLinkIntent(intent, navController)
+            handleAssistantSearchIntent(intent, navController)
+            handleWidgetIntent(intent, navController)
+            handleUpdateIntent(intent, navController)
+        } else {
+            pendingIntent = intent
+        }
+    }
+
+    private var isPlaying = false
+
+    override fun startForegroundService(service: Intent): android.content.ComponentName? {
+        return try {
+            super.startForegroundService(service)
+        } catch (e: Exception) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && e is android.app.ForegroundServiceStartNotAllowedException) {
+                Timber.e(e, "Suppressed ForegroundServiceStartNotAllowedException in MainActivity")
+                null
+            } else {
+                throw e
+            }
+        }
+    }
+
+    @SuppressLint("UnusedMaterial3ScaffoldPaddingParameter")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        installSplashScreen()
+        super.onCreate(savedInstanceState)
+
+        if (CrashHandler.hasPendingCrashReport(this)) {
+            startActivity(
+                Intent(this, pushkar.chorus.music.ui.screens.CrashActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                }
+            )
+            finish()
+            return
+        }
+        window.decorView.layoutDirection = View.LAYOUT_DIRECTION_LTR
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            val locale = dataStore[AppLanguageKey]
+                ?.takeUnless { it == SYSTEM_DEFAULT }
+                ?.let { Locale.forLanguageTag(it) }
+                ?: Locale.getDefault()
+            setAppLocale(this, locale)
+        }
+
+        lifecycleScope.launch {
+            dataStore.data
+                .map { it[DisableScreenshotKey] ?: false }
+                .distinctUntilChanged()
+                .collectLatest {
+                    if (it) {
+                        window.setFlags(
+                            WindowManager.LayoutParams.FLAG_SECURE,
+                            WindowManager.LayoutParams.FLAG_SECURE,
+                        )
+                    } else {
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    }
+                }
+        }
+
+        setContent {
+            Box(modifier = Modifier.fillMaxSize()) {
+                chorusmusicApp(
+                    playerConnection = playerConnection,
+                    database = database,
+                    downloadUtil = downloadUtil,
+                    syncUtils = syncUtils,
+                )
+                DynamicSplashOverlay(
+                    initialVisible = savedInstanceState == null,
+                )
+            }
+        }
+    }
+
+    @Composable
+    private fun DynamicSplashOverlay(initialVisible: Boolean) {
+        var visible by rememberSaveable { mutableStateOf(initialVisible) }
+        val context = LocalContext.current
+        val activeSeason = remember(context) {
+            runCatching { IconUtils.resolveActiveSeason(context) }.getOrNull()
+        }
+
+        LaunchedEffect(visible) {
+            if (visible) {
+                kotlinx.coroutines.delay(320L)
+                visible = false
+            }
+        }
+
+        AnimatedVisibility(
+            visible = visible,
+            exit = fadeOut(animationSpec = tween(durationMillis = 220)),
+        ) {
+            val containerColor = if (isSystemInDarkTheme()) Color(0xFF000000) else Color(0xFFFFFFFF)
+            val iconShape = RoundedCornerShape(26.dp)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(containerColor),
+                contentAlignment = Alignment.Center,
+            ) {
+                when (activeSeason) {
+                    SeasonalIcon.CHRISTMAS -> {
+                        Image(
+                            painter = painterResource(R.drawable.ic_launcher_christmas_src),
+                            contentDescription = null,
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                            modifier = Modifier
+                                .size(112.dp)
+                                .clip(iconShape),
+                        )
+                    }
+                    SeasonalIcon.NEW_YEAR -> {
+                        Image(
+                            painter = painterResource(R.drawable.ic_launcher_new_year_src),
+                            contentDescription = null,
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                            modifier = Modifier
+                                .size(112.dp)
+                                .clip(iconShape),
+                        )
+                    }
+                    null -> {
+                        Box(
+                            modifier = Modifier
+                                .size(112.dp)
+                                .clip(iconShape)
+                                .background(Color(0xFF1D1D1D)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Image(
+                                painter = painterResource(R.drawable.ic_launcher_foreground),
+                                contentDescription = null,
+                                contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                                modifier = Modifier.size(112.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @SuppressLint("UnusedMaterial3ScaffoldPaddingParameter")
+    @Composable
+    private fun chorusmusicApp(
+        playerConnection: PlayerConnection?,
+        database: MusicDatabase,
+        downloadUtil: DownloadUtil,
+        syncUtils: SyncUtils,
+    ) {
+        val enableDynamicTheme by rememberPreference(DynamicThemeKey, defaultValue = true)
+        val enableHighRefreshRate by rememberPreference(EnableHighRefreshRateKey, defaultValue = true)
+        val context = LocalContext.current
+
+        var showUpdateDialog by remember { mutableStateOf(false) }
+        var latestUpdateVersion by remember { mutableStateOf("") }
+        var latestUpdateDescription by remember { mutableStateOf<String?>(null) }
+        var latestUpdateChangelog by remember { mutableStateOf<List<ChangelogSection>>(emptyList()) }
+        var latestUpdateSize by remember { mutableStateOf("") }
+        var latestUpdateDate by remember { mutableStateOf("") }
+
+        val networkObserver = remember(context) { pushkar.chorus.music.utils.NetworkConnectivityObserver(context) }
+        val isOnline by networkObserver.networkStatus.collectAsState(initial = networkObserver.isCurrentlyConnected())
+        val isOffline = !isOnline
+
+        LaunchedEffect(Unit) {
+            val prefs = context.dataStore.data.first()
+
+            if (getAutoUpdateCheckSetting(context)) {
+
+                delay(2000L)
+                checkForUpdate(
+                    context = context,
+                    onSuccess = { latestVersion, isAvailable, changelog, size, date, description, _, _ ->
+                        val currentVersion = BuildConfig.VERSION_NAME
+                        Log.d("UpdateCheck", "Startup check success. Latest: $latestVersion, Current: $currentVersion, isAvailable: $isAvailable")
+                        saveUpdateAvailableState(context, isAvailable)
+
+                        if (isAvailable && getAutoUpdateCheckSetting(context)) {
+                            Log.d("UpdateCheck", "Showing update dialog for $latestVersion")
+                            latestUpdateVersion = latestVersion
+                            latestUpdateDescription = description
+                            latestUpdateChangelog = changelog
+                            latestUpdateSize = size
+                            latestUpdateDate = date
+                            showUpdateDialog = true
+                            if (getUpdateNotificationsSetting(context)) {
+                                UpdateNotificationHelper.showUpdateNotification(context, latestVersion)
+                            }
+                        }
+                    },
+                    onError = {
+                        Log.e("UpdateCheck", "Startup check failed")
+
+                    }
+                )
+            }
+        }
+
+        LaunchedEffect(enableHighRefreshRate) {
+            val window = this@MainActivity.window
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val layoutParams = window.attributes
+                val modes = this@MainActivity.display?.supportedModes
+                    ?: window.windowManager.defaultDisplay.supportedModes
+                if (enableHighRefreshRate) {
+                    val maxMode = modes.maxByOrNull { it.refreshRate }
+                    layoutParams.preferredDisplayModeId = maxMode?.modeId ?: 0
+                } else {
+                    val mode60 = modes.firstOrNull { kotlin.math.abs(it.refreshRate - 60f) < 1f }
+                        ?: modes.minByOrNull { kotlin.math.abs(it.refreshRate - 60f) }
+
+                    if (mode60 != null) {
+                        layoutParams.preferredDisplayModeId = mode60.modeId
+                    }
+                }
+                window.attributes = layoutParams
+            } else {
+                val params = window.attributes
+                @Suppress("DEPRECATION")
+                val modes = window.windowManager.defaultDisplay.supportedModes
+                if (enableHighRefreshRate) {
+                    params.preferredRefreshRate = modes.maxOfOrNull { it.refreshRate } ?: 0f
+                } else {
+                    params.preferredRefreshRate = 60f
+                }
+                window.attributes = params
+            }
+        }
+
+        val darkTheme by rememberEnumPreference(DarkModeKey, defaultValue = DarkMode.AUTO)
+        val isSystemInDarkTheme = isSystemInDarkTheme()
+        val useDarkTheme = remember(darkTheme, isSystemInDarkTheme) {
+            if (darkTheme == DarkMode.AUTO) isSystemInDarkTheme else darkTheme == DarkMode.ON
+        }
+
+        LaunchedEffect(useDarkTheme) {
+            setSystemBarAppearance(useDarkTheme)
+        }
+
+        val pureBlackEnabled by rememberPreference(PureBlackKey, defaultValue = true)
+        val pureBlack = remember(useDarkTheme, pureBlackEnabled) {
+            useDarkTheme && pureBlackEnabled
+        }
+
+        val (selectedThemeColorInt) = rememberPreference(SelectedThemeColorKey, defaultValue = DefaultThemeColor.toArgb())
+        val selectedThemeColor = Color(selectedThemeColorInt)
+
+        var coverPalette by remember {
+            mutableStateOf<CoverPalette?>(null)
+        }
+
+        LaunchedEffect(playerConnection, enableDynamicTheme) {
+            val connection = playerConnection
+            if (!enableDynamicTheme || connection == null) {
+                coverPalette = null
+                return@LaunchedEffect
+            }
+
+            connection.service.currentMediaMetadata.collectLatest { song ->
+                val url = song?.thumbnailUrl
+                coverPalette = if (url != null) {
+                    AlbumThemeRepository.getCached(url)
+                        ?: AlbumThemeRepository.getPalette(this@MainActivity, url)
+                } else {
+                    null
+                }
+            }
+        }
+
+        LaunchedEffect(playerConnection, enableDynamicTheme) {
+            val connection = playerConnection
+            if (!enableDynamicTheme || connection == null) return@LaunchedEffect
+
+            kotlinx.coroutines.flow.combine(
+                connection.queueWindows,
+                connection.currentWindowIndex,
+            ) { windows, index ->
+                val nextIndex = index + 1
+                if (nextIndex in windows.indices) {
+                    windows[nextIndex].mediaItem.metadata?.thumbnailUrl
+                } else {
+                    null
+                }
+            }.collectLatest { nextUrl ->
+                AlbumThemeRepository.prefetch(this@MainActivity, nextUrl)
+            }
+        }
+
+        val (enableHaptics) = rememberPreference(pushkar.chorus.music.constants.EnableHapticsKey, defaultValue = false)
+        val view = LocalView.current
+        var lastScrollHapticTime by remember { mutableStateOf(0L) }
+
+        chorusmusicTheme(
+            darkTheme = useDarkTheme,
+            pureBlack = pureBlack,
+            themeColor = selectedThemeColor,
+            coverPalette = if (enableDynamicTheme) coverPalette else null,
+        ) {
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(if (pureBlack) Color.Black else MaterialTheme.colorScheme.surface)
+                    .pointerInput(enableHaptics) {
+                        if (enableHaptics) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                                    val isClick = event.changes.any { it.changedToDown() }
+                                    val isScroll = event.changes.any { it.positionChange() != Offset.Zero && it.pressed }
+                                    if (isClick) {
+                                        view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                                    } else if (isScroll) {
+                                        val currentTime = System.currentTimeMillis()
+                                        if (currentTime - lastScrollHapticTime > 100) {
+                                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                            lastScrollHapticTime = currentTime
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+            ) {
+                val focusManager = LocalFocusManager.current
+                val density = LocalDensity.current
+                val configuration = LocalWindowInfo.current
+                val cutoutInsets = WindowInsets.displayCutout
+                val windowsInsets = WindowInsets.systemBars
+                val bottomInset = with(density) { windowsInsets.getBottom(density).toDp() }
+                val bottomInsetDp = WindowInsets.systemBars.asPaddingValues().calculateBottomPadding()
+
+                val navController = rememberNavController()
+                val homeViewModel: HomeViewModel = hiltViewModel()
+                val accountImageUrl by homeViewModel.accountImageUrl.collectAsState()
+                val navBackStackEntry by navController.currentBackStackEntryAsState()
+                val (previousTab, setPreviousTab) = rememberSaveable { mutableStateOf("home") }
+
+                val navigationItems = remember { Screens.MainScreens }
+                val useNewMiniPlayerDesign = true
+                val defaultOpenTab = remember {
+                    dataStore[DefaultOpenTabKey].toEnum(defaultValue = NavigationTab.HOME)
+                }
+                val tabOpenedFromShortcut = remember {
+                    when (intent?.action) {
+                        ACTION_SEARCH -> NavigationTab.LIBRARY
+                        ACTION_LIBRARY -> NavigationTab.SEARCH
+                        else -> null
+                    }
+                }
+
+                val topLevelScreens = remember {
+                    listOf(
+                        Screens.Home.route,
+                        Screens.Explore.route,
+                        Screens.Library.route,
+                        "settings",
+                    )
+                }
+
+                val (query, onQueryChange) = rememberSaveable(stateSaver = TextFieldValue.Saver) {
+                    mutableStateOf(TextFieldValue())
+                }
+
+                val onSearch: (String) -> Unit = remember {
+                    { searchQuery ->
+                        if (searchQuery.isNotEmpty()) {
+                            navController.navigate("search/${URLEncoder.encode(searchQuery, "UTF-8")}")
+
+                            if (dataStore[PauseSearchHistoryKey] != true) {
+                                lifecycleScope.launch(Dispatchers.IO) {
+                                    database.query {
+                                        insert(SearchHistory(query = searchQuery))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                val currentRoute = navBackStackEntry?.destination?.route
+
+                val inSearchScreen = currentRoute?.startsWith("search/") == true
+                val inLockscreenSettings = currentRoute?.startsWith("settings/lockscreen") == true
+                val inAmbientMode = currentRoute == "ambient_mode"
+                val inAuthOrWebViewRoute = currentRoute == "login" || currentRoute == "settings/spotify_import"
+                val navigationItemRoutes = remember(navigationItems) {
+                    navigationItems.map { it.route }.toSet()
+                }
+
+                // Keep navigation bar and mini-player height bounds stable so AnimatedVisibility
+                // fades bottom chrome out smoothly in place on settings/lockscreen without jumping.
+                val shouldShowNavigationBar =
+                    currentRoute != null && !inAmbientMode && !inAuthOrWebViewRoute
+
+                val shouldShowMiniPlayer = !inAmbientMode && !inAuthOrWebViewRoute
+
+                val isLandscape = configuration.containerDpSize.width > configuration.containerDpSize.height
+
+                val showRail =
+                    isLandscape && !inSearchScreen && !inAmbientMode && !inAuthOrWebViewRoute
+
+                val navPadding = if (shouldShowNavigationBar && !showRail) {
+                    NavigationBarHeight + FloatingToolbarBottomPadding
+                } else {
+                    0.dp
+                }
+
+                val navigationBarHeight by animateDpAsState(
+                    targetValue = if (shouldShowNavigationBar && !showRail) NavigationBarHeight else 0.dp,
+                    animationSpec = NavigationBarAnimationSpec,
+                    label = "navBarHeight",
+                )
+
+                val floatingNavBarScrollConnection = pushkar.chorus.music.ui.component.rememberFloatingNavBarScrollConnection()
+                LaunchedEffect(currentRoute) {
+                    floatingNavBarScrollConnection.expand()
+                }
+                val playerBottomSheetState = rememberBottomSheetState(
+                    dismissedBound = 0.dp,
+                    collapsedBound = if (!showRail && shouldShowNavigationBar) {
+                        bottomInset +
+                            (if (!showRail && shouldShowNavigationBar) navPadding else 0.dp) +
+                            (if (useNewMiniPlayerDesign) MiniPlayerBottomSpacing else 0.dp) +
+                            MiniPlayerHeight
+                    } else if (!showRail && inLockscreenSettings) {
+                        bottomInset +
+                            NavigationBarHeight +
+                            FloatingToolbarBottomPadding +
+                            (if (useNewMiniPlayerDesign) MiniPlayerBottomSpacing else 0.dp) +
+                            MiniPlayerHeight
+                    } else {
+                        bottomInset +
+                            (if (useNewMiniPlayerDesign) MiniPlayerBottomSpacing else 0.dp) +
+                            MiniPlayerHeight
+                    },
+                    expandedBound = maxHeight,
+                    playerMotionSpec = PlayerSheetMotionSpec,
+                )
+
+                val onShuffleClick: (() -> Unit)? = remember(playerConnection, playerBottomSheetState) {
+                    playerConnection?.let { connection ->
+                        {
+                            if (playerBottomSheetState.isExpanded) {
+                                playerBottomSheetState.collapseSoft()
+                            }
+                            connection.player.shuffleModeEnabled = !connection.player.shuffleModeEnabled
+                        }
+                    }
+                }
+
+                val playerMediaMetadata = playerConnection?.player?.currentMediaItem?.mediaMetadata
+                val hasDockedPlayerAccessory =
+                    playerMediaMetadata != null && !showRail && shouldShowNavigationBar && !inLockscreenSettings
+
+                val playerAwareWindowInsets = remember(
+                    bottomInset,
+                    shouldShowNavigationBar,
+                    shouldShowMiniPlayer,
+                    inLockscreenSettings,
+                    playerBottomSheetState.isDismissed,
+                    showRail,
+                ) {
+                    var bottom = bottomInset
+                    if (shouldShowNavigationBar && !showRail && !inLockscreenSettings) {
+                        bottom += NavigationBarHeight + FloatingToolbarBottomPadding
+                    }
+                    if (!playerBottomSheetState.isDismissed && shouldShowMiniPlayer && !inLockscreenSettings) {
+                        bottom += MiniPlayerHeight
+                    }
+                    windowsInsets
+                        .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)
+                        .add(WindowInsets(top = AppBarHeight, bottom = bottom))
+                }
+
+                val topAppBarScrollBehavior = appBarScrollBehavior(
+                    canScroll = {
+                        !inSearchScreen &&
+                            (playerBottomSheetState.isCollapsed || playerBottomSheetState.isDismissed)
+                    },
+                )
+
+                LaunchedEffect(navBackStackEntry) {
+                    if (inSearchScreen) {
+                        val searchQuery = withContext(Dispatchers.IO) {
+                            val rawQuery = navBackStackEntry?.arguments?.getString("query").orEmpty()
+                            try {
+                                if (rawQuery.isNotEmpty()) URLDecoder.decode(rawQuery, "UTF-8") else ""
+                            } catch (e: Exception) {
+                                rawQuery
+                            }
+                        }
+                        onQueryChange(
+                            TextFieldValue(
+                                searchQuery,
+                                TextRange(searchQuery.length)
+                            )
+                        )
+                    } else if (navigationItems.fastAny { it.route == navBackStackEntry?.destination?.route }) {
+                        onQueryChange(TextFieldValue())
+                    }
+
+                    if (navigationItems.fastAny { it.route == navBackStackEntry?.destination?.route }) {
+                        if (navigationItems.fastAny { it.route == previousTab }) {
+                            topAppBarScrollBehavior.state.resetHeightOffset()
+                        }
+                    }
+
+                    topAppBarScrollBehavior.state.resetHeightOffset()
+
+                    navController.currentBackStackEntry?.destination?.route?.let {
+                        setPreviousTab(it)
+                    }
+                }
+
+                LaunchedEffect(playerConnection) {
+                    val player = playerConnection?.player ?: return@LaunchedEffect
+                    if (player.currentMediaItem == null) {
+                        if (!playerBottomSheetState.isDismissed) {
+                            playerBottomSheetState.dismiss()
+                        }
+                    } else {
+                        if (playerBottomSheetState.isDismissed) {
+                            playerBottomSheetState.collapseSoft()
+                        }
+                    }
+                }
+
+                DisposableEffect(playerConnection, playerBottomSheetState) {
+                    val player = playerConnection?.player ?: return@DisposableEffect onDispose { }
+                    val listener = object : Player.Listener {
+                        override fun onMediaItemTransition(
+                            mediaItem: MediaItem?,
+                            reason: Int,
+                        ) {
+                            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED &&
+                                mediaItem != null &&
+                                playerBottomSheetState.isDismissed
+                            ) {
+                                playerBottomSheetState.collapseSoft()
+                            }
+                        }
+                    }
+                    player.addListener(listener)
+                    onDispose {
+                        player.removeListener(listener)
+                    }
+                }
+
+                var shouldShowTopBar by rememberSaveable { mutableStateOf(false) }
+
+                LaunchedEffect(navBackStackEntry) {
+                    val currentRoute = navBackStackEntry?.destination?.route
+                    shouldShowTopBar = currentRoute in topLevelScreens &&
+                        currentRoute != "settings"
+                }
+
+                val coroutineScope = rememberCoroutineScope()
+                var sharedSong: SongItem? by remember {
+                    mutableStateOf(null)
+                }
+                val snackbarHostState = remember { SnackbarHostState() }
+                var showSettingDialoge by remember { mutableStateOf(false) }
+                var showCreatePlaylistDialog by remember { mutableStateOf(false) }
+
+                val (lastOpenedVersionCode, setLastOpenedVersionCode) = rememberPreference(pushkar.chorus.music.constants.LastOpenedVersionCodeKey, -1)
+                var showWelcomeDialog by remember { mutableStateOf(false) }
+
+                LaunchedEffect(lastOpenedVersionCode) {
+                    if (lastOpenedVersionCode < BuildConfig.VERSION_CODE) {
+                        showWelcomeDialog = true
+                    }
+                }
+
+                LaunchedEffect(Unit) {
+                    if (pendingIntent != null) {
+                        handleDeepLinkIntent(pendingIntent!!, navController)
+                        handleAssistantSearchIntent(pendingIntent!!, navController)
+                        handleWidgetIntent(pendingIntent!!, navController)
+                        pendingIntent = null
+                    } else if (intent != null && (intent.action == Intent.ACTION_VIEW || intent.action == Intent.ACTION_SEND)) {
+                        handleDeepLinkIntent(intent, navController)
+
+                    } else if (intent != null && intent.action == android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH) {
+                        handleAssistantSearchIntent(intent, navController)
+
+                    } else if (intent != null && intent.action == "pushkar.chorus.music.action.OPEN_WIDGET_TARGET") {
+                        handleWidgetIntent(intent, navController)
+                    } else if (intent != null && intent.action == "pushkar.chorus.music.action.OPEN_UPDATE") {
+                        handleUpdateIntent(intent, navController)
+                    }
+                }
+
+                DisposableEffect(Unit) {
+                    val listener = androidx.core.util.Consumer<Intent> { intent ->
+                        if (intent.action == Intent.ACTION_VIEW || intent.action == Intent.ACTION_SEND) {
+                            handleDeepLinkIntent(intent, navController)
+
+                        } else if (intent.action == android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH) {
+                            handleAssistantSearchIntent(intent, navController)
+
+                        } else if (intent.action == "pushkar.chorus.music.action.OPEN_WIDGET_TARGET") {
+                            handleWidgetIntent(intent, navController)
+                        } else if (intent.action == "pushkar.chorus.music.action.OPEN_UPDATE") {
+                            handleUpdateIntent(intent, navController)
+                        }
+                    }
+
+                    addOnNewIntentListener(listener)
+                    onDispose { removeOnNewIntentListener(listener) }
+                }
+
+                val currentTitle = when (navBackStackEntry?.destination?.route) {
+                    Screens.Home.route -> stringResource(R.string.home)
+                    Screens.Explore.route -> stringResource(R.string.tab_explore)
+                    Screens.Search.route -> stringResource(R.string.search)
+                    Screens.Library.route -> stringResource(R.string.filter_library)
+                    else -> ""
+                }
+
+                val pauseListenHistory by rememberPreference(PauseListenHistoryKey, defaultValue = false)
+                val eventCount by database.eventCount().collectAsState(initial = 0)
+                val showHistoryButton = remember(pauseListenHistory, eventCount) {
+                    !(pauseListenHistory && eventCount == 0)
+                }
+                val ringtoneViewModel: RingtoneViewModel = viewModel()
+                val ringtoneUiState by ringtoneViewModel.uiState.collectAsState()
+
+                val topRefreshOverlayState = remember { TopRefreshOverlayState() }
+                LaunchedEffect(currentRoute) {
+                    topRefreshOverlayState.pullRefreshState = null
+                    topRefreshOverlayState.isRefreshing = false
+                }
+
+                CompositionLocalProvider(
+                    LocalRingtoneViewModel provides ringtoneViewModel,
+                    LocalDatabase provides database,
+                    LocalContentColor provides if (pureBlack) Color.White else contentColorFor(MaterialTheme.colorScheme.surface),
+                    LocalPlayerConnection provides playerConnection,
+                    LocalPlayerAwareWindowInsets provides playerAwareWindowInsets,
+                    LocalDownloadUtil provides downloadUtil,
+                    LocalShimmerTheme provides getShimmerTheme(),
+                    LocalSyncUtils provides syncUtils,
+                    LocalSnackbarHostState provides snackbarHostState,
+                    LocalIsOffline provides isOffline,
+                    LocalIsPlayerExpanded provides (playerBottomSheetState.isExpanded && playerBottomSheetState.progress >= 0.99f),
+                    LocalTopRefreshOverlay provides topRefreshOverlayState,
+                ) {
+
+                    val topBarHazeState = remember { HazeState() }
+
+                    Scaffold(
+                        snackbarHost = {
+                            SnackbarHost(
+                                hostState = snackbarHostState,
+                                modifier = Modifier
+                                    .padding(horizontal = 24.dp, vertical = 12.dp)
+                            ) { data ->
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = if (pureBlack) Color(0xFF1C1C1E) else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    contentColor = MaterialTheme.colorScheme.onSurface,
+                                    tonalElevation = 6.dp,
+                                    shadowElevation = 6.dp,
+                                ) {
+                                    Text(
+                                        text = data.visuals.message,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
+                                    )
+                                }
+                            }
+                        },
+                        topBar = {
+                            AnimatedVisibility(
+                                visible = shouldShowTopBar,
+                                enter = fadeIn(animationSpec = tween(durationMillis = 300)),
+                                exit = fadeOut(animationSpec = tween(durationMillis = 200))
+                            ) {
+                                AppTopBar(
+                                    title = currentTitle,
+                                    currentRoute = currentRoute,
+                                    isOffline = isOffline,
+                                    showHistoryButton = showHistoryButton,
+                                    accountImageUrl = accountImageUrl,
+                                    scrollBehavior = topAppBarScrollBehavior,
+                                    pureBlack = pureBlack,
+                                    showRail = showRail,
+                                    cutoutInsets = cutoutInsets,
+                                    hazeState = topBarHazeState,
+                                    onHistoryClick = { navController.navigate("history") },
+                                    onStatsClick = { navController.navigate("stats") },
+                                    onSettingsClick = { navController.navigate("settings") },
+                                    onCreatePlaylistClick = { showCreatePlaylistDialog = true },
+                                )
+                            }
+                        },
+                        bottomBar = {
+                            AnimatedVisibility(
+                                visible = !inLockscreenSettings,
+                                enter = slideInVertically(
+                                    animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+                                    initialOffsetY = { it },
+                                ) + fadeIn(
+                                    animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
+                                ),
+                                exit = slideOutVertically(
+                                    animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+                                    targetOffsetY = { it },
+                                ) + fadeOut(
+                                    animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
+                                ),
+                            ) {
+                                AppBottomBar(
+                                    navController = navController,
+                                    currentRoute = currentRoute,
+                                    navigationItems = navigationItems,
+                                    playerBottomSheetState = playerBottomSheetState,
+                                    shouldShowNavigationBar = shouldShowNavigationBar,
+                                    shouldShowMiniPlayer = shouldShowMiniPlayer,
+                                    showRail = showRail,
+                                    isOffline = isOffline,
+                                    useNewMiniPlayerDesign = useNewMiniPlayerDesign,
+                                    pureBlack = pureBlack,
+                                    bottomInset = bottomInset,
+                                    bottomInsetDp = bottomInsetDp,
+                                    topAppBarScrollBehavior = topAppBarScrollBehavior,
+                                    onShuffleClick = onShuffleClick,
+                                    isNavBarHidden = floatingNavBarScrollConnection.isNavBarHidden,
+                                )
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .nestedScroll(topAppBarScrollBehavior.nestedScrollConnection)
+                            .nestedScroll(floatingNavBarScrollConnection)
+                    ) {
+                        Row(
+                            Modifier
+                                .fillMaxSize()
+                                .background(if (pureBlack) Color.Black else MaterialTheme.colorScheme.background)
+                                .let { base ->
+                                    if (shouldShowTopBar) base.hazeSource(state = topBarHazeState) else base
+                                }
+                        ) {
+                            val onRailItemClick: (Screens, Boolean) -> Unit = remember(navController, coroutineScope, topAppBarScrollBehavior, playerBottomSheetState) {
+                                { screen: Screens, isSelected: Boolean ->
+                                    if (playerBottomSheetState.isExpanded) {
+                                        playerBottomSheetState.collapseSoft()
+                                    }
+
+                                    if (isSelected) {
+                                        navController.currentBackStackEntry?.savedStateHandle?.set("scrollToTop", true)
+                                        coroutineScope.launch {
+                                            topAppBarScrollBehavior.state.resetHeightOffset()
+                                        }
+                                    } else {
+                                        navController.navigate(screen.route) {
+                                            popUpTo(navController.graph.findStartDestination().id) {
+                                                inclusive = false
+                                                saveState = false
+                                            }
+                                            launchSingleTop = true
+                                            restoreState = false
+                                        }
+                                    }
+                                }
+                            }
+
+                            AnimatedVisibility(
+                                visible = showRail && !inLockscreenSettings && currentRoute != "update",
+                                enter = fadeIn(
+                                    animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing)
+                                ),
+                                exit = fadeOut(
+                                    animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing)
+                                ),
+                            ) {
+                                AppNavigationRail(
+                                    navigationItems = navigationItems,
+                                    currentRoute = currentRoute,
+                                    onItemClick = onRailItemClick,
+                                    pureBlack = pureBlack
+                                )
+                            }
+                            Box(Modifier.weight(1f)) {
+                                AppNavHost(
+                                    navController = navController,
+                                    navigationItems = navigationItems,
+                                    startDestination = when (tabOpenedFromShortcut ?: defaultOpenTab) {
+                                        NavigationTab.HOME -> Screens.Home
+                                        NavigationTab.EXPLORE -> Screens.Explore
+                                        NavigationTab.SEARCH -> Screens.Search
+                                        NavigationTab.LIBRARY -> Screens.Library
+                                    }.route,
+                                    topAppBarScrollBehavior = topAppBarScrollBehavior,
+                                    activity = this@MainActivity,
+                                    snackbarHostState = snackbarHostState,
+                                )
+                            }
+                        }
+                    }
+
+                    val isMainTabRoute = currentRoute in listOf(
+                        Screens.Home.route,
+                        Screens.Explore.route,
+                        Screens.Search.route,
+                        Screens.Library.route,
+                    )
+
+                    Box(
+                        contentAlignment = Alignment.CenterEnd,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Top))
+                            .windowInsetsPadding(cutoutInsets.only(WindowInsetsSides.End))
+                            .padding(end = 12.dp)
+                            .height(AppBarHeight)
+                            .graphicsLayer {
+                                val collapseFactor = if (isMainTabRoute) {
+                                    (1f - playerBottomSheetState.progress * 3f).coerceIn(0f, 1f)
+                                } else {
+                                    0f
+                                }
+                                alpha = collapseFactor
+                                val s = 0.72f + 0.28f * collapseFactor
+                                scaleX = s
+                                scaleY = s
+                            }
+                    ) {
+                        if (isMainTabRoute && playerBottomSheetState.progress < 0.35f) {
+                            pushkar.chorus.music.ui.component.TopBarAccountButton(
+                                accountImageUrl = if (isOffline) null else accountImageUrl,
+                                onClick = { navController.navigate("settings") },
+                                modifier = Modifier.clip(CircleShape),
+                            )
+                        }
+                    }
+
+                    topRefreshOverlayState.pullRefreshState?.let { refreshState ->
+                        val isPullingOrRefreshing = refreshState.distanceFraction > 0.01f || topRefreshOverlayState.isRefreshing
+                        if (isPullingOrRefreshing && !playerBottomSheetState.isExpanded && playerBottomSheetState.progress < 0.05f) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .zIndex(10f)
+                                    .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Top)),
+                            ) {
+                                androidx.compose.material3.pulltorefresh.PullToRefreshDefaults.LoadingIndicator(
+                                    state = refreshState,
+                                    isRefreshing = topRefreshOverlayState.isRefreshing,
+                                )
+                            }
+                        }
+                    }
+
+                    BottomSheetMenu(
+                        state = LocalMenuState.current,
+                        modifier = Modifier.align(Alignment.BottomCenter)
+                    )
+
+                    BottomSheetPage(
+                        state = LocalBottomSheetPageState.current,
+                        modifier = Modifier.align(Alignment.BottomCenter)
+                    )
+
+                    sharedSong?.let { song ->
+                        playerConnection?.let {
+                            Dialog(
+                                onDismissRequest = { sharedSong = null },
+                                properties = DialogProperties(usePlatformDefaultWidth = false),
+                            ) {
+                                Surface(
+                                    modifier = Modifier.padding(24.dp),
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = AlertDialogDefaults.containerColor,
+                                    tonalElevation = AlertDialogDefaults.TonalElevation,
+                                ) {
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                    ) {
+                                        YouTubeSongMenu(
+                                            song = song,
+                                            navController = navController,
+                                            onDismiss = { sharedSong = null },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    RingtoneTrimmerDialog(
+                        isVisible = ringtoneUiState.showTrimmer,
+                        songId = ringtoneUiState.targetSongId,
+                        songTitle = ringtoneUiState.targetSongTitle,
+                        duration = ringtoneUiState.targetSongDuration,
+                        onDismiss = { ringtoneViewModel.hideTrimmer() },
+                        onResolveStreamUrl = { ringtoneViewModel.getStreamUrl(this@MainActivity, it) },
+                        onConfirm = { start, end -> ringtoneViewModel.setAsRingtone(this@MainActivity, start, end) }
+                    )
+
+                    if (ringtoneUiState.showProgress) {
+                        RingtoneProgressDialog(
+                            isVisible = ringtoneUiState.showProgress,
+                            progress = ringtoneUiState.progress,
+                            statusMessage = ringtoneUiState.statusMessage,
+                            isComplete = ringtoneUiState.isComplete,
+                            isSuccess = ringtoneUiState.isSuccess,
+                            onDismiss = { ringtoneViewModel.dismissProgress() },
+                            onOpenSettings = { ringtoneViewModel.openRingtoneSettings(this@MainActivity) }
+                        )
+                    }
+
+                    if (showSettingDialoge) {
+                        SettingDialoge(
+                            onDismissRequest = { showSettingDialoge = false },
+                            onNavigate = { route ->
+                                showSettingDialoge = false
+                                navController.navigate(route)
+                            },
+                            homeViewModel = homeViewModel
+                        )
+                    }
+
+                    if (showCreatePlaylistDialog) {
+                        CreatePlaylistDialog(
+                            onDismiss = { showCreatePlaylistDialog = false },
+                            initialTextFieldValue = null,
+                            allowSyncing = true,
+                            onPlaylistCreated = { playlistId ->
+                                showCreatePlaylistDialog = false
+                                navController.navigate("local_playlist/$playlistId")
+                            }
+                        )
+                    }
+
+                    if (showWelcomeDialog) {
+                        WelcomeDialog(
+                            onDismissRequest = {
+                                showWelcomeDialog = false
+                                setLastOpenedVersionCode(BuildConfig.VERSION_CODE)
+                            }
+                        )
+                    }
+
+                    if (showUpdateDialog) {
+                        StartupUpdateDialog(
+                            version = latestUpdateVersion,
+                            changelog = latestUpdateChangelog,
+                            description = latestUpdateDescription,
+                            size = latestUpdateSize,
+                            releaseDate = latestUpdateDate,
+                            onUpdateNow = {
+                                showUpdateDialog = false
+                                navController.navigate("update")
+                            },
+                            onLater = {
+                                showUpdateDialog = false
+                            },
+                        )
+                    }
+
+                    val activePlayerConnection = playerConnection
+                    if (activePlayerConnection != null) {
+                        val fsMeta by activePlayerConnection.mediaMetadata.collectAsState()
+                        val fsIsPlaying by activePlayerConnection.isPlaying.collectAsState()
+                        val fsPlaybackState by activePlayerConnection.playbackState.collectAsState()
+                        val fsCanPrev by activePlayerConnection.canSkipPrevious.collectAsState()
+                        val fsCanNext by activePlayerConnection.canSkipNext.collectAsState()
+                        val fsShowFullscreen by MusicVideoEngine.isFullscreen.collectAsState()
+                        val fsHasVideo by MusicVideoEngine.hasVideo.collectAsState()
+                        val fsManualVideoIds by MusicVideoEngine.manualVideoIds.collectAsState()
+                        val fsManualAudioIds by MusicVideoEngine.manualAudioIds.collectAsState()
+                        val fsEnableMusicVideo by rememberPreference(EnableMusicVideoKey, false)
+                        val fsDataSaver by rememberPreference(DataSaverEnabledKey, false)
+                        val fsMediaId = fsMeta?.id
+                        val fsVideoEnabled = !fsDataSaver &&
+                            fsMediaId != null &&
+                            fsMediaId !in fsManualAudioIds &&
+                            (fsEnableMusicVideo || fsMediaId in fsManualVideoIds)
+                        var suppressLandscapeFullscreen by remember { mutableStateOf(false) }
+                        LaunchedEffect(isLandscape, fsMediaId, fsShowFullscreen) {
+                            if (!isLandscape || fsShowFullscreen) {
+                                suppressLandscapeFullscreen = false
+                            }
+                        }
+                        val fsLandscapeVideo =
+                            isLandscape &&
+                                !suppressLandscapeFullscreen &&
+                                fsVideoEnabled &&
+                                fsHasVideo &&
+                                playerBottomSheetState.isExpanded
+                        val isFullscreenActive = (fsShowFullscreen || fsLandscapeVideo) && fsMeta != null && fsVideoEnabled
+
+                        var fsQualityOpen by remember { mutableStateOf(false) }
+                        var fsPositionMs by remember { mutableStateOf(0L) }
+                        var fsDurationMs by remember { mutableStateOf(0L) }
+
+                        LaunchedEffect(isFullscreenActive, fsIsPlaying, fsMediaId) {
+                            if (!isFullscreenActive) return@LaunchedEffect
+                            while (true) {
+                                fsPositionMs = activePlayerConnection.player.currentPosition.coerceAtLeast(0L)
+                                fsDurationMs = activePlayerConnection.player.duration.coerceAtLeast(0L)
+                                kotlinx.coroutines.delay(250L)
+                            }
+                        }
+
+                        if (isFullscreenActive) {
+                            val meta = fsMeta!!
+                            val onDismissFullscreen = {
+                                suppressLandscapeFullscreen = true
+                                if (fsShowFullscreen) {
+                                    MusicVideoEngine.setFullscreen(false)
+                                }
+                            }
+                            FullscreenVideoPlayer(
+                                videoId = meta.id,
+                                title = meta.title,
+                                artist = meta.artists.joinToString { it.name },
+                                isPlaying = fsIsPlaying,
+                                isBuffering = fsPlaybackState == Player.STATE_BUFFERING,
+                                canSkipPrevious = fsCanPrev,
+                                canSkipNext = fsCanNext,
+                                positionMs = fsPositionMs,
+                                durationMs = fsDurationMs,
+                                onTogglePlayPause = { activePlayerConnection.player.togglePlayPause() },
+                                onPrevious = { activePlayerConnection.seekToPrevious() },
+                                onNext = { activePlayerConnection.seekToNext() },
+                                onSeek = {
+                                    fsPositionMs = it
+                                    activePlayerConnection.player.seekTo(it)
+                                },
+                                onExitFullscreen = onDismissFullscreen,
+                                onOpenQuality = { fsQualityOpen = true },
+                                manageOrientation = fsShowFullscreen,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+
+                        if (fsQualityOpen) {
+                            VideoQualitySheet(
+                                onDismiss = { fsQualityOpen = false }
+                            )
+                        }
+                    }
+
+                }
+            }
+        }
+    }
+
+    private fun handleDeepLinkIntent(intent: Intent, navController: NavHostController) {
+        var uri = intent.data
+        if (uri == null) {
+            val extraText = intent.extras?.getString(Intent.EXTRA_TEXT)
+            if (extraText != null) {
+                val urlRegex = "(https?://[^\\s]+)".toRegex()
+                val match = urlRegex.find(extraText)
+                if (match != null) {
+                    uri = match.value.toUri()
+                }
+            }
+        }
+        if (uri == null) return
+
+        intent.data = null
+        intent.removeExtra(Intent.EXTRA_TEXT)
+        val coroutineScope = lifecycle.coroutineScope
+
+        when (val path = uri.pathSegments.firstOrNull()) {
+            "playlist" -> uri.getQueryParameter("list")?.let { playlistId ->
+                if (playlistId.startsWith("OLAK5uy_")) {
+                    coroutineScope.launch(Dispatchers.IO) {
+                        YouTube.albumSongs(playlistId).onSuccess { songs ->
+                            songs.firstOrNull()?.album?.id?.let { browseId ->
+                                withContext(Dispatchers.Main) {
+                                    navController.navigateToAlbum(browseId)
+                                }
+                            }
+                        }.onFailure { reportException(it) }
+                    }
+                } else {
+                    navController.navigate("online_playlist/$playlistId")
+                }
+            }
+
+            "browse" -> uri.lastPathSegment?.let { browseId ->
+                navController.navigateToAlbum(browseId)
+            }
+
+            "channel", "c" -> uri.lastPathSegment?.let { artistId ->
+                navController.navigateToArtist(artistId)
+            }
+
+            "search" -> {
+                uri.getQueryParameter("q")?.let {
+                    navController.navigate("search/${URLEncoder.encode(it, "UTF-8")}")
+                }
+            }
+
+            else -> {
+                val videoId = when {
+                    uri.getQueryParameter("v") != null -> uri.getQueryParameter("v")
+                    uri.host == "youtu.be" || uri.host == "music.youtube.com" -> uri.pathSegments.firstOrNull()
+                    else -> null
+                }
+
+                val playlistId = uri.getQueryParameter("list")
+
+                if (videoId != null) {
+                    coroutineScope.launch(Dispatchers.IO) {
+                        YouTube.queue(listOf(videoId), playlistId).onSuccess { queue ->
+                            withContext(Dispatchers.Main) {
+                                var attempts = 0
+                                while (playerConnection == null && attempts < 20) {
+                                    delay(100)
+                                    attempts++
+                                }
+                                playerConnection?.playQueue(
+                                    YouTubeQueue(
+                                        WatchEndpoint(videoId = queue.firstOrNull()?.id, playlistId = playlistId),
+                                        queue.firstOrNull()?.toMediaMetadata()
+                                    )
+                                )
+                            }
+                        }.onFailure {
+                            reportException(it)
+                        }
+                    }
+                } else if (playlistId != null) {
+                    coroutineScope.launch(Dispatchers.IO) {
+                        YouTube.queue(null, playlistId).onSuccess { queue ->
+                            val firstItem = queue.firstOrNull()
+                            withContext(Dispatchers.Main) {
+                                var attempts = 0
+                                while (playerConnection == null && attempts < 20) {
+                                    delay(100)
+                                    attempts++
+                                }
+                                playerConnection?.playQueue(
+                                    YouTubeQueue(
+                                        WatchEndpoint(videoId = firstItem?.id, playlistId = playlistId),
+                                        firstItem?.toMediaMetadata()
+                                    )
+                                )
+                            }
+                        }.onFailure {
+                            reportException(it)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @SuppressLint("ObsoleteSdkInt")
+    private fun setSystemBarAppearance(isDark: Boolean) {
+        WindowCompat.getInsetsController(window, window.decorView.rootView).apply {
+            isAppearanceLightStatusBars = !isDark
+            isAppearanceLightNavigationBars = !isDark
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+            window.statusBarColor = (if (isDark) Color.Transparent else Color.Black.copy(alpha = 0.2f)).toArgb()
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            window.navigationBarColor = (if (isDark) Color.Transparent else Color.Black.copy(alpha = 0.2f)).toArgb()
+        }
+    }
+
+    private fun handleAssistantSearchIntent(
+        intent: Intent,
+        navController: NavHostController,
+    ) {
+        if (intent.action != android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH) return
+        val query = intent.getStringExtra(android.app.SearchManager.QUERY)?.trim().orEmpty()
+        intent.action = null
+        if (query.isNotEmpty()) {
+            navController.navigate("search/${URLEncoder.encode(query, "UTF-8")}") {
+                launchSingleTop = true
+            }
+        }
+
+        lifecycleScope.launch(Dispatchers.IO) {
+            var attempts = 0
+            while (playerConnection == null && attempts < 30) {
+                delay(100)
+                attempts++
+            }
+            val connection = playerConnection ?: return@launch
+
+            if (query.isEmpty()) {
+                val hasCurrent = withContext(Dispatchers.Main) {
+                    val player = connection.player
+                    if (player.currentMediaItem != null) {
+                        player.play()
+                        true
+                    } else {
+                        false
+                    }
+                }
+                if (!hasCurrent) {
+                    val liked = database.likedSongsByCreateDateAsc().firstOrNull().orEmpty()
+                    if (liked.isNotEmpty()) {
+                        val items = liked.shuffled().map { it.toMediaItem() }
+                        withContext(Dispatchers.Main) {
+                            connection.playQueue(
+                                pushkar.chorus.music.playback.queues.ListQueue(
+                                    title = getString(R.string.liked_songs),
+                                    items = items,
+                                    startIndex = 0,
+                                ),
+                            )
+                        }
+                    }
+                }
+                return@launch
+            }
+
+            val onlineSong = runCatching {
+                YouTube.search(query, YouTube.SearchFilter.FILTER_SONG)
+                    .getOrNull()
+                    ?.items
+                    ?.filterIsInstance<SongItem>()
+                    ?.firstOrNull()
+            }.getOrNull()
+
+            if (onlineSong != null) {
+                withContext(Dispatchers.Main) {
+                    connection.playQueue(YouTubeQueue.radio(onlineSong.toMediaMetadata()))
+                }
+                return@launch
+            }
+
+            val localSongs = database.searchSongs(query).firstOrNull().orEmpty()
+            if (localSongs.isNotEmpty()) {
+                withContext(Dispatchers.Main) {
+                    connection.playQueue(
+                        pushkar.chorus.music.playback.queues.ListQueue(
+                            title = query,
+                            items = localSongs.map { it.toMediaItem() },
+                            startIndex = 0,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    private fun handleWidgetIntent(
+        intent: Intent,
+        navController: NavHostController,
+    ) {
+        if (intent.action == "pushkar.chorus.music.action.OPEN_WIDGET_TARGET") {
+            val targetType = intent.getStringExtra("extra_widget_target_type") ?: return
+            val targetId = intent.getStringExtra("extra_widget_target_id") ?: return
+
+            val route = when (targetType) {
+                "liked" -> "auto_playlist/Liked"
+                "downloaded" -> "auto_playlist/downloaded"
+                "offline" -> "cache_playlist/cached"
+                "top" -> "top_playlist"
+                "local" -> "local_playlist/$targetId"
+                "online" -> "online_playlist/$targetId"
+                else -> ""
+            }
+
+            if (route.isNotEmpty()) {
+                navController.navigate(route) {
+                    launchSingleTop = true
+                }
+            }
+
+            lifecycleScope.launch(Dispatchers.IO) {
+                val items = when (targetType) {
+                    "liked" -> database.likedSongsByCreateDateAsc().firstOrNull()?.map { it.toMediaItem() }
+                    "downloaded" -> database.downloadedSongsByCreateDateAsc().firstOrNull()?.map { it.toMediaItem() }
+                    "offline" -> null
+                    "top" -> database.mostPlayedSongs(0L, limit = 50).firstOrNull()?.map { it.toMediaItem() }
+                    "local" -> database.playlistSongs(targetId).firstOrNull()?.map { it.song.toMediaItem() }
+                    else -> null
+                }
+
+                if (!items.isNullOrEmpty()) {
+                    withContext(Dispatchers.Main) {
+                        playerConnection?.playQueue(
+                            pushkar.chorus.music.playback.queues.ListQueue(
+                                title = "",
+                                items = items,
+                                startIndex = 0
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun handleUpdateIntent(
+        intent: Intent,
+        navController: NavHostController,
+    ) {
+        if (intent.action == "pushkar.chorus.music.action.OPEN_UPDATE") {
+            navController.navigate("update") {
+                launchSingleTop = true
+            }
+        }
+    }
+}
+
+val LocalDatabase = staticCompositionLocalOf<MusicDatabase> { error("No database provided") }
+val LocalRingtoneViewModel = compositionLocalOf<RingtoneViewModel> { error("No RingtoneViewModel provided") }
+
+val LocalPlayerConnection = compositionLocalOf<PlayerConnection?> { error("No PlayerConnection provided") }
+
+val LocalPlayerAwareWindowInsets = compositionLocalOf<WindowInsets> { error("No WindowInsets provided") }
+val LocalDownloadUtil = staticCompositionLocalOf<DownloadUtil> { error("No DownloadUtil provided") }
+val LocalSyncUtils = staticCompositionLocalOf<SyncUtils> { error("No SyncUtils provided") }
+val LocalIsPlayerExpanded = compositionLocalOf { false }
+val LocalSnackbarHostState = staticCompositionLocalOf<SnackbarHostState?> { null }
+val LocalIsOffline = compositionLocalOf { false }
+
+@androidx.compose.runtime.Stable
+class TopRefreshOverlayState {
+    var pullRefreshState by mutableStateOf<androidx.compose.material3.pulltorefresh.PullToRefreshState?>(null)
+    var isRefreshing by mutableStateOf(false)
+}
+
+val LocalTopRefreshOverlay = staticCompositionLocalOf<TopRefreshOverlayState?> { null }
+
+@Composable
+fun BindTopRefreshOverlay(
+    pullRefreshState: androidx.compose.material3.pulltorefresh.PullToRefreshState,
+    isRefreshing: Boolean,
+) {
+    val overlay = LocalTopRefreshOverlay.current ?: return
+    DisposableEffect(overlay, pullRefreshState) {
+        overlay.pullRefreshState = pullRefreshState
+        onDispose {
+            if (overlay.pullRefreshState == pullRefreshState) {
+                overlay.pullRefreshState = null
+                overlay.isRefreshing = false
+            }
+        }
+    }
+    SideEffect {
+        if (overlay.pullRefreshState == pullRefreshState) {
+            overlay.isRefreshing = isRefreshing
+        }
+    }
+}

@@ -1,0 +1,152 @@
+package pushkar.chorus.music.ui.theme
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.SaverScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.toArgb
+import com.materialkolor.PaletteStyle
+import com.materialkolor.dynamiccolor.ColorSpec
+import com.materialkolor.rememberDynamicColorScheme
+
+val DefaultThemeColor = Color.Black
+
+private const val THEME_FADE_DURATION_MS = 320
+private val ThemeFadeEasing = CubicBezierEasing(0.33f, 1f, 0.68f, 1f)
+
+@Composable
+fun chorusmusicTheme(
+    darkTheme: Boolean = isSystemInDarkTheme(),
+    pureBlack: Boolean = true,
+    themeColor: Color = DefaultThemeColor,
+    coverPalette: CoverPalette? = null,
+    content: @Composable () -> Unit,
+) {
+    val (effectiveSeed, style) = remember(coverPalette, themeColor, darkTheme) {
+        if (coverPalette != null) {
+            val extractedSeed = coverPalette.toThemeSeedColor(darkTheme)
+            if (extractedSeed == null) {
+                Color.Black to PaletteStyle.Monochrome
+            } else {
+                extractedSeed to PaletteStyle.TonalSpot
+            }
+        } else {
+            val paletteStyle = if (themeColor == DefaultThemeColor) {
+                PaletteStyle.Monochrome
+            } else {
+                PaletteStyle.TonalSpot
+            }
+            themeColor to paletteStyle
+        }
+    }
+
+    val baseColorScheme = rememberDynamicColorScheme(
+        seedColor = effectiveSeed,
+        isDark = darkTheme,
+        specVersion = ColorSpec.SpecVersion.SPEC_2025,
+        style = style,
+    )
+
+    val targetColorScheme = remember(baseColorScheme, pureBlack, darkTheme) {
+        if (darkTheme && pureBlack) {
+            baseColorScheme.pureBlack(true)
+        } else {
+            baseColorScheme
+        }
+    }
+
+    val animatedColorScheme = rememberAnimatedColorScheme(targetColorScheme)
+
+    MaterialTheme(
+        colorScheme = animatedColorScheme,
+        typography = AppTypography,
+        content = content,
+    )
+}
+
+@Composable
+private fun rememberAnimatedColorScheme(target: ColorScheme): ColorScheme {
+    var fromScheme by remember { mutableStateOf(target) }
+    var toScheme by remember { mutableStateOf(target) }
+    val progress = remember { Animatable(1f) }
+
+    LaunchedEffect(target) {
+        if (target == toScheme) return@LaunchedEffect
+        fromScheme = lerpColorScheme(fromScheme, toScheme, progress.value)
+        toScheme = target
+        progress.snapTo(0f)
+        progress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = THEME_FADE_DURATION_MS, easing = ThemeFadeEasing),
+        )
+    }
+
+    val fraction = progress.value
+    return remember(fromScheme, toScheme, fraction) {
+        if (fraction >= 1f) toScheme else lerpColorScheme(fromScheme, toScheme, fraction)
+    }
+}
+
+private fun lerpColorScheme(from: ColorScheme, to: ColorScheme, fraction: Float): ColorScheme {
+    return to.copy(
+        primary = lerp(from.primary, to.primary, fraction),
+        onPrimary = lerp(from.onPrimary, to.onPrimary, fraction),
+        primaryContainer = lerp(from.primaryContainer, to.primaryContainer, fraction),
+        onPrimaryContainer = lerp(from.onPrimaryContainer, to.onPrimaryContainer, fraction),
+        inversePrimary = lerp(from.inversePrimary, to.inversePrimary, fraction),
+        secondary = lerp(from.secondary, to.secondary, fraction),
+        onSecondary = lerp(from.onSecondary, to.onSecondary, fraction),
+        secondaryContainer = lerp(from.secondaryContainer, to.secondaryContainer, fraction),
+        onSecondaryContainer = lerp(from.onSecondaryContainer, to.onSecondaryContainer, fraction),
+        tertiary = lerp(from.tertiary, to.tertiary, fraction),
+        onTertiary = lerp(from.onTertiary, to.onTertiary, fraction),
+        tertiaryContainer = lerp(from.tertiaryContainer, to.tertiaryContainer, fraction),
+        onTertiaryContainer = lerp(from.onTertiaryContainer, to.onTertiaryContainer, fraction),
+        background = lerp(from.background, to.background, fraction),
+        onBackground = lerp(from.onBackground, to.onBackground, fraction),
+        surface = lerp(from.surface, to.surface, fraction),
+        onSurface = lerp(from.onSurface, to.onSurface, fraction),
+        surfaceVariant = lerp(from.surfaceVariant, to.surfaceVariant, fraction),
+        onSurfaceVariant = lerp(from.onSurfaceVariant, to.onSurfaceVariant, fraction),
+        surfaceTint = lerp(from.surfaceTint, to.surfaceTint, fraction),
+        inverseSurface = lerp(from.inverseSurface, to.inverseSurface, fraction),
+        inverseOnSurface = lerp(from.inverseOnSurface, to.inverseOnSurface, fraction),
+        error = lerp(from.error, to.error, fraction),
+        onError = lerp(from.onError, to.onError, fraction),
+        errorContainer = lerp(from.errorContainer, to.errorContainer, fraction),
+        onErrorContainer = lerp(from.onErrorContainer, to.onErrorContainer, fraction),
+        outline = lerp(from.outline, to.outline, fraction),
+        outlineVariant = lerp(from.outlineVariant, to.outlineVariant, fraction),
+        scrim = lerp(from.scrim, to.scrim, fraction),
+        surfaceBright = lerp(from.surfaceBright, to.surfaceBright, fraction),
+        surfaceDim = lerp(from.surfaceDim, to.surfaceDim, fraction),
+        surfaceContainer = lerp(from.surfaceContainer, to.surfaceContainer, fraction),
+        surfaceContainerHigh = lerp(from.surfaceContainerHigh, to.surfaceContainerHigh, fraction),
+        surfaceContainerHighest = lerp(from.surfaceContainerHighest, to.surfaceContainerHighest, fraction),
+        surfaceContainerLow = lerp(from.surfaceContainerLow, to.surfaceContainerLow, fraction),
+        surfaceContainerLowest = lerp(from.surfaceContainerLowest, to.surfaceContainerLowest, fraction),
+    )
+}
+
+fun ColorScheme.pureBlack(apply: Boolean) =
+    if (apply) copy(
+        surface = Color.Black,
+        background = Color.Black,
+    ) else this
+
+val ColorSaver = object : Saver<Color, Int> {
+    override fun restore(value: Int): Color = Color(value)
+    override fun SaverScope.save(value: Color): Int = value.toArgb()
+}

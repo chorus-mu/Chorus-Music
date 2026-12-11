@@ -1,32 +1,37 @@
+/**
+ * ROLLBACK: to revert this module to com.android.library:
+ *   1. Replace plugins block with: id("com.android.library") + alias(libs.plugins.kotlin.serialization)
+ *   2. Restore android { } + kotlin { jvmToolchain(21) } blocks.
+ *   3. Restore flat dependencies { } with coreLibraryDesugaring.
+ *   4. Move src/commonMain/kotlin back to src/main/kotlin.
+ *   5. Restore src/main/AndroidManifest.xml.
+ */
+
 plugins {
-    id("com.android.library")
+    id("org.jetbrains.kotlin.multiplatform")
     alias(libs.plugins.kotlin.serialization)
-}
-
-android {
-    namespace = "com.music.betterlyrics"
-    compileSdk = 36
-
-    defaultConfig {
-        minSdk = 26
-    }
-
-    compileOptions {
-        isCoreLibraryDesugaringEnabled = true
-        sourceCompatibility = JavaVersion.VERSION_21
-        targetCompatibility = JavaVersion.VERSION_21
-    }
 }
 
 kotlin {
     jvmToolchain(21)
-}
 
-dependencies {
-    implementation(libs.ktor.client.core)
-    implementation(libs.ktor.client.okhttp)
-    implementation(libs.ktor.client.content.negotiation)
-    implementation(libs.ktor.serialization.json)
+    jvm("desktop")
+    iosArm64()
+    iosSimulatorArm64()
 
-    coreLibraryDesugaring(libs.desugaring)
+    sourceSets {
+        commonMain.dependencies {
+            implementation(libs.ktor.client.core)
+            implementation(libs.ktor.client.content.negotiation)
+            implementation(libs.ktor.serialization.json)
+        }
+        commonTest.dependencies {
+            implementation(kotlin("test"))
+        }
+        val desktopMain by getting {
+            dependencies {
+                implementation(libs.ktor.client.okhttp)
+            }
+        }
+    }
 }

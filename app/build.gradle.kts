@@ -295,6 +295,7 @@ dependencies {
     implementation(project(":chorusmusiccanvas"))
     implementation(project(":paxsenixlyrics"))
     implementation(project(":unison"))
+    implementation(project(":shared"))
 
     implementation(libs.ktor.client.core)
     implementation(libs.ktor.client.okhttp)

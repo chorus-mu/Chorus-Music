@@ -28,5 +28,7 @@ include(
     ":canvas",
     ":chorusmusiccanvas",
     ":applecanvas",
-    ":unison"
+    ":unison",
+    ":desktopApp",
+    ":shared"
 )

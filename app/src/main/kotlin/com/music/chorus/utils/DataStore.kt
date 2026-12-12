@@ -22,19 +22,6 @@ import kotlin.properties.ReadOnlyProperty
 
 val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
 
-operator fun <T> DataStore<Preferences>.get(key: Preferences.Key<T>): T? =
-    runBlocking(Dispatchers.IO) {
-        data.first()[key]
-    }
-
-fun <T> DataStore<Preferences>.get(
-    key: Preferences.Key<T>,
-    defaultValue: T,
-): T =
-    runBlocking(Dispatchers.IO) {
-        data.first()[key] ?: defaultValue
-    }
-
 fun <T> preference(
     context: Context,
     key: Preferences.Key<T>,

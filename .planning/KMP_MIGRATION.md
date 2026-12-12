@@ -1,5 +1,11 @@
 # Chorus-Music — KMP Migration Plan
 
+> **Read `PROGRESS.md` → "RESUME HERE" first.** That file is the current state and wins if
+> anything here disagrees. This file holds the rules (below) and the plan. The older sections
+> further down (Group A/B lists, per-module branches, "Phase 2 conversion steps") describe the
+> early phases and are partly historical: work now happens on `main`, staged only, one step
+> at a time, with `jvm("desktop")` targets (not `jvm()`), and `:shared` holds moved app code.
+
 ## The Strict Rules
 
 > **Rule 1 — Never break Android.** (amended, approved by the user)

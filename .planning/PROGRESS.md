@@ -3,6 +3,45 @@
 > Single source of truth for where the migration stands. Update it after every step.
 > Any new chat or IDE session must read this file and `KMP_MIGRATION.md` first.
 
+## ▶ RESUME HERE (read this first in a new session)
+
+**Where we are:** D0–D3 committed and pushed (`main` = `c17a1c9`). D4 (settings) is done and
+**staged, not committed** (checkpoints step-10…12). User chose to skip the D4-only phone test
+and go straight on, so the **next phone test must cover D4 + D5** before any commit (Rule 3).
+D5a (Koin on desktop only) done. Phone test for D4 + D5a ✅ PASSED (user: "working
+perfectly, everything is working as always"); committed as one commit on `main`.
+**Next action:** confirm closing the desktop window with X ends `:desktopApp:run` with
+BUILD SUCCESSFUL, then D6 (view models: measure first).
+
+**How every step is done (do not skip):**
+1. Measure / pre-check (`.planning/tools/premove-check.ps1`), report findings, get approval.
+2. Move with `git mv` (packages unchanged) or copy lines by script (never retype code).
+3. Verify by script (line/key comparisons), then `.planning/tools/shared-backlinks-check.ps1`.
+4. Stage only (`git add`). Save a checkpoint:
+   `git diff --staged --binary --output=.planning/patches/step-NN-<name>.patch`.
+5. The **user** runs builds (they asked to run them themselves):
+   `.\gradlew.bat :shared:compileKotlinDesktop`, `.\gradlew.bat :app:assembleDebug`,
+   `git status app/schemas shared/schemas` (must show no change), plus
+   `.\gradlew.bat :shared:desktopTest` when tests change.
+6. Don't trust "BUILD SUCCESSFUL" alone when it is suspiciously fast: check output files /
+   timestamps / `javap` (done in D4a and D4b).
+7. Update this file after every step.
+8. Commit and push only after the user confirms a phone test (release APK:
+   `.\gradlew.bat :app:assembleRelease --no-daemon`). Commit message: **one short line**
+   (user preference). Commit straight to `main`, push to `origin` only, never force-push
+   again without asking.
+
+**User preferences learned:** run builds themselves; short one-line commit messages; no
+mention of Echo/Echo Music anywhere; be very careful with user data (database, settings).
+
+**Helper scripts:** `.planning/tools/` (see its README). Local only: listed in `.gitignore`
+at the user's request, so they are not in the repo.
+
+**File encoding:** in PowerShell 5 never round-trip files with `Get-Content`/`Set-Content`
+(it re-encodes UTF-8 as ANSI and adds a BOM; this garbled ✅ → — once). Use
+`[IO.File]::ReadAllText/WriteAllText` with `New-Object Text.UTF8Encoding($false)`, or the
+editor's replace tool.
+
 ---
 
 ## Project
@@ -51,6 +90,9 @@ Study only. It is GPL-3.0, so never copy its code (see Rule 4).
   - `94aeb5b` "feat(kmp): start multiplatform conversion with shared module and desktop app":
     everything through D2c2, made after the user confirmed the release APK works on the phone
   Both have the same files, authors and dates as before the rewrite (tree hashes compared).
+  - `c17a1c9` "feat(kmp): share database entities and DAOs, add desktop database":
+    all of D3, committed and pushed after the D3 phone test passed
+- **Checkpoints from now on** are diffs from `c17a1c9`.
   Only tag: `v2.0`. Older tags and releases were removed at the user's request.
 - **Backup of the full old history:** `C:\Users\pushk\OneDrive\Desktop\Chorus-Music-backup-before-reborn.bundle`
   (all 94 refs, verified complete). Restore with `git clone <bundle>` if ever needed.
@@ -160,7 +202,7 @@ Goal: desktop shows the same screens as Android, from one shared codebase.
 | D1 | Create empty `:shared` KMP module (android + desktop targets) | No | ✅ Done (`:shared:assemble` + Android verified) |
 | D2 | Move models, constants, clean utils into `shared` | Yes | D2a ✅ (22), D2b ✅ (15), D2c1 ✅ (11), D2c2 ✅ (7). 55 moved. Phone test next |
 | D3 | Database → Room multiplatform (same DB name + schema version) | Yes | D3a ✅, D3b1 ✅ (CommonDao), D3b2 ✅ (DesktopDatabase), D3c ✅ (SpeedDialDao). Phone test ✅. Committed |
-| D4 | Preferences → multiplatform DataStore | Yes | Not started |
+| D4 | Preferences → multiplatform DataStore | Yes | D4a ✅ keys, D4b ✅ helpers, D4c ✅ desktop store + test. Phone test pending |
 | D5 | Hilt → Koin | Yes | Not started |
 | D6 | ViewModels → multiplatform ViewModel | Yes | Not started |
 | D7 | Player interface in `shared`; Media3 stays in `app`; desktop backend | Yes | Not started |
@@ -464,6 +506,163 @@ Options to discuss before starting:
 Either way, migrations stay Android-only (desktop starts with a fresh database), and
 `LocalDateTime` in the 5 entities is replaced with a multiplatform date type that the
 converter stores the same way, so `song.db` is unchanged.
+
+## D4 — Settings (DataStore). User asked for this phase to be done very carefully.
+
+### Measured (before D4)
+
+- **One settings store:** `utils/DataStore.kt:23`
+  `val Context.dataStore by preferencesDataStore(name = "settings")` → Android file
+  `files/datastore/settings.preferences_pb` (the file the in-app backup contains).
+- **`constants/PreferenceKeys.kt`:** 951 lines, **308 keys** (147 boolean, 106 string,
+  27 float, 14 int, 12 long, 2 stringSet), ~40 enums (incl. the sort types `DatabaseDao`
+  needs), 3 code→name maps. Imports only `androidx.datastore.preferences.core.*`
+  (multiplatform), `java.time`, `innertube`'s `IpVersion`. **No Android imports.**
+  (Earlier notes said it had Android imports; that came from a regex counting
+  `androidx.datastore` as Android.)
+- All 308 keys use literal names, none computed, none declared outside `PreferenceKeys.kt`.
+  No name is used with two different types.
+- **Pre-existing bug, left as is (user decision):** line 182
+  `MixSortDescendingKey = booleanPreferencesKey("albumSortDescending")`: Mix and Album
+  sort direction share one stored value. Fixing it changes behavior, so it is a separate,
+  later change, not part of the conversion.
+- **Access:** `rememberPreference` 376 uses / 57 files, `rememberEnumPreference` 108 / 43,
+  `context.dataStore` 323 / 52, reads `dataStore[key]` 150 / 29, `dataStore.data` 72 / 24,
+  writes `dataStore.edit` 22 / 11; 147 files import from `constants`.
+- **Separate SharedPreferences stores (Android-only features, not in D4, not in backups):**
+  `DensityScaler`, `chorusmusicupdater`, `UpdateDownloadWorker` ("update_settings"),
+  `EQProfileRepository`, `AxionEqViewModel` ("chorus_eq_prefs"), `AppearanceSettings`
+  ("chorusmusic_settings").
+- **Must stay in `app`:** the `Context.dataStore` instance (DataStore allows one instance per
+  file per process; a second one crashes), `preference`/`enumPreference` (take `Context`),
+  `rememberPreference`/`rememberEnumPreference` (use `LocalContext`; move with UI in D9).
+
+### D4 rules
+1. Every key keeps its exact Kotlin name, type and stored name (script-compared).
+2. Android keeps its single `Context.dataStore`; no code creates a second store on that file.
+3. `settings.preferences_pb` is read and written exactly as before.
+
+### D4a — `PreferenceKeys.kt` to `:shared` ✅
+- `git mv` to `shared/src/jvmSharedMain/.../constants/PreferenceKeys.kt`: pure rename
+  (0 lines added, 0 removed). Package unchanged, so the 147 importing files are untouched.
+- Key check: 308 keys before (from `HEAD`) and after, **identical** (Kotlin name | type |
+  stored name, case-sensitive compare), including both `albumSortDescending` entries.
+- Added `androidx.datastore:datastore-preferences-core` **1.2.0** (`api`, `jvmSharedMain`),
+  the same version as app's `datastore-preferences` 1.2.0, which already depends on it.
+- Pre-move check clean. (A first run flagged `ThumbnailCornerRadius`: false positive, the
+  check used case-insensitive `-match`; now `-cmatch`.) Whole-`:shared` check: only comment
+  mentions and the known Ktor `get`.
+- **Build verification (not just "BUILD SUCCESSFUL"):** the pasted run reused the
+  configuration cache and took 11 s, so the outputs were checked. Edits saved 05:55; the real
+  builds ran at 06:00 and 06:10 (new config-cache entries, debug APK 06:10:49). `:shared`
+  desktop output has `PreferenceKeysKt` and the enums (05:59). App's current debug Kotlin
+  output (06:06) no longer contains `PreferenceKeysKt` or `SongSortType`; the only other app
+  copy is a stale Hilt unit-test copy from 10 Dec. Schemas unchanged.
+- Checkpoint: `step-10-D4a-preferencekeys.patch` (diff from `c17a1c9`).
+
+### D4b — settings read helpers and `toEnum` to `:shared` ✅
+Verified in bytecode (`javap`), compiled after the 09:22 edits: app `DataStoreKt` now has
+`getDataStore, preference, enumPreference, rememberPreference, rememberEnumPreference` (no
+`get`); app `StringExtKt` has `toSQLiteQuery, toInetSocketAddress` (no `toEnum`); `:shared`
+`DataStoreAccessKt` has `get, get`; `EnumExtKt` present. Android 3m15s, schemas unchanged.
+Checkpoint: `step-11-D4b-helpers.patch`.
+
+### D4c — desktop settings store ✅
+`:shared:desktopTest` (from `shared/build/test-results/desktopTest`): **2 tests, 0 failures,
+0 skipped** — `valuesSurviveClosingAndReopeningTheFile` passed (0.51 s),
+`mixAndAlbumSortDescendingShareOneStoredValue` passed. Android 13 s (desktop-only change),
+schemas unchanged. Checkpoint: `step-12-D4c-desktop-settings.patch`.
+- New `shared/src/desktopMain/.../utils/DesktopSettings.kt`:
+  `createDesktopSettings(file, scope)` uses `PreferenceDataStoreFactory.create(scope) { file }`
+  (signature confirmed with `javap` on datastore-preferences-core-jvm 1.2.0);
+  `defaultDesktopSettingsFile()` = `~/.chorus/settings.preferences_pb` (same name and format as
+  Android's file, separate location); `desktopSettings` = the one lazily created store the
+  desktop app will use (desktop counterpart of `Context.dataStore`; keeps rule 2).
+  Nothing uses it yet.
+- New test `shared/src/desktopTest/.../utils/DesktopSettingsTest.kt` (`kotlin("test")` added
+  to `desktopTest`):
+  1. writes 6 real keys (float `ThumbnailCornerRadiusKey`, boolean `AlbumSortDescendingKey`,
+     string `AlbumSortTypeKey`, int `LastOpenedVersionCodeKey`, long `CipherLastUpdatedKey`,
+     stringSet `LocalSongsExcludedFoldersKey`) to a temp file, closes the store, reopens the
+     same file and reads them back through the shared `get` helpers and `toEnum`;
+  2. pins the existing Mix/Album shared key: writing `AlbumSortDescendingKey` is read back
+     through `MixSortDescendingKey`.
+- Run with `.\gradlew.bat :shared:desktopTest`.
+- `app/.../utils/DataStore.kt` lines 25–36 → new
+  `shared/src/jvmSharedMain/.../utils/DataStoreAccess.kt`: `operator fun <T>
+  DataStore<Preferences>.get(key)` and `fun <T> DataStore<Preferences>.get(key, defaultValue)`
+  (both `runBlocking(Dispatchers.IO) { data.first()[key] ... }`).
+- `app/.../extensions/StringExt.kt` lines 7–16 → new
+  `shared/src/commonMain/.../extensions/EnumExt.kt`: `inline fun <reified T : Enum<T>>
+  String?.toEnum(defaultValue)`.
+- Lines copied by script, not retyped; verified: each block is verbatim in its new file and
+  gone from the old one. Packages unchanged, so the 26 files importing `utils.get` and the
+  10 importing `extensions.toEnum` are untouched.
+- **New file names on purpose:** every Kotlin file compiles to a class named after the file
+  (`DataStore.kt` → `pushkar.chorus.music.utils.DataStoreKt`). A `DataStore.kt` in `:shared`
+  in the same package as app's would create that class twice. `DataStoreAccess.kt` and
+  `EnumExt.kt` were checked: no existing file or `@file:JvmName` with those names.
+- Still in app `DataStore.kt`: the `Context.dataStore` instance, `preference`,
+  `enumPreference`, `rememberPreference`, `rememberEnumPreference`. Some of its imports
+  (`first`, `runBlocking`) are now unused there: warnings only, left to keep the diff minimal.
+
+## D5 — Dependency injection (Hilt → Koin): plan approved, D5a staged
+
+Measured with `.planning/tools/measure-hilt.ps1` (read-only):
+
+| Hilt use in `app` | Uses | Files |
+|---|---|---|
+| `@HiltAndroidApp` | 1 | 1 |
+| `@AndroidEntryPoint` (activities, services) | 5 | 5 |
+| `@HiltViewModel` | 38 | 32 |
+| `hiltViewModel()` in screens | 46 | 44 |
+| `@Inject` | 65 | 49 |
+| `@ApplicationContext` | 40 | 32 |
+| `@Singleton` | 16 | 10 |
+| `@EntryPoint` / `EntryPointAccessors` | 5 | 4 |
+| Modules: `AppModule` (6 providers: app scope, `DatabaseDao`, `MusicDatabase`, `InternalDatabase`, `DatabaseProvider`, `@PlayerCache`/`@DownloadCache` caches), `NetworkModule` (1), `LyricsHelperEntryPoint`; 3 qualifiers | | |
+
+Constructor-injected non-VM classes: `SyncUtils`, `SpotifyImportRepository`,
+`SponsorBlockRepository`, `EQProfileRepository`, `EqualizerService`,
+`ChorusMusicWidgetManager`, `PlaylistWidgetManager`.
+
+**Proposed plan (not started):** replacing Hilt everywhere at once would rewrite ~100 files
+and the singletons Android depends on (database, Media3 caches: a second `SimpleCache` on the
+same folder crashes). Instead:
+- **D5a:** add Koin to `:shared` and `desktopApp` only; a desktop Koin module provides
+  `DesktopDatabase`, `CommonDao`, `SpeedDialDao`, `desktopSettings`. No Android change.
+- Keep Hilt on Android for now. Code in `:shared` uses plain constructors (no DI annotations),
+  so both Hilt (Android) and Koin (desktop) can create it.
+- When view models move (D6), move them one at a time; Hilt and Koin can run side by side
+  in `app` during that time, and Hilt is removed only when nothing uses it.
+
+### D5a — Koin for desktop ✅ written, staged (checkpoint step-13-D5a-koin-desktop.patch)
+User approved the plan. Koin **4.2.2** (latest stable on Maven Central).
+- `libs.versions.toml`: `koin = "4.2.2"`, `koin-core`.
+- `shared/build.gradle.kts`: `api(libs.koin.core)` in **desktopMain only**. androidMain and
+  jvmSharedMain get nothing, so the Android APK has no Koin and `app` is untouched.
+- New `shared/src/desktopMain/.../di/DesktopModule.kt`: `desktopModule(databaseFile, settings)`
+  with `single`s for `DesktopDatabase` (closed via `withOptions { onClose }`), `CommonDao`,
+  `SpeedDialDao`, `DataStore<Preferences>` (defaults: `~/.chorus/song.db`, `desktopSettings`).
+- New `shared/src/desktopTest/.../di/DesktopModuleTest.kt`: same instance on every `get`,
+  a real query on a temp database file, a settings write and read, clean shutdown.
+- `desktopApp`: depends on `:shared`; `main()` calls `startKoin { modules(desktopModule()) }`
+  and `stopKoin()` on window close. Window content unchanged (placeholder). Singles are lazy,
+  so starting the app does not create any files yet.
+
+Builds for the user:
+`.\gradlew.bat :shared:desktopTest`, `.\gradlew.bat :desktopApp:run` (window opens and closes
+normally), `.\gradlew.bat :app:assembleDebug`, `git status app/schemas shared/schemas`.
+
+Results (user ran them): desktopTest green, test XML shows 3 tests / 0 failures
+(DesktopModuleTest 1, DesktopSettingsTest 2). `:app:assembleDebug` successful; the debug APK's
+38 dex files contain 0 `org/koin` references (Hilt still there: 411). Schemas unchanged.
+`:desktopApp:run` showed the placeholder window; whether closing it with X ends the Gradle
+task cleanly is still to confirm (the user stopped the second run with Ctrl+C).
+
+## Phone test for D4 + D5a (Rule 1 end-of-phase gate) — ✅ PASSED
+User built the release APK, installed it over the existing app and reported everything
+working as before (settings kept, library and playback normal).
 
 ## Phone test for D3 (Rule 1 end-of-phase gate) — ✅ PASSED
 

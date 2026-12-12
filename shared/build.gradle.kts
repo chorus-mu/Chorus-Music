@@ -62,6 +62,8 @@ kotlin {
                 api(libs.compose.runtime.annotation)
                 // 6 entities build from innertube types (YouTube, YTItem, SongItem, ...)
                 api(project(":innertube"))
+                // D4: settings keys (PreferenceKeys.kt); same 1.2.0 as app's datastore-preferences
+                api(libs.datastore.preferences.core)
             }
         }
         androidMain.get().dependsOn(jvmSharedMain)
@@ -75,6 +77,11 @@ kotlin {
             implementation(libs.json)
             // DesktopDatabase driver
             implementation(libs.sqlite.bundled)
+            // Desktop only: Android keeps Hilt, so the APK gets no Koin.
+            api(libs.koin.core)
+        }
+        getByName("desktopTest").dependencies {
+            implementation(kotlin("test"))
         }
     }
 }

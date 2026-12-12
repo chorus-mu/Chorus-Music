@@ -22,6 +22,8 @@ kotlin {
                 // Shared KMP modules
                 implementation(project(":innertube"))
                 implementation(project(":canvas"))
+                // D5: shared code + desktop Koin graph (koin-core comes in through :shared's api)
+                implementation(project(":shared"))
             }
         }
     }

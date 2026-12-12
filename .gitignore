@@ -155,3 +155,4 @@ graph.html
 !app/libs/discord_partner_sdk.aar
 *.zip
 gradlew.bat
+.planning/tools/

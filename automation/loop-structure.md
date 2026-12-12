@@ -30,4 +30,4 @@ stateDiagram-v2
 
 ## Exit Criteria
 - Zero runtime crashes over 100 navigation cycles.
-- Zero unresolved syntax/lint errors in `:app:compileDebugKotlin`.
+- Zero unresolved syntax/lint errors in `:androidApp:compileDebugKotlin`.

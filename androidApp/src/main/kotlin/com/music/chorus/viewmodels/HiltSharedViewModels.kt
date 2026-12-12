@@ -10,6 +10,10 @@ import pushkar.chorus.music.utils.AppDirectories
 import pushkar.chorus.music.utils.ArtistVideoLookup
 import pushkar.chorus.music.utils.ConnectivityCheck
 import pushkar.chorus.music.utils.LibrarySync
+import pushkar.chorus.music.utils.SimpleCacheMediaCache
+import pushkar.chorus.music.di.DownloadCache
+import pushkar.chorus.music.di.PlayerCache
+import androidx.media3.datasource.cache.SimpleCache
 import pushkar.chorus.music.playback.DownloadUtil
 import javax.inject.Inject
 
@@ -172,3 +176,11 @@ class HiltMoodAndGenresViewModel @Inject constructor(
     appDirectories: AppDirectories,
     connectivity: ConnectivityCheck,
 ) : MoodAndGenresViewModel(appDirectories, connectivity)
+
+@HiltViewModel
+class HiltLibrarySearchViewModel @Inject constructor(
+    dataStore: DataStore<Preferences>,
+    database: LibraryDatabase,
+    @PlayerCache playerCache: SimpleCache,
+    @DownloadCache downloadCache: SimpleCache,
+) : LibrarySearchViewModel(dataStore, database, SimpleCacheMediaCache(playerCache), SimpleCacheMediaCache(downloadCache))

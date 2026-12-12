@@ -47,18 +47,18 @@ jobs:
 
     - name: Rename APK
       run: |
-        mv app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/Chorus-Music.apk
+        mv androidApp/build/outputs/apk/release/androidApp-release.apk androidApp/build/outputs/apk/release/Chorus-Music.apk
 
     - name: Upload APK Artifact
       uses: actions/upload-artifact@v4
       with:
         name: Chorus-Music-APK
-        path: app/build/outputs/apk/release/Chorus-Music.apk
+        path: androidApp/build/outputs/apk/release/Chorus-Music.apk
 
     - name: Get Version Name
       id: get_version
       run: |
-        VERSION_NAME=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts)
+        VERSION_NAME=$(grep -oP 'versionName\s*=\s*"\K[^"]+' androidApp/build.gradle.kts)
         echo "version=$VERSION_NAME" >> $GITHUB_OUTPUT
 
     - name: Generate Release Notes from changelog.json
@@ -83,7 +83,7 @@ jobs:
         name: "Chorus Music - v${{ steps.get_version.outputs.version }}"
         body_path: RELEASE_NOTES.md
         files: |
-          app/build/outputs/apk/release/Chorus-Music.apk
+          androidApp/build/outputs/apk/release/Chorus-Music.apk
           changelog.json
         draft: false
         prerelease: false

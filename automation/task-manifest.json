@@ -29,6 +29,6 @@
   "remediation": {
     "autoCompileCheck": true,
     "maxAttemptsPerIssue": 3,
-    "gradleVerifyTask": ":app:compileDebugKotlin"
+    "gradleVerifyTask": ":androidApp:compileDebugKotlin"
   }
 }

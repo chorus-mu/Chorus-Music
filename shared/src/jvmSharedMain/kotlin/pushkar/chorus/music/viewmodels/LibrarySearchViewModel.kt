@@ -1,14 +1,13 @@
 package pushkar.chorus.music.viewmodels
 
-import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import androidx.media3.datasource.cache.SimpleCache
+import pushkar.chorus.music.utils.MediaCache
 import com.music.innertube.YouTube
 import com.music.innertube.models.AlbumItem
 import com.music.innertube.models.ArtistItem
-import dagger.hilt.android.lifecycle.HiltViewModel
-import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -26,7 +25,7 @@ import pushkar.chorus.music.constants.HideVideoSongsKey
 import pushkar.chorus.music.constants.HideYoutubeShortsKey
 import pushkar.chorus.music.constants.PlaylistSortType
 import pushkar.chorus.music.constants.SongSortType
-import pushkar.chorus.music.db.MusicDatabase
+import pushkar.chorus.music.db.LibraryDatabase
 import pushkar.chorus.music.db.entities.Album
 import pushkar.chorus.music.db.entities.AlbumEntity
 import pushkar.chorus.music.db.entities.Artist
@@ -34,27 +33,21 @@ import pushkar.chorus.music.db.entities.ArtistEntity
 import pushkar.chorus.music.db.entities.LocalItem
 import pushkar.chorus.music.db.entities.Playlist
 import pushkar.chorus.music.db.entities.Song
-import pushkar.chorus.music.di.DownloadCache
-import pushkar.chorus.music.di.PlayerCache
 import pushkar.chorus.music.extensions.filterExplicit
 import pushkar.chorus.music.extensions.filterExplicitAlbums
 import pushkar.chorus.music.extensions.filterVideoSongs
 import pushkar.chorus.music.extensions.filterYoutubeShorts
-import pushkar.chorus.music.utils.dataStore
 import pushkar.chorus.music.utils.reportException
 import java.time.Duration
 import java.time.LocalDateTime
 import java.util.concurrent.ConcurrentHashMap
-import javax.inject.Inject
 
-@HiltViewModel
-class LibrarySearchViewModel
-@Inject
-constructor(
-    @ApplicationContext context: Context,
-    private val database: MusicDatabase,
-    @PlayerCache private val playerCache: SimpleCache,
-    @DownloadCache private val downloadCache: SimpleCache,
+
+open class LibrarySearchViewModel(
+    dataStore: DataStore<Preferences>,
+    private val database: LibraryDatabase,
+    private val playerCache: MediaCache,
+    private val downloadCache: MediaCache,
 ) : ViewModel() {
     val query = MutableStateFlow("")
     val filter = MutableStateFlow(LibrarySearchFilter.ALL)
@@ -63,7 +56,7 @@ constructor(
     private val hydratedArtistIds = ConcurrentHashMap.newKeySet<String>()
     private val hydratedAlbumKeys = ConcurrentHashMap.newKeySet<String>()
 
-    private val preferencesFlow = context.dataStore.data
+    private val preferencesFlow = dataStore.data
         .map { prefs ->
             LibrarySearchPrefs(
                 hideVideoSongs = prefs[HideVideoSongsKey] ?: false,

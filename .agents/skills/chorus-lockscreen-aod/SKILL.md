@@ -11,9 +11,9 @@ Use this skill whenever designing, implementing, or modifying Chorus's lock scre
 
 Chorus already has a lock screen player pipeline. Always locate and extend these existing components rather than creating a second lock-screen `Activity`, duplicate `BroadcastReceiver`, or duplicate `PlayerConnection`:
 
-- **Manifest & Theme:** `app/src/main/AndroidManifest.xml` (`.ui.screens.lockscreen.LockscreenActivity`) and `app/src/main/res/values/styles.xml` (`Theme.Chorus.Lockscreen`).
-- **Lifecycle & Wake Trigger:** `app/src/main/kotlin/com/music/chorus/playback/LockscreenPlayerManager.kt` (owned by `MusicService`, handles `ACTION_SCREEN_OFF`, `ACTION_SCREEN_ON`, `ACTION_USER_PRESENT`, overlay launch, and `FullScreenIntent` notification) and `ChorusNotificationProvider.kt` (`VISIBILITY_SECRET` suppression of duplicate system lock-screen media cards).
-- **Host Activity & Playback Binding:** `app/src/main/kotlin/com/music/chorus/ui/screens/lockscreen/LockscreenActivity.kt` (`setShowWhenLocked`, `setTurnScreenOn` if needed for AOD wake, edge-to-edge window insets, `KeyguardManager.requestDismissKeyguard`, and `PlayerConnection` binding).
+- **Manifest & Theme:** `androidApp/src/main/AndroidManifest.xml` (`.ui.screens.lockscreen.LockscreenActivity`) and `androidApp/src/main/res/values/styles.xml` (`Theme.Chorus.Lockscreen`).
+- **Lifecycle & Wake Trigger:** `androidApp/src/main/kotlin/com/music/chorus/playback/LockscreenPlayerManager.kt` (owned by `MusicService`, handles `ACTION_SCREEN_OFF`, `ACTION_SCREEN_ON`, `ACTION_USER_PRESENT`, overlay launch, and `FullScreenIntent` notification) and `ChorusNotificationProvider.kt` (`VISIBILITY_SECRET` suppression of duplicate system lock-screen media cards).
+- **Host Activity & Playback Binding:** `androidApp/src/main/kotlin/com/music/chorus/ui/screens/lockscreen/LockscreenActivity.kt` (`setShowWhenLocked`, `setTurnScreenOn` if needed for AOD wake, edge-to-edge window insets, `KeyguardManager.requestDismissKeyguard`, and `PlayerConnection` binding).
 - **UI & Helpers:** `LockscreenPlayer.kt`, `PhoneOsAdapter.kt`, `LockscreenBiometricHelper.kt`.
 - **Settings & Persistence:** `PreferenceKeys.kt`, `AppearanceSettings.kt`, `SettingsScreen.kt`, `NavigationBuilder.kt`, `SearchableSettings.kt`.
 

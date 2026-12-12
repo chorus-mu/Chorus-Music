@@ -4,13 +4,12 @@ import com.music.innertube.pages.AlbumPage
 import com.music.innertube.pages.ArtistPage
 import pushkar.chorus.music.db.entities.AlbumEntity
 import pushkar.chorus.music.db.entities.ArtistEntity
+import pushkar.chorus.music.db.entities.SongEntity
 
 
 interface LibraryDatabase : CommonDao {
-    /** Runs [block] on the database's query executor. Errors are logged, not thrown. */
     fun query(block: LibraryDatabase.() -> Unit)
 
-    /** Runs [block] in one transaction on the database's transaction executor. Errors are logged, not thrown. */
     fun transaction(block: LibraryDatabase.() -> Unit)
 
     fun getArtistById(id: String): ArtistEntity?
@@ -31,4 +30,10 @@ interface LibraryDatabase : CommonDao {
     )
 
     fun delete(album: AlbumEntity)
+
+    fun update(artist: ArtistEntity)
+
+    fun update(song: SongEntity)
+
+    fun insert(album: AlbumEntity): Long
 }

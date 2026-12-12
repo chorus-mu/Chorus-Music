@@ -1,6 +1,6 @@
 package pushkar.chorus.music.ui.screens.search.suggestions
 
-import android.util.Log
+import pushkar.chorus.music.utils.logcatError
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
@@ -29,7 +29,7 @@ object AppleMusicScraper {
                 response.body.string()
             }
         } catch (e: Exception) {
-            Log.e(TAG, "Error executing GET request for $url", e)
+            logcatError(TAG, "Error executing GET request for $url", e)
             null
         }
     }
@@ -55,7 +55,7 @@ object AppleMusicScraper {
                 tracks.add(SuggestionTrack(rank, title, artist, artwork, appleUrl))
             }
         } catch (e: Exception) {
-            Log.e(TAG, "Error fetching Apple Music Top Songs for $countryCode", e)
+            logcatError(TAG, "Error fetching Apple Music Top Songs for $countryCode", e)
         }
         return tracks
     }
@@ -81,7 +81,7 @@ object AppleMusicScraper {
                 albums.add(SuggestionAlbum(rank, title, artist, artwork, appleUrl))
             }
         } catch (e: Exception) {
-            Log.e(TAG, "Error fetching Apple Music Top Albums for $countryCode", e)
+            logcatError(TAG, "Error fetching Apple Music Top Albums for $countryCode", e)
         }
         return albums
     }
@@ -114,7 +114,7 @@ object AppleMusicScraper {
 
             videos.addAll(videoMap.values.sortedBy { it.rank })
         } catch (e: Exception) {
-            Log.e(TAG, "Error fetching Apple Music Top Videos for $countryCode", e)
+            logcatError(TAG, "Error fetching Apple Music Top Videos for $countryCode", e)
         }
         return videos
     }

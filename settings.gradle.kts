@@ -16,7 +16,7 @@ dependencyResolutionManagement {
 
 rootProject.name = "chorusmusic"
 include(
-    ":app",
+    ":androidApp",
     ":innertube",
     ":paxsenixlyrics",
     ":kugou",
@@ -30,5 +30,6 @@ include(
     ":applecanvas",
     ":unison",
     ":desktopApp",
+    ":terminalApp",
     ":shared"
 )

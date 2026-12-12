@@ -38,6 +38,9 @@ import pushkar.chorus.music.R
 import pushkar.chorus.music.constants.SuggestionRegionKey
 import pushkar.chorus.music.constants.SuggestionRegionSlugToName
 import pushkar.chorus.music.utils.rememberPreference
+import pushkar.chorus.music.playback.PlayerConnectionController
+import pushkar.chorus.music.ui.utils.navigateToAlbum
+import pushkar.chorus.music.ui.utils.navigateToArtist
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
@@ -116,7 +119,7 @@ fun SuggestionsTabContent(
                         countryCode = regionCode,
                         onTrackClick = { track ->
                             android.widget.Toast.makeText(context, "Loading ${track.title}...", android.widget.Toast.LENGTH_SHORT).show()
-                            viewModel.playTrack(track, playerConnection)
+                            viewModel.playTrack(track, playerConnection?.let(::PlayerConnectionController))
                         },
                         onMoreClick = {
                             val code = if (regionCode == "system") java.util.Locale.getDefault().country.lowercase() else regionCode.lowercase()
@@ -132,7 +135,7 @@ fun SuggestionsTabContent(
                         artists = artists,
                         onArtistClick = { artist ->
                             android.widget.Toast.makeText(context, "Loading ${artist.name}...", android.widget.Toast.LENGTH_SHORT).show()
-                            viewModel.navigateToArtist(artist, navController)
+                            viewModel.navigateToArtist(artist) { navController.navigateToArtist(it) }
                         }
                     )
                 }
@@ -144,7 +147,7 @@ fun SuggestionsTabContent(
                         albums = albums,
                         onAlbumClick = { album ->
                             android.widget.Toast.makeText(context, "Loading ${album.title}...", android.widget.Toast.LENGTH_SHORT).show()
-                            viewModel.navigateToAlbum(album, navController)
+                            viewModel.navigateToAlbum(album) { navController.navigateToAlbum(it) }
                         },
                         onMoreClick = {
                             val code = if (regionCode == "system") java.util.Locale.getDefault().country.lowercase() else regionCode.lowercase()
@@ -160,7 +163,7 @@ fun SuggestionsTabContent(
                         videos = videos,
                         onVideoClick = { video ->
                             android.widget.Toast.makeText(context, "Loading video ${video.title}...", android.widget.Toast.LENGTH_SHORT).show()
-                            viewModel.playVideo(video, playerConnection)
+                            viewModel.playVideo(video, playerConnection?.let(::PlayerConnectionController))
                         },
                         onMoreClick = {
                             val code = if (regionCode == "system") java.util.Locale.getDefault().country.lowercase() else regionCode.lowercase()

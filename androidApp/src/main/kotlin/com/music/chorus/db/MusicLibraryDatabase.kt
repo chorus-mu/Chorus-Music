@@ -4,6 +4,7 @@ import com.music.innertube.pages.AlbumPage
 import com.music.innertube.pages.ArtistPage
 import pushkar.chorus.music.db.entities.AlbumEntity
 import pushkar.chorus.music.db.entities.ArtistEntity
+import pushkar.chorus.music.db.entities.SongEntity
 
 
 class MusicLibraryDatabase(
@@ -33,4 +34,10 @@ class MusicLibraryDatabase(
     ) = database.update(album, albumPage, artists)
 
     override fun delete(album: AlbumEntity) = database.delete(album)
+
+    override fun update(artist: ArtistEntity) = database.update(artist)
+
+    override fun update(song: SongEntity) = database.update(song)
+
+    override fun insert(album: AlbumEntity): Long = database.insert(album)
 }

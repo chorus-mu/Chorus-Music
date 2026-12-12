@@ -74,6 +74,7 @@ import pushkar.chorus.music.ui.menu.SongMenu
 import pushkar.chorus.music.utils.listItemShape
 import pushkar.chorus.music.viewmodels.LibrarySearchFilter
 import pushkar.chorus.music.viewmodels.LibrarySearchViewModel
+import pushkar.chorus.music.viewmodels.HiltLibrarySearchViewModel
 
 private sealed interface LibraryChipOption {
     data class Filter(val filter: LibrarySearchFilter) : LibraryChipOption
@@ -88,7 +89,7 @@ fun LibrarySearchScreen(
     isFromCache: Boolean = false,
     pureBlack: Boolean,
     topPadding: Dp = 0.dp,
-    viewModel: LibrarySearchViewModel = hiltViewModel(),
+    viewModel: LibrarySearchViewModel = hiltViewModel<HiltLibrarySearchViewModel>(),
 ) {
     val context = LocalContext.current
     val keyboardController = LocalSoftwareKeyboardController.current

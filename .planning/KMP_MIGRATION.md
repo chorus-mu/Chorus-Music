@@ -125,7 +125,7 @@ Steps:
 1. Add the `kotlin.multiplatform` plugin alias to `libs.versions.toml` (additive only).
 2. Add a `multiplatform-library.gradle.kts` convention script in `gradle/` for reuse
    across Group A modules.
-3. Verify the Android app still builds: `./gradlew :app:assembleDebug`.
+3. Verify the Android app still builds: `./gradlew :androidApp:assembleDebug`.
 4. Merge to `main` only after the build passes.
 
 **What changes:** Only `libs.versions.toml` and one new convention file.
@@ -171,7 +171,7 @@ the Android artifact from a KMP module transparently.
    - Keep `ktor-client-core` in `commonMain`
    - Move `ktor-client-okhttp` to `androidMain`
 
-5. Run `./gradlew :app:assembleDebug` after each module. If it passes, merge that
+5. Run `./gradlew :androidApp:assembleDebug` after each module. If it passes, merge that
    branch to `main` and start the next module on a fresh branch. If it fails, do
    not touch any other file — apply the rollback and investigate on that branch only.
 
@@ -218,7 +218,7 @@ Target layout, modeled on how Metrolist is organized (structure only, Rule 4):
 
 - `:shared` — KMP module with `commonMain`, `androidMain`, `desktopMain`
   (later `iosMain`). Holds database, settings, view models, player logic, screens.
-- `:app` — becomes a thin Android shell: `MusicService` + Media3, media session,
+- `:androidApp` (was `:app`, renamed in step-33) — becomes a thin Android shell: `MusicService` + Media3, media session,
   notifications, widgets, lock screen, equalizer, FFmpeg export, WorkManager.
 - `:desktopApp` — thin desktop shell: window, desktop player backend, Koin start.
 
@@ -230,8 +230,8 @@ Target layout, modeled on how Metrolist is organized (structure only, Rule 4):
 | D3 | Database | Room multiplatform. As built: entities + `CommonDao` (Flow/suspend) in `:shared`; Android `InternalDatabase` + migrations + blocking `DatabaseDao` stay in `app`; separate `DesktopDatabase` v1 | Yes | ✅ committed (`c17a1c9`), section "D3" |
 | D4 | Preferences | multiplatform DataStore. As built: keys + read helpers shared; Android keeps its one `Context.dataStore`; desktop store `~/.chorus/settings.preferences_pb` | Yes | ✅ committed (`f27c317`), section "D4" |
 | D5 | Dependency injection | As built: Koin on desktop only (D5a); Android keeps Hilt, shared classes use plain constructors | Yes | ✅ D5a committed (`f27c317`), section "D5" |
-| D6 | ViewModels | multiplatform `androidx.lifecycle` ViewModel; Android builds shared VMs through empty `@HiltViewModel` subclasses in `app` | Yes | 🔶 13 VMs shared (`8ce86a7`) + Album, Stats (step-23, `LibraryDatabase`) + Playlists, AutoPlaylist (step-25, `LibrarySync`) + 7 library VMs (step-26) staged = 24; 14 left; sections "D6", "D6c", "D6c2" |
-| D7 | Player | common player interface in `shared`; Media3 implementation stays in `app`; desktop implementation in `desktopMain` (mpv vs FFmpeg, decided once, reused by terminal) | Yes | 🔶 measured (PROGRESS.md → "D7 measured"); design next |
+| D6 | ViewModels | multiplatform `androidx.lifecycle` ViewModel; Android builds shared VMs through empty `@HiltViewModel` subclasses in `app` | Yes | 🔶 26 of 38 VMs shared (`39370b8`); 12 left need bigger seams; sections "D6", "D6c", "D6c2" |
+| D7 | Player | common player interface in `shared`; Media3 implementation stays in `app`; desktop implementation in `desktopMain` (mpv vs FFmpeg, decided once, reused by terminal) | Yes | 🔶 D7a staged (step-30: shared `PlayerController`, app adapter); first user SuggestionsViewModel (step-31, `playYouTubeSong`); D7b/D7c next. PROGRESS.md → "D7 design proposal", "D7a" |
 | D8 | Navigation | multiplatform navigation-compose (closest to what `app` uses) | Yes | not started |
 | D9 | Screens | move one feature at a time; `android.*` calls go behind `expect`/`actual` | Yes | not started |
 | D10 | Desktop renders the shared UI | `desktopApp` calls the shared root composable | No | not started |
@@ -240,7 +240,7 @@ Rules for every step (full checklist: PROGRESS.md → "RESUME HERE" → "How eve
 done"): pre-check, move by `git mv` or script, run `shared-backlinks-check.ps1` and
 `shared-resolve-check.ps1`, stage, save a patch checkpoint, update PROGRESS.md. The user runs
 the builds: `.\gradlew.bat :shared:compileKotlinDesktop` (or `:shared:desktopTest`) and
-`.\gradlew.bat :app:assembleRelease --no-daemon` (no debug builds). Phone test before every
+`.\gradlew.bat :androidApp:assembleRelease --no-daemon` (no debug builds). Phone test before every
 commit.
 
 **Material3 version question (decide before D9):** Android uses Material3
@@ -255,7 +255,7 @@ equivalents later or goes without.
 **NewPipeExtractor:** a JVM `Downloader` already exists in `innertube`
 (`NewPipeDownloaderImpl`). Verify it works on desktop before writing a new one.
 
-### Terminal: `terminalApp/` (after desktop)
+### Terminal: `terminalApp/` (after desktop; empty module created in step-32)
 
 A plain `kotlin("jvm")` application, main class under `pushkar.chorus.music.terminal`.
 No Compose, no dependency on `:app`.
@@ -318,7 +318,7 @@ These require Compose Multiplatform and cannot share Media3.
 
 Before starting conversion on any module:
 - [ ] You are on a fresh branch named `kmp/<module-name>`.
-- [ ] `./gradlew :app:assembleDebug` passes on this branch before you change anything.
+- [ ] `./gradlew :androidApp:assembleDebug` passes on this branch before you change anything.
 - [ ] A quick grep confirms zero `import android.` or `import androidx.` in the
       module's `src/main/kotlin/` directory (do not rely on the classification above
       without re-checking if time has passed).
@@ -340,7 +340,7 @@ At any point, to fully go back to a pure Android project:
    move `src/commonMain/kotlin/` back to `src/main/kotlin/`.
 2. Remove the convention script added in Phase 1.
 3. Remove the KMP plugin alias from `libs.versions.toml`.
-4. Run `./gradlew :app:assembleDebug`. It will pass.
+4. Run `./gradlew :androidApp:assembleDebug`. It will pass.
 
 No app logic is ever lost. No feature is ever removed. The migration is purely
 structural at the module level.
@@ -353,7 +353,7 @@ structural at the module level.
 |---|---|
 | A module has hidden Android API usage not visible in the build file | Source scan before every conversion. The `paxsenixlyrics` case proved this is necessary. |
 | A KMP plugin version conflicts with the existing Android plugin versions | Phase 1 is purely additive. The convention script is tested in isolation before any module uses it. |
-| Configuration cache breaks after a module change | The user runs `.\gradlew.bat :app:assembleRelease --no-daemon` as the verification step after every step. |
+| Configuration cache breaks after a module change | The user runs `.\gradlew.bat :androidApp:assembleRelease --no-daemon` as the verification step after every step. |
 | Moving a `java.io.Serializable` class out of `app` changes its computed `serialVersionUID` (Compose compiler adds `$stable` in `app` only), so saved files (queue, player state) stop loading | Check for `ObjectOutputStream` use first; pin `serialVersionUID` to the current release value before moving. Details: PROGRESS.md → D6c section, "Java serialization". |
 | A moved file calls app code by full name (`pushkar.chorus.music.ui.utils.X.f()`) or imports another Android-only module | `shared-resolve-check.ps1` after every move (found in D6c1). |
 | Two modules converted at once create a compound failure that is hard to debug | One module per branch, always. Never combine. |

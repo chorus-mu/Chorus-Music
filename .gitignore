@@ -3,8 +3,8 @@
 *.ap_
 *.aab
 
-app/*/release/
-app/*/debug/
+androidApp/*/release/
+androidApp/*/debug/
 
 *.dex
 *.class
@@ -152,7 +152,7 @@ pids
 
 graphify-out/
 graph.html
-!app/libs/discord_partner_sdk.aar
+!androidApp/libs/discord_partner_sdk.aar
 *.zip
 gradlew.bat
 .planning/tools/

@@ -1,11 +1,8 @@
 package pushkar.chorus.music.ui.screens.search.suggestions
-import pushkar.chorus.music.ui.utils.navigateToArtist
-import pushkar.chorus.music.ui.utils.navigateToAlbum
 
-import android.util.Log
+import pushkar.chorus.music.utils.logcatError
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -14,18 +11,13 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import javax.inject.Inject
 import com.music.innertube.YouTube
 import com.music.innertube.models.SongItem
 import com.music.innertube.models.ArtistItem
-import com.music.innertube.models.WatchEndpoint
-import pushkar.chorus.music.models.toMediaMetadata
-import pushkar.chorus.music.playback.PlayerConnection
-import pushkar.chorus.music.playback.queues.YouTubeQueue
-import androidx.navigation.NavController
+import pushkar.chorus.music.playback.PlayerController
 
-@HiltViewModel
-class SuggestionsViewModel @Inject constructor() : ViewModel() {
+// D7: no Hilt annotations. On Android, hiltViewModel() builds it with the default factory.
+class SuggestionsViewModel : ViewModel() {
     private var currentLoadedRegion: String? = null
 
     private val _suggestionTracks = MutableStateFlow<List<SuggestionTrack>?>(null)
@@ -77,7 +69,7 @@ class SuggestionsViewModel @Inject constructor() : ViewModel() {
                                 _suggestionArtists.value = AppleMusicScraper.getTrendingArtists(tracks)
                             }
                         } catch (e: Exception) {
-                            Log.e("SuggestionsViewModel", "Failed to fetch songs", e)
+                            logcatError("SuggestionsViewModel", "Failed to fetch songs", e)
                         }
                     }
 
@@ -88,7 +80,7 @@ class SuggestionsViewModel @Inject constructor() : ViewModel() {
                                 _suggestionAlbums.value = albums
                             }
                         } catch (e: Exception) {
-                            Log.e("SuggestionsViewModel", "Failed to fetch albums", e)
+                            logcatError("SuggestionsViewModel", "Failed to fetch albums", e)
                         }
                     }
 
@@ -99,14 +91,14 @@ class SuggestionsViewModel @Inject constructor() : ViewModel() {
                                 _suggestionVideos.value = videos
                             }
                         } catch (e: Exception) {
-                            Log.e("SuggestionsViewModel", "Failed to fetch videos", e)
+                            logcatError("SuggestionsViewModel", "Failed to fetch videos", e)
                         }
                     }
                 }
 
                 currentLoadedRegion = resolvedCode
             } catch (e: Exception) {
-                Log.e("SuggestionsViewModel", "Failed to fetch suggestions", e)
+                logcatError("SuggestionsViewModel", "Failed to fetch suggestions", e)
             } finally {
                 _isLoading.value = false
                 _isManualLoading.value = false
@@ -121,7 +113,7 @@ class SuggestionsViewModel @Inject constructor() : ViewModel() {
         return apNorm.contains(ytNorm) || ytNorm.contains(apNorm)
     }
 
-    fun playTrack(track: SuggestionTrack, playerConnection: PlayerConnection?) {
+    fun playTrack(track: SuggestionTrack, player: PlayerController?) {
         viewModelScope.launch(Dispatchers.IO) {
             val query = "${track.title} ${track.artist}"
             YouTube.search(query, YouTube.SearchFilter.FILTER_SONG).onSuccess { searchResult ->
@@ -145,19 +137,14 @@ class SuggestionsViewModel @Inject constructor() : ViewModel() {
 
                 if (bestMatch != null) {
                     withContext(Dispatchers.Main) {
-                        playerConnection?.playQueue(
-                            YouTubeQueue(
-                                WatchEndpoint(videoId = bestMatch.id),
-                                bestMatch.toMediaMetadata(),
-                            )
-                        )
+                        player?.playYouTubeSong(bestMatch)
                     }
                 }
             }
         }
     }
 
-    fun navigateToArtist(artist: SuggestionArtist, navController: NavController) {
+    fun navigateToArtist(artist: SuggestionArtist, onArtistFound: (String) -> Unit) {
         viewModelScope.launch(Dispatchers.IO) {
             YouTube.search(artist.name, YouTube.SearchFilter.FILTER_ARTIST)
                 .onSuccess { searchResult ->
@@ -165,13 +152,13 @@ class SuggestionsViewModel @Inject constructor() : ViewModel() {
                         searchResult.items.filterIsInstance<ArtistItem>().firstOrNull()
                     if (firstArtist != null) {
                         withContext(Dispatchers.Main) {
-                            navController.navigateToArtist(firstArtist.id)
+                            onArtistFound(firstArtist.id)
                         }
                     }
                 }
         }
     }
-    fun navigateToAlbum(album: SuggestionAlbum, navController: NavController) {
+    fun navigateToAlbum(album: SuggestionAlbum, onAlbumFound: (String) -> Unit) {
         viewModelScope.launch(Dispatchers.IO) {
             val query = "${album.title} ${album.artist}"
             YouTube.search(query, YouTube.SearchFilter.FILTER_ALBUM)
@@ -180,14 +167,14 @@ class SuggestionsViewModel @Inject constructor() : ViewModel() {
                         searchResult.items.filterIsInstance<com.music.innertube.models.AlbumItem>().firstOrNull()
                     if (firstAlbum != null) {
                         withContext(Dispatchers.Main) {
-                            navController.navigateToAlbum(firstAlbum.id)
+                            onAlbumFound(firstAlbum.id)
                         }
                     }
                 }
         }
     }
 
-    fun playVideo(video: SuggestionTrack, playerConnection: PlayerConnection?) {
+    fun playVideo(video: SuggestionTrack, player: PlayerController?) {
         viewModelScope.launch(Dispatchers.IO) {
             val query = "${video.title} ${video.artist}"
             YouTube.search(query, YouTube.SearchFilter.FILTER_SONG)
@@ -209,12 +196,7 @@ class SuggestionsViewModel @Inject constructor() : ViewModel() {
 
                     if (bestMatch != null) {
                         withContext(Dispatchers.Main) {
-                            playerConnection?.playQueue(
-                                YouTubeQueue(
-                                    WatchEndpoint(videoId = bestMatch.id),
-                                    bestMatch.toMediaMetadata(),
-                                )
-                            )
+                            player?.playYouTubeSong(bestMatch)
                         }
                     }
                 }

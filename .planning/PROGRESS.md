@@ -13,7 +13,7 @@
 Update both when a step changes the plan; update this file after every step.
 
 **Where we are (keep this block short and current):**
-- `main` = `8ce86a7` "feat(kmp): share page cache, sort functions and more view models",
+- `main` = `39370b8` "feat(kmp): share library, album, stats and artist view models" (steps 23–28), before it `8ce86a7` "feat(kmp): share page cache, sort functions and more view models",
   pushed. Before it: `74f8ea7` (D6a+D6b), `f27c317` (D4+D5a), `c17a1c9` (D3), `94aeb5b`
   (D0–D2), `7c9981f` (v2.0). Nothing staged except this file.
 - Done: D0–D5a, D6a, D6b, D6c1, shared `PageCache`, D6c2a (sort dispatchers in
@@ -27,18 +27,56 @@ Update both when a step changes the plan; update this file after every step.
   shared `LibrarySync` + Playlists, AutoPlaylist; **step-26** the 7 library view models;
   **step-27** Artist (`ArtistVideoLookup`); **step-28** MoodAndGenres (`AppDirectories`, `ConnectivityCheck`).
   **26 view models in `:shared`**, 12 left in app. desktopTest green through step-25;
-  Steps 23–26: `:shared:desktopTest` 6/6 green, `:app:compileReleaseKotlin` green (Kotlin of
+  Steps 23–26: `:shared:desktopTest` 6/6 green, `:androidApp:compileReleaseKotlin` green (Kotlin of
   adapters, Hilt subclasses, 13 screens compiles). Not yet checked: Hilt graph
-  (`.\gradlew.bat :app:hiltJavaCompileRelease`), release APK, phone test.
+  (`.\gradlew.bat :androidApp:hiltJavaCompileRelease`), release APK, phone test.
 - D7 (player) measured, see "D7 measured" in the D6c section.
-- Steps 23–28 ✅ built: `:shared:desktopTest` 6/6, `:app:compileReleaseKotlin` and
-  `:app:assembleRelease` green (release build also runs Hilt's graph check).
+- Steps 23–28 ✅ built: `:shared:desktopTest` 6/6, `:androidApp:compileReleaseKotlin` and
+  `:androidApp:assembleRelease` green (release build also runs Hilt's graph check).
 - Phone test for steps 23–28 ✅ PASSED (user: "yes" after the test list). Committed as one
-  commit on `main` ("feat(kmp): share library, album, stats and artist view models") and pushed.
-- **Next action:** remaining 12 view models need bigger seams (LibrarySearch: 3 writes + Media3
-  cache info; Home/CachePlaylist: caches, Coil, speed dial; LocalPlaylist/LyricsMenu:
-  `MediaMetadata`), or start the D7 player design (catalogue the 18 `.player` / 9 `.service`
-  call sites first). Ask the user which.
+  commit on `main`: `39370b8` "feat(kmp): share library, album, stats and artist view models", pushed.
+- Since `39370b8`: **step-29** LibrarySearch (`MediaCache`, 3 more `LibraryDatabase` writes)
+  staged, not built; **27 view models in `:shared`**, 11 left. D7 call sites catalogued
+  ("D7 catalogue" in the D6c section).
+- Step-29 built: `:shared:desktopTest` green, `:androidApp:compileReleaseKotlin` green (after clearing
+  the Kotlin incremental cache, see Lessons learned).
+- **D7a written, staged (step-30; built: desktopTest + compileReleaseKotlin green, `javap` confirms `PlayerConnectionController implements PlayerController`):** shared `PlayerController` + `PlayerRepeatMode` +
+  `PlaybackStatus`; app `PlayerConnectionController`. Nothing creates it yet, so Android
+  behavior is unchanged. See "D7a" in the D6c section.
+- Step-31 staged (SuggestionsViewModel via `PlayerController`, see D6c section); 28 VMs shared.
+- Step-31 built: `:shared:desktopTest` and `:androidApp:compileReleaseKotlin` green.
+- Steps 29–31 release APK built (`:androidApp:assembleRelease` green, also Hilt's graph check).
+- **Bugs reported by the user (13 Dec, release APK of steps 29–31):** Search → suggestions tab
+  lists do not load; search suggestions while typing are not shown. Songs play fine, library
+  search works. Code review (no ADB, user's choice): both paths are logically identical to
+  before their moves (step-31 `SuggestionsViewModel` + `AppleMusicScraper`, step-18
+  `OnlineSearchSuggestionViewModel`); `innertube` code is unchanged since v2.0 (only its build
+  file). Apple RSS (`rss.applemarketingtools.com`) now 301-redirects to
+  `rss.marketingtools.apple.com`, which returns data for us/in songs, albums, videos (OkHttp
+  follows redirects). Not yet known whether these worked in v2.0. Also found: since phase 2
+  `innertube` has **no Android target** (only `jvm("desktop")` + iOS), so the app uses its
+  desktop JVM jar; code identical, worth a deliberate decision later.
+- Full phone checklist: `.planning/TEST_CHECKLIST.md`.
+- **Step-32:** empty `terminalApp/` (Kotlin/JVM + `application`, depends on `:shared`, starts the
+  same Koin graph as desktop, prints a placeholder); `settings.gradle.kts` includes it.
+- **Step-33: `app` renamed to `androidApp`** (user request; folder and Gradle project). Folder
+  rename was refused by Windows (folder held open), so the 9 tracked top-level items were
+  moved one by one with `git mv` (996 files) and the untracked `keystore/` (release.keystore,
+  2714 bytes) with Move-Item; old `app/build` deleted (build output). Updated:
+  `settings.gradle.kts`, `.github/workflows/android-build.yml` (paths; APK is now
+  `androidApp-release.apk`, renamed to Chorus-Music.apk as before), `.gitignore`, `automation/*`,
+  the lock-screen skill, all `.planning/tools` scripts. Package name, signing, data unchanged.
+  Not updated: `docs/*.md` file paths (descriptive). Commands are now `:androidApp:...`.
+- Steps 32–33 built: `:androidApp:compileReleaseKotlin`, `:terminalApp:run` (printed the
+  placeholder; "—" showed as "?" because the Windows console code page is not UTF-8, so the
+  placeholder now uses "-"; the real TUI must configure UTF-8 output), `:shared:desktopTest` green.
+- iOS: no `iosApp/` yet (on hold; needs Xcode/xtool on a Mac). Library modules declare iOS
+  targets only.
+- Phone test of steps 29–33 ✅ PASSED (user: "It's working perfectly now", release APK from
+  `androidApp`, installed as an update). Committed as one commit on `main` and pushed.
+  Known open bugs (fix after the migration, user's choice): suggestions tab empty, typing
+  suggestions empty (see TEST_CHECKLIST.md).
+- **Next action:** D7b (shared `QueueItem`), with approval.
 - **Open question for the user:** comments written into source files keep disappearing
   after they are saved (code untouched). Ask whether they remove comments on purpose or a
   tool does it. Until answered, keep explanations in PROGRESS.md, not only in code comments.
@@ -55,18 +93,18 @@ Update both when a step changes the plan; update this file after every step.
 4. Stage only (`git add`). Save a checkpoint:
    `git diff --staged --binary --output=.planning/patches/step-NN-<name>.patch`.
 5. The **user** runs builds (they asked to run them themselves):
-   `.\gradlew.bat :shared:compileKotlinDesktop`, `.\gradlew.bat :app:assembleRelease --no-daemon`,
-   `git status app/schemas shared/schemas` (must show no change), plus
+   `.\gradlew.bat :shared:compileKotlinDesktop`, `.\gradlew.bat :androidApp:assembleRelease --no-daemon`,
+   `git status androidApp/schemas shared/schemas` (must show no change), plus
    `.\gradlew.bat :shared:desktopTest` when tests change.
 6. Don't trust "BUILD SUCCESSFUL" alone when it is suspiciously fast: check output files /
    timestamps / `javap` (done in D4a and D4b).
 7. Update this file after every step.
 8. Commit and push only after the user confirms a phone test (release APK:
-   `.\gradlew.bat :app:assembleRelease --no-daemon`). Commit message: **one short line**
+   `.\gradlew.bat :androidApp:assembleRelease --no-daemon`). Commit message: **one short line**
    (user preference). Commit straight to `main`, push to `origin` only, never force-push
    again without asking.
 
-**User preferences learned:** run builds themselves; **no debug builds**: give `.\gradlew.bat :app:assembleRelease --no-daemon` instead of `:app:assembleDebug`; short one-line commit messages; no
+**User preferences learned:** run builds themselves; **no debug builds**: give `.\gradlew.bat :androidApp:assembleRelease --no-daemon` instead of `:androidApp:assembleDebug`; short one-line commit messages; no
 mention of Echo/Echo Music anywhere; be very careful with user data (database, settings).
 
 **Helper scripts:** `.planning/tools/` (see its README). Local only: listed in `.gitignore`
@@ -109,7 +147,7 @@ Study only. It is GPL-3.0, so never copy its code (see Rule 4).
 5. One step at a time. Verify the build before the next step.
 
 **Build commands on this machine (PowerShell):**
-- Android: `.\gradlew.bat :app:assembleRelease --no-daemon` (user wants release builds only, no debug builds)
+- Android: `.\gradlew.bat :androidApp:assembleRelease --no-daemon` (user wants release builds only, no debug builds)
 - Desktop: `.\gradlew.bat :desktopApp:run`
 - Clear stale daemons: `.\gradlew.bat --stop`
 - The `.\` prefix is required in PowerShell.
@@ -1142,6 +1180,119 @@ not built; resolve check 0).**
   the 2 call sites, Hilt lines, `open`. 2 screens (`ExploreScreen`, `MoodAndGenresScreen`),
   `git mv`, Hilt subclass. **26 view models in `:shared`** (20 files), 12 left in app.
 
+**D6 — LibrarySearchViewModel ✅ written, staged (checkpoint step-29-D6-librarysearch.patch;
+not built; resolve check 0).** User: phone test of steps 23–28 passed, committed `39370b8`;
+then "both 1 and 2 simultaneously" (more view models + D7 catalogue).
+- `LibraryDatabase` + `MusicLibraryDatabase`: 3 more functions, signatures from `DatabaseDao`:
+  `update(artist: ArtistEntity)`, `update(song: SongEntity)`, `insert(album: AlbumEntity): Long`
+  (its 4 `query {}` blocks: `update(artist, artistPage)`, `update(artist.copy(...))`,
+  `update(album.album, albumPage, album.artists)`, `insert(AlbumEntity(...))` +
+  `update(song.song.copy(...))`). Its 9 `CommonDao` reads are not in `DatabaseDao`.
+- New shared `utils/MediaCache.kt` with the 3 `SimpleCache` members it uses, same names and
+  types (`keys`, `isCached(key, position, length)`, `getCachedBytes(key, position, length)`),
+  so the view model's cache code is unchanged. App `utils/SimpleCacheMediaCache.kt` forwards
+  to a `SimpleCache`. The view model takes `playerCache: MediaCache, downloadCache: MediaCache`;
+  `HiltLibrarySearchViewModel` still receives `@PlayerCache` / `@DownloadCache SimpleCache`
+  (the same singletons) and wraps each in `SimpleCacheMediaCache`. No Hilt qualifier in
+  `:shared`.
+- `d6c1-swap.ps1 -Names LibrarySearchViewModel -DbType LibraryDatabase` (dry run, apply), then
+  5 exact replacements (2 constructor params, 3 imports), `git mv`, subclass.
+- **27 view models in `:shared`**, 11 left in app.
+
+**D7 catalogue (read-only sub-agent, 13 Dec):** ~88 raw `playerConnection.player.*` sites in
+~25 files, ~45 `playerConnection.service.*` sites in 11 files.
+- player members: `currentPosition` 14 sites, `shuffleModeEnabled` 11, `duration` 10,
+  `currentMediaItem` 6, `playWhenReady =` 4, `moveMediaItem` 4, `addListener` 4,
+  `toggleRepeatMode()` (ext) 4, `seekTo` 5, `seekToNext`/`seekToPreviousMediaItem` 3+3,
+  `seekToDefaultPosition` 3, `removeMediaItem` 3, `playbackParameters` 3 (PlayerMenu speed/
+  pitch), `addMediaItem` 2, `setShuffleOrder(DefaultShuffleOrder)` 2, singles:
+  `audioSessionId` (EqScreen), `currentTracks` (Player.kt), `currentTimeline` (Thumbnail).
+- service members: `sleepTimer` 15 (Player.kt, Queue.kt), `castConnectionHandler` 5 files
+  (~22 sites into its flows/commands), automix 12 (`automixItems`, `getAutomix`,
+  `addToQueueAutomix`, `playNextAutomix`, `clearAutomix`), `playerVolume` 2,
+  `preferredDeviceId`/`setPreferredAudioDevice` 4 (AudioDeviceBottomSheet), `playerCache`/
+  `downloadCache` 2 (StorageSettings).
+- Capability groups that are plain Kotlin: playback state, transport, modes (needs a common
+  `RepeatMode`), queue (needs a common queue-item type instead of `MediaItem` /
+  `Timeline.Window`), speed/pitch, volume/mute, sleep timer (+ clock), automix, cast *state*.
+  Android-only: video (`MusicVideoEngine`, `CanvasArtworkPlayer` own ExoPlayers), EQ
+  `audioSessionId`, audio devices, track formats, cache/download types.
+- Hardest: `Thumbnail.kt` timeline walk (`getPreviousWindowIndex`/`getNextWindowIndex`),
+  `setShuffleOrder` in `PlayerComponents.kt`/`Queue.kt`, remove/undo via
+  `Timeline.Window.firstPeriodIndex`, raw `Player.Listener` (`MainActivity`, `Player.kt`),
+  `castConnectionHandler` exposed whole, sleep timer mixing player time and wall clock.
+- Easy first step: ~20 raw `player.*` sites can switch to existing `PlayerConnection`
+  wrappers (`togglePlayPause`, `play`, `pause`, `seekTo`, `seekToNext`, `seekToPrevious`,
+  `shuffleModeEnabled`/`repeatMode` flows) without any new API. **Caution:** that changes
+  screen code (and `PlayerConnection.togglePlayPause()` adds a cast check that raw
+  `player.togglePlayPause()` does not have), so each such switch needs the user's approval.
+
+**D7 design proposal (awaiting user approval).** Goal: shared code (view models now, screens in
+D9) can control and observe playback without Media3 types. Same approach as D6: a shared
+interface, an Android adapter over the existing `PlayerConnection`, no change to
+`MusicService` / `PlayerConnection` behavior.
+- **D7a — common types + read/transport interface, no screen changes.** In `:shared`:
+  `enum class RepeatMode { OFF, ONE, ALL }`, `enum class PlaybackStatus { IDLE, BUFFERING,
+  READY, ENDED }`, and `interface PlayerController` with `StateFlow`s (`isPlaying`,
+  `isEffectivelyPlaying`, `playbackStatus`, `repeatMode`, `shuffleEnabled`, `canSkipNext`,
+  `canSkipPrevious`, `queueTitle`, `currentIndex`, `currentMediaId: String?`, `isMuted`),
+  position getters (`currentPositionMs()`, `durationMs(): Long?` instead of `C.TIME_UNSET`),
+  and commands (`play`, `pause`, `togglePlayPause`, `seekTo(ms)`, `seekToNext`,
+  `seekToPrevious`, `setRepeatMode`, `setShuffleEnabled`, `setMuted`, `toggleMute`). App:
+  `PlayerConnectionController(playerConnection)` maps `Player.REPEAT_MODE_*` /
+  `Player.STATE_*` both ways and forwards each call to the `PlayerConnection` function or
+  `player` member screens use today. Unit test for the mappings (desktopTest, pure Kotlin).
+  Desktop: a no-op/fake controller until there is a desktop player.
+- **D7b — queue item type**, needed for `playNext` / `addToQueue` / queue screens: a shared
+  `QueueItem` (id, title, artists, album, thumbnail, duration) built from app's
+  `MediaMetadata` by an adapter. `MediaMetadata` itself stays in app (Java serialization;
+  pin its `serialVersionUID` against the R8 release output before it ever moves).
+- **D7c — screens, one capability group per step, each its own approval** (screen code
+  changes): the ~20 sites that already have a `PlayerConnection` wrapper first, then
+  position/duration polling, then modes, queue edits, speed/pitch, sleep timer, automix.
+  Cast, audio device, EQ session, video and downloads stay Android-only.
+- **D7a ✅ written, staged (checkpoint step-30-D7a-playercontroller.patch; not built).** User:
+  "lets do it". `shared/src/commonMain/.../playback/PlayerController.kt`: `PlayerRepeatMode`
+  (named so it does not clash with Compose's `RepeatMode`, used in 3 app files),
+  `PlaybackStatus`, `interface PlayerController` as proposed (all `StateFlow`s; `durationMs()`
+  returns null for `C.TIME_UNSET`). `app/.../playback/PlayerConnectionController.kt`: forwards
+  to `PlayerConnection` (`isPlaying`, `isEffectivelyPlaying`, `shuffleModeEnabled`,
+  `canSkipNext/Previous`, `queueTitle`, `currentMediaItemIndex`, `isMuted`, `play`, `pause`,
+  `togglePlayPause`, `seekTo`, `seekToNext`, `seekToPrevious`, `setMuted`, `toggleMute`), to
+  `connection.player` for `currentPosition`, `duration`, `repeatMode =`,
+  `shuffleModeEnabled =` (what screens call today); converts `Player.STATE_*` /
+  `REPEAT_MODE_*` with `when` on the Media3 constants themselves (no copied numbers), and
+  `mediaMetadata` → `id`. Converted flows use `stateIn(connection.scope, Eagerly, current)`.
+  **Not used anywhere yet** (no instance is created), so the APK behaves exactly as before.
+  Deviation from the proposal: no mapping unit test, because the mapping uses Media3
+  constants and lives in app (no app unit tests run); a desktop fake comes with D10.
+- **D7 — SuggestionsViewModel, first `PlayerController` user ✅ written, staged (checkpoint
+  step-31-D7-suggestions.patch; not built; resolve check 0).** User skipped the step-29/30 build
+  ("move with the next phase"), then "yes" to the 4-part plan.
+  - `PlayerController` moved `commonMain` → `jvmSharedMain` (it now uses innertube's
+    `SongItem`) and got `playYouTubeSong(song: SongItem)`; Android: exactly
+    `connection.playQueue(YouTubeQueue(WatchEndpoint(videoId = song.id), song.toMediaMetadata()))`.
+  - `PlayerConnectionController`: the 3 converted flows are now `by lazy`, so creating a
+    controller per tap (TabNewsSuggestion) starts no coroutines.
+  - New shared `logcatError(tag, message, throwable)` (`expect` in commonMain; Android
+    `android.util.Log.e`, desktop stderr): keeps release-build logging identical (ChorusLog goes
+    through Timber, which only logs in debug builds).
+  - Script `.planning/tools/d7-suggestions-swap.ps1` (dry run, apply; 25 counted replacements +
+    the 2 identical `playQueue(YouTubeQueue(...))` blocks): 8 `Log.e` → `logcatError`
+    (4 view model, 4 `AppleMusicScraper`), Hilt lines removed (empty constructor, so
+    `hiltViewModel()` uses the default factory like Charts; no subclass), `playTrack`/
+    `playVideo` take `PlayerController?` and call `player?.playYouTubeSong(bestMatch)`,
+    `navigateToArtist`/`navigateToAlbum` take `onArtistFound`/`onAlbumFound: (String) -> Unit`
+    (still called inside `withContext(Dispatchers.Main)`). Screen `TabNewsSuggestion.kt` (4
+    call sites + 3 imports): passes `playerConnection?.let(::PlayerConnectionController)` and
+    `{ navController.navigateToArtist(it) }` / `{ navController.navigateToAlbum(it) }`.
+  - `git mv` of `SuggestionsViewModel.kt` and `AppleMusicScraper.kt` (OkHttp and `org.json` are
+    already available to `:shared`). **28 view models in `:shared`**, 10 left in app.
+  - Phone: Search → news/suggestions tab: lists load (region setting), tap a track and a
+    video (radio starts), tap an artist and an album (correct page opens).
+- First consumer to prove D7a: `SuggestionsViewModel` (uses `PlayerConnection` and
+  navigation; navigation part stays in its screen).
+
 **Remaining 14 view models (sub-agent verdicts):** Artist (A: `CommonDao` + `DataStore` +
 `PageCache` + a seam for `ArtistVideoCanvasProvider`), LocalSongs (B: scanner takes `Uri`),
 MoodAndGenres (A/B: connectivity + cache dir, `org.json`), LibrarySearch (A/B: 3
@@ -1249,6 +1400,12 @@ Install the debug APK on the phone, then check:
 ---
 
 ## Lessons learned
+- `:app:compileReleaseKotlin` printed "[KOTLIN] [IC] Incremental compilation was attempted but
+  failed ... FqNames can't be derived from DirtyData ... com.music.innertube.pages.MoodAndGenres"
+  then "Falling back to non-incremental compilation" (step-29, after classes moved from app to
+  :shared). A Kotlin incremental-compilation bug, not a code error; the build continues with a
+  full compile. Fix used: stop the idle Kotlin compile daemon and delete
+  `app\build\kotlin\compileReleaseKotlin` (build output only), then build again.
 - Before moving any class that implements `java.io.Serializable`, check whether it is written
   to disk (`ObjectOutputStream`). Moving it out of `app` changes its computed
   `serialVersionUID` (Compose compiler adds `$stable` in `app`, not in `:shared`), so old

@@ -435,9 +435,12 @@ fun SongListItem(
             subtitle = joinByBullet(
                 song.artists.joinToString { it.name },
                 makeTimeString(song.song.duration * 1000L),
-                if (showSize && song.format?.contentLength != null) {
-                    android.text.format.Formatter.formatFileSize(LocalContext.current, song.format.contentLength)
-                } else null
+                run {
+                    val contentLength = song.format?.contentLength
+                    if (showSize && contentLength != null) {
+                        android.text.format.Formatter.formatFileSize(LocalContext.current, contentLength)
+                    } else null
+                }
             ),
             badges = badges,
             thumbnailContent = {
@@ -863,11 +866,12 @@ fun PlaylistListItem(
     subtitle = if (autoPlaylist) {
         ""
     } else {
-        if (playlist.songCount == 0 && playlist.playlist.remoteSongCount != null) {
+        val remoteSongCount = playlist.playlist.remoteSongCount
+        if (playlist.songCount == 0 && remoteSongCount != null) {
             pluralStringResource(
                 R.plurals.n_song,
-                playlist.playlist.remoteSongCount,
-                playlist.playlist.remoteSongCount
+                remoteSongCount,
+                remoteSongCount
             )
         } else {
             pluralStringResource(
@@ -971,11 +975,12 @@ fun PlaylistGridItem(
         val subtitle = if (autoPlaylist) {
             ""
         } else {
-            if (playlist.songCount == 0 && playlist.playlist.remoteSongCount != null) {
+            val remoteSongCount = playlist.playlist.remoteSongCount
+            if (playlist.songCount == 0 && remoteSongCount != null) {
                 pluralStringResource(
                     R.plurals.n_song,
-                    playlist.playlist.remoteSongCount,
-                    playlist.playlist.remoteSongCount
+                    remoteSongCount,
+                    remoteSongCount
                 )
             } else {
                 pluralStringResource(

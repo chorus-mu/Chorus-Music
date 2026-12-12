@@ -358,14 +358,15 @@ fun StatsScreen(
                             items = mostPlayedAlbums,
                             key = { _, album -> album.id },
                         ) { index, album ->
+                            val songCountListened = album.songCountListened!!
                             LocalAlbumsGrid(
                                 title = "${index + 1}. ${album.album.title}",
                                 subtitle =
                                 joinByBullet(
                                     pluralStringResource(
                                         R.plurals.n_time,
-                                        album.songCountListened!!,
-                                        album.songCountListened
+                                        songCountListened,
+                                        songCountListened
                                     ),
                                     makeTimeString(album.timeListened),
                                 ),

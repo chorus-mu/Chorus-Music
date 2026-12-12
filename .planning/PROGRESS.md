@@ -44,12 +44,27 @@ Study only. It is GPL-3.0, so never copy its code (see Rule 4).
 
 ## Current Git State
 
-- **Branch:** `chore/kmp-infrastructure`
-- **Commit 1 (D2 milestone):** everything through D2c2, made after the user confirmed
-  the release APK works on the phone (Rules 2 and 3 satisfied). Pushed to
-  `origin` = https://github.com/chorus-mu/Chorus-Music as branch
-  `chore/kmp-infrastructure`. `main` is untouched until the user merges.
-- **From D3 on:** back to staged-only (Rule 3) until the next phone test passes.
+- **Working branch:** `main` (user's choice: commit straight to `main`, no feature branch)
+- **History starts at v2.0** (user's choice: Chorus v2.0 is the starting point of the
+  multiplatform app). `main` has 2 commits:
+  - `7c9981f` v2.0 (10 Dec 2026), first commit, tag `v2.0`
+  - `94aeb5b` "feat(kmp): start multiplatform conversion with shared module and desktop app":
+    everything through D2c2, made after the user confirmed the release APK works on the phone
+  Both have the same files, authors and dates as before the rewrite (tree hashes compared).
+  Only tag: `v2.0`. Older tags and releases were removed at the user's request.
+- **Backup of the full old history:** `C:\Users\pushk\OneDrive\Desktop\Chorus-Music-backup-before-reborn.bundle`
+  (all 94 refs, verified complete). Restore with `git clone <bundle>` if ever needed.
+- **Remote:** `origin` = https://github.com/chorus-mu/Chorus-Music (the only remote).
+  GitHub now has `main` = `94aeb5b`, tag `v2.0` = `7c9981f`, and no other branches or tags.
+  Old releases v1.0.0–v1.2.3 were deleted by the user; only the v2.0 release remains.
+  GitHub keeps read-only `refs/pull/3`, `refs/pull/4`, `refs/pull/5` for past pull
+  requests; they still point at old commits and only GitHub Support can remove them.
+- **Workflow:** the user disabled `android-build.yml` for the push. Re-enable it in
+  Actions → Chorus.
+- **Commit identity:** `pushkarverse <pushkarkumarsingh.18@gmail.com>` (already set in git
+  config, same as all earlier commits).
+- **From D3 on:** staged-only (Rule 3) until the next phone test passes, then commit to
+  `main` and push to `origin`.
 - **Review changes since the commit:** `git diff --staged`
 
 ---
@@ -144,7 +159,7 @@ Goal: desktop shows the same screens as Android, from one shared codebase.
 | D0 | Align Compose Multiplatform to 1.10.3 | No | ✅ Done (Android + desktop verified) |
 | D1 | Create empty `:shared` KMP module (android + desktop targets) | No | ✅ Done (`:shared:assemble` + Android verified) |
 | D2 | Move models, constants, clean utils into `shared` | Yes | D2a ✅ (22), D2b ✅ (15), D2c1 ✅ (11), D2c2 ✅ (7). 55 moved. Phone test next |
-| D3 | Database → Room multiplatform (same DB name + schema version) | Yes | Not started |
+| D3 | Database → Room multiplatform (same DB name + schema version) | Yes | D3a ✅, D3b1 ✅ (CommonDao), D3b2 ✅ (DesktopDatabase), D3c ✅ (SpeedDialDao). Phone test ✅. Committed |
 | D4 | Preferences → multiplatform DataStore | Yes | Not started |
 | D5 | Hilt → Koin | Yes | Not started |
 | D6 | ViewModels → multiplatform ViewModel | Yes | Not started |
@@ -184,6 +199,10 @@ Android app's Compose from 1.10 to 1.12. Decide before D9, with a device test.
 | `step-02-D2a-models-constants-utils.patch` | + 22 files moved to `:shared`, `app` depends on `:shared` (Android + shared desktop compile verified) |
 | `step-03-D2b-lyrics-core.patch` | + 15 lyrics-core files, boundary fixes (Android 2m58s + shared desktop verified) |
 | `step-04-D2c1-jvmshared.patch` | + `jvmSharedMain` source set, 11 more files (Android 3m41s + shared desktop verified) |
+| `step-09-D3c-speeddialdao.patch` | diff from `94aeb5b`: all of D3 (release build verified) |
+| `step-08-D3b2-desktop-database.patch` | diff from `94aeb5b`: + Converters moved, DesktopDatabase, desktop KSP, `shared/schemas/1.json` |
+| `step-07-D3b1-commondao.patch` | diff from `94aeb5b`: everything in step-06 + `CommonDao` split + DAO-level suppression |
+| `step-06-D3a-entities.patch` | **diff from `94aeb5b`** (history was rewritten, so step-00…05 apply only to the old history in the backup bundle): 29 entities, innertube dep, 11 boundary fixes |
 | `step-05-D2c2-logger-orgjson.patch` | + `ChorusLog`, org.json compile-only, Ktor in `:shared`, 7 more files (Android 3m18s + shared desktop verified) |
 
 ### D2 details
@@ -231,6 +250,16 @@ OkHttp/jsoup/`java.*` → D2c.
 | D2b | `shared/.../lyrics/synced/LyricGaps.kt` | `internal const val MIN_GAP_MS`, `internal fun withInstrumentalGaps` → public | used by `LrcLib`, `TtmlLyrics`, `PlainTextToTtmlConverter`, `SyncedLyricsView` |
 | D2b | `shared/.../lyrics/synced/SyllableRuns.kt` | `internal class TimedRun`, `internal fun wordsFromRuns` → public | used by `LrcLib` |
 | D2b | `shared/.../ui/component/SyncedLyricClock.kt` | `internal data class LyricClockReading`, `internal class LyricClock` → public | used by `SyncedLyricsView`, `PlayerComponents` |
+
+| D3a | `app/.../ui/component/Items.kt` (~line 438) | `song.format?.contentLength` → local `val contentLength` inside `run { }` | smart cast to `FormatEntity` across modules |
+| D3a | `app/.../ui/component/Items.kt` (~lines 866, 975, two places) | `playlist.playlist.remoteSongCount` → local `val remoteSongCount` | smart cast to `Int` |
+| D3a | `app/.../ui/menu/SongMenu.kt` (~line 574) | `playlistSong.map.setVideoId` → local `val setVideoId` | smart cast to `String` |
+| D3a | `app/.../ui/screens/StatsScreen.kt` (~line 361) | `album.songCountListened!!` → local `val songCountListened` (same `!!`) | second use relied on the smart cast |
+| D3a | `app/.../ui/screens/playlist/LocalPlaylistScreen.kt` (~lines 1086, 1224, 1297) | `playlist.playlist.browseId` → local `val remoteBrowseId` before the check | smart cast to `String` |
+| D3a | `app/.../ui/screens/playlist/LocalPlaylistScreen.kt` (~line 1349) | `playlist.playlist.remoteSongCount` → local `val remoteSongCount`; `songCount` is `Int` again | fixes the errors at lines 1356 and 1525 |
+| D3a | `app/.../viewmodels/LocalPlaylistViewModel.kt` (~line 160) | `p.syncUrl`, `p.browseId` → local `val syncUrl`, `val remoteBrowseId` | smart cast to `String` |
+
+| D3b1 | `app/.../db/DatabaseDao.kt` (declaration) | added `@SuppressWarnings(RoomWarnings.QUERY_MISMATCH)` on the interface | after the split, Room printed ~30 QUERY_MISMATCH warnings for `CommonDao` functions. Each already had that suppression, but `@SuppressWarnings` is source-only and is lost when `:shared` is compiled. Room applies DAO-level suppression to inherited functions. Warnings only; generated code is unchanged |
 
 ### Logger changes (approved separately, D2c2)
 
@@ -339,6 +368,112 @@ Libraries to evaluate: picocli, Mordant, Lanterna.
 - The macOS `.dmg` for desktop also has to be packaged on macOS.
 
 ---
+
+## D3 — Database
+
+### Measured (before D3)
+
+| Area | Count | OK for desktop Room? |
+|---|---|---|
+| DAO functions returning `Flow` | 156 (154 `DatabaseDao` + 2 `SpeedDialDao`) | yes |
+| DAO `suspend` functions | 13 | yes |
+| DAO blocking functions | 77 (all in `DatabaseDao`) | no: must be `suspend`, or Android-only |
+| `@RawQuery` with `SupportSQLiteQuery` | 1 | no: `RoomRawQuery` |
+| Migrations on `SupportSQLiteDatabase` | 14 manual `Migration` + 11 `onPostMigrate` | no: `SQLiteConnection` |
+| Other Android SQLite APIs in `MusicDatabase.kt` | `contentValuesOf` ×7, `SQLiteDatabase.CONFLICT_*` ×6, `SupportSQLiteOpenHelper` ×2 | no |
+| Database | version 47, file `song.db`, 36 auto-migrations, 17 specs, 47 schema JSONs in `app/schemas` | must not change |
+| Android-only DB calls outside `db` | `BackupRestoreViewModel` 5, `SyncUtils` 3, `OnlinePlaylistScreen` 2, `StringExt` 2, `LocalSongScanner` 2, `SpotifyImportRepository`, `YouTubeSongMenu`, `MusicService` | |
+| Files outside `db` that use the database | 34 | |
+
+Room KMP rules (developer.android.com/kotlin/multiplatform/room): DAO functions compiled for
+non-Android targets must be `suspend` or return `Flow`; `androidx.sqlite.db.*` APIs are
+Android-only; on Android, Room keeps "compatibility mode" (old APIs still work) as long as
+no `SQLiteDriver` is set.
+
+### D3a: entities to `:shared` (database, DAO, migrations stay in `app`)
+
+- **Moved (29) to `jvmSharedMain` ✅ (shared desktop + Android verified, `app/schemas` unchanged):** every file in `db/entities/`.
+  All go to `jvmSharedMain` because 5 use `java.time.LocalDateTime` (`AlbumEntity`,
+  `ArtistEntity`, `Event`, `PlaylistEntity`, `SongEntity`) and others embed them.
+- **`:shared` dependencies added** (same versions as `app`): `room-runtime` 2.8.4 and
+  `androidx.compose.runtime:runtime-annotation` 1.10.2 (only `@Immutable`, which 13
+  entities use; it has a JVM/desktop build, and app's Compose 1.10.2 already ships it).
+- **Pre-move checks:** no entity depends on anything still in `app`; no `internal` issues.
+- **D3a first build failed** (`Unresolved reference 'innertube'`): 6 entities
+  (`AlbumEntity`, `ArtistEntity`, `PlaylistEntity`, `SearchHistory`, `SongEntity`,
+  `SpeedDialItem`) use `com.music.innertube` types, and `:shared` didn't depend on
+  `:innertube`. The check script missed it because it treated every `com.music.*` import as
+  internal. Fixed: `api(project(":innertube"))` in `jvmSharedMain`, and the check now
+  reports sibling-module imports.
+- **Schema check after the Android build:** Room rewrites `app/schemas/.../47.json` on every
+  build. `git status app/schemas` must show **no change**; any change means the move altered
+  the database schema.
+- Moved so far: 84.
+
+### D3b: chosen option 3 (user approved)
+
+Android keeps its database exactly as it is (`InternalDatabase`, version 47, all migrations,
+`song.db`). Desktop gets its own database (version 1, same entities). Shared code talks to a
+shared `CommonDao` that both databases provide.
+
+**D3b1 — split the DAO ✅ (Android 4m31s, no Room warnings, `app/schemas` unchanged):**
+- New `shared/src/jvmSharedMain/.../db/CommonDao.kt` (`@Dao interface CommonDao`) holds the
+  104 plain Room functions that already work on desktop: 97 return `Flow`, 7 are `suspend`.
+  They were moved byte-for-byte (same annotations, SQL and signatures).
+- `app/.../db/DatabaseDao.kt` is now `interface DatabaseDao : CommonDao` and keeps 86:
+  66 blocking Room functions, 1 `@RawQuery` (`SupportSQLiteQuery`), and 19–20 functions
+  with bodies (sort dispatchers etc. that use `SongSortType`/`AlbumSortType`/...,
+  `reversed`, `MediaMetadata`). Those call the moved functions through inheritance.
+- Verified by script: the 1552 non-blank original lines are all present exactly once across
+  the two files; the only changed line is the `interface DatabaseDao` declaration.
+- `MusicDatabase` (`DatabaseDao by delegate.dao`) is unchanged; delegation covers the
+  inherited functions. Room in `app` still generates the same DAO implementation.
+- Risk to watch: Room must read the `@Query` annotations of functions inherited from a
+  library module. D3a already proved Room reads Room annotations across modules (entities).
+
+**D3b2 — desktop database ✅ (shared desktop 2m10s, Android 10m38s, `app/schemas` unchanged):**
+- Room exported `shared/schemas/pushkar.chorus.music.db.DesktopDatabase/1.json`: 17 tables and
+  3 views; its table SQL is identical to Android's `47.json` (compared by script). Staged.
+- `Converters.kt` moved `app/.../db/` → `shared/src/jvmSharedMain/.../db/` (no app deps;
+  Room + `java.time` only). Android's `InternalDatabase` uses it from `:shared`.
+- New `shared/src/desktopMain/.../db/DesktopDatabase.kt`: `@Database` with the same 17
+  entities and 3 views as `InternalDatabase` (lists compared by script: identical),
+  `version = 1`, `exportSchema = true`, `@TypeConverters(Converters::class)`,
+  `abstract fun commonDao(): CommonDao`. `createDesktopDatabase()` opens
+  `~/.chorus/song.db` with `BundledSQLiteDriver` and `Dispatchers.IO`. Nothing calls it yet.
+- `:shared` build: KSP plugin; `kspDesktop` = `room-compiler` 2.8.4 (desktop only, so the
+  Android target has no KSP); `room.schemaLocation` = `shared/schemas` (desktop schema
+  history, separate from `app/schemas`). `desktopMain` gets `androidx.sqlite:sqlite-bundled`
+  2.6.2 (the sqlite version Room 2.8.4 itself depends on).
+- On desktop (JVM), `Room.databaseBuilder(name)` finds the generated class by reflection,
+  so no `@ConstructedBy` is needed.
+- **Keep in sync:** when an entity or view is added to `InternalDatabase`, add it to
+  `DesktopDatabase` too.
+**D3c — `SpeedDialDao` ✅ (shared desktop + release build 20m48s, both schema folders unchanged):** `app/.../db/daos/SpeedDialDao.kt`
+→ `shared/src/jvmSharedMain/.../db/daos/` unchanged (3 `suspend`, 2 `Flow`, Room only).
+Android's `InternalDatabase.speedDialDao` and `MusicDatabase.speedDialDao` are unchanged
+(same package). `DesktopDatabase` now also has `abstract fun speedDialDao(): SpeedDialDao`.
+This completes D3; next is the phone test, then commit + push.
+
+### D3b: options that were considered
+
+Options to discuss before starting:
+1. Split the DAO: the 169 `Flow`/`suspend` functions go to a common DAO, the 77 blocking
+   ones and the raw query stay in an Android-only DAO. Android keeps compatibility mode.
+2. Convert the 77 blocking functions to `suspend` and update their callers (behavior change).
+Either way, migrations stay Android-only (desktop starts with a fresh database), and
+`LocalDateTime` in the 5 entities is replaced with a multiplatform date type that the
+converter stores the same way, so `song.db` is unchanged.
+
+## Phone test for D3 (Rule 1 end-of-phase gate) — ✅ PASSED
+
+APK: `app/build/outputs/apk/release/app-release.apk` (copy: `.planning/apks/app-release-kmp-d3.apk`).
+Method: back up in the current app → install new APK (uninstall first if Android reports a
+signature conflict) → restore that backup → check library + song counts, playlist covers,
+YouTube-synced playlist song removal, Spotify playlist sync, speed dial pin/unpin + home,
+Stats screen, file sizes, search, playback, lyrics, settings after restart.
+Result: user backed up in the old app, installed the D3 release APK, restored the backup:
+"everything came back". App working on Android.
 
 ## Phone test for D2 (Rule 1 end-of-phase gate) — ✅ PASSED
 

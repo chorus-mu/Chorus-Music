@@ -17,6 +17,8 @@ plugins {
     id("org.jetbrains.kotlin.multiplatform")
     id("com.android.kotlin.multiplatform.library")
     alias(libs.plugins.kotlin.serialization)
+    // Room code generation, desktop target only (see dependencies below)
+    id("com.google.devtools.ksp")
 }
 
 kotlin {
@@ -55,9 +57,11 @@ kotlin {
                 implementation(libs.ktor.client.okhttp)
                 implementation(libs.ktor.client.content.negotiation)
                 implementation(libs.ktor.serialization.json)
-                // org.json is part of Android itself: compile against it here,
-                // ship it only on desktop (see desktopMain below)
                 compileOnly(libs.json)
+                api(libs.room.runtime)
+                api(libs.compose.runtime.annotation)
+                // 6 entities build from innertube types (YouTube, YTItem, SongItem, ...)
+                api(project(":innertube"))
             }
         }
         androidMain.get().dependsOn(jvmSharedMain)
@@ -69,6 +73,19 @@ kotlin {
         }
         getByName("desktopMain").dependencies {
             implementation(libs.json)
+            // DesktopDatabase driver
+            implementation(libs.sqlite.bundled)
         }
     }
+}
+
+// Room runs only for the desktop target. The Android target gets no KSP, so the Android
+// database (InternalDatabase in :app) is generated exactly as before.
+dependencies {
+    add("kspDesktop", libs.room.compiler)
+}
+
+ksp {
+    // DesktopDatabase schema history (separate from app/schemas)
+    arg("room.schemaLocation", "$projectDir/schemas")
 }

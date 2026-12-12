@@ -157,16 +157,18 @@ constructor(
         viewModelScope.launch(Dispatchers.IO) {
             val p = playlist.value?.playlist ?: return@launch
             try {
-                if (p.syncUrl != null) {
-                    val source = importRepository.addPlaylistByUrl(p.syncUrl)
+                val syncUrl = p.syncUrl
+                val remoteBrowseId = p.browseId
+                if (syncUrl != null) {
+                    val source = importRepository.addPlaylistByUrl(syncUrl)
                     val modifiedSource = when (source) {
                         is pushkar.chorus.music.spotifyimport.SpotifyImportSource.Playlist -> source.copy(playlist = source.playlist.copy(id = p.id.removePrefix("UNIVERSAL_PLAYLIST_").removePrefix("SPOTIFY_PLAYLIST_")))
                         is pushkar.chorus.music.spotifyimport.SpotifyImportSource.UniversalPlaylist -> source.copy(playlist = source.playlist.copy(id = p.id.removePrefix("UNIVERSAL_PLAYLIST_")))
                         else -> source
                     }
                     importRepository.importSources(listOf(source), onProgress)
-                } else if (p.browseId != null) {
-                    val playlistPage = YouTube.playlist(p.browseId)
+                } else if (remoteBrowseId != null) {
+                    val playlistPage = YouTube.playlist(remoteBrowseId)
                         .getOrNull() ?: return@launch
                     database.transaction {
                         clearPlaylist(p.id)

@@ -145,6 +145,7 @@ import pushkar.chorus.music.ui.utils.resize
 import pushkar.chorus.music.utils.listItemShape
 import pushkar.chorus.music.utils.rememberPreference
 import pushkar.chorus.music.viewmodels.ArtistViewModel
+import pushkar.chorus.music.viewmodels.HiltArtistViewModel
 import com.valentinilk.shimmer.shimmer
 import pushkar.chorus.music.artistvideo.ArtistVideo
 import pushkar.chorus.music.constants.ShowArtistVideoKey
@@ -162,7 +163,7 @@ import pushkar.chorus.music.ui.component.artist.ArtistHero
 fun ArtistScreen(
     navController: NavController,
     scrollBehavior: TopAppBarScrollBehavior,
-    viewModel: ArtistViewModel = hiltViewModel(),
+    viewModel: ArtistViewModel = hiltViewModel<HiltArtistViewModel>(),
 ) {
     val context = LocalContext.current
     val database = LocalDatabase.current

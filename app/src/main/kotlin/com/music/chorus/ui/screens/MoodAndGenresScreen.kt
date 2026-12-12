@@ -45,12 +45,13 @@ import pushkar.chorus.music.ui.component.shimmer.ListItemPlaceHolder
 import pushkar.chorus.music.ui.component.shimmer.ShimmerHost
 import pushkar.chorus.music.ui.utils.backToMain
 import pushkar.chorus.music.viewmodels.MoodAndGenresViewModel
+import pushkar.chorus.music.viewmodels.HiltMoodAndGenresViewModel
 
 @Composable
 fun MoodAndGenresScreen(
     navController: NavController,
     scrollBehavior: TopAppBarScrollBehavior,
-    viewModel: MoodAndGenresViewModel = hiltViewModel(),
+    viewModel: MoodAndGenresViewModel = hiltViewModel<HiltMoodAndGenresViewModel>(),
 ) {
     val localConfiguration = LocalConfiguration.current
     val itemsPerRow = if (localConfiguration.orientation == ORIENTATION_LANDSCAPE) 3 else 2

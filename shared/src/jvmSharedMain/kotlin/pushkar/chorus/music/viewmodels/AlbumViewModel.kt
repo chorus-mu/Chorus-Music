@@ -5,9 +5,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.music.innertube.YouTube
 import com.music.innertube.models.AlbumItem
-import pushkar.chorus.music.db.MusicDatabase
+import pushkar.chorus.music.db.LibraryDatabase
 import pushkar.chorus.music.utils.reportException
-import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
@@ -17,13 +16,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import pushkar.chorus.music.utils.Wikipedia
 import pushkar.chorus.music.utils.AppleMusicAboutAlbum
-import javax.inject.Inject
 
-@HiltViewModel
-class AlbumViewModel
-@Inject
-constructor(
-    private val database: MusicDatabase,
+open class AlbumViewModel(
+    private val database: LibraryDatabase,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
     val albumId = savedStateHandle.get<String>("albumId")!!
@@ -42,7 +37,7 @@ constructor(
 
     init {
         viewModelScope.launch {
-            val cachedPage = pushkar.chorus.music.ui.utils.MediaMetadataResolver.getCachedAlbumPage(albumId)
+            val cachedPage = pushkar.chorus.music.ui.utils.PageCache.getCachedAlbumPage(albumId)
             val existingAlbum = database.album(albumId).first()
             if (existingAlbum?.description != null) {
                 description.value = existingAlbum.description
@@ -80,7 +75,7 @@ constructor(
         YouTube
             .album(albumId)
                 .onSuccess {
-                    pushkar.chorus.music.ui.utils.MediaMetadataResolver.putCachedAlbumPage(albumId, it)
+                    pushkar.chorus.music.ui.utils.PageCache.putCachedAlbumPage(albumId, it)
                     playlistId.value = it.album.playlistId
                     otherVersions.value = it.otherVersions
                     releasesForYou.value = it.releasesForYou

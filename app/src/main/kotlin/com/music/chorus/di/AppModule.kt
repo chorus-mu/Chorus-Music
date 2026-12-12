@@ -12,6 +12,17 @@ import pushkar.chorus.music.constants.MaxSongCacheSizeKey
 import pushkar.chorus.music.db.CommonDao
 import pushkar.chorus.music.db.DatabaseDao
 import pushkar.chorus.music.db.InternalDatabase
+import pushkar.chorus.music.db.LibraryDatabase
+import pushkar.chorus.music.db.MusicLibraryDatabase
+import pushkar.chorus.music.utils.AndroidAppDirectories
+import pushkar.chorus.music.utils.AndroidConnectivityCheck
+import pushkar.chorus.music.utils.AppDirectories
+import pushkar.chorus.music.utils.ArtistVideoCanvasLookup
+import pushkar.chorus.music.utils.ConnectivityCheck
+import pushkar.chorus.music.utils.ArtistVideoLookup
+import pushkar.chorus.music.utils.LibrarySync
+import pushkar.chorus.music.utils.SyncUtils
+import pushkar.chorus.music.utils.SyncUtilsLibrarySync
 import pushkar.chorus.music.db.MusicDatabase
 import pushkar.chorus.music.utils.dataStore
 import pushkar.chorus.music.utils.get
@@ -36,9 +47,6 @@ object AppModule {
         return CoroutineScope(SupervisorJob() + Dispatchers.Default)
     }
 
-    // D6b: the app's one settings store, for classes that need settings but not a Context
-    // (so they can move to :shared). Returns the existing Context.dataStore instance, never
-    // a new store: DataStore allows only one instance per file.
     @Singleton
     @Provides
     fun provideSettingsDataStore(
@@ -62,6 +70,34 @@ object AppModule {
     fun provideDatabase(
         internalDatabase: InternalDatabase,
     ): MusicDatabase = MusicDatabase(internalDatabase)
+
+    @Singleton
+    @Provides
+    fun provideLibraryDatabase(
+        database: MusicDatabase,
+    ): LibraryDatabase = MusicLibraryDatabase(database)
+
+    @Singleton
+    @Provides
+    fun provideArtistVideoLookup(): ArtistVideoLookup = ArtistVideoCanvasLookup()
+
+    @Singleton
+    @Provides
+    fun provideConnectivityCheck(
+        @ApplicationContext context: Context,
+    ): ConnectivityCheck = AndroidConnectivityCheck(context)
+
+    @Singleton
+    @Provides
+    fun provideAppDirectories(
+        @ApplicationContext context: Context,
+    ): AppDirectories = AndroidAppDirectories(context)
+
+    @Singleton
+    @Provides
+    fun provideLibrarySync(
+        syncUtils: SyncUtils,
+    ): LibrarySync = SyncUtilsLibrarySync(syncUtils)
 
     @Singleton
     @Provides

@@ -83,6 +83,7 @@ import pushkar.chorus.music.ui.component.SortHeader
 import pushkar.chorus.music.utils.rememberEnumPreference
 import pushkar.chorus.music.utils.rememberPreference
 import pushkar.chorus.music.viewmodels.LibraryPlaylistsViewModel
+import pushkar.chorus.music.viewmodels.HiltLibraryPlaylistsViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.UUID
@@ -95,7 +96,7 @@ import androidx.compose.material3.IconButton
 fun LibraryPlaylistsScreen(
     navController: NavController,
     filterContent: @Composable () -> Unit,
-    viewModel: LibraryPlaylistsViewModel = hiltViewModel(),
+    viewModel: LibraryPlaylistsViewModel = hiltViewModel<HiltLibraryPlaylistsViewModel>(),
     initialTextFieldValue: String? = null,
     allowSyncing: Boolean = true,
 ) {

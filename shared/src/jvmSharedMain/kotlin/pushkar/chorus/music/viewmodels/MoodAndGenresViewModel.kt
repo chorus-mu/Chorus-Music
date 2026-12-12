@@ -1,33 +1,28 @@
 package pushkar.chorus.music.viewmodels
 
-import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.music.innertube.YouTube
 import com.music.innertube.models.BrowseEndpoint
 import com.music.innertube.pages.MoodAndGenres
-import dagger.hilt.android.lifecycle.HiltViewModel
-import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
-import pushkar.chorus.music.utils.NetworkConnectivityObserver
+import pushkar.chorus.music.utils.AppDirectories
+import pushkar.chorus.music.utils.ConnectivityCheck
 import pushkar.chorus.music.utils.reportException
 import java.io.File
-import javax.inject.Inject
 
-@HiltViewModel
-class MoodAndGenresViewModel
-@Inject
-constructor(
-    @ApplicationContext private val context: Context,
+open class MoodAndGenresViewModel(
+    private val appDirectories: AppDirectories,
+    private val connectivity: ConnectivityCheck,
 ) : ViewModel() {
     val moodAndGenres = MutableStateFlow<List<MoodAndGenres>?>(null)
 
     private val cacheFile: File
-        get() = File(context.cacheDir, "mood_and_genres_cache.json")
+        get() = File(appDirectories.cacheDir, "mood_and_genres_cache.json")
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
@@ -35,7 +30,7 @@ constructor(
                 moodAndGenres.value = it
             }
 
-            if (NetworkConnectivityObserver(context).isCurrentlyConnected()) {
+            if (connectivity.isCurrentlyConnected()) {
                 YouTube
                     .moodAndGenres()
                     .onSuccess { list ->

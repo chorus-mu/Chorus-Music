@@ -5,26 +5,46 @@
 
 ## ▶ RESUME HERE (read this first in a new session)
 
-**Where we are:** D0–D3 committed and pushed (`main` = `c17a1c9`). D4 (settings) is done and
-**staged, not committed** (checkpoints step-10…12). User chose to skip the D4-only phone test
-and go straight on, so the **next phone test must cover D4 + D5** before any commit (Rule 3).
-D5a (Koin on desktop only) done. Phone test for D4 + D5a ✅ PASSED (user: "working
-perfectly, everything is working as always"); committed as one commit on `main`.
-D6 (view models) measured; see D6 section.
-D6a + D6b phone test ✅ PASSED (user: "working perfect"); committed as one commit on `main`.
-D6c1 staged (step-18 + fix step-19): 5 view models via `CommonDao`. The first build failed on
-4 view models that use app's `MediaMetadataResolver`; those 4 are back in app as committed.
-Step-19 builds green. Shared page cache done (steps 20–21, staged, not built). D6c2 measured.
-**No commit until the user's phone test** (user instruction).
-D6c2a (step-22) staged, not built.
-D6c2b measured (design in D6c section).
-Steps 17–22 ✅ built and tested: `:shared:desktopTest` 4 tests / 0 failures
-(CommonDaoSortTest 1, DesktopModuleTest 1, DesktopSettingsTest 2), `:app:assembleRelease`
-successful, schemas unchanged; user installed the release APK: "no crash, working perfectly".
-**Next action:** user decides whether to commit steps 17–22 now; user approval of the D6c2b
-design (Album + Stats via `LibraryWriteDao` / `LibraryDatabase`).
-Still open from D5a:
-confirm closing the desktop window with X ends `:desktopApp:run` with BUILD SUCCESSFUL.
+**Documents (read both, in this order):**
+1. `.planning/PROGRESS.md` (this file): current state, every step done, decisions, results.
+   Wins if the two files disagree.
+2. `.planning/KMP_MIGRATION.md`: the rules (Rule 1–5), the D0–D10 plan with a status column
+   that points back to the sections here, rollback, known risks.
+Update both when a step changes the plan; update this file after every step.
+
+**Where we are (keep this block short and current):**
+- `main` = `8ce86a7` "feat(kmp): share page cache, sort functions and more view models",
+  pushed. Before it: `74f8ea7` (D6a+D6b), `f27c317` (D4+D5a), `c17a1c9` (D3), `94aeb5b`
+  (D0–D2), `7c9981f` (v2.0). Nothing staged except this file.
+- Done: D0–D5a, D6a, D6b, D6c1, shared `PageCache`, D6c2a (sort dispatchers in
+  `CommonDao`). **13 view models in `:shared` at `8ce86a7`** (an earlier "14" was a miscount); Android still builds them with Hilt
+  (`app/.../viewmodels/HiltSharedViewModels.kt`).
+- In progress: **D6c2b** (Album + Stats). First design (move 38 blocking DAO functions into a
+  shared `LibraryWriteDao`) was tried and reverted (needs `MediaMetadata`; Java serialization,
+  see D6c section). New design written and staged as **step-23** (not built): shared
+  `LibraryDatabase` interface + app adapter `MusicLibraryDatabase`; 15 view models in `:shared`.
+- Also staged: **step-24** pinned `PersistPlayerState` `serialVersionUID`; **step-25**
+  shared `LibrarySync` + Playlists, AutoPlaylist; **step-26** the 7 library view models;
+  **step-27** Artist (`ArtistVideoLookup`); **step-28** MoodAndGenres (`AppDirectories`, `ConnectivityCheck`).
+  **26 view models in `:shared`**, 12 left in app. desktopTest green through step-25;
+  Steps 23–26: `:shared:desktopTest` 6/6 green, `:app:compileReleaseKotlin` green (Kotlin of
+  adapters, Hilt subclasses, 13 screens compiles). Not yet checked: Hilt graph
+  (`.\gradlew.bat :app:hiltJavaCompileRelease`), release APK, phone test.
+- D7 (player) measured, see "D7 measured" in the D6c section.
+- Steps 23–28 ✅ built: `:shared:desktopTest` 6/6, `:app:compileReleaseKotlin` and
+  `:app:assembleRelease` green (release build also runs Hilt's graph check).
+- Phone test for steps 23–28 ✅ PASSED (user: "yes" after the test list). Committed as one
+  commit on `main` ("feat(kmp): share library, album, stats and artist view models") and pushed.
+- **Next action:** remaining 12 view models need bigger seams (LibrarySearch: 3 writes + Media3
+  cache info; Home/CachePlaylist: caches, Coil, speed dial; LocalPlaylist/LyricsMenu:
+  `MediaMetadata`), or start the D7 player design (catalogue the 18 `.player` / 9 `.service`
+  call sites first). Ask the user which.
+- **Open question for the user:** comments written into source files keep disappearing
+  after they are saved (code untouched). Ask whether they remove comments on purpose or a
+  tool does it. Until answered, keep explanations in PROGRESS.md, not only in code comments.
+- Still open from D5a: confirm closing the desktop window with X ends `:desktopApp:run`
+  with BUILD SUCCESSFUL.
+- Full history of each step: sections "D2" … "D6c2" below.
 
 **How every step is done (do not skip):**
 1. Measure / pre-check (`.planning/tools/premove-check.ps1`), report findings, get approval.
@@ -35,7 +55,7 @@ confirm closing the desktop window with X ends `:desktopApp:run` with BUILD SUCC
 4. Stage only (`git add`). Save a checkpoint:
    `git diff --staged --binary --output=.planning/patches/step-NN-<name>.patch`.
 5. The **user** runs builds (they asked to run them themselves):
-   `.\gradlew.bat :shared:compileKotlinDesktop`, `.\gradlew.bat :app:assembleDebug`,
+   `.\gradlew.bat :shared:compileKotlinDesktop`, `.\gradlew.bat :app:assembleRelease --no-daemon`,
    `git status app/schemas shared/schemas` (must show no change), plus
    `.\gradlew.bat :shared:desktopTest` when tests change.
 6. Don't trust "BUILD SUCCESSFUL" alone when it is suspiciously fast: check output files /
@@ -89,7 +109,7 @@ Study only. It is GPL-3.0, so never copy its code (see Rule 4).
 5. One step at a time. Verify the build before the next step.
 
 **Build commands on this machine (PowerShell):**
-- Android: `.\gradlew.bat assembleDebug --no-daemon` (per chorus-qa-and-safety skill)
+- Android: `.\gradlew.bat :app:assembleRelease --no-daemon` (user wants release builds only, no debug builds)
 - Desktop: `.\gradlew.bat :desktopApp:run`
 - Clear stale daemons: `.\gradlew.bat --stop`
 - The `.\` prefix is required in PowerShell.
@@ -100,19 +120,26 @@ Study only. It is GPL-3.0, so never copy its code (see Rule 4).
 
 - **Working branch:** `main` (user's choice: commit straight to `main`, no feature branch)
 - **History starts at v2.0** (user's choice: Chorus v2.0 is the starting point of the
-  multiplatform app). `main` has 2 commits:
+  multiplatform app). Commits on `main` (oldest first; newest is in "RESUME HERE"):
   - `7c9981f` v2.0 (10 Dec 2026), first commit, tag `v2.0`
   - `94aeb5b` "feat(kmp): start multiplatform conversion with shared module and desktop app":
     everything through D2c2, made after the user confirmed the release APK works on the phone
   Both have the same files, authors and dates as before the rewrite (tree hashes compared).
   - `c17a1c9` "feat(kmp): share database entities and DAOs, add desktop database":
     all of D3, committed and pushed after the D3 phone test passed
-- **Checkpoints from now on** are diffs from `c17a1c9`.
+  - `f27c317` "feat(kmp): share settings keys and add Koin for desktop": D4 + D5a
+  - `74f8ea7` "feat(kmp): move first view models to shared": D6a + D6b
+  - `8ce86a7` "feat(kmp): share page cache, sort functions and more view models":
+    OnlineSearch, D6c1, PageCache, D6c2a (steps 17–22)
+- **Checkpoints** (`.planning/patches/step-NN-*.patch`) are diffs from the commit that was
+  `main` when the step was made (steps 10–13 from `c17a1c9`, 14–16 from `f27c317`, 17–22
+  from `74f8ea7`). New steps are diffs from `8ce86a7`.
   Only tag: `v2.0`. Older tags and releases were removed at the user's request.
 - **Backup of the full old history:** `C:\Users\pushk\OneDrive\Desktop\Chorus-Music-backup-before-reborn.bundle`
   (all 94 refs, verified complete). Restore with `git clone <bundle>` if ever needed.
 - **Remote:** `origin` = https://github.com/chorus-mu/Chorus-Music (the only remote).
-  GitHub now has `main` = `94aeb5b`, tag `v2.0` = `7c9981f`, and no other branches or tags.
+  GitHub has `main` (same as local, see "RESUME HERE"), tag `v2.0` = `7c9981f`, and no other
+  branches or tags.
   Old releases v1.0.0–v1.2.3 were deleted by the user; only the v2.0 release remains.
   GitHub keeps read-only `refs/pull/3`, `refs/pull/4`, `refs/pull/5` for past pull
   requests; they still point at old commits and only GitHub Support can remove them.
@@ -896,7 +923,7 @@ User: builds of step-19 green ("compiled everything, and it's working"); phone t
   without callers were removed; 8 remain (home, explore get, prewarmExplore, album, artist).
   Overload check: `allArtistsByPlayTime`, `playlistByBrowseId` not in `DatabaseDao`.
   `shared-resolve-check.ps1`: 0 problems.
-- Now **14 view models in `:shared`**. Artist stays in app (`:artistvideo` is an Android
+- Now **13 view models in `:shared`** (said 14 at the time; recounted later from the files). Artist stays in app (`:artistvideo` is an Android
   library with an ExoPlayer view; `ArtistVideoCanvasProvider` would have to be split out).
 
 Builds for the user: `.\gradlew.bat :shared:compileKotlinDesktop`,
@@ -964,6 +991,213 @@ Desktop gets a `LibraryDatabase` implementation later (D10), when there is a des
 Risk to check in the build: Room generating `@Transaction` functions with bodies that are
 inherited from an interface in another module (`insert(AlbumPage)` etc.).
 
+**Design above tried and reverted (user had approved it).** Script
+`.planning/tools/d6c2b-move-writes.ps1` moved the 38 declarations (310 lines) into
+`LibraryWriteDao`; text check was exact. `shared-resolve-check.ps1` then reported
+`models.MediaMetadata` / `toMediaMetadata`: `insert(MediaMetadata, block)`,
+`insert(AlbumPage)`, `update(...)` bodies use app's `models/MediaMetadata.kt`. Moving that
+file was checked and stopped because of Java serialization (below). Reverted with
+`git checkout -- DatabaseDao.kt` and deleting `LibraryWriteDao.kt`; the attempt is saved as
+`.planning/patches/wip-D6c2b-stepA-move-writes-REVERTED.patch`. Tree = `8ce86a7` again.
+(Also found: in PowerShell `$d` and `$D` are the same variable; the script's loop variable
+overwrote the file lines until renamed.)
+
+**Java serialization (must read before moving any `Serializable` class).**
+`MusicService` saves the queue and player state with `ObjectOutputStream`
+(`PersistQueue` → `MediaMetadata` (+ nested `Artist`, `Album`), `PersistPlayerState`). No
+class declares `serialVersionUID`, so Java computes it from the compiled class. `javap`:
+classes compiled in `app` have `public static final int $stable` and a static initializer
+(added by the Compose compiler plugin); `:shared` has no Compose compiler plugin, so the same
+class compiled there has neither, which gives a different computed ID. Consequences:
+- Moving `MediaMetadata` / `PersistQueue` as they are would make the saved queue fail to
+  load once after the update (InvalidClassException). Don't move them without pinning
+  `serialVersionUID` to the value the current release build uses (R8 may also affect it:
+  check the release classes, not the debug ones).
+- `PersistPlayerState` already moved to `:shared` in D2, so its saved file most likely
+  failed to load once after the D2 update (the app then starts with default player state).
+  It has been stable since. Not reported by the user. To decide with the user: pin its
+  current `serialVersionUID` so it can never change again.
+
+**New D6c2b design (awaiting approval):** no DAO code moves. Shared plain interface
+`LibraryDatabase : CommonDao` with `query(block: LibraryDatabase.() -> Unit)`,
+`transaction(...)` and only the operations Album/Stats call: `insert(AlbumPage)`,
+`update(AlbumEntity, AlbumPage, List<ArtistEntity>)`, `update(ArtistEntity, ArtistPage)`,
+`update(AlbumEntity)`, `delete(AlbumEntity)`, `getArtistById(String)` (exact signatures to be
+taken from `DatabaseDao`). Android: `MusicLibraryDatabase(musicDatabase)` in app, `CommonDao
+by musicDatabase`, each write forwards to the same `MusicDatabase` function, `query {}` /
+`transaction {}` forward to `MusicDatabase.query/transaction` (same executor, same error
+logging). Hilt `@Singleton` provider. `DatabaseDao`, `MusicDatabase`, `MediaMetadata`
+unchanged. Desktop implementation later (D10).
+
+**D6 — `LibrarySync` + Playlists, AutoPlaylist ✅ written, staged (checkpoint
+step-25-D6-librarysync-playlists.patch; not built).** User: step-24 desktopTest green
+(6 tests: CommonDaoSort 1, DesktopModule 1, PersistPlayerStateSerial 2, DesktopSettings 2),
+"skip the official release APK for now, move to the next one".
+- Measured `SyncUtils` (1087 lines, `Context` + `MusicDatabase` + Timber, `@Singleton`):
+  view models call 12 of its functions. Moving it is a big job, so same pattern as
+  `LibraryDatabase`: shared `utils/LibrarySync.kt` with only the 5 functions these two
+  view models call (`syncSavedPlaylists`, `syncLikedSongs`, `syncUploadedSongs`,
+  `syncLikedSongsSuspend`, `syncUploadedSongsSuspend`; all return `Unit`, signatures from
+  `SyncUtils`); app `utils/SyncUtilsLibrarySync.kt` forwards each call to the existing
+  `SyncUtils` singleton; `AppModule.provideLibrarySync(syncUtils)`. `SyncUtils` unchanged.
+- Blockers of the 5 `SyncUtils` users: Playlists and AutoPlaylist need nothing else (only
+  `CommonDao` reads: `playlists`, `likedSongs`, `downloadedSongs`, `uploadedSongs`,
+  `getSongsByIdsFlow`, `importedPlaylistSongs`; none of them in `DatabaseDao`).
+  LocalPlaylist also needs `MediaMetadata`, Spotify import, `addSongToPlaylist`/
+  `clearPlaylist`; Home needs the Media3 caches, `SimilarRecommendation`,
+  `NetworkConnectivityObserver`, `speedDialDao`; Library needs `DownloadUtil`. Those stay.
+- `d6c1-swap.ps1` extended: several screens per view model (`PlaylistsViewModel` is used by
+  `AddToPlaylistDialog` and `AddToPlaylistDialogOnline`), screen call matched without the
+  trailing comma, `SyncUtils` → `LibrarySync` with its own count check. Dry run, then apply.
+- `git mv` of both view models; 2 Hilt subclasses. Resolve check 0; backlinks = comments.
+- Count corrected: **17 view models in `:shared`** (13 at `8ce86a7`, + Album, Stats,
+  Playlists, AutoPlaylist). `HiltSharedViewModels.kt` has 15 subclasses (Charts and Browse
+  need none).
+
+Builds for the user (cover steps 23–25): `.\gradlew.bat :shared:desktopTest`,
+`.\gradlew.bat :app:assembleRelease --no-daemon`. Phone: Album, Stats (step-23 list); "Add to
+playlist" from a song menu (local and online lists, sort order); Liked / Downloaded /
+Uploaded auto playlists, pull to refresh on Liked and Uploaded (starts a sync).
+
+**D6 — the 7 library view models ✅ written, staged (checkpoint
+step-26-D6-library-viewmodels.patch; not built).** User: steps 23–25 desktopTest green (6/6),
+skipped the release build again, "do both simultaneously" (D7 measurement + more view models)
+then "continue".
+- `viewmodels/LibraryViewModels.kt` (LibrarySongs, LibraryArtists, LibraryAlbums,
+  LibraryPlaylists, ArtistSongs, LibraryMix, Library): new script
+  `.planning/tools/d6-libraryviewmodels-swap.ps1` (dry run, then apply; checks: 6
+  `@ApplicationContext context`, 9 `context.dataStore`, `context` used nowhere else, 6
+  `MusicDatabase`, 6 `SyncUtils`, `downloadUtil` used nowhere, 7 class headers, 8 screens
+  with exactly one `hiltViewModel()` each). `MusicDatabase` → `LibraryDatabase` (their
+  `query {}` blocks only call `update(artist, artistPage)`, `update(album, albumPage,
+  artists)`, `delete(album)`, all in `LibraryDatabase`); the 14 `CommonDao` reads are not in
+  `DatabaseDao`; no full names in code. `git mv` to `:shared`.
+- `LibrarySync` + `SyncUtilsLibrarySync`: 5 more functions (`syncLibrarySongs`,
+  `syncArtistsSubscriptions`, `syncLikedAlbums`, `tryAutoSync`, `performFullSyncSuspend`;
+  all `Unit`, signatures from `SyncUtils`).
+- 7 Hilt subclasses. `HiltLibrarySongsViewModel` keeps the original, unused
+  `downloadUtil: DownloadUtil` parameter so Hilt still creates the `DownloadUtil` singleton
+  at the same moment as before (the shared class does not take it).
+  (Script bug found and fixed: `$args` is a PowerShell automatic variable; the first
+  generated subclasses had empty super calls; fixed by exact replacement, checked 7×1.)
+- Resolve check 0; backlinks only comments. **24 view models in `:shared`** (18 files);
+  21 − 7 = 14 left in app.
+
+Builds for the user (cover steps 23–26): `.\gradlew.bat :shared:desktopTest` (6 tests),
+`.\gradlew.bat :app:compileReleaseKotlin` at least (Android compile of the adapters, Hilt
+subclasses and 13 screens), release APK before the phone test. Phone: Library tab (songs,
+artists, albums, playlists, mix; each sort option; pull to refresh = sync), followed
+artists, an artist's "all songs", plus the step-23 and step-25 lists.
+
+**D7 measured (read-only, sub-agent report, 13 Dec):** `playback/PlayerConnection.kt`
+871 lines (`PlayerConnection(context, binder, database, scope) : Player.Listener`), 61 files
+use it, screens get it from `LocalPlayerConnection` (MainActivity). Most used:
+`mediaMetadata` 34 files, `playQueue` 34, `isEffectivelyPlaying` 25, `togglePlayPause` 24,
+`player` (raw ExoPlayer) **18**, `addToQueue` 13, `isPlaying` 10, `service` (raw
+MusicService) **9**, `currentSong` 9, `playNext` 9. Public API leaks Media3/Android:
+`ExoPlayer`, `MusicService`, `MediaItem`, `Timeline.Window`, `PlaybackException`, Int
+`Player.STATE_*`/`REPEAT_MODE_*`, several `MutableStateFlow`s. `MusicService` 3769 lines;
+`Queue` interface and its 7 implementations use `MediaItem`; `DownloadUtil` exposes Media3
+`Download` (used in 22 files outside playback). Java-serialized: `PersistQueue`,
+`MediaMetadata`. Next for D7: catalogue what the 18 `.player` and 9 `.service` call sites
+do, then design a shared `PlayerController` interface with common types.
+
+**D6 — ArtistViewModel ✅ written, staged (checkpoint step-27-D6-artist-viewmodel.patch; not
+built; resolve/backlinks checks NOT run: both runs were interrupted with Ctrl+C).** User:
+`:shared:desktopTest` 6/6 and `:app:compileReleaseKotlin` green for steps 23–26; "yes" to
+moving more view models.
+- New shared `utils/ArtistVideoLookup.kt`: `suspend fun animationUrl(song, artist): String?`.
+  App `utils/ArtistVideoCanvasLookup.kt` returns
+  `ArtistVideoCanvasProvider.getBySongArtist(song = song, artist = artist)?.preferredAnimationUrl`
+  (the view model only ever read `preferredAnimationUrl`; `:artistvideo` unchanged);
+  `AppModule.provideArtistVideoLookup()`.
+- `d6c1-swap.ps1 -Names ArtistViewModel` (dry run, then apply): 6 settings reads, `CommonDao`
+  (`artist`, `artistAlbumsPreview`, `artistSongsPreview`; not in `DatabaseDao`), Hilt lines,
+  screen. Then by hand: import swap, new last constructor parameter
+  `private val artistVideoLookup: ArtistVideoLookup`, and the call
+  `val canvas = ArtistVideoCanvasProvider.getBySongArtist(...)` /
+  `if (canvas?.preferredAnimationUrl != null) { _artistVideoUrl.value = canvas.preferredAnimationUrl`
+  → `val animationUrl = artistVideoLookup.animationUrl(...)` / `if (animationUrl != null) {
+  _artistVideoUrl.value = animationUrl` (same value; it was read twice before, once now).
+  2 full-name `MediaMetadataResolver.` → `PageCache.`. `git mv`; Hilt subclass.
+- **25 view models in `:shared`**, 13 left in app. User then ran: `shared-resolve-check.ps1` 0
+  problems, `:shared:desktopTest` 6/6, `:app:compileReleaseKotlin` green.
+
+**D6 — MoodAndGenresViewModel ✅ written, staged (checkpoint step-28-D6-moodandgenres.patch;
+not built; resolve check 0).**
+- It used `Context` exactly twice: `File(context.cacheDir, "mood_and_genres_cache.json")` and
+  `NetworkConnectivityObserver(context).isCurrentlyConnected()`. New shared
+  `utils/AppDirectories.kt` (`val cacheDir: File`) and `utils/ConnectivityCheck.kt`
+  (`fun isCurrentlyConnected(): Boolean`; reusable by Home, LyricsMenu). App
+  `utils/AndroidPlatformServices.kt`: `AndroidAppDirectories` (`get() = context.cacheDir`, read
+  on every access as before), `AndroidConnectivityCheck` (creates a new
+  `NetworkConnectivityObserver(context)` per check, exactly as before). `AppModule`:
+  `provideConnectivityCheck`, `provideAppDirectories` (`@ApplicationContext`).
+- **Existing leak, not changed:** `NetworkConnectivityObserver`'s constructor registers a
+  network callback that this code never unregisters, so every check leaves one registered.
+  Kept as-is (Rule 1); fix separately if the user wants.
+- `org.json` stays: `compileOnly` in jvmSharedMain (Android's built-in copy), `implementation`
+  on desktop (D2c decision).
+- Edits by hand (exact replacements): imports, constructor → `(appDirectories, connectivity)`,
+  the 2 call sites, Hilt lines, `open`. 2 screens (`ExploreScreen`, `MoodAndGenresScreen`),
+  `git mv`, Hilt subclass. **26 view models in `:shared`** (20 files), 12 left in app.
+
+**Remaining 14 view models (sub-agent verdicts):** Artist (A: `CommonDao` + `DataStore` +
+`PageCache` + a seam for `ArtistVideoCanvasProvider`), LocalSongs (B: scanner takes `Uri`),
+MoodAndGenres (A/B: connectivity + cache dir, `org.json`), LibrarySearch (A/B: 3
+`LibraryDatabase` writes + a Media3 cache-info interface), CachePlaylist / Home (B: cache
+interface, Coil, connectivity, speed dial, `SimilarRecommendation`), LocalPlaylist /
+LyricsMenu (B: `MediaMetadata`, Spotify import, lyrics), SpotifyImport (B), EQ ×2,
+BackupRestore, Suggestions, AccountSettings (C: stay in app).
+
+**Pinned PersistPlayerState serialVersionUID ✅ written, staged (checkpoint
+step-24-pin-persistplayerstate-uid.patch; fix alone: fix-only-pin-persistplayerstate-uid.patch).**
+- Value `-7921033973424997752L` = what Java computes for the class as shipped since D2
+  (class unchanged since `94aeb5b`). Computed with JDK 21 `serialver` + kotlin-stdlib 2.3.10
+  on 3 builds of `:shared` (android classes, desktop classes, AGP's bundled android classes):
+  all equal. R8: `proguard-rules.pro` line 82 keeps `PersistPlayerState { *; }`, so the
+  release class (and the new field) is unchanged by R8.
+- Added `companion object { private const val serialVersionUID: Long = -7921033973424997752L }`
+  (Kotlin puts it on the class as `private static final long serialVersionUID`).
+- Effect: files saved by current installs keep loading; the ID can no longer change by
+  accident. Files from before D2 were already unreadable since D2 (one-time, past).
+- Test `shared/src/desktopTest/.../models/PersistPlayerStateSerialTest.kt`: ID equals the
+  pinned value; write + read with ObjectOutputStream/ObjectInputStream gives an equal object.
+- The explanation comment written above the field was removed from the file after saving
+  (see open question in RESUME HERE); this section is the record.
+- Not done: `PersistQueue` / `MediaMetadata` (still in app). `MediaMetadata` has no ProGuard
+  keep rule, so its release ID must be measured on R8 output before it is ever moved.
+
+**D6c2b ✅ written, staged (checkpoint step-23-D6c2b-librarydatabase.patch; not built).**
+User approved the new design ("ok").
+- New `shared/src/jvmSharedMain/.../db/LibraryDatabase.kt`: `interface LibraryDatabase :
+  CommonDao` with `query`, `transaction`, `getArtistById(id: String): ArtistEntity?`,
+  `insert(albumPage: AlbumPage)`, `update(album: AlbumEntity)`, `update(artist, artistPage)`,
+  `update(album, albumPage, artists: List<ArtistEntity>? = emptyList())`,
+  `delete(album: AlbumEntity)`: signatures copied from `DatabaseDao` (each exists once there).
+- New `app/.../db/MusicLibraryDatabase.kt`: `CommonDao by database`; `query`/`transaction`
+  call `MusicDatabase.query/transaction { block(this@MusicLibraryDatabase) }` (same
+  executor, same Room transaction, same error logging); writes forward to the same
+  `MusicDatabase` functions. `AppModule.provideLibraryDatabase(database: MusicDatabase)`.
+- `d6c1-swap.ps1 -Names AlbumViewModel,StatsViewModel -DbType LibraryDatabase` (new `-DbType`
+  option; dry run first): Album `MusicDatabase` → `LibraryDatabase`; Stats also `Context`
+  (2 settings reads) → `DataStore`; Hilt lines removed, `open`; screens →
+  `hiltViewModel<HiltX>()`. Album's 2 full-name `MediaMetadataResolver.` calls → `PageCache.`.
+- Checked before: every `database.…` call in both files is in `CommonDao` or the 6 above;
+  none of the `CommonDao` functions they call exists in `DatabaseDao` (no overload change);
+  `CommonDao` has no `query`/`transaction`/`insert`/`update`/`delete`/`getArtistById`.
+- Moved: `AlbumViewModel`, `StatsViewModel`, `constants/StatPeriod.kt` (`git mv`);
+  `enum class OptionStats` copied unchanged from `StatsScreen.kt` into
+  `shared/.../ui/screens/OptionStats.kt` (same package, so `ChipsRow`/`StatsScreen` imports
+  unchanged). 2 Hilt subclasses added.
+- `shared-resolve-check.ps1`: 0 problems. Backlinks: only comment mentions.
+- Now **15 view models in `:shared`** (recounted from the files).
+
+Builds for the user: `.\gradlew.bat :shared:compileKotlinDesktop`,
+`.\gradlew.bat :app:assembleRelease --no-daemon`. Phone: open an album (new and already in
+the library; description loads; pull to refresh), an album whose artist has no picture
+(artist picture appears later), the Stats screen (every period chip, top artists/albums).
+
 Proposal: **D6c2a** move the 11 dispatchers into `CommonDao`. **D6c2b** (own design): a
 small shared interface for the write actions view models need (Android implementation =
 today's blocking calls on `database.query {}`, so the same executor; desktop = suspend
@@ -1015,6 +1249,13 @@ Install the debug APK on the phone, then check:
 ---
 
 ## Lessons learned
+- Before moving any class that implements `java.io.Serializable`, check whether it is written
+  to disk (`ObjectOutputStream`). Moving it out of `app` changes its computed
+  `serialVersionUID` (Compose compiler adds `$stable` in `app`, not in `:shared`), so old
+  saved files stop loading. Pin the ID first (D6c2b).
+- Function closure checks must include every symbol a moved body uses, not only DAO calls:
+  run `shared-resolve-check.ps1` on a dry-run copy before applying (D6c2b).
+- PowerShell variable names are case-insensitive (`$d` is `$D`).
 - Import-based checks are not enough: app code often writes full names inline
   (`pushkar.chorus.music.ui.utils.MediaMetadataResolver.x()`), and imports can point to other
   modules (`:artistvideo`). Run `shared-resolve-check.ps1` before asking for a build (D6c1).

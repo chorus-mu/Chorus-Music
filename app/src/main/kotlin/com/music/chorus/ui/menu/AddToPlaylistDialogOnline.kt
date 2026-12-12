@@ -62,6 +62,7 @@ import pushkar.chorus.music.utils.rememberEnumPreference
 import pushkar.chorus.music.utils.rememberPreference
 import pushkar.chorus.music.utils.reportException
 import pushkar.chorus.music.viewmodels.PlaylistsViewModel
+import pushkar.chorus.music.viewmodels.HiltPlaylistsViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -78,7 +79,7 @@ fun AddToPlaylistDialogOnline(
     onDismiss: () -> Unit,
     onProgressStart: (Boolean) -> Unit,
     onPercentageChange: (Int) -> Unit,
-    viewModel: PlaylistsViewModel = hiltViewModel()
+    viewModel: PlaylistsViewModel = hiltViewModel<HiltPlaylistsViewModel>()
 ) {
     val database = LocalDatabase.current
     val context = LocalContext.current

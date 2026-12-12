@@ -1,6 +1,7 @@
 package pushkar.chorus.music.viewmodels
 
-import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.SavedStateHandle
@@ -34,18 +35,14 @@ import pushkar.chorus.music.constants.SongSortDescendingKey
 import pushkar.chorus.music.constants.SongSortType
 import pushkar.chorus.music.constants.SongSortTypeKey
 import pushkar.chorus.music.constants.TopSize
-import pushkar.chorus.music.db.MusicDatabase
+import pushkar.chorus.music.db.LibraryDatabase
 import pushkar.chorus.music.extensions.filterExplicit
 import pushkar.chorus.music.extensions.filterExplicitAlbums
 import pushkar.chorus.music.extensions.filterVideoSongs
 import pushkar.chorus.music.extensions.filterYoutubeShorts
 import pushkar.chorus.music.extensions.toEnum
-import pushkar.chorus.music.playback.DownloadUtil
-import pushkar.chorus.music.utils.SyncUtils
-import pushkar.chorus.music.utils.dataStore
+import pushkar.chorus.music.utils.LibrarySync
 import pushkar.chorus.music.utils.reportException
-import dagger.hilt.android.lifecycle.HiltViewModel
-import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -58,19 +55,14 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.Duration
 import java.time.LocalDateTime
-import javax.inject.Inject
 
-@HiltViewModel
-class LibrarySongsViewModel
-@Inject
-constructor(
-    @ApplicationContext context: Context,
-    database: MusicDatabase,
-    downloadUtil: DownloadUtil,
-    private val syncUtils: SyncUtils,
+open class LibrarySongsViewModel(
+    dataStore: DataStore<Preferences>,
+    database: LibraryDatabase,
+    private val syncUtils: LibrarySync,
 ) : ViewModel() {
     val allSongs =
-        context.dataStore.data
+        dataStore.data
             .map {
                 Triple(
                     Triple(
@@ -123,16 +115,13 @@ constructor(
     }
 }
 
-@HiltViewModel
-class LibraryArtistsViewModel
-@Inject
-constructor(
-    @ApplicationContext context: Context,
-    database: MusicDatabase,
-    private val syncUtils: SyncUtils,
+open class LibraryArtistsViewModel(
+    dataStore: DataStore<Preferences>,
+    database: LibraryDatabase,
+    private val syncUtils: LibrarySync,
 ) : ViewModel() {
     val allArtists =
-        context.dataStore.data
+        dataStore.data
             .map {
                 Triple(
                     it[ArtistFilterKey].toEnum(ArtistFilter.LIBRARY),
@@ -175,16 +164,13 @@ constructor(
     }
 }
 
-@HiltViewModel
-class LibraryAlbumsViewModel
-@Inject
-constructor(
-    @ApplicationContext context: Context,
-    database: MusicDatabase,
-    private val syncUtils: SyncUtils,
+open class LibraryAlbumsViewModel(
+    dataStore: DataStore<Preferences>,
+    database: LibraryDatabase,
+    private val syncUtils: LibrarySync,
 ) : ViewModel() {
     val allAlbums =
-        context.dataStore.data
+        dataStore.data
             .map {
                 Pair(
                     Triple(
@@ -240,16 +226,13 @@ constructor(
     }
 }
 
-@HiltViewModel
-class LibraryPlaylistsViewModel
-@Inject
-constructor(
-    @ApplicationContext context: Context,
-    database: MusicDatabase,
-    private val syncUtils: SyncUtils,
+open class LibraryPlaylistsViewModel(
+    dataStore: DataStore<Preferences>,
+    database: LibraryDatabase,
+    private val syncUtils: LibrarySync,
 ) : ViewModel() {
     val allPlaylists =
-        context.dataStore.data
+        dataStore.data
             .map {
                 Triple(
                     it[PlaylistSortTypeKey].toEnum(PlaylistSortType.CREATE_DATE),
@@ -266,17 +249,14 @@ constructor(
     }
 
     val topValue =
-        context.dataStore.data
+        dataStore.data
             .map { it[TopSize] ?: "50" }
             .distinctUntilChanged()
 }
 
-@HiltViewModel
-class ArtistSongsViewModel
-@Inject
-constructor(
-    @ApplicationContext context: Context,
-    database: MusicDatabase,
+open class ArtistSongsViewModel(
+    dataStore: DataStore<Preferences>,
+    database: LibraryDatabase,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
     private val artistId = savedStateHandle.get<String>("artistId")!!
@@ -286,7 +266,7 @@ constructor(
             .stateIn(viewModelScope, SharingStarted.Lazily, null)
 
     val songs =
-        context.dataStore.data
+        dataStore.data
             .map {
                 Triple(
                     it[ArtistSongSortTypeKey].toEnum(ArtistSongSortType.CREATE_DATE) to (it[ArtistSongSortDescendingKey]
@@ -302,13 +282,10 @@ constructor(
             }.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 }
 
-@HiltViewModel
-class LibraryMixViewModel
-@Inject
-constructor(
-    @ApplicationContext context: Context,
-    database: MusicDatabase,
-    private val syncUtils: SyncUtils,
+open class LibraryMixViewModel(
+    dataStore: DataStore<Preferences>,
+    database: LibraryDatabase,
+    private val syncUtils: LibrarySync,
 ) : ViewModel() {
     val syncAllLibrary = {
         viewModelScope.launch(Dispatchers.IO) {
@@ -317,7 +294,7 @@ constructor(
     }
 
     val topValue =
-        context.dataStore.data
+        dataStore.data
             .map { it[TopSize] ?: "50" }
             .distinctUntilChanged()
     var artists =
@@ -326,13 +303,13 @@ constructor(
                 ArtistSortType.CREATE_DATE,
                 true,
             ).stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
-    var albums = context.dataStore.data
+    var albums = dataStore.data
         .map { it[HideExplicitKey] ?: false }
         .distinctUntilChanged()
         .flatMapLatest { hideExplicit ->
             database.albumsLiked(AlbumSortType.CREATE_DATE, true).map { it.filterExplicitAlbums(hideExplicit) }
         }.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
-    var playlists = context.dataStore.data
+    var playlists = dataStore.data
         .map { it[HideYoutubeShortsKey] ?: false }
         .distinctUntilChanged()
         .flatMapLatest { hideYoutubeShorts ->
@@ -385,11 +362,8 @@ constructor(
     }
 }
 
-@HiltViewModel
-class LibraryViewModel
-@Inject
-constructor(
-    private val syncUtils: SyncUtils,
+open class LibraryViewModel(
+    private val syncUtils: LibrarySync,
 ) : ViewModel() {
     private val curScreen = mutableStateOf(LibraryFilter.LIBRARY)
     val filter: MutableState<LibraryFilter> = curScreen

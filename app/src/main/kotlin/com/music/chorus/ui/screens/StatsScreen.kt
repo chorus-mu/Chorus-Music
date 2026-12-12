@@ -62,13 +62,14 @@ import pushkar.chorus.music.ui.utils.backToMain
 import pushkar.chorus.music.utils.joinByBullet
 import pushkar.chorus.music.utils.makeTimeString
 import pushkar.chorus.music.viewmodels.StatsViewModel
+import pushkar.chorus.music.viewmodels.HiltStatsViewModel
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
 @Composable
 fun StatsScreen(
     navController: NavController,
-    viewModel: StatsViewModel = hiltViewModel(),
+    viewModel: StatsViewModel = hiltViewModel<HiltStatsViewModel>(),
 ) {
     val menuState = LocalMenuState.current
     val haptic = LocalHapticFeedback.current
@@ -473,5 +474,3 @@ fun StatsScreen(
         }
     }
 }
-
-enum class OptionStats { WEEKS, MONTHS, YEARS, CONTINUOUS }

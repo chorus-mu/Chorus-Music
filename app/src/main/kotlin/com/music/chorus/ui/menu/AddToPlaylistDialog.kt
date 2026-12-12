@@ -56,6 +56,7 @@ import pushkar.chorus.music.ui.component.SortHeader
 import pushkar.chorus.music.utils.rememberEnumPreference
 import pushkar.chorus.music.utils.rememberPreference
 import pushkar.chorus.music.viewmodels.PlaylistsViewModel
+import pushkar.chorus.music.viewmodels.HiltPlaylistsViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
@@ -66,7 +67,7 @@ fun AddToPlaylistDialog(
     initialTextFieldValue: String? = null,
     onGetSong: suspend (Playlist) -> List<String>,
     onDismiss: () -> Unit,
-    viewModel: PlaylistsViewModel = hiltViewModel()
+    viewModel: PlaylistsViewModel = hiltViewModel<HiltPlaylistsViewModel>()
 ) {
     val database = LocalDatabase.current
     val context = LocalContext.current

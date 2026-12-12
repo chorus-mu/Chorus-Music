@@ -109,11 +109,12 @@ import pushkar.chorus.music.ui.component.SortHeader
 import pushkar.chorus.music.utils.rememberEnumPreference
 import pushkar.chorus.music.utils.rememberPreference
 import pushkar.chorus.music.viewmodels.LibraryArtistsViewModel
+import pushkar.chorus.music.viewmodels.HiltLibraryArtistsViewModel
 
 @Composable
 fun FollowedArtistsScreen(
     navController: NavController,
-    viewModel: LibraryArtistsViewModel = hiltViewModel(),
+    viewModel: LibraryArtistsViewModel = hiltViewModel<HiltLibraryArtistsViewModel>(),
 ) {
     val menuState = LocalMenuState.current
     val coroutineScope = rememberCoroutineScope()

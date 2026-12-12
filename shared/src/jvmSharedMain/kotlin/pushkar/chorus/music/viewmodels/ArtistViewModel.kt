@@ -1,6 +1,7 @@
 package pushkar.chorus.music.viewmodels
 
-import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -15,36 +16,32 @@ import com.music.innertube.pages.ArtistPage
 import pushkar.chorus.music.constants.HideExplicitKey
 import pushkar.chorus.music.constants.HideVideoSongsKey
 import pushkar.chorus.music.constants.HideYoutubeShortsKey
-import pushkar.chorus.music.db.MusicDatabase
+import pushkar.chorus.music.db.CommonDao
 import pushkar.chorus.music.extensions.filterExplicit
 import pushkar.chorus.music.extensions.filterExplicitAlbums
-import pushkar.chorus.music.utils.dataStore
 import pushkar.chorus.music.utils.get
 import pushkar.chorus.music.utils.reportException
-import dagger.hilt.android.lifecycle.HiltViewModel
-import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import javax.inject.Inject
 import pushkar.chorus.music.extensions.filterVideoSongs as filterVideoSongsLocal
-import pushkar.chorus.music.artistvideo.ArtistVideoCanvasProvider
+import pushkar.chorus.music.utils.ArtistVideoLookup
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-@HiltViewModel
-class ArtistViewModel @Inject constructor(
-    @ApplicationContext private val context: Context,
-    database: MusicDatabase,
+open class ArtistViewModel(
+    private val dataStore: DataStore<Preferences>,
+    database: CommonDao,
     savedStateHandle: SavedStateHandle,
+    private val artistVideoLookup: ArtistVideoLookup,
 ) : ViewModel() {
     val artistId = savedStateHandle.get<String>("artistId")!!
     var artistPage by mutableStateOf<ArtistPage?>(
-        pushkar.chorus.music.ui.utils.MediaMetadataResolver.getCachedArtistPage(artistId)
+        pushkar.chorus.music.ui.utils.PageCache.getCachedArtistPage(artistId)
     )
 
     private val _artistVideoUrl = MutableStateFlow<String?>(null)
@@ -58,14 +55,14 @@ class ArtistViewModel @Inject constructor(
 
     val libraryArtist = database.artist(artistId)
         .stateIn(viewModelScope, SharingStarted.Lazily, null)
-    val librarySongs = context.dataStore.data
+    val librarySongs = dataStore.data
         .map { (it[HideExplicitKey] ?: false) to (it[HideVideoSongsKey] ?: false) }
         .distinctUntilChanged()
         .flatMapLatest { (hideExplicit, hideVideoSongs) ->
             database.artistSongsPreview(artistId).map { it.filterExplicit(hideExplicit).filterVideoSongsLocal(hideVideoSongs) }
         }
         .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
-    val libraryAlbums = context.dataStore.data
+    val libraryAlbums = dataStore.data
         .map { it[HideExplicitKey] ?: false }
         .distinctUntilChanged()
         .flatMapLatest { hideExplicit ->
@@ -76,7 +73,7 @@ class ArtistViewModel @Inject constructor(
     init {
 
         viewModelScope.launch {
-            context.dataStore.data
+            dataStore.data
                 .map {
                     Triple(
                         it[HideExplicitKey] ?: false,
@@ -110,9 +107,9 @@ class ArtistViewModel @Inject constructor(
     }
 
     private suspend fun loadArtistsFromYTM() {
-        val hideExplicit = context.dataStore.get(HideExplicitKey, false)
-        val hideVideoSongs = context.dataStore.get(HideVideoSongsKey, false)
-        val hideYoutubeShorts = context.dataStore.get(HideYoutubeShortsKey, false)
+        val hideExplicit = dataStore.get(HideExplicitKey, false)
+        val hideVideoSongs = dataStore.get(HideVideoSongsKey, false)
+        val hideYoutubeShorts = dataStore.get(HideYoutubeShortsKey, false)
         YouTube.artist(artistId)
             .onSuccess { page ->
                 val filteredSections = page.sections
@@ -122,17 +119,17 @@ class ArtistViewModel @Inject constructor(
                     .filter { section -> section.items.isNotEmpty() }
 
                 artistPage = page.copy(sections = filteredSections)
-                pushkar.chorus.music.ui.utils.MediaMetadataResolver.putCachedArtistPage(artistId, page)
+                pushkar.chorus.music.ui.utils.PageCache.putCachedArtistPage(artistId, page)
 
                 val topSongsSection = page.sections.find { it.items.firstOrNull() is com.music.innertube.models.SongItem }
                 topSongsSection?.items?.forEach { item ->
                     if (item is com.music.innertube.models.SongItem) {
-                        val canvas = ArtistVideoCanvasProvider.getBySongArtist(
+                        val animationUrl = artistVideoLookup.animationUrl(
                             song = item.title,
                             artist = page.artist.title
                         )
-                        if (canvas?.preferredAnimationUrl != null) {
-                            _artistVideoUrl.value = canvas.preferredAnimationUrl
+                        if (animationUrl != null) {
+                            _artistVideoUrl.value = animationUrl
                             _artistVideoSong.value = item
                             return@forEach
                         }

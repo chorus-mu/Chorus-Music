@@ -142,13 +142,14 @@ import pushkar.chorus.music.utils.listItemShape
 import pushkar.chorus.music.utils.rememberEnumPreference
 import pushkar.chorus.music.utils.rememberPreference
 import pushkar.chorus.music.viewmodels.AlbumViewModel
+import pushkar.chorus.music.viewmodels.HiltAlbumViewModel
 
 @OptIn(ExperimentalHazeApi::class)
 @Composable
 fun AlbumScreen(
     navController: NavController,
     scrollBehavior: TopAppBarScrollBehavior,
-    viewModel: AlbumViewModel = hiltViewModel(),
+    viewModel: AlbumViewModel = hiltViewModel<HiltAlbumViewModel>(),
 ) {
     val context = LocalContext.current
     val menuState = LocalMenuState.current

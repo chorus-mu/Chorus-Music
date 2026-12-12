@@ -74,6 +74,7 @@ import pushkar.chorus.music.ui.component.SortHeader
 import pushkar.chorus.music.utils.rememberEnumPreference
 import pushkar.chorus.music.utils.rememberPreference
 import pushkar.chorus.music.viewmodels.LibraryAlbumsViewModel
+import pushkar.chorus.music.viewmodels.HiltLibraryAlbumsViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -81,7 +82,7 @@ import kotlinx.coroutines.withContext
 fun LibraryAlbumsScreen(
     navController: NavController,
     onDeselect: () -> Unit,
-    viewModel: LibraryAlbumsViewModel = hiltViewModel(),
+    viewModel: LibraryAlbumsViewModel = hiltViewModel<HiltLibraryAlbumsViewModel>(),
 ) {
     val menuState = LocalMenuState.current
     val haptic = LocalHapticFeedback.current

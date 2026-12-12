@@ -86,6 +86,7 @@ import pushkar.chorus.music.utils.rememberEnumPreference
 import pushkar.chorus.music.viewmodels.ExploreViewModel
 import pushkar.chorus.music.viewmodels.HiltExploreViewModel
 import pushkar.chorus.music.viewmodels.MoodAndGenresViewModel
+import pushkar.chorus.music.viewmodels.HiltMoodAndGenresViewModel
 import java.util.concurrent.ConcurrentHashMap
 
 private val moodThumbnailCache = ConcurrentHashMap<String, String>()
@@ -197,7 +198,7 @@ fun ExploreScreen(
 private fun ExploreTabContent(
     navController: NavController,
     listState: LazyListState,
-    viewModel: MoodAndGenresViewModel = hiltViewModel(),
+    viewModel: MoodAndGenresViewModel = hiltViewModel<HiltMoodAndGenresViewModel>(),
     contentPadding: PaddingValues = PaddingValues(0.dp)
 ) {
     val moodAndGenresList by viewModel.moodAndGenres.collectAsState()

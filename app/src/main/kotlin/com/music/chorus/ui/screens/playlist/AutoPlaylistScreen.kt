@@ -127,6 +127,7 @@ import pushkar.chorus.music.utils.makeTimeString
 import pushkar.chorus.music.utils.rememberEnumPreference
 import pushkar.chorus.music.utils.rememberPreference
 import pushkar.chorus.music.viewmodels.AutoPlaylistViewModel
+import pushkar.chorus.music.viewmodels.HiltAutoPlaylistViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.withContext
@@ -135,7 +136,7 @@ import kotlinx.coroutines.withContext
 fun AutoPlaylistScreen(
     navController: NavController,
     scrollBehavior: TopAppBarScrollBehavior,
-    viewModel: AutoPlaylistViewModel = hiltViewModel(),
+    viewModel: AutoPlaylistViewModel = hiltViewModel<HiltAutoPlaylistViewModel>(),
 ) {
     val context = LocalContext.current
     val menuState = LocalMenuState.current

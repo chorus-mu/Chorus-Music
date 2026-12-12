@@ -1,34 +1,28 @@
 package pushkar.chorus.music.viewmodels
 
-import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import pushkar.chorus.music.constants.AddToPlaylistSortDescendingKey
 import pushkar.chorus.music.constants.AddToPlaylistSortTypeKey
 import pushkar.chorus.music.constants.PlaylistSortType
-import pushkar.chorus.music.db.MusicDatabase
+import pushkar.chorus.music.db.CommonDao
 import pushkar.chorus.music.extensions.toEnum
-import pushkar.chorus.music.utils.SyncUtils
-import pushkar.chorus.music.utils.dataStore
-import dagger.hilt.android.lifecycle.HiltViewModel
-import dagger.hilt.android.qualifiers.ApplicationContext
+import pushkar.chorus.music.utils.LibrarySync
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import javax.inject.Inject
 
-@HiltViewModel
-class PlaylistsViewModel
-@Inject
-constructor(
-    @ApplicationContext context: Context,
-    database: MusicDatabase,
-    private val syncUtils: SyncUtils,
+open class PlaylistsViewModel(
+    dataStore: DataStore<Preferences>,
+    database: CommonDao,
+    private val syncUtils: LibrarySync,
 ) : ViewModel() {
     val allPlaylists =
-        context.dataStore.data
+        dataStore.data
             .map {
                 it[AddToPlaylistSortTypeKey].toEnum(PlaylistSortType.CREATE_DATE) to (it[AddToPlaylistSortDescendingKey]
                     ?: true)

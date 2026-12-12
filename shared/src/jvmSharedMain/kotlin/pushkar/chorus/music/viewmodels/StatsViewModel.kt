@@ -1,17 +1,15 @@
 package pushkar.chorus.music.viewmodels
 
-import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.music.innertube.YouTube
 import pushkar.chorus.music.constants.HideVideoSongsKey
 import pushkar.chorus.music.constants.statToPeriod
-import pushkar.chorus.music.db.MusicDatabase
+import pushkar.chorus.music.db.LibraryDatabase
 import pushkar.chorus.music.ui.screens.OptionStats
-import pushkar.chorus.music.utils.dataStore
 import pushkar.chorus.music.utils.reportException
-import dagger.hilt.android.lifecycle.HiltViewModel
-import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
@@ -23,14 +21,10 @@ import kotlinx.coroutines.launch
 import java.time.Duration
 import java.time.LocalDateTime
 import java.time.ZoneOffset
-import javax.inject.Inject
 
-@HiltViewModel
-class StatsViewModel
-@Inject
-constructor(
-    @ApplicationContext private val context: Context,
-    val database: MusicDatabase,
+open class StatsViewModel(
+    private val dataStore: DataStore<Preferences>,
+    val database: LibraryDatabase,
 ) : ViewModel() {
     val selectedOption = MutableStateFlow(OptionStats.CONTINUOUS)
     val indexChips = MutableStateFlow(0)
@@ -113,7 +107,7 @@ constructor(
         combine(
             selectedOption,
             indexChips,
-            context.dataStore.data.map { it[HideVideoSongsKey] ?: false }.distinctUntilChanged()
+            dataStore.data.map { it[HideVideoSongsKey] ?: false }.distinctUntilChanged()
         ) { first, second, third -> Triple(first, second, third) }
             .flatMapLatest { (selection, t, hideVideoSongs) ->
                 database
@@ -139,7 +133,7 @@ constructor(
         combine(
             selectedOption,
             indexChips,
-            context.dataStore.data.map { it[HideVideoSongsKey] ?: false }.distinctUntilChanged()
+            dataStore.data.map { it[HideVideoSongsKey] ?: false }.distinctUntilChanged()
         ) { first, second, third -> Triple(first, second, third) }
             .flatMapLatest { (selection, t, hideVideoSongs) ->
                 database

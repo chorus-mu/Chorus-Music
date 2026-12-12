@@ -53,11 +53,12 @@ import pushkar.chorus.music.constants.MiniPlayerHeight
 import pushkar.chorus.music.constants.NavigationBarHeight
 import pushkar.chorus.music.ui.component.TextFieldDialog
 import pushkar.chorus.music.viewmodels.LibraryViewModel
+import pushkar.chorus.music.viewmodels.HiltLibraryViewModel
 
 @Composable
 fun LibraryScreen(
     navController: NavController,
-    viewModel: LibraryViewModel = hiltViewModel(),
+    viewModel: LibraryViewModel = hiltViewModel<HiltLibraryViewModel>(),
 ) {
     var filterType by rememberEnumPreference(ChipSortTypeKey, LibraryFilter.LIBRARY)
     var showImportMenu by remember { mutableStateOf(false) }

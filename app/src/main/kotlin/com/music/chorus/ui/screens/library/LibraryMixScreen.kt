@@ -86,6 +86,7 @@ import pushkar.chorus.music.ui.menu.PlaylistMenu
 import pushkar.chorus.music.utils.rememberEnumPreference
 import pushkar.chorus.music.utils.rememberPreference
 import pushkar.chorus.music.viewmodels.LibraryMixViewModel
+import pushkar.chorus.music.viewmodels.HiltLibraryMixViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.text.Collator
@@ -101,7 +102,7 @@ import androidx.compose.material3.IconButton
 fun LibraryMixScreen(
     navController: NavController,
     filterContent: @Composable () -> Unit,
-    viewModel: LibraryMixViewModel = hiltViewModel(),
+    viewModel: LibraryMixViewModel = hiltViewModel<HiltLibraryMixViewModel>(),
 ) {
     val menuState = LocalMenuState.current
     val haptic = LocalHapticFeedback.current

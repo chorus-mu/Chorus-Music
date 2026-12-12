@@ -60,12 +60,13 @@ import pushkar.chorus.music.utils.listItemShape
 import pushkar.chorus.music.utils.rememberEnumPreference
 import pushkar.chorus.music.utils.rememberPreference
 import pushkar.chorus.music.viewmodels.LibrarySongsViewModel
+import pushkar.chorus.music.viewmodels.HiltLibrarySongsViewModel
 
 @Composable
 fun LibrarySongsScreen(
     navController: NavController,
     onDeselect: () -> Unit,
-    viewModel: LibrarySongsViewModel = hiltViewModel(),
+    viewModel: LibrarySongsViewModel = hiltViewModel<HiltLibrarySongsViewModel>(),
 ) {
     val context = LocalContext.current
     val menuState = LocalMenuState.current

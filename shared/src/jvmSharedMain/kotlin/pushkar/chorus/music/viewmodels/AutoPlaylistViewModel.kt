@@ -1,6 +1,7 @@
 package pushkar.chorus.music.viewmodels
 
-import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -10,14 +11,11 @@ import pushkar.chorus.music.constants.HideVideoSongsKey
 import pushkar.chorus.music.constants.SongSortDescendingKey
 import pushkar.chorus.music.constants.SongSortType
 import pushkar.chorus.music.constants.SongSortTypeKey
-import pushkar.chorus.music.db.MusicDatabase
+import pushkar.chorus.music.db.CommonDao
 import pushkar.chorus.music.extensions.filterExplicit
 import pushkar.chorus.music.extensions.filterVideoSongs
 import pushkar.chorus.music.extensions.toEnum
-import pushkar.chorus.music.utils.SyncUtils
-import pushkar.chorus.music.utils.dataStore
-import dagger.hilt.android.lifecycle.HiltViewModel
-import dagger.hilt.android.qualifiers.ApplicationContext
+import pushkar.chorus.music.utils.LibrarySync
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -27,16 +25,12 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import javax.inject.Inject
 
-@HiltViewModel
-class AutoPlaylistViewModel
-@Inject
-constructor(
-    @ApplicationContext context: Context,
-    private val database: MusicDatabase,
+open class AutoPlaylistViewModel(
+    dataStore: DataStore<Preferences>,
+    private val database: CommonDao,
     savedStateHandle: SavedStateHandle,
-    private val syncUtils: SyncUtils,
+    private val syncUtils: LibrarySync,
 ) : ViewModel() {
     val playlist = savedStateHandle.get<String>("playlist")!!
 
@@ -44,7 +38,7 @@ constructor(
     val isRefreshing = _isRefreshing.asStateFlow()
 
     val likedSongs =
-        context.dataStore.data
+        dataStore.data
             .map {
                 Triple(
                     Triple(

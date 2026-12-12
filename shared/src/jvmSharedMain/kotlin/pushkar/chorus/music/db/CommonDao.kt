@@ -40,6 +40,12 @@ import pushkar.chorus.music.db.entities.SongArtistMap
 import pushkar.chorus.music.db.entities.SongEntity
 import pushkar.chorus.music.db.entities.SongWithStats
 import pushkar.chorus.music.ui.utils.resize
+import pushkar.chorus.music.constants.AlbumSortType
+import pushkar.chorus.music.constants.ArtistSongSortType
+import pushkar.chorus.music.constants.ArtistSortType
+import pushkar.chorus.music.constants.PlaylistSortType
+import pushkar.chorus.music.constants.SongSortType
+import pushkar.chorus.music.extensions.reversed
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -54,6 +60,290 @@ import java.util.Locale
  */
 @Dao
 interface CommonDao {
+    // D6c2a: sort dispatchers moved unchanged from app's DatabaseDao. They only pick one of the
+    // Flow queries below and sort in memory, so they work on every platform.
+    fun songs(
+        sortType: SongSortType,
+        descending: Boolean,
+    ) = when (sortType) {
+        SongSortType.CREATE_DATE -> songsByCreateDateAsc()
+        SongSortType.NAME ->
+            songsByNameAsc().map { songs ->
+                val collator = Collator.getInstance(Locale.getDefault())
+                collator.strength = Collator.PRIMARY
+                songs.sortedWith(compareBy(collator) { it.song.title })
+            }
+
+        SongSortType.ARTIST ->
+            songsByRowIdAsc().map { songs ->
+                val collator = Collator.getInstance(Locale.getDefault())
+                collator.strength = Collator.PRIMARY
+                songs
+                    .sortedWith(
+                        compareBy(collator) { song ->
+                            song.artists.joinToString("") { it.name }
+                        },
+                    ).groupBy { it.album?.title }
+                    .flatMap { (_, songsByAlbum) ->
+                        songsByAlbum.sortedBy { album ->
+                            album.artists.joinToString(
+                                "",
+                            ) { it.name }
+                        }
+                    }
+            }
+
+        SongSortType.PLAY_TIME -> songsByPlayTimeAsc()
+    }.map { it.reversed(descending) }
+
+    fun likedSongs(
+        sortType: SongSortType,
+        descending: Boolean,
+    ) = when (sortType) {
+        SongSortType.CREATE_DATE -> likedSongsByCreateDateAsc()
+        SongSortType.NAME ->
+            likedSongsByNameAsc().map { songs ->
+                val collator = Collator.getInstance(Locale.getDefault())
+                collator.strength = Collator.PRIMARY
+                songs.sortedWith(compareBy(collator) { it.song.title })
+            }
+
+        SongSortType.ARTIST ->
+            likedSongsByRowIdAsc().map { songs ->
+                val collator = Collator.getInstance(Locale.getDefault())
+                collator.strength = Collator.PRIMARY
+                songs
+                    .sortedWith(
+                        compareBy(collator) { song ->
+                            song.artists.joinToString("") { it.name }
+                        },
+                    ).groupBy { it.album?.title }
+                    .flatMap { (_, songsByAlbum) ->
+                        songsByAlbum.sortedBy { album ->
+                            album.artists.joinToString(
+                                "",
+                            ) { it.name }
+                        }
+                    }
+            }
+
+        SongSortType.PLAY_TIME -> likedSongsByPlayTimeAsc()
+    }.map { it.reversed(descending) }
+
+    fun downloadedSongs(
+        sortType: SongSortType,
+        descending: Boolean,
+    ) = when (sortType) {
+        SongSortType.CREATE_DATE -> downloadedSongsByCreateDateAsc()
+        SongSortType.NAME ->
+            downloadedSongsByNameAsc().map { songs ->
+                val collator = Collator.getInstance(Locale.getDefault())
+                collator.strength = Collator.PRIMARY
+                songs.sortedWith(compareBy(collator) { it.song.title })
+            }
+
+        SongSortType.ARTIST ->
+            downloadedSongsByRowIdAsc().map { songs ->
+                val collator = Collator.getInstance(Locale.getDefault())
+                collator.strength = Collator.PRIMARY
+                songs
+                    .sortedWith(
+                        compareBy(collator) { song ->
+                            song.artists.joinToString("") { it.name }
+                        },
+                    ).groupBy { it.album?.title }
+                    .flatMap { (_, songsByAlbum) ->
+                        songsByAlbum.sortedBy { album ->
+                            album.artists.joinToString(
+                                "",
+                            ) { it.name }
+                        }
+                    }
+            }
+
+        SongSortType.PLAY_TIME -> downloadedSongsByPlayTimeAsc()
+    }.map { it.reversed(descending) }
+
+    fun artistSongs(
+        artistId: String,
+        sortType: ArtistSongSortType,
+        descending: Boolean,
+        fromTimeStamp: Long? = null,
+        toTimeStamp: Long? = null,
+        limit: Int = -1
+    ): Flow<List<Song>> {
+        val songsFlow = when (sortType) {
+            ArtistSongSortType.CREATE_DATE -> artistSongsByCreateDateAsc(artistId)
+            ArtistSongSortType.NAME ->
+                artistSongsByNameAsc(artistId).map { artistSongs ->
+                    val collator = Collator.getInstance(Locale.getDefault())
+                    collator.strength = Collator.PRIMARY
+                    artistSongs.sortedWith(compareBy(collator) { it.song.title })
+                }
+
+            ArtistSongSortType.PLAY_TIME -> {
+                if (fromTimeStamp != null && toTimeStamp != null) {
+                    mostPlayedSongsByArtist(artistId, fromTimeStamp, toTimeStamp)
+                } else {
+                    artistSongsByPlayTimeAsc(artistId)
+                }
+            }
+        }
+
+        return songsFlow.map { songs ->
+            val limitedSongs = if (limit > 0) songs.take(limit) else songs
+            limitedSongs.reversed(descending)
+        }
+    }
+
+    fun artists(sortType: ArtistSortType, descending: Boolean) =
+        when (sortType) {
+            ArtistSortType.CREATE_DATE -> artistsByCreateDateAsc()
+            ArtistSortType.NAME -> artistsByNameAsc()
+            ArtistSortType.SONG_COUNT -> artistsBySongCountAsc()
+            ArtistSortType.PLAY_TIME -> artistsByPlayTimeAsc()
+        }.map { artists ->
+            artists.reversed(descending)
+        }
+
+    fun artistsBookmarked(sortType: ArtistSortType, descending: Boolean) =
+        when (sortType) {
+            ArtistSortType.CREATE_DATE -> artistsBookmarkedByCreateDateAsc()
+            ArtistSortType.NAME -> artistsBookmarkedByNameAsc()
+            ArtistSortType.SONG_COUNT -> artistsBookmarkedBySongCountAsc()
+            ArtistSortType.PLAY_TIME -> artistsBookmarkedByPlayTimeAsc()
+        }.map { artists ->
+            artists.reversed(descending)
+        }
+
+    fun albums(
+        sortType: AlbumSortType,
+        descending: Boolean,
+    ) = when (sortType) {
+        AlbumSortType.CREATE_DATE -> albumsByCreateDateAsc()
+        AlbumSortType.NAME ->
+            albumsByNameAsc().map { albums ->
+                val collator = Collator.getInstance(Locale.getDefault())
+                collator.strength = Collator.PRIMARY
+                albums.sortedWith(compareBy(collator) { it.album.title })
+            }
+
+        AlbumSortType.ARTIST ->
+            albumsByCreateDateAsc().map { albums ->
+                val collator = Collator.getInstance(Locale.getDefault())
+                collator.strength = Collator.PRIMARY
+                albums.sortedWith(compareBy(collator) { album -> album.artists.joinToString("") { it.name } })
+            }
+
+        AlbumSortType.YEAR -> albumsByYearAsc()
+        AlbumSortType.SONG_COUNT -> albumsBySongCountAsc()
+        AlbumSortType.LENGTH -> albumsByLengthAsc()
+        AlbumSortType.PLAY_TIME -> albumsByPlayTimeAsc()
+    }.map { it.reversed(descending) }
+
+    fun albumsLiked(
+        sortType: AlbumSortType,
+        descending: Boolean,
+    ) = when (sortType) {
+        AlbumSortType.CREATE_DATE -> albumsLikedByCreateDateAsc()
+        AlbumSortType.NAME ->
+            albumsLikedByNameAsc().map { albums ->
+                val collator = Collator.getInstance(Locale.getDefault())
+                collator.strength = Collator.PRIMARY
+                albums.sortedWith(compareBy(collator) { it.album.title })
+            }
+
+        AlbumSortType.ARTIST ->
+            albumsLikedByCreateDateAsc().map { albums ->
+                val collator = Collator.getInstance(Locale.getDefault())
+                collator.strength = Collator.PRIMARY
+                albums.sortedWith(compareBy(collator) { album -> album.artists.joinToString("") { it.name } })
+            }
+
+        AlbumSortType.YEAR -> albumsLikedByYearAsc()
+        AlbumSortType.SONG_COUNT -> albumsLikedBySongCountAsc()
+        AlbumSortType.LENGTH -> albumsLikedByLengthAsc()
+        AlbumSortType.PLAY_TIME -> albumsLikedByPlayTimeAsc()
+    }.map { it.reversed(descending) }
+
+    fun albumsUploaded(
+        sortType: AlbumSortType,
+        descending: Boolean,
+    ) = when (sortType) {
+        AlbumSortType.CREATE_DATE -> albumsUploadedByCreateDateAsc()
+        AlbumSortType.NAME ->
+            albumsUploadedByNameAsc().map { albums ->
+                val collator = Collator.getInstance(Locale.getDefault())
+                collator.strength = Collator.PRIMARY
+                albums.sortedWith(compareBy(collator) { it.album.title })
+            }
+
+        AlbumSortType.ARTIST ->
+            albumsUploadedByCreateDateAsc().map { albums ->
+                val collator = Collator.getInstance(Locale.getDefault())
+                collator.strength = Collator.PRIMARY
+                albums.sortedWith(compareBy(collator) { album -> album.artists.joinToString("") { it.name } })
+            }
+
+        AlbumSortType.YEAR -> albumsUploadedByYearAsc()
+        AlbumSortType.SONG_COUNT -> albumsUploadedBySongCountAsc()
+        AlbumSortType.LENGTH -> albumsUploadedByLengthAsc()
+        AlbumSortType.PLAY_TIME -> albumsUploadedByPlayTimeAsc()
+    }.map { it.reversed(descending) }
+
+    fun playlists(
+        sortType: PlaylistSortType,
+        descending: Boolean,
+    ) = when (sortType) {
+        PlaylistSortType.CREATE_DATE -> playlistsByCreateDateAsc()
+        PlaylistSortType.NAME ->
+            playlistsByNameAsc().map { playlists ->
+                val collator = Collator.getInstance(Locale.getDefault())
+                collator.strength = Collator.PRIMARY
+                playlists.sortedWith(compareBy(collator) { it.playlist.name })
+            }
+
+        PlaylistSortType.SONG_COUNT -> playlistsBySongCountAsc()
+        PlaylistSortType.LAST_UPDATED -> playlistsByUpdatedDateAsc()
+    }.map { list ->
+        val reversedList = list.reversed(descending)
+        reversedList.filter { it.playlist.isPinned } + reversedList.filterNot { it.playlist.isPinned }
+    }
+
+    fun uploadedSongs(
+        sortType: SongSortType,
+        descending: Boolean,
+    ) = when (sortType) {
+        SongSortType.CREATE_DATE -> uploadedSongsByCreateDateAsc()
+        SongSortType.NAME ->
+            uploadedSongsByNameAsc().map { songs ->
+                val collator = Collator.getInstance(Locale.getDefault())
+                collator.strength = Collator.PRIMARY
+                songs.sortedWith(compareBy(collator) { it.song.title })
+            }
+
+        SongSortType.ARTIST ->
+            uploadedSongsByRowIdAsc().map { songs ->
+                val collator = Collator.getInstance(Locale.getDefault())
+                collator.strength = Collator.PRIMARY
+                songs
+                    .sortedWith(
+                        compareBy(collator) { song ->
+                            song.artists.joinToString("") { it.name }
+                        },
+                    ).groupBy { it.album?.title }
+                    .flatMap { (_, songsByAlbum) ->
+                        songsByAlbum.sortedBy { album ->
+                            album.artists.joinToString(
+                                "",
+                            ) { it.name }
+                        }
+                    }
+            }
+
+        SongSortType.PLAY_TIME -> uploadedSongsByPlayTimeAsc()
+    }.map { it.reversed(descending) }
+
     @Transaction
     @Query("SELECT * FROM song WHERE inLibrary IS NOT NULL ORDER BY rowId")
     fun songsByRowIdAsc(): Flow<List<Song>>

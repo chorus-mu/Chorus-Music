@@ -143,6 +143,7 @@ import pushkar.chorus.music.utils.listItemShape
 import pushkar.chorus.music.utils.makeTimeString
 import pushkar.chorus.music.utils.rememberPreference
 import pushkar.chorus.music.viewmodels.OnlinePlaylistViewModel
+import pushkar.chorus.music.viewmodels.HiltOnlinePlaylistViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -164,7 +165,7 @@ import androidx.compose.foundation.layout.systemBars
 fun OnlinePlaylistScreen(
     navController: NavController,
     scrollBehavior: TopAppBarScrollBehavior,
-    viewModel: OnlinePlaylistViewModel = hiltViewModel(),
+    viewModel: OnlinePlaylistViewModel = hiltViewModel<HiltOnlinePlaylistViewModel>(),
 ) {
     val menuState = LocalMenuState.current
     val database = LocalDatabase.current

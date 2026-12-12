@@ -9,6 +9,8 @@ import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.NoOpCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import pushkar.chorus.music.constants.MaxSongCacheSizeKey
+import pushkar.chorus.music.db.CommonDao
+import pushkar.chorus.music.db.DatabaseDao
 import pushkar.chorus.music.db.InternalDatabase
 import pushkar.chorus.music.db.MusicDatabase
 import pushkar.chorus.music.utils.dataStore
@@ -48,6 +50,12 @@ object AppModule {
     fun provideDao(
         database: InternalDatabase,
     ) = database.dao
+
+    @Singleton
+    @Provides
+    fun provideCommonDao(
+        dao: DatabaseDao,
+    ): CommonDao = dao
 
     @Singleton
     @Provides

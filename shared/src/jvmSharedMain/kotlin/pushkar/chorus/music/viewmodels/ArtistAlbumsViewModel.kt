@@ -3,15 +3,12 @@ package pushkar.chorus.music.viewmodels
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import pushkar.chorus.music.db.MusicDatabase
-import dagger.hilt.android.lifecycle.HiltViewModel
+import pushkar.chorus.music.db.CommonDao
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
-import javax.inject.Inject
 
-@HiltViewModel
-class ArtistAlbumsViewModel @Inject constructor(
-    database: MusicDatabase,
+open class ArtistAlbumsViewModel(
+    database: CommonDao,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
     private val artistId = savedStateHandle.get<String>("artistId")!!

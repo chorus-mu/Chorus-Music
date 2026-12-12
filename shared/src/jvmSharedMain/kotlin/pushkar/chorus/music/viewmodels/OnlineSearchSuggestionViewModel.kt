@@ -1,6 +1,7 @@
 package pushkar.chorus.music.viewmodels
 
-import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.music.innertube.YouTube
@@ -11,25 +12,18 @@ import com.music.innertube.models.filterVideoSongs
 import com.music.innertube.utils.YouTubeUrlParser
 import pushkar.chorus.music.constants.HideExplicitKey
 import pushkar.chorus.music.constants.HideVideoSongsKey
-import pushkar.chorus.music.db.MusicDatabase
+import pushkar.chorus.music.db.CommonDao
 import pushkar.chorus.music.db.entities.SearchHistory
-import pushkar.chorus.music.utils.dataStore
 import pushkar.chorus.music.utils.get
-import dagger.hilt.android.lifecycle.HiltViewModel
-import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import javax.inject.Inject
 
-@HiltViewModel
-class OnlineSearchSuggestionViewModel
-@Inject
-constructor(
-    @ApplicationContext val context: Context,
-    database: MusicDatabase,
+open class OnlineSearchSuggestionViewModel(
+    private val dataStore: DataStore<Preferences>,
+    database: CommonDao,
 ) : ViewModel() {
     val query = MutableStateFlow("")
     private val _viewState = MutableStateFlow(SearchSuggestionViewState())
@@ -50,8 +44,8 @@ constructor(
                         val parsedItem = if (parsedUrl != null) fetchParsedUrlItem(parsedUrl) else null
 
                         val result = if (parsedUrl != null) null else YouTube.searchSuggestions(query).getOrNull()
-                        val hideExplicit = context.dataStore.get(HideExplicitKey, false)
-                        val hideVideoSongs = context.dataStore.get(HideVideoSongsKey, false)
+                        val hideExplicit = dataStore.get(HideExplicitKey, false)
+                        val hideVideoSongs = dataStore.get(HideVideoSongsKey, false)
 
                         database
                             .searchHistory(query)

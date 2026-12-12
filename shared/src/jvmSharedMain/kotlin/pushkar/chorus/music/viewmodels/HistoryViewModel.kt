@@ -1,17 +1,15 @@
 package pushkar.chorus.music.viewmodels
 
-import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.music.innertube.YouTube
 import com.music.innertube.pages.HistoryPage
 import pushkar.chorus.music.constants.HideVideoSongsKey
 import pushkar.chorus.music.constants.HistorySource
-import pushkar.chorus.music.db.MusicDatabase
-import pushkar.chorus.music.utils.dataStore
+import pushkar.chorus.music.db.CommonDao
 import pushkar.chorus.music.utils.reportException
-import dagger.hilt.android.lifecycle.HiltViewModel
-import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -23,14 +21,10 @@ import kotlinx.coroutines.launch
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
-import javax.inject.Inject
 
-@HiltViewModel
-class HistoryViewModel
-@Inject
-constructor(
-    @ApplicationContext private val context: Context,
-    val database: MusicDatabase,
+open class HistoryViewModel(
+    private val dataStore: DataStore<Preferences>,
+    val database: CommonDao,
 ) : ViewModel() {
     var historySource = MutableStateFlow(HistorySource.LOCAL)
 
@@ -41,7 +35,7 @@ constructor(
     val historyPage = MutableStateFlow<HistoryPage?>(null)
 
     val events =
-        context.dataStore.data
+        dataStore.data
             .map { it[HideVideoSongsKey] ?: false }
             .distinctUntilChanged()
             .flatMapLatest { hideVideoSongs ->

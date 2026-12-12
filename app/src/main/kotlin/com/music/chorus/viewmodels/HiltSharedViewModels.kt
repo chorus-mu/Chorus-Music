@@ -4,16 +4,8 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.lifecycle.SavedStateHandle
 import dagger.hilt.android.lifecycle.HiltViewModel
+import pushkar.chorus.music.db.CommonDao
 import javax.inject.Inject
-
-/*
- * D6b: Hilt entry points for view models that live in :shared.
- *
- * Shared view models carry no Hilt annotations (Hilt is Android-only). Each one gets an
- * empty subclass here that Hilt can build; it adds no code. Screens keep the shared type
- * and ask Hilt for the subclass, e.g. `viewModel: AccountViewModel = hiltViewModel<HiltAccountViewModel>()`.
- * Desktop creates the shared classes directly.
- */
 
 @HiltViewModel
 class HiltYouTubeBrowseViewModel @Inject constructor(
@@ -31,3 +23,54 @@ class HiltArtistItemsViewModel @Inject constructor(
 class HiltAccountViewModel @Inject constructor(
     dataStore: DataStore<Preferences>,
 ) : AccountViewModel(dataStore)
+
+@HiltViewModel
+class HiltOnlineSearchViewModel @Inject constructor(
+    dataStore: DataStore<Preferences>,
+    savedStateHandle: SavedStateHandle,
+) : OnlineSearchViewModel(dataStore, savedStateHandle)
+
+
+@HiltViewModel
+class HiltHistoryViewModel @Inject constructor(
+    dataStore: DataStore<Preferences>,
+    database: CommonDao,
+) : HistoryViewModel(dataStore, database)
+
+@HiltViewModel
+class HiltOnlineSearchSuggestionViewModel @Inject constructor(
+    dataStore: DataStore<Preferences>,
+    database: CommonDao,
+) : OnlineSearchSuggestionViewModel(dataStore, database)
+
+@HiltViewModel
+class HiltExploreViewModel @Inject constructor(
+    dataStore: DataStore<Preferences>,
+    database: CommonDao,
+) : ExploreViewModel(dataStore, database)
+
+@HiltViewModel
+class HiltOnlinePlaylistViewModel @Inject constructor(
+    dataStore: DataStore<Preferences>,
+    savedStateHandle: SavedStateHandle,
+    database: CommonDao,
+) : OnlinePlaylistViewModel(dataStore, savedStateHandle, database)
+
+@HiltViewModel
+class HiltNewReleaseViewModel @Inject constructor(
+    dataStore: DataStore<Preferences>,
+    database: CommonDao,
+) : NewReleaseViewModel(dataStore, database)
+
+@HiltViewModel
+class HiltTopPlaylistViewModel @Inject constructor(
+    dataStore: DataStore<Preferences>,
+    database: CommonDao,
+    savedStateHandle: SavedStateHandle,
+) : TopPlaylistViewModel(dataStore, database, savedStateHandle)
+
+@HiltViewModel
+class HiltArtistAlbumsViewModel @Inject constructor(
+    database: CommonDao,
+    savedStateHandle: SavedStateHandle,
+) : ArtistAlbumsViewModel(database, savedStateHandle)

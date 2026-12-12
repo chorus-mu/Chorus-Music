@@ -105,6 +105,7 @@ import pushkar.chorus.music.ui.menu.YouTubeSongMenu
 import pushkar.chorus.music.utils.listItemShape
 import pushkar.chorus.music.utils.rememberPreference
 import pushkar.chorus.music.viewmodels.OnlineSearchViewModel
+import pushkar.chorus.music.viewmodels.HiltOnlineSearchViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.net.URLDecoder
@@ -113,7 +114,7 @@ import java.net.URLEncoder
 @Composable
 fun OnlineSearchResult(
     navController: NavController,
-    viewModel: OnlineSearchViewModel = hiltViewModel(),
+    viewModel: OnlineSearchViewModel = hiltViewModel<HiltOnlineSearchViewModel>(),
     pureBlack: Boolean = false
 ) {
     val database = LocalDatabase.current

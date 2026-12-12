@@ -1,6 +1,7 @@
 package pushkar.chorus.music.viewmodels
 
-import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -10,12 +11,9 @@ import com.music.innertube.models.SongItem
 import com.music.innertube.models.YTItem
 import com.music.innertube.models.filterVideoSongs
 import pushkar.chorus.music.constants.HideVideoSongsKey
-import pushkar.chorus.music.db.MusicDatabase
-import pushkar.chorus.music.utils.dataStore
+import pushkar.chorus.music.db.CommonDao
 import pushkar.chorus.music.utils.get
 import pushkar.chorus.music.utils.reportException
-import dagger.hilt.android.lifecycle.HiltViewModel
-import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,13 +22,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import javax.inject.Inject
 
-@HiltViewModel
-class OnlinePlaylistViewModel @Inject constructor(
-    @ApplicationContext private val context: Context,
+open class OnlinePlaylistViewModel(
+    private val dataStore: DataStore<Preferences>,
     savedStateHandle: SavedStateHandle,
-    database: MusicDatabase
+    database: CommonDao
 ) : ViewModel() {
     private val playlistId = savedStateHandle.get<String>("playlistId")!!
 
@@ -78,7 +74,7 @@ class OnlinePlaylistViewModel @Inject constructor(
 
     private suspend fun fetchInitialPlaylistData(skipCache: Boolean = false) {
         if (!skipCache) {
-            val cached = pushkar.chorus.music.ui.utils.MediaMetadataResolver.getCachedPlaylistPage(playlistId)
+            val cached = pushkar.chorus.music.ui.utils.PageCache.getCachedPlaylistPage(playlistId)
             if (cached != null) {
                 playlist.value = cached.playlist
                 playlistSongs.value = applySongFilters(cached.songs)
@@ -95,7 +91,7 @@ class OnlinePlaylistViewModel @Inject constructor(
 
         YouTube.playlist(playlistId)
             .onSuccess { playlistPage ->
-                pushkar.chorus.music.ui.utils.MediaMetadataResolver.putCachedPlaylistPage(playlistId, playlistPage)
+                pushkar.chorus.music.ui.utils.PageCache.putCachedPlaylistPage(playlistId, playlistPage)
                 playlist.value = playlistPage.playlist
                 playlistSongs.value = applySongFilters(playlistPage.songs)
                 relatedItems.value = playlistPage.related ?: emptyList()
@@ -176,7 +172,7 @@ class OnlinePlaylistViewModel @Inject constructor(
     }
 
     private fun applySongFilters(songs: List<SongItem>): List<SongItem> {
-        val hideVideoSongs = context.dataStore.get(HideVideoSongsKey, false)
+        val hideVideoSongs = dataStore.get(HideVideoSongsKey, false)
         val uniqueSongs = songs.distinctBy { it.id }
         if (!hideVideoSongs) return uniqueSongs
 

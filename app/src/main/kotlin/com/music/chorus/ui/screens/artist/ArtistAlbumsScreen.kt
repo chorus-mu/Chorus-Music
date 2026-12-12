@@ -58,12 +58,13 @@ import pushkar.chorus.music.ui.component.LocalMenuState
 import pushkar.chorus.music.ui.utils.backToMain
 import pushkar.chorus.music.utils.rememberEnumPreference
 import pushkar.chorus.music.viewmodels.ArtistAlbumsViewModel
+import pushkar.chorus.music.viewmodels.HiltArtistAlbumsViewModel
 
 @Composable
 fun ArtistAlbumsScreen(
     navController: NavController,
     scrollBehavior: TopAppBarScrollBehavior,
-    viewModel: ArtistAlbumsViewModel = hiltViewModel(),
+    viewModel: ArtistAlbumsViewModel = hiltViewModel<HiltArtistAlbumsViewModel>(),
 ) {
     val menuState = LocalMenuState.current
     val playerConnection = LocalPlayerConnection.current ?: return

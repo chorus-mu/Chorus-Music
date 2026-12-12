@@ -45,12 +45,13 @@ import pushkar.chorus.music.ui.menu.YouTubeAlbumMenu
 import pushkar.chorus.music.ui.utils.backToMain
 import pushkar.chorus.music.utils.rememberEnumPreference
 import pushkar.chorus.music.viewmodels.NewReleaseViewModel
+import pushkar.chorus.music.viewmodels.HiltNewReleaseViewModel
 
 @Composable
 fun NewReleaseScreen(
     navController: NavController,
     scrollBehavior: TopAppBarScrollBehavior,
-    viewModel: NewReleaseViewModel = hiltViewModel(),
+    viewModel: NewReleaseViewModel = hiltViewModel<HiltNewReleaseViewModel>(),
 ) {
     val menuState = LocalMenuState.current
     val haptic = LocalHapticFeedback.current

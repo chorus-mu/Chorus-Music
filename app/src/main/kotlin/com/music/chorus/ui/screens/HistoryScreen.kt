@@ -81,12 +81,13 @@ import pushkar.chorus.music.utils.listItemShape
 import pushkar.chorus.music.utils.rememberPreference
 import pushkar.chorus.music.viewmodels.DateAgo
 import pushkar.chorus.music.viewmodels.HistoryViewModel
+import pushkar.chorus.music.viewmodels.HiltHistoryViewModel
 import java.time.format.DateTimeFormatter
 
 @Composable
 fun HistoryScreen(
     navController: NavController,
-    viewModel: HistoryViewModel = hiltViewModel(),
+    viewModel: HistoryViewModel = hiltViewModel<HiltHistoryViewModel>(),
 ) {
     val context = LocalContext.current
     val database = LocalDatabase.current

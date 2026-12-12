@@ -117,11 +117,12 @@ import pushkar.chorus.music.ui.utils.backToMain
 import pushkar.chorus.music.utils.listItemShape
 import pushkar.chorus.music.utils.makeTimeString
 import pushkar.chorus.music.viewmodels.TopPlaylistViewModel
+import pushkar.chorus.music.viewmodels.HiltTopPlaylistViewModel
 @Composable
 fun TopPlaylistScreen(
     navController: NavController,
     scrollBehavior: TopAppBarScrollBehavior,
-    viewModel: TopPlaylistViewModel = hiltViewModel(),
+    viewModel: TopPlaylistViewModel = hiltViewModel<HiltTopPlaylistViewModel>(),
 ) {
     val context = LocalContext.current
     val menuState = LocalMenuState.current

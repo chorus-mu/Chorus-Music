@@ -86,6 +86,7 @@ import pushkar.chorus.music.ui.menu.YouTubeArtistMenu
 import pushkar.chorus.music.ui.menu.YouTubePlaylistMenu
 import pushkar.chorus.music.ui.menu.YouTubeSongMenu
 import pushkar.chorus.music.viewmodels.OnlineSearchSuggestionViewModel
+import pushkar.chorus.music.viewmodels.HiltOnlineSearchSuggestionViewModel
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
@@ -101,7 +102,7 @@ fun OnlineSearchScreen(
     onDismiss: () -> Unit,
     pureBlack: Boolean,
     topPadding: androidx.compose.ui.unit.Dp = 0.dp,
-    viewModel: OnlineSearchSuggestionViewModel = hiltViewModel(),
+    viewModel: OnlineSearchSuggestionViewModel = hiltViewModel<HiltOnlineSearchSuggestionViewModel>(),
 ) {
     val database = LocalDatabase.current
     val keyboardController = LocalSoftwareKeyboardController.current

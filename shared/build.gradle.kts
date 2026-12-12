@@ -67,6 +67,10 @@ kotlin {
                 // D6: view models (ViewModel, viewModelScope, SavedStateHandle), app's 2.10.0
                 api(libs.lifecycle.viewmodel)
                 api(libs.lifecycle.viewmodel.savedstate)
+                // D6: Compose snapshot state in view models (mutableStateOf). Google's artifact at
+                // app's version (1.10.2), so Android resolves exactly what app already uses;
+                // desktop gets 1.10.5 through Compose Multiplatform 1.10.3.
+                api(libs.compose.runtime)
             }
         }
         androidMain.get().dependsOn(jvmSharedMain)

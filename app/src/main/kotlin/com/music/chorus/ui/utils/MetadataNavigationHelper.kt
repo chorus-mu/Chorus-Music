@@ -30,107 +30,24 @@ import java.util.concurrent.ConcurrentHashMap
 object MediaMetadataResolver {
     private val resolvedCache = LruCache<String, MediaMetadata>(128)
     private val inFlight = ConcurrentHashMap<String, CompletableDeferred<MediaMetadata>>()
-    private val albumPageCache = LruCache<String, AlbumPage>(24)
-    private val artistPageCache = LruCache<String, ArtistPage>(24)
-    private val playlistPageCache = LruCache<String, PlaylistPage>(16)
-    private val searchSummaryCache = LruCache<String, SearchSummaryPage>(24)
-    private val searchItemsCache = LruCache<String, ItemsPage>(48)
-    @Volatile
-    private var homePageCache: HomePage? = null
-    @Volatile
-    private var explorePageCache: ExplorePage? = null
 
-    fun getCachedSearchSummary(query: String): SearchSummaryPage? =
-        if (query.isBlank()) null else searchSummaryCache.get(query)
+    // D6: the page caches moved to :shared (PageCache). These forward to it, so app call
+    // sites stay unchanged. Shared view models call PageCache directly.
+    fun getCachedHomePage(): HomePage? = PageCache.getCachedHomePage()
 
-    fun putCachedSearchSummary(query: String, page: SearchSummaryPage) {
-        if (query.isNotBlank()) searchSummaryCache.put(query, page)
-    }
+    fun putCachedHomePage(page: HomePage) = PageCache.putCachedHomePage(page)
 
-    fun getCachedSearchItems(query: String, filterKey: String): ItemsPage? =
-        if (query.isBlank()) null else searchItemsCache.get("$query|$filterKey")
+    fun getCachedExplorePage(): ExplorePage? = PageCache.getCachedExplorePage()
 
-    fun putCachedSearchItems(query: String, filterKey: String, itemsPage: ItemsPage) {
-        if (query.isNotBlank()) searchItemsCache.put("$query|$filterKey", itemsPage)
-    }
+    suspend fun prewarmExplore() = PageCache.prewarmExplore()
 
-    suspend fun prewarmSearchResults(items: List<YTItem>) {
-        if (items.isEmpty()) return
-        withContext(Dispatchers.IO) {
-            items.filterIsInstance<AlbumItem>()
-                .filter { it.id.isNotBlank() }
-                .take(2)
-                .forEach { album ->
-                    if (albumPageCache.get(album.id) == null) {
-                        runCatching {
-                            YouTube.album(album.id).getOrNull()?.let { albumPageCache.put(album.id, it) }
-                        }
-                    }
-                }
-            items.filterIsInstance<ArtistItem>()
-                .filter { it.id.isNotBlank() }
-                .take(2)
-                .forEach { artist ->
-                    if (artistPageCache.get(artist.id) == null) {
-                        runCatching {
-                            YouTube.artist(artist.id).getOrNull()?.let { artistPageCache.put(artist.id, it) }
-                        }
-                    }
-                }
-            items.filterIsInstance<PlaylistItem>()
-                .filter { it.id.isNotBlank() }
-                .take(1)
-                .forEach { playlist ->
-                    if (playlistPageCache.get(playlist.id) == null) {
-                        runCatching {
-                            YouTube.playlist(playlist.id).getOrNull()?.let { playlistPageCache.put(playlist.id, it) }
-                        }
-                    }
-                }
-        }
-    }
+    fun getCachedAlbumPage(albumId: String): AlbumPage? = PageCache.getCachedAlbumPage(albumId)
 
-    fun getCachedHomePage(): HomePage? = homePageCache
+    fun putCachedAlbumPage(albumId: String, page: AlbumPage) = PageCache.putCachedAlbumPage(albumId, page)
 
-    fun putCachedHomePage(page: HomePage) {
-        homePageCache = page
-    }
+    fun getCachedArtistPage(artistId: String): ArtistPage? = PageCache.getCachedArtistPage(artistId)
 
-    fun getCachedExplorePage(): ExplorePage? = explorePageCache
-
-    fun putCachedExplorePage(page: ExplorePage) {
-        explorePageCache = page
-    }
-
-    fun getCachedPlaylistPage(playlistId: String): PlaylistPage? =
-        if (playlistId.isBlank()) null else playlistPageCache.get(playlistId)
-
-    fun putCachedPlaylistPage(playlistId: String, page: PlaylistPage) {
-        if (playlistId.isNotBlank()) playlistPageCache.put(playlistId, page)
-    }
-
-    suspend fun prewarmExplore() {
-        if (explorePageCache != null) return
-        withContext(Dispatchers.IO) {
-            runCatching {
-                YouTube.explore().getOrNull()?.let { explorePageCache = it }
-            }
-        }
-    }
-
-    fun getCachedAlbumPage(albumId: String): AlbumPage? =
-        if (albumId.isBlank()) null else albumPageCache.get(albumId)
-
-    fun putCachedAlbumPage(albumId: String, page: AlbumPage) {
-        if (albumId.isNotBlank()) albumPageCache.put(albumId, page)
-    }
-
-    fun getCachedArtistPage(artistId: String): ArtistPage? =
-        if (artistId.isBlank()) null else artistPageCache.get(artistId)
-
-    fun putCachedArtistPage(artistId: String, page: ArtistPage) {
-        if (artistId.isNotBlank()) artistPageCache.put(artistId, page)
-    }
+    fun putCachedArtistPage(artistId: String, page: ArtistPage) = PageCache.putCachedArtistPage(artistId, page)
 
     suspend fun prefetchForMetadata(
         meta: MediaMetadata,
@@ -140,19 +57,19 @@ object MediaMetadataResolver {
     ) {
         withContext(Dispatchers.IO) {
             val albumId = meta.album?.id?.takeIf { hasRealAlbumId(it) }
-            if (albumId != null && albumPageCache.get(albumId) == null) {
+            if (albumId != null && PageCache.getCachedAlbumPage(albumId) == null) {
                 runCatching {
-                    YouTube.album(albumId).getOrNull()?.let { albumPageCache.put(albumId, it) }
+                    YouTube.album(albumId).getOrNull()?.let { PageCache.putCachedAlbumPage(albumId, it) }
                 }
             }
             val artistId = meta.artists.firstOrNull { hasRealArtistId(it.id) }?.id
-            if (artistId != null && artistPageCache.get(artistId) == null) {
+            if (artistId != null && PageCache.getCachedArtistPage(artistId) == null) {
                 runCatching {
-                    YouTube.artist(artistId).getOrNull()?.let { artistPageCache.put(artistId, it) }
+                    YouTube.artist(artistId).getOrNull()?.let { PageCache.putCachedArtistPage(artistId, it) }
                 }
             }
             if (canvasEnabled) {
-                val albumArtistName = albumId?.let { albumPageCache.get(it)?.album?.artists?.firstOrNull()?.name }
+                val albumArtistName = albumId?.let { PageCache.getCachedAlbumPage(it)?.album?.artists?.firstOrNull()?.name }
                 val artistJoined = meta.artists.joinToString(", ") { it.name }
                 val canvasArtwork = pushkar.chorus.music.ui.player.CanvasArtworkResolver.resolveTrackCanvas(
                     mediaId = meta.id,

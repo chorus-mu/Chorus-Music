@@ -84,6 +84,7 @@ import pushkar.chorus.music.ui.menu.YouTubeAlbumMenu
 import pushkar.chorus.music.ui.screens.search.suggestions.SuggestionsTabContent
 import pushkar.chorus.music.utils.rememberEnumPreference
 import pushkar.chorus.music.viewmodels.ExploreViewModel
+import pushkar.chorus.music.viewmodels.HiltExploreViewModel
 import pushkar.chorus.music.viewmodels.MoodAndGenresViewModel
 import java.util.concurrent.ConcurrentHashMap
 
@@ -308,7 +309,7 @@ private fun ExploreTabContent(
 private fun AlbumsTabContent(
     navController: NavController,
     gridState: LazyGridState,
-    viewModel: ExploreViewModel = hiltViewModel(),
+    viewModel: ExploreViewModel = hiltViewModel<HiltExploreViewModel>(),
     contentPadding: PaddingValues = PaddingValues(0.dp)
 ) {
     val menuState = LocalMenuState.current

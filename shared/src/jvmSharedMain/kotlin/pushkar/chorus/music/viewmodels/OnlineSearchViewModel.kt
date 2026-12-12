@@ -20,16 +20,11 @@ import pushkar.chorus.music.constants.HideYoutubeShortsKey
 import pushkar.chorus.music.models.ItemsPage
 import pushkar.chorus.music.utils.get
 import pushkar.chorus.music.utils.reportException
-import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import java.net.URLDecoder
-import javax.inject.Inject
 
-@HiltViewModel
-class OnlineSearchViewModel
-@Inject
-constructor(
+open class OnlineSearchViewModel(
     private val dataStore: DataStore<Preferences>,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
@@ -39,7 +34,7 @@ constructor(
     }.getOrDefault(savedStateHandle.get<String>("query").orEmpty())
     val filter = MutableStateFlow<YouTube.SearchFilter?>(null)
     var summaryPage by mutableStateOf<SearchSummaryPage?>(
-        pushkar.chorus.music.ui.utils.MediaMetadataResolver.getCachedSearchSummary(query)
+        pushkar.chorus.music.ui.utils.PageCache.getCachedSearchSummary(query)
     )
     val viewStateMap = mutableStateMapOf<String, ItemsPage?>()
 
@@ -66,9 +61,9 @@ constructor(
                                     }
                                 )
                                 summaryPage = cleaned
-                                pushkar.chorus.music.ui.utils.MediaMetadataResolver.putCachedSearchSummary(query, cleaned)
+                                pushkar.chorus.music.ui.utils.PageCache.putCachedSearchSummary(query, cleaned)
                                 launch(kotlinx.coroutines.Dispatchers.IO) {
-                                    pushkar.chorus.music.ui.utils.MediaMetadataResolver.prewarmSearchResults(
+                                    pushkar.chorus.music.ui.utils.PageCache.prewarmSearchResults(
                                         cleaned.summaries.flatMap { s -> s.items }
                                     )
                                 }
@@ -77,14 +72,14 @@ constructor(
                             }
                     } else {
                         launch(kotlinx.coroutines.Dispatchers.IO) {
-                            pushkar.chorus.music.ui.utils.MediaMetadataResolver.prewarmSearchResults(
+                            pushkar.chorus.music.ui.utils.PageCache.prewarmSearchResults(
                                 summaryPage?.summaries?.flatMap { s -> s.items }.orEmpty()
                             )
                         }
                     }
                 } else {
                     if (viewStateMap[filter.value] == null) {
-                        pushkar.chorus.music.ui.utils.MediaMetadataResolver.getCachedSearchItems(query, filter.value)?.let { cached ->
+                        pushkar.chorus.music.ui.utils.PageCache.getCachedSearchItems(query, filter.value)?.let { cached ->
                             viewStateMap[filter.value] = cached
                             return@collect
                         }
@@ -107,9 +102,9 @@ constructor(
                                     .filterYoutubeShorts(hideYoutubeShorts)
                                 val page = ItemsPage(validItems, result.continuation)
                                 viewStateMap[filter.value] = page
-                                pushkar.chorus.music.ui.utils.MediaMetadataResolver.putCachedSearchItems(query, filter.value, page)
+                                pushkar.chorus.music.ui.utils.PageCache.putCachedSearchItems(query, filter.value, page)
                                 launch(kotlinx.coroutines.Dispatchers.IO) {
-                                    pushkar.chorus.music.ui.utils.MediaMetadataResolver.prewarmSearchResults(validItems)
+                                    pushkar.chorus.music.ui.utils.PageCache.prewarmSearchResults(validItems)
                                 }
                             }.onFailure {
                                 reportException(it)

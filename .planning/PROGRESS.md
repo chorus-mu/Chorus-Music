@@ -12,14 +12,26 @@ D5a (Koin on desktop only) done. Phone test for D4 + D5a ✅ PASSED (user: "work
 perfectly, everything is working as always"); committed as one commit on `main`.
 D6 (view models) measured; see D6 section.
 D6a + D6b phone test ✅ PASSED (user: "working perfect"); committed as one commit on `main`.
-**Next action:** propose D6c (database bridge for tier-3 view models: measure first) or the
-Compose-runtime question for `OnlineSearchViewModel`. Still open from D5a:
+D6c1 staged (step-18 + fix step-19): 5 view models via `CommonDao`. The first build failed on
+4 view models that use app's `MediaMetadataResolver`; those 4 are back in app as committed.
+Step-19 builds green. Shared page cache done (steps 20–21, staged, not built). D6c2 measured.
+**No commit until the user's phone test** (user instruction).
+D6c2a (step-22) staged, not built.
+D6c2b measured (design in D6c section).
+Steps 17–22 ✅ built and tested: `:shared:desktopTest` 4 tests / 0 failures
+(CommonDaoSortTest 1, DesktopModuleTest 1, DesktopSettingsTest 2), `:app:assembleRelease`
+successful, schemas unchanged; user installed the release APK: "no crash, working perfectly".
+**Next action:** user decides whether to commit steps 17–22 now; user approval of the D6c2b
+design (Album + Stats via `LibraryWriteDao` / `LibraryDatabase`).
+Still open from D5a:
 confirm closing the desktop window with X ends `:desktopApp:run` with BUILD SUCCESSFUL.
 
 **How every step is done (do not skip):**
 1. Measure / pre-check (`.planning/tools/premove-check.ps1`), report findings, get approval.
 2. Move with `git mv` (packages unchanged) or copy lines by script (never retype code).
-3. Verify by script (line/key comparisons), then `.planning/tools/shared-backlinks-check.ps1`.
+3. Verify by script (line/key comparisons), then `.planning/tools/shared-backlinks-check.ps1`
+   **and** `.planning/tools/shared-resolve-check.ps1` (catches full names written in code and
+   other modules `:shared` can't see; added after the D6c1 build failure).
 4. Stage only (`git add`). Save a checkpoint:
    `git diff --staged --binary --output=.planning/patches/step-NN-<name>.patch`.
 5. The **user** runs builds (they asked to run them themselves):
@@ -34,7 +46,7 @@ confirm closing the desktop window with X ends `:desktopApp:run` with BUILD SUCC
    (user preference). Commit straight to `main`, push to `origin` only, never force-push
    again without asking.
 
-**User preferences learned:** run builds themselves; short one-line commit messages; no
+**User preferences learned:** run builds themselves; **no debug builds**: give `.\gradlew.bat :app:assembleRelease --no-daemon` instead of `:app:assembleDebug`; short one-line commit messages; no
 mention of Echo/Echo Music anywhere; be very careful with user data (database, settings).
 
 **Helper scripts:** `.planning/tools/` (see its README). Local only: listed in `.gitignore`
@@ -783,6 +795,182 @@ Charts, a Browse page, a YouTube browse page (Home/Explore section header), sear
 toggle "Hide explicit" / "Hide video songs" / "Hide YouTube Shorts" in settings and check the
 lists follow.
 
+### D6 — `OnlineSearchViewModel` ✅ written, staged (checkpoint step-17-D6-onlinesearch.patch)
+Compose question checked first: Google publishes `androidx.compose.runtime:runtime` 1.10.2
+(app's `compose` version) for desktop too (`runtime-desktop`), and Compose Multiplatform
+1.10.3's desktop runtime depends on that same artifact at 1.10.5. So `:shared` uses
+`api(libs.compose.runtime)` (the app's own catalog entry): Android resolves exactly what app
+already has; desktop resolves 1.10.5. Only `mutableStateOf`/`mutableStateMapOf` are used,
+no `@Composable`, so `:shared` needs no Compose compiler plugin.
+Move like D6b: `git mv`, Hilt lines removed, `open`; `HiltOnlineSearchViewModel` added;
+`OnlineSearchResult.kt` asks for it. Pre-check clean.
+
+### D6c — database for view models: measured, plan awaiting user approval
+Measured with `.planning/tools/measure-database-usage.ps1` (read-only; it also counts calls
+inside `database.query { }` / `transaction { }` blocks and calls split across lines).
+20 view models in app use `MusicDatabase`:
+- **8 use only `CommonDao` functions** (already in `:shared`) and no `MusicDatabase`
+  wrapper (`query {}`, `transaction {}`, ...): History (`events`), OnlineSearchSuggestion
+  (`searchHistory`), Explore and NewRelease (`allArtistsByPlayTime`), OnlinePlaylist
+  (`playlistByBrowseId`), TopPlaylist (`mostPlayedSongs`), ArtistAlbums and Artist
+  (`artist`, `artistAlbumsPreview`, `artistSongsPreview`). No screen reads
+  `viewModel.database`. Their other blockers: `context.dataStore` (as in D6b);
+  Artist also needs `extensions/ListExt.kt` (pure Kotlin over shared entities, movable).
+  `LocalSongsViewModel` also uses only CommonDao but needs `localmedia` (Android), so stays.
+- **11 need app-only DAO functions or the wrapper:** 19 distinct app-only functions
+  (blocking `insert`/`update`/`delete`/`upsert`, `addSongToPlaylist`, `clearPlaylist`,
+  `getArtistById`, `checkpoint`, and the sort dispatchers with bodies `songs`/`albums`/
+  `artists`/`playlists`/`likedSongs`/`downloadedSongs`/...), plus `query {}` (Album,
+  CachePlaylist, LibrarySearch, Library, Lyrics, Stats), `transaction {}` (Album,
+  LocalPlaylist), `openHelper`/`close` (BackupRestore), `speedDialDao` (Home).
+
+**Proposed D6c1:** Hilt provides `CommonDao` (returns the existing DAO, the same object
+`MusicDatabase` forwards to); the 8 view models take `database: CommonDao` instead of
+`MusicDatabase` (name kept, so no call site changes) and `DataStore` instead of `Context`;
+move them (and `ListExt.kt`) like D6b with Hilt subclasses.
+**D6c1 ✅ written, staged (checkpoint step-18-D6c1-commondao-viewmodels.patch).** User:
+"build will be later, let's proceed to next" (taken as approval).
+- `AppModule.provideCommonDao(dao: DatabaseDao): CommonDao = dao` (`@Singleton`): the same
+  DAO object `provideDao` returns and `MusicDatabase` forwards to.
+- Script `.planning/tools/d6c1-swap.ps1` (dry run, then `-Apply`; stops without writing if
+  any count is off): in History, OnlineSearchSuggestion, Explore, OnlinePlaylist, NewRelease,
+  TopPlaylist, ArtistAlbums, Artist: `@ApplicationContext context: Context` →
+  `dataStore: DataStore<Preferences>` (keeping `private val` / plain parameter as it was),
+  `context.dataStore` → `dataStore`, `MusicDatabase` → `CommonDao` (name `database` kept),
+  Hilt lines removed, `open class`; each screen → `hiltViewModel<HiltX>()` + import.
+  First dry run stopped on 5 files whose header was `class X\n@Inject\nconstructor(`;
+  pattern widened, re-run clean.
+- `git mv` of the 8 files and `extensions/ListExt.kt` to `shared/src/jvmSharedMain`.
+- 8 subclasses added to `HiltSharedViewModels.kt` (argument order checked against each
+  shared constructor).
+- Overload check: every DAO function these 8 call (`events`, `searchHistory`,
+  `allArtistsByPlayTime`, `playlistByBrowseId`, `mostPlayedSongs`, `artist`,
+  `artistAlbumsPreview`, `artistSongsPreview`) exists once in `CommonDao` and not at all in
+  `DatabaseDao`, so the same function is called as before.
+- Backlinks check: new hits are only the `HiltX` names in comments.
+
+**Build failure and fix (checkpoint step-19-D6c1-fix-keep-4-in-app.patch).**
+`:shared:compileKotlinDesktop` failed: Artist, Explore, OnlinePlaylist and OnlineSearch call
+`pushkar.chorus.music.ui.utils.MediaMetadataResolver` by its full name in code (no import),
+an app object built on `android.util.LruCache` + navigation; Artist also imports
+`ArtistVideoCanvasProvider` from the Android-only `:artistvideo` module. `premove-check.ps1`
+reads only imports and only knows app files, so it missed both.
+Fix: those 4 view models and their 4 screens restored from `HEAD` (they are exactly as in
+`74f8ea7`: Artist/Explore/OnlinePlaylist with `Context` + `MusicDatabase`, OnlineSearch
+with D6b's `DataStore`); their 4 Hilt subclasses removed; `api(libs.compose.runtime)`
+removed again (nothing in `:shared` uses it now). Step-17 is therefore undone.
+New check `.planning/tools/shared-resolve-check.ps1`: every `pushkar.chorus.music.…` /
+`com.music.…` reference in `:shared` (imports and full names in code, comments ignored)
+must resolve in `:shared` or a module it depends on; self-test confirms it reports the two
+references above. Current result: 0 problems.
+
+Moved in D6c1 (net): History, OnlineSearchSuggestion, NewRelease, TopPlaylist,
+ArtistAlbums + `ListExt.kt`. Now **11 view models live in `:shared`**.
+Need a shared page cache first (`MediaMetadataResolver`): Artist (+ artist video canvas),
+Explore, OnlinePlaylist, OnlineSearch.
+
+Builds for the user: `.\gradlew.bat :shared:compileKotlinDesktop`,
+`.\gradlew.bat :app:assembleDebug`, then release APK. Phone: search suggestions (type in
+search, history entries show), History, New releases, Top playlist (most played), an
+artist's albums list; plus a quick look at search results, Explore, an online playlist and
+an artist page (restored, should be unchanged).
+
+User: builds of step-19 green ("compiled everything, and it's working"); phone test later.
+"Move forward, but do not commit until I test on my mobile."
+
+### D6 — shared page cache ✅ written, staged (checkpoints step-20, step-21; not built yet)
+- **step-20-D6-pagecache.patch:** the page caches (album, artist, playlist, search summary,
+  search items, home, explore) and their 16 functions moved from app's
+  `MediaMetadataResolver` into `shared/src/jvmSharedMain/.../ui/utils/PageCache.kt` by
+  `.planning/tools/d6-pagecache-split.ps1` (copies lines, checks 15 anchor lines and that no
+  other line touches the cache fields; only change `LruCache<` → `lruMap<`).
+  `LruMap.kt`: `expect fun lruMap()`; **Android actual wraps `android.util.LruCache`**
+  (the same class as before), desktop actual = synchronized access-ordered `LinkedHashMap`.
+  `MediaMetadataResolver` keeps forwarders; `prefetchForMetadata`'s 5 direct cache lines
+  now call `PageCache.get/putCachedAlbumPage/ArtistPage` (ids there are already non-blank,
+  so the functions' blank checks change nothing). `resolvedCache`/`inFlight` stay in app.
+- **step-21-D6-pagecache-viewmodels.patch:** Explore, OnlinePlaylist (via `d6c1-swap.ps1
+  -Names ...`) and OnlineSearch moved like D6c1; their 11 full-name
+  `MediaMetadataResolver.` calls → `PageCache.`; 3 Hilt subclasses; 3 screens;
+  `api(libs.compose.runtime)` back (OnlineSearch uses `mutableStateOf`). 8 forwarders left
+  without callers were removed; 8 remain (home, explore get, prewarmExplore, album, artist).
+  Overload check: `allArtistsByPlayTime`, `playlistByBrowseId` not in `DatabaseDao`.
+  `shared-resolve-check.ps1`: 0 problems.
+- Now **14 view models in `:shared`**. Artist stays in app (`:artistvideo` is an Android
+  library with an ExoPlayer view; `ArtistVideoCanvasProvider` would have to be split out).
+
+Builds for the user: `.\gradlew.bat :shared:compileKotlinDesktop`,
+`.\gradlew.bat :app:assembleDebug`. Phone (also covers step-19 list): search results (all
+tabs, then back and search again: cached), Explore, an online playlist (open twice: cached),
+album page and player artwork (album cache via forwarders), Home.
+
+### D6c2 — measured, design awaiting user approval
+Room docs (developer.android.com/kotlin/multiplatform/room, "Convert blocking DAO
+functions"): "all DAO functions compiled for non-Android platforms need to be `suspend`
+functions". `CommonDao` is compiled for desktop, so **blocking functions cannot move into
+it**; the D6c idea is ruled out.
+`.planning/tools/measure-dao-apponly.ps1` + body scan, the 19 app-only functions used:
+- **11 sort dispatchers with bodies** (`songs`, `likedSongs`, `downloadedSongs`,
+  `uploadedSongs`, `artistSongs`, `albums`, `albumsLiked`, `albumsUploaded`, `artists`,
+  `artistsBookmarked`, `playlists`): they only call `CommonDao` Flow functions, use
+  `Collator`/`Locale` (JVM), the sort-type enums (shared since D4) and `reversed` (shared
+  since D6c1). They stayed in app in D3 only because the enums were in app then. They can
+  move into `CommonDao` unchanged (no SQL, no schema change).
+- **Blocking (stay Android-only):** `insert` (14 overloads), `update` (9), `delete` (10),
+  `upsert` (5), `clearPlaylist`, `getArtistById`, `checkpoint` (raw query), and
+  `addSongToPlaylist`; used inside `database.query {}` / `transaction {}`.
+**D6c2a ✅ written, staged (checkpoint step-22-D6c2a-sort-dispatchers.patch; not built).**
+User approved. `.planning/tools/d6c2a-move-dispatchers.ps1` (dry run, then `-Apply`) moved the
+11 blocks (282 lines) from `DatabaseDao` to the top of `CommonDao`. Check: the 282 removed
+lines appear unchanged in `CommonDao`; the only other additions are 6 imports (5 sort-type
+enums, `reversed`) and a 2-line comment. No SQL, entity or schema change; `DatabaseDao`
+still extends `CommonDao`, so app callers (`database.songs(...)` etc.) are unchanged.
+First functions with bodies in a DAO that Room also processes for desktop: Room skips
+non-abstract DAO functions; to be confirmed by the build and by the new
+`shared/src/desktopTest/.../db/CommonDaoSortTest.kt` (every sort type, both directions, on a
+fresh desktop database). Builds: `.\gradlew.bat :shared:desktopTest` (expect 4 tests),
+`.\gradlew.bat :app:assembleDebug`, `git status app/schemas shared/schemas` (no change).
+Phone: Library songs / albums / artists / playlists with each sort option and both
+directions; liked / downloaded / uploaded lists; an artist's song list sorted.
+
+**D6c2b — measured, design awaiting user approval.**
+Other blockers of the 11 database view models (premove-check): `SyncUtils` (Playlists,
+Home, AutoPlaylist, LocalPlaylist, Library), Media3 caches/Coil (CachePlaylist,
+LibrarySearch), `DownloadUtil` (Library), `LyricsHelper` (LyricsMenu), `MainActivity`/
+`MusicService`/`InternalDatabase` (BackupRestore). **Only Album and Stats** are blocked by
+the database alone (plus: Album's 2 full-name `MediaMetadataResolver` calls → `PageCache`;
+Stats needs `constants/StatPeriod.kt` (pure: java.time + `OptionStats`) and the one-line
+`enum class OptionStats` from `StatsScreen.kt`, used by 4 files; plus `context.dataStore`).
+Their database use: `database.query { update(...) / delete(...) }`,
+`database.transaction { insert(page); update(...) }`, `database.getArtistById(...)`.
+Closure of the blocking functions they need (`.planning` scan of `DatabaseDao`): 8 names,
+38 declarations: `insert` ×14, `update` ×9, `delete` ×10, `getArtistById`, and helpers
+`artistByName`, `getSongByIdBlocking`, `albumArtistMaps`, `songArtistMap`. No raw query,
+no `SupportSQLite`, no Android types.
+Proposed design (same idea as D3's `CommonDao`):
+1. Move those 38 declarations unchanged (with their Room annotations) into a new shared
+   interface `LibraryWriteDao` in `jvmSharedMain`; `DatabaseDao : CommonDao, LibraryWriteDao`.
+   Room processes it only through app's `DatabaseDao` (Android, where blocking is allowed);
+   `DesktopDatabase` never uses it, so desktop Room never sees blocking functions.
+2. Shared `interface LibraryDatabase : CommonDao, LibraryWriteDao` with
+   `query(block)` / `transaction(block)`. Android implementation in app:
+   `MusicLibraryDatabase(musicDatabase)` forwarding every call to the existing
+   `MusicDatabase`, and `query {}` / `transaction {}` to `MusicDatabase.query/transaction`
+   (same executor, same error logging). Hilt `@Singleton` provider. `MusicDatabase` itself
+   is not changed.
+3. Album and Stats take `database: LibraryDatabase` (name kept, call sites unchanged),
+   `DataStore` instead of `Context`, then move like D6c1.
+Desktop gets a `LibraryDatabase` implementation later (D10), when there is a desktop UI.
+Risk to check in the build: Room generating `@Transaction` functions with bodies that are
+inherited from an interface in another module (`insert(AlbumPage)` etc.).
+
+Proposal: **D6c2a** move the 11 dispatchers into `CommonDao`. **D6c2b** (own design): a
+small shared interface for the write actions view models need (Android implementation =
+today's blocking calls on `database.query {}`, so the same executor; desktop = suspend
+writes in a desktop DAO). Idea to check first: Room allows blocking DAO
+functions on Android and JVM targets, and `CommonDao` is in `jvmSharedMain` (Android +
+desktop JVM only), so the blocking functions might move unchanged instead of being rewritten.
+
 ## Phone test for D6a + D6b (Rule 1 end-of-phase gate) — ✅ PASSED
 User built the release APK and reported "working perfect" (Charts, Browse, YouTube browse,
 artist items, Account, search, hide filters).
@@ -827,6 +1015,11 @@ Install the debug APK on the phone, then check:
 ---
 
 ## Lessons learned
+- Import-based checks are not enough: app code often writes full names inline
+  (`pushkar.chorus.music.ui.utils.MediaMetadataResolver.x()`), and imports can point to other
+  modules (`:artistvideo`). Run `shared-resolve-check.ps1` before asking for a build (D6c1).
+- Ask for a build after each step. Steps 17 and 18 were stacked without a build, and the
+  failure came out of both together.
 
 - Don't declare the KMP plugin version in submodules. Use
   `id("org.jetbrains.kotlin.multiplatform")` without a version.

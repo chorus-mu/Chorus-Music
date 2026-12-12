@@ -1,34 +1,28 @@
 package pushkar.chorus.music.viewmodels
 
-import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.music.innertube.YouTube
 import com.music.innertube.models.filterExplicit
 import com.music.innertube.pages.ExplorePage
 import pushkar.chorus.music.constants.HideExplicitKey
-import pushkar.chorus.music.db.MusicDatabase
-import pushkar.chorus.music.utils.dataStore
+import pushkar.chorus.music.db.CommonDao
 import pushkar.chorus.music.utils.get
 import pushkar.chorus.music.utils.reportException
-import dagger.hilt.android.lifecycle.HiltViewModel
-import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import javax.inject.Inject
 
-@HiltViewModel
-class ExploreViewModel
-@Inject
-constructor(
-    @ApplicationContext val context: Context,
-    val database: MusicDatabase,
+open class ExploreViewModel(
+    private val dataStore: DataStore<Preferences>,
+    val database: CommonDao,
 ) : ViewModel() {
     val explorePage = MutableStateFlow<ExplorePage?>(
-        pushkar.chorus.music.ui.utils.MediaMetadataResolver.getCachedExplorePage()
+        pushkar.chorus.music.ui.utils.PageCache.getCachedExplorePage()
     )
     private val _isRefreshing = MutableStateFlow(false)
     val isRefreshing = _isRefreshing.asStateFlow()
@@ -62,10 +56,10 @@ constructor(
                                     }
                                 } ?: Int.MAX_VALUE
                             firstArtistKey
-                        }.filterExplicit(context.dataStore.get(HideExplicitKey, false)),
+                        }.filterExplicit(dataStore.get(HideExplicitKey, false)),
                 )
                 explorePage.value = sortedPage
-                pushkar.chorus.music.ui.utils.MediaMetadataResolver.putCachedExplorePage(sortedPage)
+                pushkar.chorus.music.ui.utils.PageCache.putCachedExplorePage(sortedPage)
             }.onFailure {
                 reportException(it)
             }

@@ -1,6 +1,8 @@
 package pushkar.chorus.music.di
 
 import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.media3.database.DatabaseProvider
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
@@ -31,6 +33,15 @@ object AppModule {
     fun provideApplicationScope(): CoroutineScope {
         return CoroutineScope(SupervisorJob() + Dispatchers.Default)
     }
+
+    // D6b: the app's one settings store, for classes that need settings but not a Context
+    // (so they can move to :shared). Returns the existing Context.dataStore instance, never
+    // a new store: DataStore allows only one instance per file.
+    @Singleton
+    @Provides
+    fun provideSettingsDataStore(
+        @ApplicationContext context: Context,
+    ): DataStore<Preferences> = context.dataStore
 
     @Singleton
     @Provides

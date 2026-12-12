@@ -13,11 +13,6 @@ import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 import androidx.compose.ui.graphics.Shape
 import java.util.Locale
 
-fun reportException(throwable: Throwable) {
-    timber.log.Timber.e(throwable)
-    throwable.printStackTrace()
-}
-
 /** Converts a TextStyle's lineHeight to Dp safely without throwing when lineHeight is Unspecified or Em. */
 fun TextStyle.lineHeightDp(
     density: Density,

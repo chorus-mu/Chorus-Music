@@ -64,6 +64,9 @@ kotlin {
                 api(project(":innertube"))
                 // D4: settings keys (PreferenceKeys.kt); same 1.2.0 as app's datastore-preferences
                 api(libs.datastore.preferences.core)
+                // D6: view models (ViewModel, viewModelScope, SavedStateHandle), app's 2.10.0
+                api(libs.lifecycle.viewmodel)
+                api(libs.lifecycle.viewmodel.savedstate)
             }
         }
         androidMain.get().dependsOn(jvmSharedMain)

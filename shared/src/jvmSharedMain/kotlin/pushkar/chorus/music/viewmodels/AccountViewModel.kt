@@ -1,6 +1,7 @@
 package pushkar.chorus.music.viewmodels
 
-import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.music.innertube.YouTube
@@ -11,25 +12,22 @@ import com.music.innertube.models.filterYoutubeShorts
 import com.music.innertube.utils.completed
 import pushkar.chorus.music.constants.HideYoutubeShortsKey
 import pushkar.chorus.music.ui.utils.resize
-import pushkar.chorus.music.utils.dataStore
 import pushkar.chorus.music.utils.get
 import pushkar.chorus.music.utils.reportException
-import dagger.hilt.android.lifecycle.HiltViewModel
-import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import javax.inject.Inject
 
 enum class AccountContentType {
     PLAYLISTS, ALBUMS, ARTISTS
 }
 
-@HiltViewModel
-class AccountViewModel @Inject constructor(
-    @ApplicationContext private val context: Context,
+// D6b: no Hilt annotations here. Android builds it through HiltAccountViewModel
+// (app/.../viewmodels/HiltSharedViewModels.kt), so it is open.
+open class AccountViewModel(
+    private val dataStore: DataStore<Preferences>,
 ) : ViewModel() {
     val playlists = MutableStateFlow<List<PlaylistItem>?>(null)
     val albums = MutableStateFlow<List<AlbumItem>?>(null)
@@ -38,7 +36,7 @@ class AccountViewModel @Inject constructor(
     val selectedContentType = MutableStateFlow(AccountContentType.PLAYLISTS)
 
     private suspend fun loadPlaylists() {
-        val hideYoutubeShorts = context.dataStore.get(HideYoutubeShortsKey, false)
+        val hideYoutubeShorts = dataStore.get(HideYoutubeShortsKey, false)
         YouTube.library("FEmusic_liked_playlists").completed().onSuccess {
             playlists.value = it.items.filterIsInstance<PlaylistItem>()
                 .filterNot { it.id == "SE" }
@@ -68,7 +66,7 @@ class AccountViewModel @Inject constructor(
         }
 
         viewModelScope.launch(Dispatchers.IO) {
-            context.dataStore.data
+            dataStore.data
                 .map { it[HideYoutubeShortsKey] ?: false }
                 .distinctUntilChanged()
                 .collect {

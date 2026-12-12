@@ -10,8 +10,11 @@
 and go straight on, so the **next phone test must cover D4 + D5** before any commit (Rule 3).
 D5a (Koin on desktop only) done. Phone test for D4 + D5a ✅ PASSED (user: "working
 perfectly, everything is working as always"); committed as one commit on `main`.
-**Next action:** confirm closing the desktop window with X ends `:desktopApp:run` with
-BUILD SUCCESSFUL, then D6 (view models: measure first).
+D6 (view models) measured; see D6 section.
+D6a + D6b phone test ✅ PASSED (user: "working perfect"); committed as one commit on `main`.
+**Next action:** propose D6c (database bridge for tier-3 view models: measure first) or the
+Compose-runtime question for `OnlineSearchViewModel`. Still open from D5a:
+confirm closing the desktop window with X ends `:desktopApp:run` with BUILD SUCCESSFUL.
 
 **How every step is done (do not skip):**
 1. Measure / pre-check (`.planning/tools/premove-check.ps1`), report findings, get approval.
@@ -659,6 +662,130 @@ Results (user ran them): desktopTest green, test XML shows 3 tests / 0 failures
 38 dex files contain 0 `org/koin` references (Hilt still there: 411). Schemas unchanged.
 `:desktopApp:run` showed the placeholder window; whether closing it with X ends the Gradle
 task cleanly is still to confirm (the user stopped the second run with Ctrl+C).
+
+## D6 — View models: plan approved, D6a staged
+
+Measured with `.planning/tools/measure-viewmodels.ps1` (read-only). 32 files, 38 view models
+(`LibraryViewModels.kt` holds 7). Caveat: the script sees imports only, so references to
+other classes in the same package are not counted; the per-move pre-check catches those.
+
+Most common things only `app` has (files using them):
+| Dependency | Files | Note |
+|---|---|---|
+| `MusicDatabase` | 20 | app class: `DatabaseDao` + `query {}` (20 uses, runs blocking DAO calls on Room's executor), `transaction {}`, `openHelper`. 7 files call the 51 app-only DAO functions directly. |
+| `context.dataStore` | 20 | 68 calls; needs `Context` only for this in most VMs |
+| `reportException` | 19 | `Timber.e(t)` + `printStackTrace()` in app `utils/Utils.kt` |
+| `SyncUtils` | 6 | app class |
+| `filterExplicit`/`filterVideoSongs`/... | 6 | app extensions |
+| Android-only libs | 6 | media3 `SimpleCache` (3), coil, navigation, `PlayerConnection`, `MainActivity`, `MusicService`, `contentResolver`, `EqualizerService` |
+
+Tiers:
+- **0, no app dependency:** `ChartsViewModel` (no constructor arguments).
+- **1, `reportException` + `SavedStateHandle` only:** `BrowseViewModel`.
+- **2, + settings via `Context`, no database:** `YouTubeBrowseViewModel`, `AccountViewModel`,
+  `MoodAndGenresViewModel`, `OnlineSearchViewModel`, `ArtistItemsViewModel` (some also need
+  `ItemsPage`, `NetworkConnectivityObserver`).
+- **3, + `MusicDatabase`:** about 14 files, including Home, Album, Artist, Library, Stats, History.
+- **4, Android-only (stay in `app` until D7 player interface or later):** `CachePlaylist`,
+  `LibrarySearch`, `Home` (media3 caches), `Suggestions` (player, navigation), `BackupRestore`,
+  `LocalSongs`, `LyricsMenu`, EQ (2), `SpotifyImport`, `AccountSettings`.
+
+How a moved VM is still created on Android: Hilt's `hiltViewModel()` uses Hilt's generated
+factory only for classes marked `@HiltViewModel`; for other classes it falls back to the
+default AndroidX factory, which builds VMs with an empty constructor or a `SavedStateHandle`
+constructor. So tiers 0–1 can move with screens unchanged. VMs with dependencies need a
+different bridge (decided at D6b/D6c).
+
+**Proposed plan:**
+- **D6a (pilot):** add the multiplatform `androidx.lifecycle:lifecycle-viewmodel` and
+  `lifecycle-viewmodel-savedstate` at the app's version (2.10.0) to `jvmSharedMain`; move
+  `reportException` to `:shared` (`expect` in jvmSharedMain, Android actual = the same two
+  lines, desktop = `printStackTrace()`); `git mv` `ChartsViewModel` and `BrowseViewModel`,
+  removing only their `@HiltViewModel`/`@Inject`. Screens unchanged.
+- **D6b (needs its own approval):** give tier-2 VMs a `DataStore<Preferences>` instead of
+  `Context`. Android: one Hilt `@Provides` that returns the existing `context.dataStore`
+  (same single instance). Changes those VM constructors.
+- **D6c (needs its own design + approval):** a database bridge for tier 3 (`MusicDatabase`,
+  `query {}`, blocking DAO calls). Measured separately before anything moves.
+
+### D6a — pilot ✅ written, staged (checkpoint step-14-D6a-pilot-viewmodels.patch)
+User approved. Pre-check: only `reportException` stayed in app; nothing in app uses
+`internal` members of the two files; no app ProGuard rule names view models.
+- Catalog: `lifecycle-viewmodel`, `lifecycle-viewmodel-savedstate` (ref `lifecycle` = 2.10.0,
+  desktop artifacts exist on Google Maven). `api` in `jvmSharedMain`.
+- `reportException`: removed from app `utils/Utils.kt`; `expect` in
+  `shared/src/commonMain/.../utils/ReportException.kt`, Android actual = the same two lines
+  (`Timber.e(t)`, `printStackTrace()`), desktop actual = `printStackTrace()`. Same package,
+  so the 38 app files that call it are unchanged.
+- `ChartsViewModel`, `BrowseViewModel`: `git mv` to `shared/src/jvmSharedMain/.../viewmodels/`
+  (the move script picked commonMain; moved again because lifecycle and innertube are on
+  jvmSharedMain). Only change: `@HiltViewModel`, `@Inject` and their 2 imports removed.
+  `ChartsScreen`/`BrowseScreen` still call `hiltViewModel()`; for classes without
+  `@HiltViewModel`, Hilt's factory hands off to the default AndroidX factory, which calls
+  the empty / `(SavedStateHandle)` constructor. AndroidX's own consumer ProGuard rules keep
+  those constructors in release builds.
+
+Builds for the user: `.\gradlew.bat :shared:compileKotlinDesktop`,
+`.\gradlew.bat :app:assembleDebug`, `git status app/schemas shared/schemas`.
+Phone (release APK): Charts screen loads and "load more" works; open a Browse page (for
+example a "More" link on Home or Explore) and check its title and items.
+
+Results (user ran them): `:shared:compileKotlinDesktop` and `:app:assembleDebug` successful,
+schemas unchanged. Debug APK dex check: both classes present; no `BrowseViewModel_HiltModules`
+/ `ChartsViewModel_HiltModules` and no Hilt key string for them (Hilt VMs such as
+`AlbumViewModel` still have theirs); `ReportException_androidKt` present. Note for future
+dex searches: match with the package path, `BrowseViewModel` alone also matches
+`YouTubeBrowseViewModel`. Waiting for the phone test.
+
+### D6b — settings passed to view models, 3 moved ✅ written, staged (checkpoints step-15, step-16)
+User asked for D6b before the D6a phone test.
+- `AppModule`: new `provideSettingsDataStore(@ApplicationContext context): DataStore<Preferences>
+  = context.dataStore` (`@Singleton`). Returns the existing store; no second DataStore.
+  No other Hilt binding of `DataStore<Preferences>` existed.
+- `YouTubeBrowseViewModel`, `OnlineSearchViewModel`, `ArtistItemsViewModel`, `AccountViewModel`:
+  constructor `@ApplicationContext val context: Context` → `private val dataStore:
+  DataStore<Preferences>`; `context.dataStore` → `dataStore` (4 + 9 + 3 + 2 = 18 calls).
+  Script `.planning/tools/d6b-datastore-swap.ps1` checked first that every `context` in these
+  files was the parameter or a `context.dataStore` call. No screen reads `viewModel.context`.
+  They keep `@HiltViewModel` and stay in `app` for now.
+- `MoodAndGenresViewModel` left out: it needs `Context` for `cacheDir` and
+  `NetworkConnectivityObserver`, not for settings.
+
+Still in `app` for other reasons: `AccountViewModel` (`ui.utils.resize`), `OnlineSearch` and
+`ArtistItems` (`models.ItemsPage`; OnlineSearch also uses Compose `mutableStateOf`).
+
+(`resize` was a false hit of the measure script: it is already in `:shared` since D2.)
+
+**D6b part 2 — move (checkpoint step-16-D6b-move-viewmodels.patch).** User: "first do the
+D6B, then I will test", so the move was done in the same phase. Bridge for view models with
+constructor arguments (the default factory only knows empty / `SavedStateHandle`
+constructors), chosen as the smallest Android change:
+- Shared class keeps its name, loses `@HiltViewModel`/`@Inject`, becomes `open`.
+- New `app/.../viewmodels/HiltSharedViewModels.kt`: one empty `@HiltViewModel` subclass per
+  shared VM (`HiltYouTubeBrowseViewModel`, `HiltArtistItemsViewModel`, `HiltAccountViewModel`).
+- Screens keep the parameter type; only the default changes:
+  `viewModel: AccountViewModel = hiltViewModel<HiltAccountViewModel>()` (+ 1 import each).
+- Not chosen: renaming the shared classes (bigger screen changes); Koin on Android (a second
+  DI system in the APK).
+
+Moved with `git mv` to `shared/src/jvmSharedMain`: `YouTubeBrowseViewModel`,
+`ArtistItemsViewModel`, `AccountViewModel` (+ `AccountContentType`), `models/ItemsPage.kt`
+(unchanged; also used by `OnlineSearchViewModel`, `AddToPlaylistDialogOnline`,
+`MetadataNavigationHelper`). Pre-check clean. Backlinks check: 3 new hits are the subclass
+names in comments only. `OnlineSearchViewModel` stays in app: it uses Compose
+`mutableStateOf`, and adding Compose runtime to `:shared` could change the app's Compose
+version; decide separately.
+
+Builds for the user: `.\gradlew.bat :shared:compileKotlinDesktop`,
+`.\gradlew.bat :app:assembleDebug`. Phone (release APK) covers D6a + D6b:
+Charts, a Browse page, a YouTube browse page (Home/Explore section header), search results
+(all tabs), an artist's "see all" list, the Account screen (playlists/albums/artists);
+toggle "Hide explicit" / "Hide video songs" / "Hide YouTube Shorts" in settings and check the
+lists follow.
+
+## Phone test for D6a + D6b (Rule 1 end-of-phase gate) — ✅ PASSED
+User built the release APK and reported "working perfect" (Charts, Browse, YouTube browse,
+artist items, Account, search, hide filters).
 
 ## Phone test for D4 + D5a (Rule 1 end-of-phase gate) — ✅ PASSED
 User built the release APK, installed it over the existing app and reported everything

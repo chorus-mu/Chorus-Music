@@ -68,12 +68,13 @@ import pushkar.chorus.music.ui.utils.backToMain
 import pushkar.chorus.music.utils.listItemShape
 import pushkar.chorus.music.utils.rememberEnumPreference
 import pushkar.chorus.music.viewmodels.ArtistItemsViewModel
+import pushkar.chorus.music.viewmodels.HiltArtistItemsViewModel
 
 @Composable
 fun ArtistItemsScreen(
     navController: NavController,
     scrollBehavior: TopAppBarScrollBehavior,
-    viewModel: ArtistItemsViewModel = hiltViewModel(),
+    viewModel: ArtistItemsViewModel = hiltViewModel<HiltArtistItemsViewModel>(),
 ) {
     val menuState = LocalMenuState.current
     val haptic = LocalHapticFeedback.current

@@ -1,6 +1,7 @@
 package pushkar.chorus.music.viewmodels
 
-import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -9,20 +10,15 @@ import com.music.innertube.pages.BrowseResult
 import pushkar.chorus.music.constants.HideExplicitKey
 import pushkar.chorus.music.constants.HideVideoSongsKey
 import pushkar.chorus.music.constants.HideYoutubeShortsKey
-import pushkar.chorus.music.utils.dataStore
 import pushkar.chorus.music.utils.get
 import pushkar.chorus.music.utils.reportException
-import dagger.hilt.android.lifecycle.HiltViewModel
-import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
-import javax.inject.Inject
 
-@HiltViewModel
-class YouTubeBrowseViewModel
-@Inject
-constructor(
-    @ApplicationContext val context: Context,
+// D6b: no Hilt annotations here. Android builds it through HiltYouTubeBrowseViewModel
+// (app/.../viewmodels/HiltSharedViewModels.kt), so it is open.
+open class YouTubeBrowseViewModel(
+    private val dataStore: DataStore<Preferences>,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
     private val browseId = savedStateHandle.get<String>("browseId")!!
@@ -32,9 +28,9 @@ constructor(
 
     init {
         viewModelScope.launch {
-            val hideExplicit = context.dataStore.get(HideExplicitKey, false)
-            val hideVideoSongs = context.dataStore.get(HideVideoSongsKey, false)
-            val hideYoutubeShorts = context.dataStore.get(HideYoutubeShortsKey, false)
+            val hideExplicit = dataStore.get(HideExplicitKey, false)
+            val hideVideoSongs = dataStore.get(HideVideoSongsKey, false)
+            val hideYoutubeShorts = dataStore.get(HideYoutubeShortsKey, false)
             YouTube
                 .browse(browseId, params)
                 .onSuccess {

@@ -50,12 +50,13 @@ import pushkar.chorus.music.ui.utils.backToMain
 import pushkar.chorus.music.utils.rememberEnumPreference
 import pushkar.chorus.music.viewmodels.AccountContentType
 import pushkar.chorus.music.viewmodels.AccountViewModel
+import pushkar.chorus.music.viewmodels.HiltAccountViewModel
 
 @Composable
 fun AccountScreen(
     navController: NavController,
     scrollBehavior: TopAppBarScrollBehavior,
-    viewModel: AccountViewModel = hiltViewModel(),
+    viewModel: AccountViewModel = hiltViewModel<HiltAccountViewModel>(),
 ) {
     val menuState = LocalMenuState.current
     val haptic = LocalHapticFeedback.current

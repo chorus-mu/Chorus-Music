@@ -62,11 +62,12 @@ import pushkar.chorus.music.ui.menu.YouTubeSongMenu
 import pushkar.chorus.music.ui.utils.backToMain
 import pushkar.chorus.music.utils.rememberEnumPreference
 import pushkar.chorus.music.viewmodels.YouTubeBrowseViewModel
+import pushkar.chorus.music.viewmodels.HiltYouTubeBrowseViewModel
 
 @Composable
 fun YouTubeBrowseScreen(
     navController: NavController,
-    viewModel: YouTubeBrowseViewModel = hiltViewModel(),
+    viewModel: YouTubeBrowseViewModel = hiltViewModel<HiltYouTubeBrowseViewModel>(),
 ) {
     val menuState = LocalMenuState.current
     val haptic = LocalHapticFeedback.current

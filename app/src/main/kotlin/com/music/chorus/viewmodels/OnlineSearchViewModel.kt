@@ -1,6 +1,7 @@
 package pushkar.chorus.music.viewmodels
 
-import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -17,11 +18,9 @@ import pushkar.chorus.music.constants.HideExplicitKey
 import pushkar.chorus.music.constants.HideVideoSongsKey
 import pushkar.chorus.music.constants.HideYoutubeShortsKey
 import pushkar.chorus.music.models.ItemsPage
-import pushkar.chorus.music.utils.dataStore
 import pushkar.chorus.music.utils.get
 import pushkar.chorus.music.utils.reportException
 import dagger.hilt.android.lifecycle.HiltViewModel
-import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import java.net.URLDecoder
@@ -31,7 +30,7 @@ import javax.inject.Inject
 class OnlineSearchViewModel
 @Inject
 constructor(
-    @ApplicationContext val context: Context,
+    private val dataStore: DataStore<Preferences>,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
     val query = runCatching {
@@ -52,9 +51,9 @@ constructor(
                         YouTube
                             .searchSummary(query)
                             .onSuccess {
-                                val hideExplicit = context.dataStore.get(HideExplicitKey, false)
-                                val hideVideoSongs = context.dataStore.get(HideVideoSongsKey, false)
-                                val hideYoutubeShorts = context.dataStore.get(HideYoutubeShortsKey, false)
+                                val hideExplicit = dataStore.get(HideExplicitKey, false)
+                                val hideVideoSongs = dataStore.get(HideVideoSongsKey, false)
+                                val hideYoutubeShorts = dataStore.get(HideYoutubeShortsKey, false)
                                 val filtered = it.filterExplicit(
                                     hideExplicit,
                                 ).filterVideoSongs(hideVideoSongs).filterYoutubeShorts(hideYoutubeShorts)
@@ -92,9 +91,9 @@ constructor(
                         YouTube
                             .search(query, filter)
                             .onSuccess { result ->
-                                val hideExplicit = context.dataStore.get(HideExplicitKey, false)
-                                val hideVideoSongs = context.dataStore.get(HideVideoSongsKey, false)
-                                val hideYoutubeShorts = context.dataStore.get(HideYoutubeShortsKey, false)
+                                val hideExplicit = dataStore.get(HideExplicitKey, false)
+                                val hideVideoSongs = dataStore.get(HideVideoSongsKey, false)
+                                val hideYoutubeShorts = dataStore.get(HideYoutubeShortsKey, false)
                                 val validItems = result.items
                                     .filter { item -> item.id.isNotBlank() && item.title.isNotBlank() }
                                     .distinctBy { it.id }
@@ -130,9 +129,9 @@ constructor(
             if (continuation != null) {
                 val searchResult =
                     YouTube.searchContinuation(continuation).getOrNull() ?: return@launch
-                val hideExplicit = context.dataStore.get(HideExplicitKey, false)
-                val hideVideoSongs = context.dataStore.get(HideVideoSongsKey, false)
-                val hideYoutubeShorts = context.dataStore.get(HideYoutubeShortsKey, false)
+                val hideExplicit = dataStore.get(HideExplicitKey, false)
+                val hideVideoSongs = dataStore.get(HideVideoSongsKey, false)
+                val hideYoutubeShorts = dataStore.get(HideYoutubeShortsKey, false)
                 val newItems = searchResult.items
                     .filterExplicit(hideExplicit)
                     .let { items ->

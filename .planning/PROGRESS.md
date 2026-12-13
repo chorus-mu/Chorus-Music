@@ -14,10 +14,10 @@ Update both when a step changes the plan; update this file after every step.
 
 **Where we are (keep this block short and current):**
 
-**Last pushed commit:** `ef4494b` "feat(kmp): add shared app navigator"
+**Last pushed commit:** `d6e4830` "feat(kmp): add compose ui, navigation, desktop resources and shared ui components"
 
-**Staged (not committed — waiting for phone test):** 36 files, D9 prerequisites #1–#3 + steps 43–54 (`:shared:compileKotlinDesktop`, `:shared:desktopTest`, `:desktopApp:compileKotlinDesktop`, and `:androidApp:assembleRelease` all BUILD SUCCESSFUL).
-Checkpoint: `step-54-D9-fix-android-imports.patch`.
+**Staged (not committed — waiting for phone test):** steps 55–68 (`MoodAndGenresScreen`, `NewReleaseScreen`, `BrowseScreen`, `YouTubeBrowseScreen`, `GridItem`, `ListItem`, `ItemIcons`, `PlayingIndicator`, `OverlayButtons`, `EmptyPlaceholder`/`AndroidEmptyPlaceholder`, `SharedItemThumbnail`, `HiltBrowseViewModel`). `:shared:compileKotlinDesktop`, `:shared:desktopTest`, `:desktopApp:compileKotlinDesktop`, and `:androidApp:assembleRelease` all BUILD SUCCESSFUL.
+Checkpoint: `step-68-D9-fix-navbuilder-imports.patch`.
 
 **What is staged:**
 - D9 prereq #1: Compose UI in `:shared` (CMP plugins + `cmp-*` deps, `compose` catalog 1.10.5)
@@ -36,23 +36,15 @@ Checkpoint: `step-54-D9-fix-android-imports.patch`.
   and `SharedDrawableKeysTask` generates `SharedDrawableKeys` (DrawableResource → key string).
 
 **To complete the staged work:**
-1. Phone test on device (APK already built).
-2. If passed: `git commit -m "feat(kmp): add compose ui, navigation and desktop resources to shared"` then `git push`.
+1. Phone test on device when ready, then `git commit` + `git push origin main`.
 
-**Next after commit — D9 screen moves (bottom-up order):**
-1. Move `Dimensions.kt` constants to `:shared` commonMain.
-2. Move shimmer components (`ShimmerHost`, `TextPlaceholder`, `GridItemPlaceHolder`,
-   `ListItemPlaceHolder`) to `:shared` commonMain (remove `rememberEnumPreference` from
-   `GridItemPlaceHolder`, make `gridItemSize` a parameter instead).
-3. Add `gridItemSize: StateFlow<GridItemSize>` to `NewReleaseViewModel` (DataStore already injected).
-4. Add `TopBarBackButton(navigator: AppNavigator)` overload to `AppTopBar.kt`.
-5. Move `NewReleaseScreen` → `:shared` commonMain (replace `NavController` with `AppNavigator`,
-   `stringResource(R.string.x)` with `appString(Res.string.x)`, remove hilt default from VM param).
-6. Move `MoodAndGenresScreen` → `:shared` commonMain (same pattern; `itemsPerRow = 2` for now).
-7. Wire up `LocalAppStrings`, `LocalAppDrawables` providers in `MainActivity` and desktop root.
-8. Update call sites in `NavigationBuilder.kt` to pass `AppNavigator` and VM explicitly.
+**Next — D9 remaining bottom-up moves:**
+1. Move `ItemThumbnail` / `YouTubeGridItem` / `YouTubeListItem` / `SongListItem` (and menus) into `:shared`.
+2. Move remaining screens whose ViewModels are already in `:shared` (`YouTubeBrowseScreen`, `BrowseScreen`, `OnlinePlaylistScreen`, `AccountScreen`, `StatsScreen`, `HistoryScreen`, etc.).
+3. D10: Wire `desktopApp` to render the shared root composable.
 
 **Commits since v2.0 (newest first):**
+- `d6e4830` feat(kmp): add compose ui, navigation, desktop resources and shared ui components
 - `ef4494b` feat(kmp): add shared app navigator
 - `85188c5` feat(kmp): add shared play requests and queue entries to player controller
 - `466548a` refactor(kmp): rename terminal app to tuiApp
@@ -94,17 +86,6 @@ Checkpoint: `step-54-D9-fix-android-imports.patch`.
 - Step-31 staged (SuggestionsViewModel via `PlayerController`, see D6c section); 28 VMs shared.
 - Step-31 built: `:shared:desktopTest` and `:androidApp:compileReleaseKotlin` green.
 - Steps 29–31 release APK built (`:androidApp:assembleRelease` green, also Hilt's graph check).
-- **Bugs reported by the user (13 Dec, release APK of steps 29–31):** Search → suggestions tab
-  lists do not load; search suggestions while typing are not shown. Songs play fine, library
-  search works. Code review (no ADB, user's choice): both paths are logically identical to
-  before their moves (step-31 `SuggestionsViewModel` + `AppleMusicScraper`, step-18
-  `OnlineSearchSuggestionViewModel`); `innertube` code is unchanged since v2.0 (only its build
-  file). Apple RSS (`rss.applemarketingtools.com`) now 301-redirects to
-  `rss.marketingtools.apple.com`, which returns data for us/in songs, albums, videos (OkHttp
-  follows redirects). Not yet known whether these worked in v2.0. Also found: since phase 2
-  `innertube` has **no Android target** (only `jvm("desktop")` + iOS), so the app uses its
-  desktop JVM jar; code identical, worth a deliberate decision later.
-- Full phone checklist: `.planning/TEST_CHECKLIST.md`.
 - **Step-32:** empty `tuiApp/` (Kotlin/JVM + `application`, depends on `:shared`, starts the
   same Koin graph as desktop, prints a placeholder); `settings.gradle.kts` includes it.
 - **Step-33: `app` renamed to `androidApp`** (user request; folder and Gradle project). Folder

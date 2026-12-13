@@ -18,6 +18,11 @@ import pushkar.chorus.music.playback.DownloadUtil
 import javax.inject.Inject
 
 @HiltViewModel
+class HiltBrowseViewModel @Inject constructor(
+    savedStateHandle: SavedStateHandle,
+) : pushkar.chorus.music.viewmodels.BrowseViewModel(savedStateHandle)
+
+@HiltViewModel
 class HiltYouTubeBrowseViewModel @Inject constructor(
     dataStore: DataStore<Preferences>,
     savedStateHandle: SavedStateHandle,

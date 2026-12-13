@@ -11,7 +11,7 @@ import kotlinx.coroutines.launch
 
 // D6a: no Hilt annotations. On Android, hiltViewModel() builds it with the default factory
 // (it passes the screen's SavedStateHandle, as Hilt did).
-class BrowseViewModel(
+open class BrowseViewModel(
     savedStateHandle: SavedStateHandle
 ) : ViewModel() {
     private val browseId: String? = savedStateHandle.get<String>("browseId")

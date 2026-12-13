@@ -11,7 +11,9 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.TopAppBarScrollBehavior
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import pushkar.chorus.music.models.toMediaMetadata
 import androidx.compose.runtime.remember
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
@@ -119,7 +121,11 @@ fun NavGraphBuilder.navigationBuilder(
     }
 
     composable("mood_and_genres") {
-        MoodAndGenresScreen(navController, scrollBehavior)
+        MoodAndGenresScreen(
+            navigator = pushkar.chorus.music.ui.utils.NavControllerNavigator(navController),
+            scrollBehavior = scrollBehavior,
+            viewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel<pushkar.chorus.music.viewmodels.HiltMoodAndGenresViewModel>(),
+        )
     }
 
     composable("account") {
@@ -127,7 +133,34 @@ fun NavGraphBuilder.navigationBuilder(
     }
 
     composable("new_release") {
-        NewReleaseScreen(navController, scrollBehavior)
+        val playerConnection = pushkar.chorus.music.LocalPlayerConnection.current
+        val isPlaying by (playerConnection?.isEffectivelyPlaying?.collectAsState() ?: remember { androidx.compose.runtime.mutableStateOf(false) })
+        val mediaMetadata by (playerConnection?.mediaMetadata?.collectAsState() ?: remember { androidx.compose.runtime.mutableStateOf(null) })
+        val coroutineScope = androidx.compose.runtime.rememberCoroutineScope()
+        NewReleaseScreen(
+            navigator = pushkar.chorus.music.ui.utils.NavControllerNavigator(navController),
+            scrollBehavior = scrollBehavior,
+            viewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel<pushkar.chorus.music.viewmodels.HiltNewReleaseViewModel>(),
+            activeAlbumId = mediaMetadata?.album?.id,
+            isPlaying = isPlaying,
+            albumItemContent = { album, active, playing, itemModifier ->
+                pushkar.chorus.music.ui.component.YouTubeGridItem(
+                    item = album,
+                    isActive = active,
+                    isPlaying = playing,
+                    fillMaxWidth = true,
+                    coroutineScope = coroutineScope,
+                    modifier = itemModifier,
+                )
+            },
+            albumMenuContent = { album, onDismiss ->
+                pushkar.chorus.music.ui.menu.YouTubeAlbumMenu(
+                    albumItem = album,
+                    navController = navController,
+                    onDismiss = onDismiss,
+                )
+            },
+        )
     }
 
     composable("charts_screen") {
@@ -142,10 +175,53 @@ fun NavGraphBuilder.navigationBuilder(
             }
         )
     ) {
+        val playerConnection = pushkar.chorus.music.LocalPlayerConnection.current
+        val isPlaying by (playerConnection?.isEffectivelyPlaying?.collectAsState() ?: remember { androidx.compose.runtime.mutableStateOf(false) })
+        val coroutineScope = androidx.compose.runtime.rememberCoroutineScope()
+        val gridItemSize by pushkar.chorus.music.utils.rememberEnumPreference(
+            pushkar.chorus.music.constants.GridItemsSizeKey,
+            pushkar.chorus.music.constants.GridItemSize.BIG,
+        )
         BrowseScreen(
-            navController,
-            scrollBehavior,
-            it.arguments?.getString("browseId")
+            navigator = pushkar.chorus.music.ui.utils.NavControllerNavigator(navController),
+            scrollBehavior = scrollBehavior,
+            viewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel<pushkar.chorus.music.viewmodels.HiltBrowseViewModel>(),
+            gridItemSize = gridItemSize,
+            isPlaying = isPlaying,
+            itemContent = { item, playing, itemModifier ->
+                pushkar.chorus.music.ui.component.YouTubeGridItem(
+                    item = item,
+                    isPlaying = playing,
+                    fillMaxWidth = true,
+                    coroutineScope = coroutineScope,
+                    modifier = itemModifier,
+                )
+            },
+            itemMenuContent = { item, onDismiss ->
+                when (item) {
+                    is com.music.innertube.models.AlbumItem ->
+                        pushkar.chorus.music.ui.menu.YouTubeAlbumMenu(
+                            albumItem = item,
+                            navController = navController,
+                            onDismiss = onDismiss,
+                        )
+
+                    is com.music.innertube.models.PlaylistItem ->
+                        pushkar.chorus.music.ui.menu.YouTubePlaylistMenu(
+                            playlist = item,
+                            coroutineScope = coroutineScope,
+                            onDismiss = onDismiss,
+                        )
+
+                    is com.music.innertube.models.ArtistItem ->
+                        pushkar.chorus.music.ui.menu.YouTubeArtistMenu(
+                            artist = item,
+                            onDismiss = onDismiss,
+                        )
+
+                    else -> {}
+                }
+            },
         )
     }
 
@@ -331,7 +407,70 @@ fun NavGraphBuilder.navigationBuilder(
             },
         ),
     ) {
-        YouTubeBrowseScreen(navController)
+        val playerConnection = pushkar.chorus.music.LocalPlayerConnection.current
+        val isPlaying by (playerConnection?.isEffectivelyPlaying?.collectAsState() ?: remember { androidx.compose.runtime.mutableStateOf(false) })
+        val mediaMetadata by (playerConnection?.mediaMetadata?.collectAsState() ?: remember { androidx.compose.runtime.mutableStateOf(null) })
+        val coroutineScope = androidx.compose.runtime.rememberCoroutineScope()
+        val gridItemSize by pushkar.chorus.music.utils.rememberEnumPreference(
+            pushkar.chorus.music.constants.GridItemsSizeKey,
+            pushkar.chorus.music.constants.GridItemSize.BIG,
+        )
+        YouTubeBrowseScreen(
+            navigator = pushkar.chorus.music.ui.utils.NavControllerNavigator(navController),
+            viewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel<pushkar.chorus.music.viewmodels.HiltYouTubeBrowseViewModel>(),
+            gridItemSize = gridItemSize,
+            activeMediaId = mediaMetadata?.id,
+            activeAlbumId = mediaMetadata?.album?.id,
+            isPlaying = isPlaying,
+            onSongClick = { item ->
+                if (item.id == mediaMetadata?.id) {
+                    playerConnection?.togglePlayPause()
+                } else {
+                    playerConnection?.playQueue(
+                        pushkar.chorus.music.playback.queues.YouTubeQueue.radio(
+                            item.toMediaMetadata()
+                        )
+                    )
+                }
+            },
+            itemContent = { item, active, playing, itemModifier ->
+                pushkar.chorus.music.ui.component.YouTubeGridItem(
+                    item = item,
+                    isActive = active,
+                    isPlaying = playing,
+                    fillMaxWidth = true,
+                    coroutineScope = coroutineScope,
+                    modifier = itemModifier,
+                )
+            },
+            itemMenuContent = { item, onDismiss ->
+                when (item) {
+                    is com.music.innertube.models.SongItem ->
+                        pushkar.chorus.music.ui.menu.YouTubeSongMenu(
+                            song = item,
+                            navController = navController,
+                            onDismiss = onDismiss,
+                        )
+                    is com.music.innertube.models.AlbumItem ->
+                        pushkar.chorus.music.ui.menu.YouTubeAlbumMenu(
+                            albumItem = item,
+                            navController = navController,
+                            onDismiss = onDismiss,
+                        )
+                    is com.music.innertube.models.ArtistItem ->
+                        pushkar.chorus.music.ui.menu.YouTubeArtistMenu(
+                            artist = item,
+                            onDismiss = onDismiss,
+                        )
+                    is com.music.innertube.models.PlaylistItem ->
+                        pushkar.chorus.music.ui.menu.YouTubePlaylistMenu(
+                            playlist = item,
+                            coroutineScope = coroutineScope,
+                            onDismiss = onDismiss,
+                        )
+                }
+            },
+        )
     }
 
     composable("settings") {

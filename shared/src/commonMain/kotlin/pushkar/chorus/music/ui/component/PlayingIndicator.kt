@@ -21,10 +21,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import pushkar.chorus.music.R
+import pushkar.chorus.music.shared.resources.Res
+import pushkar.chorus.music.shared.resources.play
+import pushkar.chorus.music.ui.resources.appPainter
 import pushkar.chorus.music.constants.ThumbnailCornerRadius
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -103,7 +104,7 @@ fun PlayingIndicatorBox(
                 )
             } else {
                 Icon(
-                    painter = painterResource(R.drawable.play),
+                    painter = appPainter(Res.drawable.play),
                     contentDescription = null,
                     tint = color,
                 )

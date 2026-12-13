@@ -1,6 +1,4 @@
 package pushkar.chorus.music.ui.screens
-import pushkar.chorus.music.ui.utils.navigateToArtist
-import pushkar.chorus.music.ui.utils.navigateToAlbum
 
 import androidx.compose.runtime.remember
 import androidx.compose.foundation.layout.Arrangement
@@ -15,6 +13,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -27,53 +26,45 @@ import pushkar.chorus.music.ui.component.TopBarBackButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
-import androidx.navigation.NavController
 import com.music.innertube.models.AlbumItem
 import com.music.innertube.models.ArtistItem
 import com.music.innertube.models.PlaylistItem
 import com.music.innertube.models.SongItem
+import com.music.innertube.models.YTItem
 import pushkar.chorus.music.LocalIsOffline
 import pushkar.chorus.music.LocalPlayerAwareWindowInsets
-import pushkar.chorus.music.LocalPlayerConnection
 import pushkar.chorus.music.LocalSnackbarHostState
 import dev.chrisbanes.haze.hazeSource
-import pushkar.chorus.music.R
 import pushkar.chorus.music.constants.GridItemSize
-import pushkar.chorus.music.constants.GridItemsSizeKey
 import pushkar.chorus.music.constants.GridThumbnailHeight
-import pushkar.chorus.music.models.toMediaMetadata
-import pushkar.chorus.music.playback.queues.YouTubeQueue
-import pushkar.chorus.music.ui.component.IconButton
+import pushkar.chorus.music.navigation.AppNavigator
+import pushkar.chorus.music.shared.resources.Res
+import pushkar.chorus.music.shared.resources.offline
 import pushkar.chorus.music.ui.component.LocalMenuState
-import pushkar.chorus.music.ui.component.YouTubeGridItem
 import pushkar.chorus.music.ui.component.shimmer.GridItemPlaceHolder
 import pushkar.chorus.music.ui.component.shimmer.ShimmerHost
-import pushkar.chorus.music.ui.menu.YouTubeAlbumMenu
-import pushkar.chorus.music.ui.menu.YouTubeArtistMenu
-import pushkar.chorus.music.ui.menu.YouTubePlaylistMenu
-import pushkar.chorus.music.ui.menu.YouTubeSongMenu
-import pushkar.chorus.music.ui.utils.backToMain
-import pushkar.chorus.music.utils.rememberEnumPreference
+import pushkar.chorus.music.ui.resources.appPainter
 import pushkar.chorus.music.viewmodels.YouTubeBrowseViewModel
-import pushkar.chorus.music.viewmodels.HiltYouTubeBrowseViewModel
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun YouTubeBrowseScreen(
-    navController: NavController,
-    viewModel: YouTubeBrowseViewModel = hiltViewModel<HiltYouTubeBrowseViewModel>(),
+    navigator: AppNavigator,
+    viewModel: YouTubeBrowseViewModel,
+    gridItemSize: GridItemSize = GridItemSize.BIG,
+    activeMediaId: String? = null,
+    activeAlbumId: String? = null,
+    isPlaying: Boolean = false,
+    onSongClick: (SongItem) -> Unit,
+    itemContent: @Composable (item: YTItem, isActive: Boolean, isPlaying: Boolean, modifier: Modifier) -> Unit,
+    itemMenuContent: @Composable (item: YTItem, onDismiss: () -> Unit) -> Unit,
 ) {
     val menuState = LocalMenuState.current
     val haptic = LocalHapticFeedback.current
-    val playerConnection = LocalPlayerConnection.current ?: return
-    val isPlaying by playerConnection.isEffectivelyPlaying.collectAsState()
-    val mediaMetadata by playerConnection.mediaMetadata.collectAsState()
 
     val browseResult by viewModel.result.collectAsState()
     val isOffline = LocalIsOffline.current
@@ -85,9 +76,6 @@ fun YouTubeBrowseScreen(
             snackbarHostState?.showSnackbar("You need an internet connection")
         }
     }
-
-    val coroutineScope = rememberCoroutineScope()
-    val gridItemSize by rememberEnumPreference(GridItemsSizeKey, GridItemSize.BIG)
 
     val allItems = browseResult?.items?.flatMap { it.items } ?: emptyList()
     val hazeState = remember { dev.chrisbanes.haze.HazeState() }
@@ -102,7 +90,7 @@ fun YouTubeBrowseScreen(
                 .padding(horizontal = 24.dp),
         ) {
             Icon(
-                painter = painterResource(R.drawable.offline),
+                painter = appPainter(Res.drawable.offline),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(48.dp),
@@ -123,7 +111,7 @@ fun YouTubeBrowseScreen(
         if (browseResult == null) {
             items(8) {
                 ShimmerHost {
-                    GridItemPlaceHolder(fillMaxWidth = true)
+                    GridItemPlaceHolder(fillMaxWidth = true, gridItemSize = gridItemSize)
                 }
             }
         }
@@ -132,62 +120,29 @@ fun YouTubeBrowseScreen(
             items = allItems.distinctBy { it.id },
             key = { it.id }
         ) { item ->
-            YouTubeGridItem(
-                item = item,
-                isActive = when (item) {
-                    is SongItem -> mediaMetadata?.id == item.id
-                    is AlbumItem -> mediaMetadata?.album?.id == item.id
-                    else -> false
-                },
-                isPlaying = isPlaying,
-                fillMaxWidth = true,
-                coroutineScope = coroutineScope,
-                modifier = Modifier
+            val isActive = when (item) {
+                is SongItem -> activeMediaId == item.id
+                is AlbumItem -> activeAlbumId == item.id
+                else -> false
+            }
+            itemContent(
+                item,
+                isActive,
+                isPlaying,
+                Modifier
                     .combinedClickable(
                         onClick = {
                             when (item) {
-                                is SongItem -> {
-                                    if (item.id == mediaMetadata?.id) {
-                                        playerConnection.togglePlayPause()
-                                    } else {
-                                        playerConnection.playQueue(
-                                            YouTubeQueue.radio(item.toMediaMetadata())
-                                        )
-                                    }
-                                }
-                                is AlbumItem -> navController.navigateToAlbum(item.id)
-                                is ArtistItem -> navController.navigateToArtist(item.id)
-                                is PlaylistItem -> navController.navigate("online_playlist/${item.id}")
+                                is SongItem -> onSongClick(item)
+                                is AlbumItem -> navigator.openAlbum(item.id)
+                                is ArtistItem -> navigator.openArtist(item.id)
+                                is PlaylistItem -> navigator.openOnlinePlaylist(item.id)
                             }
                         },
                         onLongClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             menuState.show {
-                                when (item) {
-                                    is SongItem ->
-                                        YouTubeSongMenu(
-                                            song = item,
-                                            navController = navController,
-                                            onDismiss = menuState::dismiss,
-                                        )
-                                    is AlbumItem ->
-                                        YouTubeAlbumMenu(
-                                            albumItem = item,
-                                            navController = navController,
-                                            onDismiss = menuState::dismiss,
-                                        )
-                                    is ArtistItem ->
-                                        YouTubeArtistMenu(
-                                            artist = item,
-                                            onDismiss = menuState::dismiss,
-                                        )
-                                    is PlaylistItem ->
-                                        YouTubePlaylistMenu(
-                                            playlist = item,
-                                            coroutineScope = coroutineScope,
-                                            onDismiss = menuState::dismiss,
-                                        )
-                                }
+                                itemMenuContent(item, menuState::dismiss)
                             }
                         }
                     )
@@ -202,7 +157,7 @@ fun YouTubeBrowseScreen(
     CenterAlignedTopAppBar(
         title = { pushkar.chorus.music.ui.component.AppTopBarTitle(browseResult?.title.orEmpty()) },
         navigationIcon = {
-            TopBarBackButton(navController = navController)
+            TopBarBackButton(navigator = navigator)
         },
         colors = TopAppBarDefaults.topAppBarColors(
             containerColor = Color.Transparent,

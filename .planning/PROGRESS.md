@@ -13,7 +13,7 @@
 Update both when a step changes the plan; update this file after every step.
 
 **Where we are (keep this block short and current):**
-- `main` = `39370b8` "feat(kmp): share library, album, stats and artist view models" (steps 23–28), before it `8ce86a7` "feat(kmp): share page cache, sort functions and more view models",
+- `main` = `f738b23` "feat(kmp): rename app to androidApp, add terminal app and shared player controller" (steps 29–33), before it `39370b8` "feat(kmp): share library, album, stats and artist view models" (steps 23–28), before it `8ce86a7` "feat(kmp): share page cache, sort functions and more view models",
   pushed. Before it: `74f8ea7` (D6a+D6b), `f27c317` (D4+D5a), `c17a1c9` (D3), `94aeb5b`
   (D0–D2), `7c9981f` (v2.0). Nothing staged except this file.
 - Done: D0–D5a, D6a, D6b, D6c1, shared `PageCache`, D6c2a (sort dispatchers in
@@ -57,7 +57,7 @@ Update both when a step changes the plan; update this file after every step.
   `innertube` has **no Android target** (only `jvm("desktop")` + iOS), so the app uses its
   desktop JVM jar; code identical, worth a deliberate decision later.
 - Full phone checklist: `.planning/TEST_CHECKLIST.md`.
-- **Step-32:** empty `terminalApp/` (Kotlin/JVM + `application`, depends on `:shared`, starts the
+- **Step-32:** empty `tuiApp/` (Kotlin/JVM + `application`, depends on `:shared`, starts the
   same Koin graph as desktop, prints a placeholder); `settings.gradle.kts` includes it.
 - **Step-33: `app` renamed to `androidApp`** (user request; folder and Gradle project). Folder
   rename was refused by Windows (folder held open), so the 9 tracked top-level items were
@@ -67,15 +67,18 @@ Update both when a step changes the plan; update this file after every step.
   `androidApp-release.apk`, renamed to Chorus-Music.apk as before), `.gitignore`, `automation/*`,
   the lock-screen skill, all `.planning/tools` scripts. Package name, signing, data unchanged.
   Not updated: `docs/*.md` file paths (descriptive). Commands are now `:androidApp:...`.
-- Steps 32–33 built: `:androidApp:compileReleaseKotlin`, `:terminalApp:run` (printed the
+- Steps 32–33 built: `:androidApp:compileReleaseKotlin`, `:tuiApp:run` (printed the
   placeholder; "—" showed as "?" because the Windows console code page is not UTF-8, so the
   placeholder now uses "-"; the real TUI must configure UTF-8 output), `:shared:desktopTest` green.
 - iOS: no `iosApp/` yet (on hold; needs Xcode/xtool on a Mac). Library modules declare iOS
   targets only.
 - Phone test of steps 29–33 ✅ PASSED (user: "It's working perfectly now", release APK from
-  `androidApp`, installed as an update). Committed as one commit on `main` and pushed.
+  `androidApp`, installed as an update). Committed `f738b23` "feat(kmp): rename app to androidApp, add terminal app and shared player controller", pushed.
   Known open bugs (fix after the migration, user's choice): suggestions tab empty, typing
   suggestions empty (see TEST_CHECKLIST.md).
+- **Renamed `terminalApp` → `tuiApp`** (user: "make it a TUI, not a terminal app"): folder,
+  Gradle project `:tuiApp`, package `pushkar.chorus.music.tui`, placeholder text "TUI". Built:
+  `.\gradlew.bat :tuiApp:run` printed "Chorus Music - TUI (placeholder)". Committed + pushed (no Android change, no phone test needed).
 - **Next action:** D7b (shared `QueueItem`), with approval.
 - **Open question for the user:** comments written into source files keep disappearing
   after they are saved (code untouched). Ask whether they remove comments on purpose or a
@@ -169,6 +172,10 @@ Study only. It is GPL-3.0, so never copy its code (see Rule 4).
   - `74f8ea7` "feat(kmp): move first view models to shared": D6a + D6b
   - `8ce86a7` "feat(kmp): share page cache, sort functions and more view models":
     OnlineSearch, D6c1, PageCache, D6c2a (steps 17–22)
+  - `39370b8` "feat(kmp): share library, album, stats and artist view models": steps 23–28
+  - `f738b23` "feat(kmp): rename app to androidApp, add terminal app and shared player controller":
+    steps 29–33 (LibrarySearch + MediaCache, D7a PlayerController, SuggestionsViewModel, tuiApp
+    (then named terminalApp), app → androidApp; 28 view models shared)
 - **Checkpoints** (`.planning/patches/step-NN-*.patch`) are diffs from the commit that was
   `main` when the step was made (steps 10–13 from `c17a1c9`, 14–16 from `f27c317`, 17–22
   from `74f8ea7`). New steps are diffs from `8ce86a7`.

@@ -1,7 +1,7 @@
 /**
- * Chorus terminal (TUI) app. Plain Kotlin/JVM, no Android, no Compose.
+ * Chorus TUI app (text user interface in the terminal). Plain Kotlin/JVM, no Android, no Compose.
  * Uses :shared (its desktop JVM variant) like desktopApp does. Placeholder for now.
- * Run: .\gradlew.bat :terminalApp:run
+ * Run: .\gradlew.bat :tuiApp:run
  */
 plugins {
     // version comes from the kotlin-gradle-plugin on the root buildscript classpath
@@ -19,7 +19,7 @@ dependencies {
 }
 
 application {
-    mainClass.set("pushkar.chorus.music.terminal.MainKt")
+    mainClass.set("pushkar.chorus.music.tui.MainKt")
 }
 
 tasks.named<JavaExec>("run") {

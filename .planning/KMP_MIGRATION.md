@@ -204,7 +204,7 @@ Current commit and state: `PROGRESS.md` → "RESUME HERE".
 ### Order (decided by the user)
 
 1. **Desktop** — one shared app (steps D0–D10 below)
-2. **Terminal** — `terminalApp/`, after desktop
+2. **Terminal** — `tuiApp/`, after desktop
 3. **iOS** — on hold, last. No iOS work until desktop and terminal are done.
 
 ### Platform targets (done)
@@ -230,7 +230,7 @@ Target layout, modeled on how Metrolist is organized (structure only, Rule 4):
 | D3 | Database | Room multiplatform. As built: entities + `CommonDao` (Flow/suspend) in `:shared`; Android `InternalDatabase` + migrations + blocking `DatabaseDao` stay in `app`; separate `DesktopDatabase` v1 | Yes | ✅ committed (`c17a1c9`), section "D3" |
 | D4 | Preferences | multiplatform DataStore. As built: keys + read helpers shared; Android keeps its one `Context.dataStore`; desktop store `~/.chorus/settings.preferences_pb` | Yes | ✅ committed (`f27c317`), section "D4" |
 | D5 | Dependency injection | As built: Koin on desktop only (D5a); Android keeps Hilt, shared classes use plain constructors | Yes | ✅ D5a committed (`f27c317`), section "D5" |
-| D6 | ViewModels | multiplatform `androidx.lifecycle` ViewModel; Android builds shared VMs through empty `@HiltViewModel` subclasses in `app` | Yes | 🔶 26 of 38 VMs shared (`39370b8`); 12 left need bigger seams; sections "D6", "D6c", "D6c2" |
+| D6 | ViewModels | multiplatform `androidx.lifecycle` ViewModel; Android builds shared VMs through empty `@HiltViewModel` subclasses in `app` | Yes | 🔶 28 of 38 VMs shared (`f738b23`); 12 left need bigger seams; sections "D6", "D6c", "D6c2" |
 | D7 | Player | common player interface in `shared`; Media3 implementation stays in `app`; desktop implementation in `desktopMain` (mpv vs FFmpeg, decided once, reused by terminal) | Yes | 🔶 D7a staged (step-30: shared `PlayerController`, app adapter); first user SuggestionsViewModel (step-31, `playYouTubeSong`); D7b/D7c next. PROGRESS.md → "D7 design proposal", "D7a" |
 | D8 | Navigation | multiplatform navigation-compose (closest to what `app` uses) | Yes | not started |
 | D9 | Screens | move one feature at a time; `android.*` calls go behind `expect`/`actual` | Yes | not started |
@@ -255,9 +255,9 @@ equivalents later or goes without.
 **NewPipeExtractor:** a JVM `Downloader` already exists in `innertube`
 (`NewPipeDownloaderImpl`). Verify it works on desktop before writing a new one.
 
-### Terminal: `terminalApp/` (after desktop; empty module created in step-32)
+### Terminal: `tuiApp/` (after desktop; empty module created in step-32)
 
-A plain `kotlin("jvm")` application, main class under `pushkar.chorus.music.terminal`.
+A plain `kotlin("jvm")` application, main class under `pushkar.chorus.music.tui`.
 No Compose, no dependency on `:app`.
 
 **Reuses:** `innertube` (search, browse, stream URLs) and the lyrics modules
@@ -290,7 +290,7 @@ player binary path.
 **Distribution:** Gradle application distribution or fat jar; needs JRE 21 (and mpv
 on `PATH` if mpv is chosen). Must work on Windows, not only Linux.
 
-**How to add it:** create `terminalApp/`, add `":terminalApp"` to
+**How to add it:** create `tuiApp/`, add `":tuiApp"` to
 `settings.gradle.kts`, depend on `:innertube` and the lyrics modules. No changes to
 existing modules.
 
@@ -358,7 +358,7 @@ structural at the module level.
 | A moved file calls app code by full name (`pushkar.chorus.music.ui.utils.X.f()`) or imports another Android-only module | `shared-resolve-check.ps1` after every move (found in D6c1). |
 | Two modules converted at once create a compound failure that is hard to debug | One module per branch, always. Never combine. |
 | Phase 3 iOS/desktop work destabilizes the Android build | Phase 3 runs on its own branch. `main` never receives Phase 3 work until Android is confirmed passing. |
-| JVM-only reality inside `innertube` `commonMain` (imports `java.*`/OkHttp in `SharedHttpClient`, `NewPipeDownloaderImpl`) | JVM (`desktopApp`, `terminalApp`) is the proven path. Treat iOS targets as unverified until `compileKotlinIosArm64` passes; move JVM-only code to `jvmMain` when iOS work actually starts. |
+| JVM-only reality inside `innertube` `commonMain` (imports `java.*`/OkHttp in `SharedHttpClient`, `NewPipeDownloaderImpl`) | JVM (`desktopApp`, `tuiApp`) is the proven path. Treat iOS targets as unverified until `compileKotlinIosArm64` passes; move JVM-only code to `jvmMain` when iOS work actually starts. |
 | mpv (if chosen) is an external runtime dependency for desktop/terminal | Decide mpv vs FFmpeg (Bytedeco) once for both JVM frontends at Part B start; check binary presence at startup with a clear error; keep the path in config. |
 | A third frontend (terminal) increases maintenance surface | Terminal reuses Group A modules unchanged and shares the JVM player backend with `desktopApp/`; it adds a frontend only, no new shared-module targets. |
 | Migration work accidentally pushed to GitHub before it is ready | **Rule 2 above.** No `git push` of any KMP branch under any circumstance until it works — Android app builds and runs correctly on a device, confirmed by you manually. |
@@ -366,4 +366,4 @@ structural at the module level.
 | Moving the database to `shared` loses existing user data | Keep the same database file name, schema version and migrations. Device check: library, playlists and history still present after update. |
 | A newer Compose Multiplatform silently upgrades Android's Compose | Only `desktopApp` applies the CMP plugin until D1. Before D9, decide the CMP version on purpose and device-test. |
 | Copying GPL-3.0 code from Metrolist | Rule 4. Study structure only; write all Chorus code from scratch. |
-| Terminal app accidentally introduces Android or Compose dependencies | `terminalApp/` uses `kotlin("jvm")` only — no Android, no Compose. Verify with a source scan before adding any dependency. |
+| Terminal app accidentally introduces Android or Compose dependencies | `tuiApp/` uses `kotlin("jvm")` only — no Android, no Compose. Verify with a source scan before adding any dependency. |

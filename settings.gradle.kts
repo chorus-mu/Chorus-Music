@@ -30,6 +30,6 @@ include(
     ":applecanvas",
     ":unison",
     ":desktopApp",
-    ":terminalApp",
+    ":tuiApp",
     ":shared"
 )

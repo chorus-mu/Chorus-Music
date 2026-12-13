@@ -1,4 +1,4 @@
-package pushkar.chorus.music.terminal
+package pushkar.chorus.music.tui
 
 import org.koin.core.context.startKoin
 import org.koin.core.context.stopKoin
@@ -10,7 +10,7 @@ fun main() {
     try {
         // ASCII only for now: the Windows console printed "—" as "?" (its code page is not
         // UTF-8). The real TUI must set up UTF-8 console output (see PROGRESS.md, step-32).
-        println("Chorus Music - terminal (placeholder)")
+        println("Chorus Music - TUI (placeholder)")
     } finally {
         stopKoin()
     }

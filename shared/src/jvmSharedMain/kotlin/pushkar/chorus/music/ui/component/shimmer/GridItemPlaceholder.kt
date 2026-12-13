@@ -11,25 +11,22 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.dp
 import pushkar.chorus.music.constants.GridItemSize
-import pushkar.chorus.music.constants.GridItemsSizeKey
 import pushkar.chorus.music.constants.GridThumbnailHeight
 import pushkar.chorus.music.constants.SmallGridThumbnailHeight
 import pushkar.chorus.music.constants.ThumbnailCornerRadius
-import pushkar.chorus.music.utils.rememberEnumPreference
 
 @Composable
 fun GridItemPlaceHolder(
     modifier: Modifier = Modifier,
     thumbnailShape: Shape = RoundedCornerShape(ThumbnailCornerRadius),
     fillMaxWidth: Boolean = false,
+    gridItemSize: GridItemSize = GridItemSize.BIG,
 ) {
-    val gridItemSize by rememberEnumPreference(GridItemsSizeKey, GridItemSize.BIG)
     val gridHeight = if (gridItemSize == GridItemSize.BIG) GridThumbnailHeight else SmallGridThumbnailHeight
 
     Column(

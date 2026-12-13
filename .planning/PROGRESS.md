@@ -13,9 +13,57 @@
 Update both when a step changes the plan; update this file after every step.
 
 **Where we are (keep this block short and current):**
-- `main` = `f738b23` "feat(kmp): rename app to androidApp, add terminal app and shared player controller" (steps 29–33), before it `39370b8` "feat(kmp): share library, album, stats and artist view models" (steps 23–28), before it `8ce86a7` "feat(kmp): share page cache, sort functions and more view models",
-  pushed. Before it: `74f8ea7` (D6a+D6b), `f27c317` (D4+D5a), `c17a1c9` (D3), `94aeb5b`
-  (D0–D2), `7c9981f` (v2.0). Nothing staged except this file.
+
+**Last pushed commit:** `ef4494b` "feat(kmp): add shared app navigator"
+
+**Staged (not committed — waiting for phone test):** 36 files, D9 prerequisites #1–#3 + steps 43–54 (`:shared:compileKotlinDesktop`, `:shared:desktopTest`, `:desktopApp:compileKotlinDesktop`, and `:androidApp:assembleRelease` all BUILD SUCCESSFUL).
+Checkpoint: `step-54-D9-fix-android-imports.patch`.
+
+**What is staged:**
+- D9 prereq #1: Compose UI in `:shared` (CMP plugins + `cmp-*` deps, `compose` catalog 1.10.5)
+- D9 prereq #2: navigation-compose 2.9.7 pinned (Android), JetBrains 2.9.2 in `:shared` commonMain
+- D9 prereq #3 R1: `buildSrc/` converter tasks — `AndroidStrings` + `AndroidDrawables` +
+  `AndroidResourcesToComposeResourcesTask` — convert Android `res/values*` and `res/drawable*`
+  into CMP resources under `shared/build/generated/chorusResources/composeResources/` (never
+  committed). String verifier (`.planning/tools/d9-verify-strings.ps1`) showed 0 mismatches
+  across 41,298 string/plural entries in all languages.
+- D9 prereq #3 R2: shared string API — `AppStrings`, `ComposeAppStrings` (desktop),
+  `AndroidAppStrings` (androidApp); `LocalAppStrings`, `appString(Res.string.x)`,
+  `appPluralString(Res.plurals.x, n)`.
+- D9 prereq #3 R3: shared drawable API — `AppDrawables`, `ComposeAppDrawables` (desktop),
+  `AndroidAppDrawables` (androidApp); `LocalAppDrawables`, `appPainter(Res.drawable.x)`.
+  `SharedResourceIdsTask` generates `SharedResourceIds` (string/plural/drawable key → `R` id)
+  and `SharedDrawableKeysTask` generates `SharedDrawableKeys` (DrawableResource → key string).
+
+**To complete the staged work:**
+1. Phone test on device (APK already built).
+2. If passed: `git commit -m "feat(kmp): add compose ui, navigation and desktop resources to shared"` then `git push`.
+
+**Next after commit — D9 screen moves (bottom-up order):**
+1. Move `Dimensions.kt` constants to `:shared` commonMain.
+2. Move shimmer components (`ShimmerHost`, `TextPlaceholder`, `GridItemPlaceHolder`,
+   `ListItemPlaceHolder`) to `:shared` commonMain (remove `rememberEnumPreference` from
+   `GridItemPlaceHolder`, make `gridItemSize` a parameter instead).
+3. Add `gridItemSize: StateFlow<GridItemSize>` to `NewReleaseViewModel` (DataStore already injected).
+4. Add `TopBarBackButton(navigator: AppNavigator)` overload to `AppTopBar.kt`.
+5. Move `NewReleaseScreen` → `:shared` commonMain (replace `NavController` with `AppNavigator`,
+   `stringResource(R.string.x)` with `appString(Res.string.x)`, remove hilt default from VM param).
+6. Move `MoodAndGenresScreen` → `:shared` commonMain (same pattern; `itemsPerRow = 2` for now).
+7. Wire up `LocalAppStrings`, `LocalAppDrawables` providers in `MainActivity` and desktop root.
+8. Update call sites in `NavigationBuilder.kt` to pass `AppNavigator` and VM explicitly.
+
+**Commits since v2.0 (newest first):**
+- `ef4494b` feat(kmp): add shared app navigator
+- `85188c5` feat(kmp): add shared play requests and queue entries to player controller
+- `466548a` refactor(kmp): rename terminal app to tuiApp
+- `f738b23` feat(kmp): rename app to androidApp, add terminal app and shared player controller
+- `39370b8` feat(kmp): share library, album, stats and artist view models
+- `8ce86a7` feat(kmp): share page cache, sort functions and more view models
+- `74f8ea7` feat(kmp): share online search and datastore viewmodels
+- `f27c317` feat(kmp): add shared module, settings keys and desktop koin graph
+- `c17a1c9` feat(kmp): add shared database entities and daos
+- `94aeb5b` feat(kmp): initial multiplatform setup (D0-D2)
+- `7c9981f` v2.0
 - Done: D0–D5a, D6a, D6b, D6c1, shared `PageCache`, D6c2a (sort dispatchers in
   `CommonDao`). **13 view models in `:shared` at `8ce86a7`** (an earlier "14" was a miscount); Android still builds them with Hilt
   (`app/.../viewmodels/HiltSharedViewModels.kt`).
@@ -112,10 +160,177 @@ Update both when a step changes the plan; update this file after every step.
   implements AppNavigator`). No runtime change: committed + pushed without a phone test. The comment
   stripper had removed the comments from committed `QueueEntry.kt` on disk and staged it; that change
   was unstaged and left out of the commit (not ours; asked the user what tool does this).
-- **Next action:** D8c (navigation library) / D9 (screens) planning, each with approval.
-- **Open question for the user:** comments written into source files keep disappearing
-  after they are saved (code untouched). Ask whether they remove comments on purpose or a
-  tool does it. Until answered, keep explanations in PROGRESS.md, not only in code comments.
+- Committed `ef4494b` "feat(kmp): add shared app navigator", pushed. It also contains the user's
+  own removal of the comments in `QueueEntry.kt` (the user removes comments by hand; intended).
+- **D9 prerequisite #1 written, not built (Compose UI in `:shared`):** `shared/build.gradle.kts`
+  applies `org.jetbrains.compose` + the compose compiler plugin; `commonMain` gets `api` on
+  `cmp-runtime`, `cmp-foundation`, `cmp-ui`, `cmp-material3` (CMP 1.10.3 / M3 1.10.0-alpha05).
+  Correction (measured with dependencyInsight + the material3-android 1.5.0-alpha18 POM): Android's
+  Compose was already 1.11.0-beta02 before #1, because material3 1.5.0-alpha18 depends on
+  foundation/ui/runtime 1.11.0-beta02. The catalog `compose` value (1.10.2 or 1.10.5) does not
+  decide Android's Compose version; material3 does. So #1 changes no Compose version on Android. The
+  old `api(libs.compose.runtime)` in `jvmSharedMain` was removed (cmp-runtime covers it). Catalog
+  `compose` 1.10.2 → 1.10.5, because CMP 1.10.3 maps to androidx compose 1.10.5 on Android and
+  Gradle would pick 1.10.5 anyway; the bump makes it explicit. Material3 on Android stays
+  1.5.0-alpha18 (CMP M3 maps to alpha08, lower, so no downgrade). Side effect: `:shared` classes
+  now carry Compose stability info, so Android screens may skip more recompositions with shared
+  types (expected harmless; covered by the phone test). Built by the user: `:shared:desktopTest`,
+  `:androidApp:compileReleaseKotlin` and `:androidApp:assembleRelease` all green. Waiting for the
+  phone test before commit.
+- #1 not committed yet: the user said "next" without a phone-test result, so #1 and #2 are
+  staged together and get one phone test.
+- **D9 prerequisite #2 written, not built (navigation libraries, checkpoint step-39):**
+  - Catalog: `navigation = "2.9.7"` + `navigation-compose` (androidx), `jbNavigation = "2.9.2"`
+    + `jb-navigation-compose` (`org.jetbrains.androidx.navigation:navigation-compose`).
+  - `androidApp`: `implementation(libs.navigation.compose)`. Android moves from 2.9.0 (from
+    hilt-navigation-compose 1.3.0) to 2.9.7 (the version JetBrains 2.9.2 maps to on Android).
+  - First try pinned 2.10.0 and failed `checkReleaseAarMetadata`: androidx navigation-compose
+    2.10.0 and the lifecycle 2.11.0 it pulls in require compileSdk 37 and AGP 9.1.0. The earlier
+    note "Android already resolves 2.10.0" was wrong (2.10.0 in the Gradle cache came from a
+    measurement; the #1 release build passed the same check, so Android was on 2.9.0). Moving to
+    navigation 2.10 waits for AGP 9.1 + compileSdk 37, as its own step.
+  - `:shared` commonMain: `implementation(libs.jb.navigation.compose)`. Nothing uses it yet.
+  - Why 2.9.2 and not JetBrains 2.10.0 (corrects the earlier D8c note): the 2.10.0 POM depends on
+    CMP 1.11.0 (runtime, ui, animation, foundation-layout) and JetBrains lifecycle 2.11.0, which
+    would raise Android to compose 1.11 / lifecycle 2.11. 2.9.2 depends on CMP 1.8.2–1.9.3,
+    lifecycle 2.9.6, savedstate 1.3.6, and on Android maps to androidx navigation-compose 2.9.7:
+    all lower than what the app already uses, so Android resolution does not change.
+  - Upgrade JetBrains navigation to 2.10.x together with CMP 1.11 later, as its own step.
+- #2 fixed build by the user: `checkReleaseAarMetadata` green, lifecycle-runtime-compose = 2.10.0,
+  navigation-compose = 2.9.7, `assembleRelease` green. Waiting for the phone test.
+- **D9 prerequisite #3 (resources), design chosen with the user ("robust, nothing breaks, no copy"):**
+  - Measured (`.planning/tools/d9-resources-measure.ps1`): values/ has 1479 strings + 15 plurals
+    in strings.xml, chorus_strings.xml, discord_strings.xml, updater_strings.xml, app_name.xml,
+    values.xml; 60 values-* dirs. androidApp uses `stringResource(R.string` 1727×,
+    `pluralStringResource` 52×, `painterResource(R.drawable` 666×, `getString(R.string` 160×,
+    `getQuantityString` 9×, R.string passed as Int 233×, R.drawable as Int 476×. Manifest, widget
+    layouts and xml/ reference 17 strings. 231 vector drawables (72 use `?attr`/`@color`), 29 fonts.
+  - Why Android must not switch to CMP resources (CMP 1.10.3 source checked):
+    `replaceWithArgs` only handles `%N$s`/`%N$d` (57 English strings use `%s`/`%d`, 5 use `%%`,
+    and Android `%d` uses locale digits); the CMP plugin only unescapes `\n`, `\t`, `\uXXXX`, `\\`
+    (45 strings use `\'`/`\"`), keeps unquoted edge spaces (6 strings); CMP picks the language
+    from `Locale.getDefault()`, but on API < 33 the app sets its language with
+    `updateConfiguration` only (MainActivity → `setAppLocale`), so CMP would show the system
+    language there; CMP 1.10.3 has no `b+`, `night`, `-vNN` qualifiers.
+  - Design: Android `res/values*` stays the single source and Android keeps `R.string`
+    unchanged (no call-site changes). A build task generates CMP resources from those files into
+    `shared/build/generated/chorusResources/composeResources` (never committed), applying aapt2's
+    rules (escapes, quotes, whitespace collapse/trim; ASCII spaces only, NBSP kept). Directory
+    mapping: `values-night` → `values-dark`, `iw` → `he`, `in` → `id`, `b+sr+Latn` → `sr`,
+    `-vNN` dirs skipped (desktop has no API level). Screens moved later use a shared string API
+    whose Android implementation calls the real `R.string` (key → id), desktop uses CMP.
+  - Found, not fixed (user: bugs later): `values-fa` source files contain mojibake (UTF-8 read
+    as cp1252 and saved again, e.g. U+00D8 U+00A7 for "ا"), so Persian is garbled on Android
+    today. `values-night/strings.xml` holds 367 English strings, 29 differ from values/ (dark
+    mode shows those older texts). Release resource shrinking keeps 947 of the strings.
+- **D9 #3 step R1 written, not built:**
+  - `buildSrc/` (new, `kotlin-dsl`): `pushkar.chorus.gradle.AndroidStrings` (parser + aapt2 text
+    rules + CMP writer) and `AndroidStringsToComposeResourcesTask` (cacheable). Unknown markup,
+    CDATA, references, `string-array`, `<item type="string">` and unknown qualifiers fail the
+    build instead of being converted silently. Unit tests: `buildSrc/src/test/.../AndroidStringsTest.kt`
+    (includes a copy of CMP's decoder to check the round trip).
+  - `shared/build.gradle.kts`: task `androidStringsToComposeResources`, `compose.resources`
+    (`packageOfResClass = pushkar.chorus.music.shared.resources`, internal `Res`,
+    `customDirectory` on commonMain = task output), `implementation(libs.cmp.resources)` in
+    commonMain, and the CMP `copy…ComposeResourcesToAndroidAssets` tasks disabled so the APK
+    gets no extra assets (Android reads `R`). Catalog: `cmp-resources`.
+  - Desktop test `ConvertedStringsTest` loads converted strings/plurals through CMP.
+  - First verifier run (41,298 strings/plural items, all 59 generated dirs): 1 real mismatch
+    (`delete_profile_confirmation` keeps a trailing space on Android). Cause: AGP does not compile
+    values with the aapt2 binary but with its JVM port `com.android.tools.build:aaptcompiler`
+    (AGP 9.0.0 → aaptcompiler 9.0.0), whose `XmlStringBuilder` trims differently from aapt2 when
+    the text contains an unescaped `"`: the leading side is trimmed only if the first
+    non-whitespace char is that quote, the trailing side only if the last one is. Without quotes
+    both sides are trimmed. Found by running `XmlStringBuilder` in jshell on 26 samples
+    (`.planning/tools/tmp/aapt-probe/`); the converter now follows that rule, and the samples
+    were unit tests (`matchesAgpTrimmingWhenQuotesArePresent`; buildSrc tests later removed by the user, the verifier script is the guard). The aapt2 CLI trims in all cases,
+    so it is not the reference for AGP builds.
+  - After the fix (user ran `-p buildSrc test`, converter, `:shared:desktopTest`): buildSrc
+    AndroidStringsTest 10/10, desktop tests 7/7 incl. ConvertedStringsTest; verifier: 41,298
+    checked, **0 mismatches**, 0 app entries left unconverted. Waiting: release build + APK
+    check (no composeResources assets, same size) + phone test.
+  - The other 353 "missing" entries are `night` values equal to the default: aapt2 drops
+    duplicate config values, so Android shows the default text; `values-dark` gives the same.
+  - `desktopTest` needed `compose.desktop.currentOs` (Skiko native library; CMP's desktop
+    resource environment reads the system theme through Skiko).
+  - Lesson: a source folder named `build` is ignored by `.gitignore` (`build/`), so the buildSrc
+    package is `pushkar.chorus.gradle`, not `pushkar.chorus.build`.
+  - Verifier `.planning/tools/d9-verify-strings.ps1`: compares every generated string/plural
+    with aapt2's dump of the unshrunk release resources
+    (`linked-resources-proto-format-release.ap_`).
+- **D9 #3 step R2 written, not built (checkpoint step-41): shared string API.**
+  - `shared/commonMain/.../ui/strings/AppStrings.kt`: `interface AppStrings` (`@Composable
+    string(StringResource, vararg)`, `pluralString(PluralStringResource, quantity, vararg)`),
+    `LocalAppStrings` (no default, must be provided), helpers `appString(...)`,
+    `appPluralString(...)`. Shared screens will call these with `Res.string.x` / `Res.plurals.x`.
+  - Desktop `ComposeAppStrings` (desktopMain): CMP `stringResource`/`pluralStringResource` give
+    the raw template, then `String.format(Locale.getDefault(), template, args)` only when args
+    are passed, which is what Android `Resources.getString(id, args)` does (no args → raw text,
+    so `%%` stays `%%` exactly like Android). Test `FormatAndroidStyleTest`.
+  - Android `AndroidAppStrings` (androidApp `ui/strings/`): `SharedStringIds.string(key)` /
+    `.plural(key)` → `R` id → androidx `stringResource` / `pluralStringResource`, the same calls
+    screens use today, so language (incl. API < 33 `setAppLocale`), plurals and number format are
+    Android's own.
+  - `SharedStringIds` is generated (androidApp task `generateSharedStringIds`, buildSrc
+    `SharedStringIdsTask`, added through `androidComponents.onVariants { sources.kotlin
+    .addGeneratedSourceDirectory }`): it scans shared commonMain/jvmSharedMain/androidMain for
+    `Res.string.x` / `Res.plurals.x` and emits a `when(key)` with `R.string.x` for exactly those
+    keys. Only used keys get an `R` reference, so release resource shrinking keeps exactly the
+    same strings as before (947 today; no shared screen uses strings yet → empty `when`). A key
+    missing from values/ or used with the wrong type fails the build.
+  - `:shared` now has `api(libs.cmp.resources)` (androidApp sees `StringResource` in the API).
+  - Converter reads `src/main/res` **and** `src/main/res-seasonal` (androidApp's second res dir;
+    no strings there today; duplicates across both fail like Android does).
+  - Not yet wired: `LocalAppStrings` is provided at the root (MainActivity / desktop window)
+    together with the first screen that moves.
+- The user deleted `buildSrc/src/test` (AndroidStringsTest, SharedStringIdsGeneratorTest) on purpose;
+  buildSrc test setup removed. Converter correctness is checked by `.planning/tools/d9-verify-strings.ps1`.
+- User ran `:shared:desktopTest` after R2: 10/10 green (FormatAndroidStyleTest 3/3).
+- User asked to remove the test files: `ConvertedStringsTest` and `FormatAndroidStyleTest` deleted,
+  and the desktopTest `compose.desktop.currentOs` dependency (only needed by ConvertedStringsTest)
+  removed. The 4 older desktop tests (CommonDaoSortTest, DesktopModuleTest,
+  PersistPlayerStateSerialTest, DesktopSettingsTest, committed earlier) are kept. User preference:
+  don't add new test files; verify with the `.planning/tools` scripts instead.
+- **D9 #3 step R3 written, not built (checkpoint step-42): drawables, same pattern as strings.**
+  - Renames (nothing used them yet): converter task → `AndroidResourcesToComposeResourcesTask` /
+    `androidResourcesToComposeResources`, output `shared/build/generated/chorusResources/
+    composeResources`; string API files → package `pushkar.chorus.music.ui.resources`
+    (`AppStrings`, `ComposeAppStrings`, `AndroidAppStrings`); Android generator →
+    `SharedResourceIdsTask` / `generateSharedResourceIds` producing `SharedResourceIds`
+    (`string`, `plural`, `drawable`); buildSrc file `SharedResourceIdsTask.kt`.
+  - Measured (`.planning/tools/d9-drawables-measure.ps1`): drawable/ 231 vectors, 12 PNG, 18
+    other XML (shape, layer-list, bitmap, clip); in vectors `fillColor=@android:color/white` 209,
+    `tint=?attr/colorControlNormal` 57, `tint=@android:color/white` 12,
+    `strokeColor=@android:color/white` 11, `fillColor=@color/widget_*` 8; drawable-night 8,
+    drawable-v31 16, drawable-night-v31 8 (widget and launcher art); res-seasonal
+    drawable-nodpi 2 PNG; no nine-patch.
+  - CMP 1.10.3 vector parser (source checked): colors must be `#…` (`parseColorValue` throws on
+    references); `android:tint` is not read at all; gradients via `aapt:attr` are supported.
+  - Desktop conversion (`AndroidDrawables`): vectors copied with `@android:color/white|black|
+    transparent` and `@color/x` (resolved from values/ colors, recursively) replaced by `#…`;
+    any other `@`/`?` reference left in an attribute other than `android:tint`/`tintMode` fails
+    the build; PNG/JPG/WebP copied; `drawable-night` → `drawable-dark`, densities kept, `nodpi` →
+    `drawable`, `-vNN` dirs skipped; non-vector XML skipped (CMP cannot draw them). Two files
+    mapping to the same CMP name fail the build.
+  - API (`ui/resources/AppDrawables.kt`): `interface AppDrawables { @Composable painter(
+    DrawableResource): Painter }`, `LocalAppDrawables`, `appPainter(Res.drawable.x)`. Desktop
+    `ComposeAppDrawables` = CMP `painterResource`. Android `AndroidAppDrawables` = androidx
+    `painterResource(R.drawable.x)` (theme `?attr` tints, night/v31 variants: all Android's own).
+  - `DrawableResource` has no public name, and `Res` stays internal, so `:shared` generates
+    `SharedDrawableKeys.key(resource)` (`when (resource) { Res.drawable.x -> "x" }`, task
+    `generateSharedDrawableKeys`, output added to commonMain) for the drawables shared code uses;
+    Android's `SharedResourceIds.drawable("x")` gives `R.drawable.x`. Both scan the same shared
+    source dirs, so the key sets match. Unknown Android drawable name fails the build.
+  - Desktop differences (desktop only): `android:tint` ignored (Icon() tints anyway), widget
+    shapes/layer-lists and API-31 variants not available.
+- **Status:** all D9 prerequisites (#1–#3 R1–R3) staged and APK verified unchanged (97,855,707 B,
+  947 strings, 0 composeResources assets). Screen moves are a follow-on phase (bottom-up: shimmer
+  → NavigationTitle → AppTopBar → screens). NewReleaseScreen and MoodAndGenresScreen both have
+  10/9 Android-only deps — not the starting point.
+- **Next action:** build `:shared:desktopTest` + `:androidApp:assembleRelease`, phone test
+  #1 + #2 + R1–R3, commit `feat(kmp): add compose ui, navigation and desktop resources to shared`.
+  Then D9 screen-move phase begins.
+- Comments disappearing from source files: answered, the user removes them by hand on purpose.
 - Still open from D5a: confirm closing the desktop window with X ends `:desktopApp:run`
   with BUILD SUCCESSFUL.
 - Full history of each step: sections "D2" … "D6c2" below.
@@ -141,7 +356,7 @@ Update both when a step changes the plan; update this file after every step.
    again without asking.
 
 **User preferences learned:** run builds themselves; **no debug builds**: give `.\gradlew.bat :androidApp:assembleRelease --no-daemon` instead of `:androidApp:assembleDebug`; short one-line commit messages; no
-mention of Echo/Echo Music anywhere; be very careful with user data (database, settings).
+mention of Echo/Echo Music anywhere; **no comments in source code** (the user removes them by hand; put explanations in PROGRESS.md, not in code); be very careful with user data (database, settings).
 
 **Helper scripts:** `.planning/tools/` (see its README). Local only: listed in `.gitignore`
 at the user's request, so they are not in the repo.
@@ -1518,6 +1733,8 @@ Install the debug APK on the phone, then check:
 ---
 
 ## Lessons learned
+- Check `git diff --cached --stat` right before every `git commit`: the user also edits and
+  stages files (e.g. removes comments), so the index can change between steps.
 - `:app:compileReleaseKotlin` printed "[KOTLIN] [IC] Incremental compilation was attempted but
   failed ... FqNames can't be derived from DirtyData ... com.music.innertube.pages.MoodAndGenres"
   then "Falling back to non-incremental compilation" (step-29, after classes moved from app to

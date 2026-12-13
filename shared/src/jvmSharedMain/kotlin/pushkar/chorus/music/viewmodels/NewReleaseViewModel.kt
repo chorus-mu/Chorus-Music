@@ -7,13 +7,19 @@ import androidx.lifecycle.viewModelScope
 import com.music.innertube.YouTube
 import com.music.innertube.models.AlbumItem
 import com.music.innertube.models.filterExplicit
+import pushkar.chorus.music.constants.GridItemSize
+import pushkar.chorus.music.constants.GridItemsSizeKey
 import pushkar.chorus.music.constants.HideExplicitKey
 import pushkar.chorus.music.db.CommonDao
 import pushkar.chorus.music.utils.get
 import pushkar.chorus.music.utils.reportException
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 open class NewReleaseViewModel(
@@ -22,6 +28,14 @@ open class NewReleaseViewModel(
 ) : ViewModel() {
     private val _newReleaseAlbums = MutableStateFlow<List<AlbumItem>>(emptyList())
     val newReleaseAlbums = _newReleaseAlbums.asStateFlow()
+
+    val gridItemSize: StateFlow<GridItemSize> = dataStore.data
+        .map { prefs ->
+            prefs[GridItemsSizeKey]?.let { name ->
+                GridItemSize.entries.firstOrNull { it.name == name }
+            } ?: GridItemSize.BIG
+        }
+        .stateIn(viewModelScope, SharingStarted.Lazily, GridItemSize.BIG)
 
     init {
         viewModelScope.launch {

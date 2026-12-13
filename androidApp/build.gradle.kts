@@ -234,6 +234,7 @@ dependencies {
 
     implementation(libs.activity)
     implementation(libs.hilt.navigation)
+    implementation(libs.navigation.compose)
     implementation(libs.datastore)
 
     implementation(libs.compose.runtime)
@@ -333,5 +334,24 @@ tasks.register<Copy>("copyChangelogToAssets") {
 
 tasks.named("preBuild") {
     dependsOn("copyChangelogToAssets")
+}
+
+val generateSharedResourceIds = tasks.register<pushkar.chorus.gradle.SharedResourceIdsTask>("generateSharedResourceIds") {
+    sharedSources.from(
+        rootProject.file("shared/src/commonMain/kotlin"),
+        rootProject.file("shared/src/jvmSharedMain/kotlin"),
+        rootProject.file("shared/src/androidMain/kotlin"),
+    )
+    androidResDirectories.from(file("src/main/res"), file("src/main/res-seasonal"))
+    rPackage.set("pushkar.chorus.music")
+}
+
+androidComponents {
+    onVariants { variant ->
+        variant.sources.kotlin?.addGeneratedSourceDirectory(
+            generateSharedResourceIds,
+            pushkar.chorus.gradle.SharedResourceIdsTask::outputDirectory,
+        )
+    }
 }
 

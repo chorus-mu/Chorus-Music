@@ -23,12 +23,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import pushkar.chorus.music.R
+import pushkar.chorus.music.shared.resources.Res
+import pushkar.chorus.music.shared.resources.arrow_forward
+import pushkar.chorus.music.shared.resources.play_all
+import pushkar.chorus.music.ui.resources.appPainter
+import pushkar.chorus.music.ui.resources.appString
 
 @Composable
 fun NavigationTitle(
@@ -87,7 +89,7 @@ fun NavigationTitle(
                     .height(24.dp)
             ) {
                 Text(
-                    text = stringResource(R.string.play_all),
+                    text = appString(Res.string.play_all),
                     style = MaterialTheme.typography.labelSmall
                 )
             }
@@ -95,7 +97,7 @@ fun NavigationTitle(
 
         if (onClick != null) {
             Icon(
-                painter = painterResource(R.drawable.arrow_forward),
+                painter = appPainter(Res.drawable.arrow_forward),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary
             )

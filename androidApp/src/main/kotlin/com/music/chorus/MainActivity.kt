@@ -11,6 +11,11 @@ import pushkar.chorus.music.ui.component.CreatePlaylistDialog
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.CompositionLocalProvider
+import pushkar.chorus.music.playback.PlayerConnectionController
+import pushkar.chorus.music.ui.resources.AndroidAppDrawables
+import pushkar.chorus.music.ui.resources.AndroidAppStrings
+import pushkar.chorus.music.ui.resources.LocalAppDrawables
+import pushkar.chorus.music.ui.resources.LocalAppStrings
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 
@@ -1012,6 +1017,7 @@ class MainActivity : ComponentActivity() {
                     LocalDatabase provides database,
                     LocalContentColor provides if (pureBlack) Color.White else contentColorFor(MaterialTheme.colorScheme.surface),
                     LocalPlayerConnection provides playerConnection,
+                    LocalPlayerController provides playerConnection?.let(::PlayerConnectionController),
                     LocalPlayerAwareWindowInsets provides playerAwareWindowInsets,
                     LocalDownloadUtil provides downloadUtil,
                     LocalShimmerTheme provides getShimmerTheme(),
@@ -1020,6 +1026,8 @@ class MainActivity : ComponentActivity() {
                     LocalIsOffline provides isOffline,
                     LocalIsPlayerExpanded provides (playerBottomSheetState.isExpanded && playerBottomSheetState.progress >= 0.99f),
                     LocalTopRefreshOverlay provides topRefreshOverlayState,
+                    LocalAppStrings provides AndroidAppStrings,
+                    LocalAppDrawables provides AndroidAppDrawables,
                 ) {
 
                     val topBarHazeState = remember { HazeState() }
@@ -1688,12 +1696,8 @@ val LocalRingtoneViewModel = compositionLocalOf<RingtoneViewModel> { error("No R
 
 val LocalPlayerConnection = compositionLocalOf<PlayerConnection?> { error("No PlayerConnection provided") }
 
-val LocalPlayerAwareWindowInsets = compositionLocalOf<WindowInsets> { error("No WindowInsets provided") }
 val LocalDownloadUtil = staticCompositionLocalOf<DownloadUtil> { error("No DownloadUtil provided") }
 val LocalSyncUtils = staticCompositionLocalOf<SyncUtils> { error("No SyncUtils provided") }
-val LocalIsPlayerExpanded = compositionLocalOf { false }
-val LocalSnackbarHostState = staticCompositionLocalOf<SnackbarHostState?> { null }
-val LocalIsOffline = compositionLocalOf { false }
 
 @androidx.compose.runtime.Stable
 class TopRefreshOverlayState {

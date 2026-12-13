@@ -104,57 +104,6 @@ fun IconButton(
 @Composable
 fun TopBarIconButton(
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    onLongClick: (() -> Unit)? = null,
-    enabled: Boolean = true,
-    colors: IconButtonColors? = null,
-    content: @Composable () -> Unit,
-) {
-    val defaultColors = colors ?: IconButtonDefaults.filledTonalIconButtonColors(
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
-        contentColor = MaterialTheme.colorScheme.onSurface,
-    )
-
-    Box(
-        modifier = modifier
-            .size(44.dp)
-            .clip(CircleShape)
-            .background(color = defaultColors.containerColor)
-            .border(
-                width = 0.5.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-                shape = CircleShape,
-            )
-            .combinedClickable(
-                onClick = onClick,
-                onLongClick = onLongClick,
-                enabled = enabled,
-                role = Role.Button,
-                interactionSource = remember { MutableInteractionSource() },
-                indication = ripple(
-                    bounded = false,
-                    radius = 22.dp
-                ),
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        CompositionLocalProvider(LocalContentColor provides defaultColors.contentColor) {
-            Box(
-                modifier = Modifier.graphicsLayer {
-                    scaleX = 1.10f
-                    scaleY = 1.10f
-                },
-                contentAlignment = Alignment.Center,
-            ) {
-                content()
-            }
-        }
-    }
-}
-
-@Composable
-fun TopBarIconButton(
-    onClick: () -> Unit,
     painter: Painter,
     contentDescription: String?,
     modifier: Modifier = Modifier,
@@ -357,25 +306,6 @@ fun TopBarBackButton(
     TopBarIconButton(
         onClick = { navController.navigateUp() },
         onLongClick = { navController.backToMain() },
-        modifier = modifier,
-    ) {
-        Icon(
-            painter = painterResource(R.drawable.arrow_back),
-            contentDescription = null,
-            modifier = Modifier.size(28.dp),
-        )
-    }
-}
-
-@Composable
-fun TopBarBackButton(
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    onLongClick: (() -> Unit)? = null,
-) {
-    TopBarIconButton(
-        onClick = onClick,
-        onLongClick = onLongClick,
         modifier = modifier,
     ) {
         Icon(

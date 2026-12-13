@@ -2,9 +2,19 @@ package pushkar.chorus.music.playback
 
 import androidx.media3.common.C
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
+import pushkar.chorus.music.extensions.metadata
+import pushkar.chorus.music.models.MediaMetadata
 import com.music.innertube.models.SongItem
 import com.music.innertube.models.WatchEndpoint
+import pushkar.chorus.music.db.entities.AlbumWithSongs
+import pushkar.chorus.music.db.entities.Song
+import pushkar.chorus.music.extensions.toMediaItem
 import pushkar.chorus.music.models.toMediaMetadata
+import pushkar.chorus.music.playback.queues.ListQueue
+import pushkar.chorus.music.playback.queues.LocalAlbumRadio
+import pushkar.chorus.music.playback.queues.YouTubeAlbumRadio
+import pushkar.chorus.music.playback.queues.YouTubePlaylistQueue
 import pushkar.chorus.music.playback.queues.YouTubeQueue
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -40,6 +50,14 @@ class PlayerConnectionController(
         connection.mediaMetadata
             .map { it?.id }
             .stateIn(connection.scope, SharingStarted.Eagerly, connection.mediaMetadata.value?.id)
+    }
+
+    // D7c: built from PlayerConnection.queueWindows and the MediaMetadata each item carries
+    // (the same `mediaItem.metadata` the queue screen reads). Lazy like the other converted flows.
+    override val queue: StateFlow<List<QueueEntry>> by lazy {
+        connection.queueWindows
+            .map { it.toQueueEntries() }
+            .stateIn(connection.scope, SharingStarted.Eagerly, connection.queueWindows.value.toQueueEntries())
     }
 
     override val isMuted: StateFlow<Boolean> = connection.isMuted
@@ -79,7 +97,72 @@ class PlayerConnectionController(
                 song.toMediaMetadata(),
             )
         )
+
+    override fun playSongs(songs: List<Song>, startIndex: Int, title: String?, positionMs: Long) =
+        connection.playQueue(
+            ListQueue(
+                title = title,
+                items = songs.map { it.toMediaItem() },
+                startIndex = startIndex,
+                position = positionMs,
+            )
+        )
+
+    override fun playAlbumRadio(album: AlbumWithSongs, startIndex: Int) =
+        connection.playQueue(LocalAlbumRadio(album, startIndex))
+
+    override fun playYouTubeAlbum(playlistId: String) =
+        connection.playQueue(YouTubeAlbumRadio(playlistId))
+
+    override fun playYouTubePlaylist(
+        playlistId: String,
+        title: String?,
+        initialSongs: List<SongItem>,
+        continuation: String?,
+        startIndex: Int,
+    ) = connection.playQueue(
+        YouTubePlaylistQueue(
+            playlistId = playlistId,
+            playlistTitle = title,
+            initialSongs = initialSongs,
+            initialContinuation = continuation,
+            startIndex = startIndex,
+        )
+    )
+
+    override fun playNext(song: Song) = connection.playNext(song.toMediaItem())
+
+    override fun playNextSongs(songs: List<Song>) = connection.playNext(songs.map { it.toMediaItem() })
+
+    override fun addToQueue(song: Song) = connection.addToQueue(song.toMediaItem())
+
+    override fun addSongsToQueue(songs: List<Song>) = connection.addToQueue(songs.map { it.toMediaItem() })
+
+    override fun playNextYouTube(song: SongItem) = connection.playNext(song.toMediaItem())
+
+    override fun playNextYouTubeSongs(songs: List<SongItem>) = connection.playNext(songs.map { it.toMediaItem() })
+
+    override fun addYouTubeToQueue(song: SongItem) = connection.addToQueue(song.toMediaItem())
+
+    override fun addYouTubeSongsToQueue(songs: List<SongItem>) = connection.addToQueue(songs.map { it.toMediaItem() })
 }
+
+internal fun List<Timeline.Window>.toQueueEntries(): List<QueueEntry> =
+    mapIndexedNotNull { index, window -> window.mediaItem.metadata?.toQueueEntry(index) }
+
+internal fun MediaMetadata.toQueueEntry(index: Int): QueueEntry =
+    QueueEntry(
+        index = index,
+        id = id,
+        title = title,
+        artists = artists.map { QueueEntryArtist(id = it.id, name = it.name) },
+        albumId = album?.id,
+        albumTitle = album?.title,
+        thumbnailUrl = thumbnailUrl,
+        durationSeconds = duration.takeIf { it >= 0 },
+        explicit = explicit,
+        isVideoSong = isVideoSong,
+    )
 
 internal fun Int.toPlaybackStatus(): PlaybackStatus =
     when (this) {

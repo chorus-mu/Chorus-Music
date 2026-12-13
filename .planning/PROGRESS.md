@@ -79,7 +79,26 @@ Update both when a step changes the plan; update this file after every step.
 - **Renamed `terminalApp` → `tuiApp`** (user: "make it a TUI, not a terminal app"): folder,
   Gradle project `:tuiApp`, package `pushkar.chorus.music.tui`, placeholder text "TUI". Built:
   `.\gradlew.bat :tuiApp:run` printed "Chorus Music - TUI (placeholder)". Committed + pushed (no Android change, no phone test needed).
-- **Next action:** D7b (shared `QueueItem`), with approval.
+- **D7b written, staged (step-35, not built):** 12 play requests on `PlayerController`
+  (`playSongs`, `playAlbumRadio`, `playYouTubeAlbum`, `playYouTubePlaylist`, `playNext` /
+  `playNextSongs` / `addToQueue` / `addSongsToQueue` for `Song`, and the same 4 for `SongItem`),
+  forwarded by `PlayerConnectionController` to the same `ListQueue` / `LocalAlbumRadio` /
+  `YouTubeAlbumRadio` / `YouTubePlaylistQueue` / `toMediaItem()` calls the call sites make today
+  (no call site passes `preloadItem` to `YouTubePlaylistQueue`, so the shared version has none).
+  25 interface functions = 25 overrides; resolve check 0. Nothing calls them yet.
+- **D7c written, staged (step-36, not built):** shared `QueueEntry` + `QueueEntryArtist`
+  (commonMain; index, id, title, artists, album id/title, thumbnail, `durationSeconds` = null
+  for the app's -1, explicit, isVideoSong) and `PlayerController.queue: StateFlow<List<QueueEntry>>`.
+  Android: lazy `queueWindows.map { mapIndexedNotNull { i, w -> w.mediaItem.metadata?.toQueueEntry(i) } }`
+  (`metadata` = `localConfiguration?.tag as? MediaMetadata`, what the queue screen reads).
+  37 interface members = 37 overrides; resolve check 0. Nothing reads it yet.
+  User asked to go on before building D7b ("start with next, after that I will do it").
+  Switching screens to the new commands was not done: only screens call them now, and that
+  shares nothing until screens move (D9).
+- Steps 35–36 built: `:shared:desktopTest` and `:androidApp:compileReleaseKotlin` green; `javap`
+  shows `getQueue`, `playSongs`, `playYouTubePlaylist`, `addYouTubeSongsToQueue` on the adapter.
+  Nothing calls them, so no runtime change: committed + pushed without a phone test (like step-34).
+- **Next action:** D8 (navigation): measure first, design for approval.
 - **Open question for the user:** comments written into source files keep disappearing
   after they are saved (code untouched). Ask whether they remove comments on purpose or a
   tool does it. Until answered, keep explanations in PROGRESS.md, not only in code comments.
@@ -1299,6 +1318,42 @@ interface, an Android adapter over the existing `PlayerConnection`, no change to
     video (radio starts), tap an artist and an album (correct page opens).
 - First consumer to prove D7a: `SuggestionsViewModel` (uses `PlayerConnection` and
   navigation; navigation part stays in its screen).
+
+**D7b — measured, design awaiting user approval (14 Dec).**
+Measured (read-only):
+- `playNext` / `addToQueue`: 28 call sites in 14 files; every one builds a Media3 `MediaItem`
+  with `toMediaItem()` from a `Song` (DB entity, shared), a `SongItem` (innertube, shared) or
+  app's `MediaMetadata` (`extensions/MediaItemExt.kt`).
+- `playQueue`: ~85 call sites in 34 files (script double-counts multi-line calls). Queue
+  classes used: `ListQueue` ~46 (items almost always `songs.map { it.toMediaItem() }` or
+  `{ it.song.toMediaItem() }`), `YouTubeQueue` ~29 + `YouTubeQueue.radio(x)` 9 (radio(song) is
+  exactly `YouTubeQueue(WatchEndpoint(videoId = song.id), song)`), `LocalAlbumRadio` ~6
+  (`AlbumWithSongs`, shared), `YouTubePlaylistQueue` 3, `YouTubeAlbumRadio` 2, `LocalMixQueue`.
+- The queue classes themselves need Media3 `MediaItem` and app `MediaMetadata` → stay in app.
+Design: no new item type is needed for **starting/enqueuing** playback, because callers'
+inputs are already shared types. Add play requests to `PlayerController` (shared types in,
+the Android adapter builds the same queue / `MediaItem` the callers build today):
+- `playSongs(songs: List<Song>, startIndex: Int = 0, title: String? = null, positionMs: Long = 0)`
+  → `playQueue(ListQueue(title, songs.map { it.toMediaItem() }, startIndex, positionMs))`
+- `playYouTubeSong(song: SongItem)` (exists) also covers `YouTubeQueue.radio(item.toMediaMetadata())`
+- `playAlbumRadio(album: AlbumWithSongs, startIndex: Int = 0)` → `LocalAlbumRadio`
+- `playYouTubeAlbum(playlistId: String)` → `YouTubeAlbumRadio`
+- `playYouTubePlaylist(playlistId, title?, initialSongs: List<SongItem>, continuation?, startIndex)`
+  → `YouTubePlaylistQueue` (preloadItem from `initialSongs[startIndex].toMediaMetadata()` only if
+  that is what the call sites pass; checked per site before use)
+- `playNext(song: Song)`, `playNextSongs(songs: List<Song>)`, `addToQueue(song: Song)`,
+  `addSongsToQueue(songs: List<Song>)`, and the same for `SongItem`
+  (`playNextYouTube…`, `addYouTube…ToQueue`): distinct names because `List<Song>` and
+  `List<SongItem>` overloads clash on the JVM, and `@JvmName` is not allowed on interface members.
+- `MediaMetadata`-based calls (queue screen, player menus) stay Android until `MediaMetadata` is
+  decided (Java serialization).
+- **Reading** the queue (queue screen: `queueWindows` / `Timeline.Window`) is the part that
+  needs a display type: a shared `QueueEntry(id, title, artists, album, thumbnailUrl,
+  durationMs, explicit)` built from app's `MediaMetadata` by the adapter. Proposed as D7c,
+  together with the first queue-reading consumer.
+- Implementation step after approval: add the functions + adapter forwarders only (no caller
+  changes, nothing uses them yet), like D7a. Callers switch later, view model / screen by
+  view model / screen, each with its own approval.
 
 **Remaining 14 view models (sub-agent verdicts):** Artist (A: `CommonDao` + `DataStore` +
 `PageCache` + a seam for `ArtistVideoCanvasProvider`), LocalSongs (B: scanner takes `Uri`),

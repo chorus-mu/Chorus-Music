@@ -98,7 +98,21 @@ Update both when a step changes the plan; update this file after every step.
 - Steps 35–36 built: `:shared:desktopTest` and `:androidApp:compileReleaseKotlin` green; `javap`
   shows `getQueue`, `playSongs`, `playYouTubePlaylist`, `addYouTubeSongsToQueue` on the adapter.
   Nothing calls them, so no runtime change: committed + pushed without a phone test (like step-34).
-- **Next action:** D8 (navigation): measure first, design for approval.
+- **D8a written, staged (step-37, not built):** shared `navigation/AppNavigator.kt` (commonMain;
+  openAlbum, openArtist, openArtistSongs/Albums/Items, openOnlinePlaylist, openLocalPlaylist,
+  openBrowse, openYouTubeBrowse, openSearch, openSettings(page), navigate(route), back,
+  backToMain) and app `ui/utils/NavControllerNavigator.kt`: calls `navigateToAlbum`,
+  `navigateToArtist`, `backToMain`, `navigateUp()` and the exact route strings call sites build
+  today (measured: `online_playlist/$id`, `local_playlist/$id`, `browse/$id`,
+  `youtube_browse/$id?params=$p`, `artist/$id/items?browseId=$b?params=$p`, `artist/$id/songs|albums`,
+  `settings[/page]`, `search/${URLEncoder.encode(q, "UTF-8")}` (4 of 6 search sites; the
+  `Uri.encode` ones keep their own call)). `highlightKey` left out (only SettingsScreen builds
+  it; reachable via `navigate(route)`). Nothing uses it yet.
+- Step-37 built (`:shared:desktopTest`, `:androidApp:compileReleaseKotlin` green; `javap`: `NavControllerNavigator
+  implements AppNavigator`). No runtime change: committed + pushed without a phone test. The comment
+  stripper had removed the comments from committed `QueueEntry.kt` on disk and staged it; that change
+  was unstaged and left out of the commit (not ours; asked the user what tool does this).
+- **Next action:** D8c (navigation library) / D9 (screens) planning, each with approval.
 - **Open question for the user:** comments written into source files keep disappearing
   after they are saved (code untouched). Ask whether they remove comments on purpose or a
   tool does it. Until answered, keep explanations in PROGRESS.md, not only in code comments.
@@ -156,11 +170,11 @@ Study only. It is GPL-3.0, so never copy its code (see Rule 4).
 
 ## Rules (summary, full text in KMP_MIGRATION.md)
 
-1. **Never break Android.** (amended, approved) `app` changes only by moving code into
+1. **Never break Android.** (amended, approved) `androidApp` changes only by moving code into
    `:shared` and updating imports; Android behavior stays identical. Android build
    after every step, device test at the end of each phase.
    **Allowed boundary fixes** (approved): local `val` for a lost smart cast, and
-   `internal` → `public` on moved declarations `app` uses. Each one is logged below
+   `internal` → `public` on moved declarations `androidApp` uses. Each one is logged below
    under "Boundary fixes".
 2. **Nothing pushed to GitHub until it works** on a real device, confirmed by the user.
 3. **No local commits until it works.** Changes stay staged (`git add`) only.
@@ -1354,6 +1368,48 @@ the Android adapter builds the same queue / `MediaItem` the callers build today)
 - Implementation step after approval: add the functions + adapter forwarders only (no caller
   changes, nothing uses them yet), like D7a. Callers switch later, view model / screen by
   view model / screen, each with its own approval.
+
+**D8 — navigation: measured (read-only sub-agent + version check, 14 Dec), design awaiting
+approval.**
+- NavHost `ui/component/AppNavHost.kt` (called from MainActivity:1162), routes in
+  `ui/screens/NavigationBuilder.kt`: **52 destinations** (51 `composable` + `dialog("equalizer")`),
+  plain **string routes** (`album/{albumId}`, `artist/{artistId}`, `online_playlist/{playlistId}`,
+  `search/{query}`, `youtube_browse/{browseId}?params={params}`,
+  `artist/{artistId}/items?browseId={browseId}?params={params}` (odd `?..?..` form),
+  10 `settings/...?highlightKey=` pages, ...). No nested graphs, no `navDeepLink` (deep links are
+  Intent-based in `MainActivity.handleDeepLinkIntent`), global transitions in AppNavHost + 5
+  per-route overrides; bottom sheets are not nav destinations.
+- `navController: NavController` is a parameter in 76 files (no CompositionLocal); calls:
+  `navigate(...)` 88 lines / 31 files, `navigateToArtist` 72 / 29, `navigateToAlbum` 64 / 28
+  (`ui/utils/NavControllerExt.kt`: skip blank id, skip if already on top, popBackStack to an
+  existing entry else navigate launchSingleTop), `navigateUp()` 20 / 16, `popBackStack` 5,
+  `backToMain()` (`NavControllerUtils.kt`). Only result passing: the `"scrollToTop"` flag via
+  `currentBackStackEntry.savedStateHandle` (2 setters, 7 readers). Bottom bar / search bar read
+  the back stack in MainActivity.
+- Arguments: view models (mostly already in `:shared`) read `SavedStateHandle` keys `albumId`,
+  `artistId`, `browseId`, `params`, `query` (URL-decoded), `playlistId`, `playlist`, `top`.
+  Search query encoding is inconsistent today: `URLEncoder` (space → `+`) in 6 places,
+  `Uri.encode` (space → `%20`) in 3; decoding uses `URLDecoder`.
+- Versions: `navigation-compose` is not declared; it comes in through
+  `androidx.hilt:hilt-navigation-compose` 1.3.0 (unpinned). Compose 1.10.2, CMP 1.10.3.
+  `hiltViewModel()` 93 calls / 47 files are tied to NavBackStackEntry scopes.
+Proposed:
+- **D8a (additive, like D7a):** shared `interface AppNavigator` in `commonMain`:
+  `openAlbum(id)`, `openArtist(id)`, `openOnlinePlaylist(id)`, `openLocalPlaylist(id)`,
+  `openSearch(query)`, `openBrowse(browseId)`, `openYouTubeBrowse(browseId, params)`,
+  `openArtistItems(artistId, browseId, params)`, `openSettings(page, highlightKey)`,
+  `navigate(route: String)` (escape hatch for the other routes while they are strings),
+  `back()` (= `navigateUp()`), `backToMain()`, plus `scrollToTopRequests: SharedFlow<Unit>`
+  later if a shared tab screen needs it. Android `NavControllerNavigator(navController)` in
+  androidApp forwarding to the existing `navigateToAlbum` / `navigateToArtist` / `backToMain`
+  extensions and the exact `navigate("...")` strings used today. `openSearch` keeps the
+  majority encoding (`URLEncoder`, UTF-8); callers that use `Uri.encode` today keep their own
+  call until the encoding is unified (separate, approved change). No caller changes.
+- **D8b:** screens switch from `NavController` to `AppNavigator` when they move to `:shared`
+  in D9 (one by one, each approved).
+- **D8c (before D10 desktop UI):** decide the multiplatform navigation library
+  (`org.jetbrains.androidx.navigation:navigation-compose`, string routes are supported), pin
+  `navigation-compose` explicitly first so versions line up, then move the graph.
 
 **Remaining 14 view models (sub-agent verdicts):** Artist (A: `CommonDao` + `DataStore` +
 `PageCache` + a seam for `ArtistVideoCanvasProvider`), LocalSongs (B: scanner takes `Uri`),

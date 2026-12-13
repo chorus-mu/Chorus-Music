@@ -232,7 +232,7 @@ Target layout, modeled on how Metrolist is organized (structure only, Rule 4):
 | D5 | Dependency injection | As built: Koin on desktop only (D5a); Android keeps Hilt, shared classes use plain constructors | Yes | ✅ D5a committed (`f27c317`), section "D5" |
 | D6 | ViewModels | multiplatform `androidx.lifecycle` ViewModel; Android builds shared VMs through empty `@HiltViewModel` subclasses in `app` | Yes | 🔶 28 of 38 VMs shared (`f738b23`); 12 left need bigger seams; sections "D6", "D6c", "D6c2" |
 | D7 | Player | common player interface in `shared`; Media3 implementation stays in `app`; desktop implementation in `desktopMain` (mpv vs FFmpeg, decided once, reused by terminal) | Yes | 🔶 D7a staged (step-30: shared `PlayerController`, app adapter); first user SuggestionsViewModel (step-31, `playYouTubeSong`); D7b play requests (step-35) + D7c `QueueEntry`/`queue` (step-36) staged; D7 interface complete for view models; screens switch in D9. PROGRESS.md → "D7 design proposal", "D7a" |
-| D8 | Navigation | multiplatform navigation-compose (closest to what `app` uses) | Yes | not started |
+| D8 | Navigation | multiplatform navigation-compose (closest to what `app` uses) | Yes | 🔶 D8a staged (step-37: shared `AppNavigator`, Android adapter over NavController); D8c library choice before D10 |
 | D9 | Screens | move one feature at a time; `android.*` calls go behind `expect`/`actual` | Yes | not started |
 | D10 | Desktop renders the shared UI | `desktopApp` calls the shared root composable | No | not started |
 

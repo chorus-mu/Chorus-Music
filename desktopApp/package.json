@@ -1,0 +1,13 @@
+{
+  "name": "chorusdeck",
+  "version": "1.4.0",
+  "private": true,
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "pnpm --prefix ui dev",
+    "build": "pnpm --prefix ui build"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.12.6"
+  }
+}

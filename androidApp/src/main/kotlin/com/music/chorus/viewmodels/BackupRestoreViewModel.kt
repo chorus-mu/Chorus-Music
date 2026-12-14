@@ -431,6 +431,143 @@ class BackupRestoreViewModel @Inject constructor(
         songs
     }
 
+    suspend fun exportPortableBackup(context: Context, uri: Uri): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val db = database.openHelper.readableDatabase
+            val root = org.json.JSONObject().apply {
+                put("version", 1)
+                put("exportedAt", System.currentTimeMillis() / 1000L)
+                put("source", "android")
+            }
+
+            // Liked songs
+            val likedArray = org.json.JSONArray()
+            db.query("SELECT id, title, duration, thumbnailUrl FROM song WHERE liked = 1").use { c ->
+                while (c.moveToNext()) {
+                    likedArray.put(org.json.JSONObject().apply {
+                        put("id", c.getString(0))
+                        put("title", c.getString(1) ?: "")
+                        put("artists", org.json.JSONArray())
+                        put("duration", c.getLong(2))
+                        put("thumbnailUrl", c.getString(3))
+                    })
+                }
+            }
+            root.put("likedSongs", likedArray)
+
+            // Playlists
+            val playlistsArray = org.json.JSONArray()
+            db.query("SELECT id, name FROM playlist").use { pc ->
+                while (pc.moveToNext()) {
+                    val plId = pc.getString(0)
+                    val plName = pc.getString(1) ?: ""
+                    val tracksArray = org.json.JSONArray()
+                    db.query(
+                        "SELECT s.id, s.title, s.duration, s.thumbnailUrl FROM song s " +
+                            "INNER JOIN playlist_song_map m ON m.songId = s.id " +
+                            "WHERE m.playlistId = ? ORDER BY m.position ASC",
+                        arrayOf(plId)
+                    ).use { tc ->
+                        while (tc.moveToNext()) {
+                            tracksArray.put(org.json.JSONObject().apply {
+                                put("id", tc.getString(0))
+                                put("title", tc.getString(1) ?: "")
+                                put("artists", org.json.JSONArray())
+                                put("duration", tc.getLong(2))
+                                put("thumbnailUrl", tc.getString(3))
+                            })
+                        }
+                    }
+                    playlistsArray.put(org.json.JSONObject().apply {
+                        put("id", plId)
+                        put("name", plName)
+                        put("description", "")
+                        put("createdAt", System.currentTimeMillis() / 1000L)
+                        put("tracks", tracksArray)
+                    })
+                }
+            }
+            root.put("playlists", playlistsArray)
+
+            // History
+            val historyArray = org.json.JSONArray()
+            db.query(
+                "SELECT e.songId, s.title, e.timestamp, e.playTime FROM event e " +
+                    "LEFT JOIN song s ON s.id = e.songId ORDER BY e.timestamp DESC"
+            ).use { hc ->
+                while (hc.moveToNext()) {
+                    historyArray.put(org.json.JSONObject().apply {
+                        put("videoId", hc.getString(0))
+                        put("title", hc.getString(1) ?: "")
+                        put("playedAt", hc.getLong(2) / 1000L)
+                        put("duration", hc.getLong(3) / 1000L)
+                    })
+                }
+            }
+            root.put("history", historyArray)
+
+            context.applicationContext.contentResolver.openOutputStream(uri)?.use { out ->
+                out.write(root.toString(2).toByteArray(Charsets.UTF_8))
+            } ?: error("Unable to open output stream")
+        }
+    }
+
+    suspend fun importPortableBackup(context: Context, uri: Uri): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val raw = context.applicationContext.contentResolver.openInputStream(uri)?.use {
+                it.bufferedReader(Charsets.UTF_8).readText()
+            } ?: error("Unable to open input stream")
+            val root = org.json.JSONObject(raw)
+            val db = database.openHelper.writableDatabase
+            db.beginTransaction()
+            try {
+                val liked = root.optJSONArray("likedSongs") ?: org.json.JSONArray()
+                for (i in 0 until liked.length()) {
+                    val t = liked.getJSONObject(i)
+                    val id = t.getString("id")
+                    val title = t.optString("title", "")
+                    val duration = t.optInt("duration", 0)
+                    val thumb = if (t.isNull("thumbnailUrl")) null else t.optString("thumbnailUrl")
+                    db.execSQL(
+                        "INSERT OR IGNORE INTO song (id, title, duration, thumbnailUrl, liked) VALUES (?, ?, ?, ?, 1)",
+                        arrayOf<Any?>(id, title, duration, thumb)
+                    )
+                    db.execSQL("UPDATE song SET liked = 1 WHERE id = ?", arrayOf<Any?>(id))
+                }
+
+                val playlists = root.optJSONArray("playlists") ?: org.json.JSONArray()
+                for (i in 0 until playlists.length()) {
+                    val pl = playlists.getJSONObject(i)
+                    val plId = pl.optString("id").ifEmpty { java.util.UUID.randomUUID().toString() }
+                    val plName = pl.optString("name", "Imported Playlist")
+                    db.execSQL(
+                        "INSERT OR IGNORE INTO playlist (id, name) VALUES (?, ?)",
+                        arrayOf<Any?>(plId, plName)
+                    )
+                    val tracks = pl.optJSONArray("tracks") ?: org.json.JSONArray()
+                    for (j in 0 until tracks.length()) {
+                        val t = tracks.getJSONObject(j)
+                        val id = t.getString("id")
+                        val title = t.optString("title", "")
+                        val duration = t.optInt("duration", 0)
+                        val thumb = if (t.isNull("thumbnailUrl")) null else t.optString("thumbnailUrl")
+                        db.execSQL(
+                            "INSERT OR IGNORE INTO song (id, title, duration, thumbnailUrl) VALUES (?, ?, ?, ?)",
+                            arrayOf<Any?>(id, title, duration, thumb)
+                        )
+                        db.execSQL(
+                            "INSERT OR IGNORE INTO playlist_song_map (playlistId, songId, position) VALUES (?, ?, ?)",
+                            arrayOf<Any?>(plId, id, j)
+                        )
+                    }
+                }
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
+            }
+        }
+    }
+
     companion object {
         const val SETTINGS_FILENAME = "settings.preferences_pb"
         const val PLAYLIST_THUMBNAILS_DIR = "playlist_thumbnails"

@@ -29,7 +29,6 @@ include(
     ":chorusmusiccanvas",
     ":applecanvas",
     ":unison",
-    ":desktopApp",
     ":tuiApp",
     ":shared"
 )

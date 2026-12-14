@@ -1,0 +1,159 @@
+<script lang="ts">
+	// The search page's top result, drawn as the answer rather than as one card among many: the
+	// artwork large, the title at display size, a play button that does the right thing for the
+	// kind, and the few rows service pairs with it (an artist's hits, a song's other takes).
+	import { HugeiconsIcon } from '@hugeicons/svelte';
+	import { PlayIcon } from '@hugeicons/core-free-icons';
+	import LogoMark from './LogoMark.svelte';
+	import ChorusDeckLoader from './ChorusDeckLoader.svelte';
+	import type { BrowseItem } from '$lib/api';
+	import { asSong, openItem, playItem } from '$lib/browse';
+	import { openAddToPlaylist, playSong, playback, startRadio } from '$lib/player.svelte';
+	import { thumb } from '$lib/thumb';
+	import { t } from '$lib/i18n.svelte';
+	import ExplicitIcon from './ExplicitIcon.svelte';
+	import ItemMenu from './ItemMenu.svelte';
+	import TrackRow from './TrackRow.svelte';
+
+	let { item, related = [] }: { item: BrowseItem; related?: BrowseItem[] } = $props();
+
+	const round = $derived(item.kind === 'artist');
+	// A song's subtitle is its artists alone (it becomes the player bar's line once played), so on
+	// its own it doesn't say "song". Every other kind arrives as service wrote it: "Album • …".
+	const subtitle = $derived(
+		item.kind === 'song'
+			? [t('common.song_singular'), item.subtitle].filter(Boolean).join(' • ')
+			: item.subtitle
+	);
+	const rows = $derived(
+		related
+			.filter((r) => r.kind === 'song')
+			.slice(0, 3)
+			.map(asSong)
+	);
+
+	// MediaCard's retry chain: the sized URL, then the original once, then an icon tile.
+	let attempt = $state(0);
+	let washOk = $state(true);
+	$effect(() => {
+		item.thumbnail; // re-arm when a new search lands a different top result
+		attempt = 0;
+		washOk = true;
+	});
+	const sized = $derived(thumb(item.thumbnail, 400));
+	const src = $derived(attempt === 0 ? sized : item.thumbnail);
+
+	let busy = $state(false);
+	async function play() {
+		// An artist has nothing to fetch and play in order; its radio is what "play" means here.
+		if (item.kind === 'artist') return startRadio('artist', item.id, item.title);
+		if (busy) return;
+		busy = true;
+		try {
+			await playItem(item);
+		} finally {
+			busy = false;
+		}
+	}
+</script>
+
+<div
+	class="relative overflow-hidden border border-border/60 bg-card/60 shadow-sm backdrop-blur-md"
+	style="border-radius: calc(var(--radius) * 1.8);"
+	data-ctx
+>
+	<!-- Lit by its own artwork in the top right -->
+	{#if item.thumbnail && washOk}
+		<div class="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+			<img
+				src={thumb(item.thumbnail, 240)}
+				alt=""
+				class="absolute -top-16 -right-16 h-72 w-72 md:h-96 md:w-96 rounded-full object-cover blur-3xl scale-125 opacity-75 dark:opacity-65"
+				style="mask-image: radial-gradient(ellipse at 85% 20%, black 15%, transparent 80%); -webkit-mask-image: radial-gradient(ellipse at 85% 20%, black 15%, transparent 80%);"
+				onerror={() => (washOk = false)}
+			/>
+			<div class="absolute inset-0 bg-gradient-to-tr from-card/80 via-card/40 to-transparent"></div>
+		</div>
+	{/if}
+	<div class="relative z-10 flex items-center gap-4 p-5">
+		<div
+			role="button"
+			tabindex="0"
+			class="flex min-w-0 flex-1 cursor-pointer items-center gap-5"
+			onclick={() => openItem(item)}
+			onkeydown={(e) => {
+				if (e.target !== e.currentTarget) return;
+				if (e.key === 'Enter' || e.key === ' ') {
+					e.preventDefault();
+					openItem(item);
+				}
+			}}
+			title={item.subtitle ? `${item.title} • ${item.subtitle}` : item.title}
+		>
+			<div
+				class="flex h-28 w-28 shrink-0 items-center justify-center overflow-hidden bg-muted text-muted-foreground/20 shadow-xl {round
+					? 'rounded-full'
+					: 'rounded-2xl'}"
+				style={round ? undefined : 'border-radius: calc(var(--radius) * 1.4);'}
+			>
+				{#if item.thumbnail && attempt < 2}
+					<img
+						{src}
+						alt=""
+						class="h-full w-full object-cover"
+						draggable="false"
+						onerror={() => (attempt = attempt === 0 && sized !== item.thumbnail ? 1 : 2)}
+					/>
+				{:else}
+					<LogoMark class="size-3/4" />
+				{/if}
+			</div>
+			<div class="min-w-0">
+				<div
+					class="line-clamp-2 font-heading font-bold leading-tight tracking-tight text-foreground {item.title
+						.length > 28
+						? 'text-2xl'
+						: 'text-3xl'}"
+				>
+					{item.title}
+				</div>
+				{#if subtitle || item.explicit}
+					<div class="mt-2 flex items-center gap-1.5 text-sm text-muted-foreground">
+						{#if item.explicit}<ExplicitIcon class="h-3.5 w-3.5 shrink-0" />{/if}
+						<span class="truncate">{subtitle}</span>
+					</div>
+				{/if}
+			</div>
+		</div>
+		<button
+			class="flex h-12 w-12 shrink-0 cursor-pointer items-center justify-center rounded-full bg-primary text-primary-foreground shadow-md transition-all duration-150 hover:scale-105 active:scale-95"
+			disabled={busy}
+			aria-label={item.kind === 'artist' ? t('player.start_radio') : t('player.play')}
+			title={item.kind === 'artist' ? t('player.start_radio') : t('player.play')}
+			onclick={play}
+		>
+			{#if busy}
+				<ChorusDeckLoader class="size-8 text-primary-foreground" />
+			{:else}
+				<HugeiconsIcon icon={PlayIcon} class="h-5 w-5" />
+			{/if}
+		</button>
+		<ItemMenu
+			{item}
+			triggerClass="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full border border-border/50 bg-card/60 text-muted-foreground shadow-xs backdrop-blur-md transition-all duration-150 hover:bg-card/90 hover:text-foreground active:scale-95"
+		/>
+	</div>
+	{#if rows.length}
+		<div class="relative z-10 border-t border-border/50 bg-background/20 px-2 py-1.5">
+			{#each rows as song, i (song.video_id + ':' + i)}
+				<TrackRow
+					{song}
+					compact
+					active={playback.now?.videoId === song.video_id}
+					onplay={() => playSong(song)}
+					onAdd={() => openAddToPlaylist(song)}
+				/>
+			{/each}
+		</div>
+	{/if}
+</div>

@@ -7,6 +7,9 @@
 > further down (Group A/B lists, per-module branches, "Phase 2 conversion steps") describe the
 > early phases and are partly historical: work now happens on `main`, staged only, one step
 > at a time, with `jvm("desktop")` targets (not `jvm()`), and `:shared` holds moved app code.
+>
+> **Desktop App folder:** The desktop app lives in `desktopApp/` (renamed from `deck/`).
+
 
 ## The Strict Rules
 
@@ -231,10 +234,10 @@ Target layout, modeled on how Metrolist is organized (structure only, Rule 4):
 | D4 | Preferences | multiplatform DataStore. As built: keys + read helpers shared; Android keeps its one `Context.dataStore`; desktop store `~/.chorus/settings.preferences_pb` | Yes | ✅ committed (`f27c317`), section "D4" |
 | D5 | Dependency injection | As built: Koin on desktop only (D5a); Android keeps Hilt, shared classes use plain constructors | Yes | ✅ D5a committed (`f27c317`), section "D5" |
 | D6 | ViewModels | multiplatform `androidx.lifecycle` ViewModel; Android builds shared VMs through empty `@HiltViewModel` subclasses in `app` | Yes | 🔶 28 of 38 VMs shared (`f738b23`); 12 left need bigger seams; sections "D6", "D6c", "D6c2" |
-| D7 | Player | common player interface in `shared`; Media3 implementation stays in `app`; desktop implementation in `desktopMain` (mpv vs FFmpeg, decided once, reused by terminal) | Yes | 🔶 D7a staged (step-30: shared `PlayerController`, app adapter); first user SuggestionsViewModel (step-31, `playYouTubeSong`); D7b play requests (step-35) + D7c `QueueEntry`/`queue` (step-36) staged; D7 interface complete for view models; screens switch in D9. PROGRESS.md → "D7 design proposal", "D7a" |
+| D7 | Player | common player interface in `shared`; Media3 implementation stays in `app`; desktop implementation in `desktopMain` (mpv vs FFmpeg, decided once, reused by terminal) | Yes | 🔶 D7a–D7c committed (`85188c5`). **Staged (step-73):** `DesktopPlayerController` in `desktopMain`, registered in `DesktopModule` |
 | D8 | Navigation | multiplatform navigation-compose (closest to what `app` uses) | Yes | 🔶 D8a staged (step-37: shared `AppNavigator`, Android adapter over NavController); D8c library choice before D10 |
 | D9 | Screens | move one feature at a time; `android.*` calls go behind `expect`/`actual` | Yes | 🔶 Prerequisites + first components/screens (`Dimensions`, shimmer, `NavigationTitle`, `TopBarHazeOverlay`, `AppTopBarTitle`, `TopBarIconButton`, `Menu`, `BottomSheetMenu`, `AppLocals`) committed (`d6e4830`). **Staged (steps 55–63):** `MoodAndGenresScreen`, `NewReleaseScreen`, `GridItem`, `ListItem`, `ItemIcons`, `PlayingIndicator`, `OverlayButtons`, `EmptyPlaceholder`. Full detail: PROGRESS.md → "RESUME HERE" |
-| D10 | Desktop renders the shared UI | `desktopApp` calls the shared root composable | No | not started |
+| D10 | Desktop renders the shared UI | `desktopApp` calls the shared root composable | No | 🔶 **Staged (step-72):** `DesktopNavigator` + `Main.kt` `NavHost` rendering `MoodAndGenresScreen`, `NewReleaseScreen`, `YouTubeBrowseScreen` with Koin ViewModels |
 
 Rules for every step (full checklist: PROGRESS.md → "RESUME HERE" → "How every step is
 done"): pre-check, move by `git mv` or script, run `shared-backlinks-check.ps1` and

@@ -129,7 +129,57 @@ fun NavGraphBuilder.navigationBuilder(
     }
 
     composable("account") {
-        AccountScreen(navController, scrollBehavior)
+        val coroutineScope = androidx.compose.runtime.rememberCoroutineScope()
+        val gridItemSize by pushkar.chorus.music.utils.rememberEnumPreference(
+            pushkar.chorus.music.constants.GridItemsSizeKey,
+            pushkar.chorus.music.constants.GridItemSize.BIG,
+        )
+        AccountScreen(
+            navigator = pushkar.chorus.music.ui.utils.NavControllerNavigator(navController),
+            scrollBehavior = scrollBehavior,
+            viewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel<pushkar.chorus.music.viewmodels.HiltAccountViewModel>(),
+            gridItemSize = gridItemSize,
+            chipsRowContent = { selectedType, onSelect ->
+                pushkar.chorus.music.ui.component.ChipsRow(
+                    chips = listOf(
+                        pushkar.chorus.music.viewmodels.AccountContentType.PLAYLISTS to androidx.compose.ui.res.stringResource(pushkar.chorus.music.R.string.filter_playlists),
+                        pushkar.chorus.music.viewmodels.AccountContentType.ALBUMS to androidx.compose.ui.res.stringResource(pushkar.chorus.music.R.string.filter_albums),
+                        pushkar.chorus.music.viewmodels.AccountContentType.ARTISTS to androidx.compose.ui.res.stringResource(pushkar.chorus.music.R.string.filter_artists),
+                    ),
+                    currentValue = selectedType,
+                    onValueUpdate = onSelect,
+                )
+            },
+            itemContent = { item, itemModifier ->
+                pushkar.chorus.music.ui.component.YouTubeGridItem(
+                    item = item,
+                    fillMaxWidth = true,
+                    modifier = itemModifier,
+                )
+            },
+            itemMenuContent = { item, onDismiss ->
+                when (item) {
+                    is com.music.innertube.models.PlaylistItem ->
+                        pushkar.chorus.music.ui.menu.YouTubePlaylistMenu(
+                            playlist = item,
+                            coroutineScope = coroutineScope,
+                            onDismiss = onDismiss,
+                        )
+                    is com.music.innertube.models.AlbumItem ->
+                        pushkar.chorus.music.ui.menu.YouTubeAlbumMenu(
+                            albumItem = item,
+                            navController = navController,
+                            onDismiss = onDismiss,
+                        )
+                    is com.music.innertube.models.ArtistItem ->
+                        pushkar.chorus.music.ui.menu.YouTubeArtistMenu(
+                            artist = item,
+                            onDismiss = onDismiss,
+                        )
+                    else -> {}
+                }
+            },
+        )
     }
 
     composable("new_release") {

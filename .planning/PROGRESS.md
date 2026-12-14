@@ -14,10 +14,12 @@ Update both when a step changes the plan; update this file after every step.
 
 **Where we are (keep this block short and current):**
 
-**Last pushed commit:** `d6e4830` "feat(kmp): add compose ui, navigation, desktop resources and shared ui components"
+**Desktop App folder:** `desktopApp/` (renamed from `deck/`).
 
-**Staged (not committed — waiting for phone test):** steps 55–68 (`MoodAndGenresScreen`, `NewReleaseScreen`, `BrowseScreen`, `YouTubeBrowseScreen`, `GridItem`, `ListItem`, `ItemIcons`, `PlayingIndicator`, `OverlayButtons`, `EmptyPlaceholder`/`AndroidEmptyPlaceholder`, `SharedItemThumbnail`, `HiltBrowseViewModel`). `:shared:compileKotlinDesktop`, `:shared:desktopTest`, `:desktopApp:compileKotlinDesktop`, and `:androidApp:assembleRelease` all BUILD SUCCESSFUL.
-Checkpoint: `step-68-D9-fix-navbuilder-imports.patch`.
+**Last pushed commit:** `a16ee44` "feat(kmp): share mood, new release, browse screens and item components"
+
+**Staged (not committed — waiting for phone test):** 3 files, step-69 (`AccountScreen.kt` moved to `:shared` `jvmSharedMain`; `NavigationBuilder.kt` updated) + step-70 (`SharedYouTubeGridItem.kt` added to `:shared` `jvmSharedMain`).
+Checkpoint: `step-70-D9-shared-youtube-grid-item.patch`.
 
 **What is staged:**
 - D9 prereq #1: Compose UI in `:shared` (CMP plugins + `cmp-*` deps, `compose` catalog 1.10.5)
@@ -44,6 +46,7 @@ Checkpoint: `step-68-D9-fix-navbuilder-imports.patch`.
 3. D10: Wire `desktopApp` to render the shared root composable.
 
 **Commits since v2.0 (newest first):**
+- `a16ee44` feat(kmp): share mood, new release, browse screens and item components
 - `d6e4830` feat(kmp): add compose ui, navigation, desktop resources and shared ui components
 - `ef4494b` feat(kmp): add shared app navigator
 - `85188c5` feat(kmp): add shared play requests and queue entries to player controller

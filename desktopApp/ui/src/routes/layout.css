@@ -1,0 +1,2099 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn-svelte/tailwind.css";
+@import "@fontsource-variable/oxanium";
+@import "@fontsource-variable/ibm-plex-sans";
+@import "@fontsource-variable/montserrat";
+@import "@fontsource-variable/outfit";
+@import "@fontsource-variable/dm-sans";
+@import "@fontsource-variable/google-sans";
+
+@custom-variant dark (&:is(.dark *));
+
+/* --primary and --accent used to be @property-registered so a 600 ms crossfade could interpolate
+   them when the artwork accent changed. That fade is gone with #217: every frame of it restyled
+   the whole document, and it doubled what a track change costs the web process (+1.7 MB per track
+   with it, +0.8 MB without, which is what the app costs with the feature off entirely). The tint
+   layer still crossfades, so the change is not abrupt. Re-adding it means registering the two
+   properties again and putting the transition back on <html>. */
+
+/* Desktop app on WebKitGTK: the webview can report no hover-capable pointer, so Tailwind v4's
+   default hover variant — gated behind @media (hover: hover) — never matches, silently killing
+   every hover: and group-hover: utility in the app. Redefine hover to fire on a real :hover
+   regardless of the pointer heuristic. (This is a desktop app; hover always applies.) */
+@custom-variant hover (&:hover);
+
+/* `.theme-default` as well as :root, so the default palette can be put on an element the way the
+   presets are. The Appearance tab's miniatures (`ThemeMock.svelte`) carry `theme-<id>` and `dark`
+   themselves, which re-resolves every token for that subtree only: a slider drag restyles the
+   miniature, not the document. */
+:root,
+.theme-default {
+  --dur-instant: 100ms;
+  --dur-fast: 150ms;
+  --dur-normal: 200ms;
+  --dur-moderate: 260ms;
+  --dur-slow: 400ms;
+  --dur-ambient: 650ms;
+
+  --ease-cozy: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
+
+  --hue: 35;
+  --art-h: 35;
+  --background: #fafafa;
+  --foreground: #18181b;
+  --card: #ffffff;
+  --card-foreground: #18181b;
+  --popover: #ffffff;
+  --popover-foreground: #18181b;
+  --primary: #18181b;
+  --primary-foreground: #fafafa;
+  --secondary: #f4f4f5;
+  --secondary-foreground: #18181b;
+  --muted: #f4f4f5;
+  --muted-foreground: #71717a;
+  --accent: #18181b;
+  --accent-foreground: #fafafa;
+  --destructive: #ef4444;
+  --border: rgba(24, 24, 27, 0.08);
+  --input: rgba(24, 24, 27, 0.08);
+  --ring: #18181b;
+  --chart-1: #18181b;
+  --chart-2: #f7ceba;
+  --chart-3: #d8e2d6;
+  --chart-4: #fbe2b5;
+  --chart-5: #cad6df;
+  --radius: 0.75rem;
+  --sidebar: #ffffff;
+  --sidebar-foreground: #18181b;
+  --sidebar-primary: #18181b;
+  --sidebar-primary-foreground: #fafafa;
+  --sidebar-accent: #f4f4f5;
+  --sidebar-accent-foreground: #18181b;
+  --sidebar-border: rgba(24, 24, 27, 0.06);
+  --sidebar-ring: #18181b;
+  --font-sans: "DM Sans Variable", sans-serif;
+  --font-heading: "DM Sans Variable", sans-serif;
+  --font-serif: ui-serif, Georgia, serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  --clay-peach: #f7ceba;
+  --clay-peach-text: #3b2820;
+  --clay-sage: #d8e2d6;
+  --clay-sage-text: #283c2d;
+  --clay-butter: #fbe2b5;
+  --clay-butter-text: #473718;
+  --clay-slate: #cad6df;
+  --clay-slate-text: #22333e;
+  --clay-ivory: #fffdf9;
+  --clay-espresso: #221a17;
+
+  --cozy-peach: var(--clay-peach);
+  --cozy-peach-text: var(--clay-peach-text);
+  --cozy-sage: var(--clay-sage);
+  --cozy-sage-text: var(--clay-sage-text);
+  --cozy-butter: var(--clay-butter);
+  --cozy-butter-text: var(--clay-butter-text);
+  --cozy-slate: var(--clay-slate);
+  --cozy-slate-text: var(--clay-slate-text);
+  --cozy-ivory: var(--clay-ivory);
+  --cozy-espresso: var(--clay-espresso);
+
+  --shadow-2xs: 0 2px 4px rgba(115, 85, 65, 0.04);
+  --shadow-xs:
+    0 4px 10px rgba(115, 85, 65, 0.06),
+    inset 0 1px 1px rgba(255, 255, 255, 0.75);
+  --shadow-sm:
+    0 6px 16px -2px rgba(115, 85, 65, 0.08),
+    inset 0 1px 1px rgba(255, 255, 255, 0.75);
+  --shadow-md:
+    0 12px 28px -4px rgba(115, 85, 65, 0.11),
+    0 4px 10px -2px rgba(115, 85, 65, 0.05),
+    inset 0 1px 1px rgba(255, 255, 255, 0.8);
+  --shadow-lg:
+    0 18px 36px -6px rgba(115, 85, 65, 0.14),
+    0 6px 14px -3px rgba(115, 85, 65, 0.08),
+    inset 0 1px 2px rgba(255, 255, 255, 0.9);
+  --shadow-xl:
+    0 24px 48px -8px rgba(115, 85, 65, 0.18),
+    0 8px 18px -4px rgba(115, 85, 65, 0.1),
+    inset 0 1px 2px rgba(255, 255, 255, 0.9);
+  --shadow-2xl: 0 32px 64px -12px rgba(115, 85, 65, 0.22);
+}
+
+/* The storage bar's kinds (Settings > Data & storage). Fixed hues in every theme: they name a kind
+   of data, and a theme's --chart-* is often one hue in five shades. Checked as a categorical set in
+   this order, light steps on a light card and dark steps on a dark one: adjacent pairs stay apart
+   for red-green and blue-yellow color blindness. Three light steps are under 3:1 on white, so the
+   rows under the bar label every color. */
+:root {
+  --storage-1: #2a78d6;
+  --storage-2: #eb6834;
+  --storage-3: #1baf7a;
+  --storage-4: #eda100;
+  --storage-5: #e87ba4;
+}
+.dark {
+  --storage-1: #3987e5;
+  --storage-2: #d95926;
+  --storage-3: #199e70;
+  --storage-4: #c98500;
+  --storage-5: #d55181;
+}
+
+.dark {
+  --background: #0d0d0d;
+  --foreground: #fafafa;
+  --card: #161616;
+  --card-foreground: #fafafa;
+  --popover: #161616;
+  --popover-foreground: #fafafa;
+  --primary: #fafafa;
+  --primary-foreground: #0d0d0d;
+  --secondary: #1a1a1a;
+  --secondary-foreground: #fafafa;
+  --muted: #242424;
+  --muted-foreground: #a1a1aa;
+  --accent: #fafafa;
+  --accent-foreground: #0d0d0d;
+  --destructive: #ef4444;
+  --border: rgba(255, 255, 255, 0.08);
+  --input: rgba(255, 255, 255, 0.08);
+  --ring: #fafafa;
+  --chart-1: #fafafa;
+  --chart-2: #3a261e;
+  --chart-3: #243329;
+  --chart-4: #372e1c;
+  --chart-5: #212e38;
+  --radius: 0.75rem;
+  --sidebar: #121212;
+  --sidebar-foreground: #fafafa;
+  --sidebar-primary: #fafafa;
+  --sidebar-primary-foreground: #0d0d0d;
+  --sidebar-accent: #1e1e1e;
+  --sidebar-accent-foreground: #fafafa;
+  --sidebar-border: rgba(255, 255, 255, 0.07);
+  --sidebar-ring: #fafafa;
+
+  --clay-peach: #3a261e;
+  --clay-peach-text: #f7ede5;
+  --clay-sage: #243329;
+  --clay-sage-text: #e1efe3;
+  --clay-butter: #372e1c;
+  --clay-butter-text: #fbf1dd;
+  --clay-slate: #212e38;
+  --clay-slate-text: #e0ebf2;
+  --clay-ivory: #27201d;
+  --clay-espresso: #faf6f0;
+
+  --cozy-peach: var(--clay-peach);
+  --cozy-peach-text: var(--clay-peach-text);
+  --cozy-sage: var(--clay-sage);
+  --cozy-sage-text: var(--clay-sage-text);
+  --cozy-butter: var(--clay-butter);
+  --cozy-butter-text: var(--clay-butter-text);
+  --cozy-slate: var(--clay-slate);
+  --cozy-slate-text: var(--clay-slate-text);
+  --cozy-ivory: var(--clay-ivory);
+  --cozy-espresso: var(--clay-espresso);
+
+  --shadow-2xs: 0 2px 4px rgba(0, 0, 0, 0.25);
+  --shadow-xs:
+    0 4px 10px rgba(0, 0, 0, 0.35), inset 0 1px 1px rgba(255, 255, 255, 0.06);
+  --shadow-sm:
+    0 6px 16px -2px rgba(0, 0, 0, 0.45),
+    inset 0 1px 1px rgba(255, 255, 255, 0.06);
+  --shadow-md:
+    0 12px 28px -4px rgba(0, 0, 0, 0.55), 0 4px 10px -2px rgba(0, 0, 0, 0.3),
+    inset 0 1px 1px rgba(255, 255, 255, 0.08);
+  --shadow-lg:
+    0 18px 36px -6px rgba(0, 0, 0, 0.65), 0 6px 14px -3px rgba(0, 0, 0, 0.35),
+    inset 0 1px 2px rgba(255, 255, 255, 0.08);
+  --shadow-xl:
+    0 24px 48px -8px rgba(0, 0, 0, 0.75), 0 8px 18px -4px rgba(0, 0, 0, 0.4),
+    inset 0 1px 2px rgba(255, 255, 255, 0.08);
+  --shadow-2xl: 0 32px 64px -12px rgba(0, 0, 0, 0.85);
+}
+
+/* Standard Light Mode: subtle theme/accent tint on sidebar & dock */
+html:not(.dark):not(.art-tint):not(.theme-amoled) {
+  --sidebar: color-mix(in srgb, var(--primary) 7%, #ffffff);
+  --sidebar-accent: color-mix(in srgb, var(--primary) 13%, #f4f4f5);
+  --sidebar-border: color-mix(
+    in srgb,
+    var(--primary) 14%,
+    rgba(24, 24, 27, 0.08)
+  );
+}
+
+/* Standard Dark Mode (non-AMOLED): clean dark surfaces tinted with theme/artwork accent */
+.dark:not(.pure-black),
+html.dark:not(.pure-black) {
+  --card: color-mix(in srgb, var(--primary) 10%, #161616);
+  --popover: color-mix(in srgb, var(--primary) 10%, #161616);
+  --sidebar: color-mix(in srgb, var(--primary) 10%, #121212);
+  --sidebar-accent: color-mix(in srgb, var(--primary) 16%, #1a1a1a);
+  --border: color-mix(in srgb, var(--primary) 14%, rgba(255, 255, 255, 0.08));
+  --sidebar-border: color-mix(
+    in srgb,
+    var(--primary) 14%,
+    rgba(255, 255, 255, 0.08)
+  );
+}
+
+/* =============================================================================
+   Pure Black Mode (AMOLED)
+   ============================================================================= */
+
+/* When Pure Black is enabled in dark mode, the canvas drops to true #000000 for maximum
+   AMOLED contrast, while docks, cards and sidebars retain an elegant dark shade. */
+.pure-black.dark,
+html.pure-black.dark {
+  --background: #000000;
+  --card: color-mix(in srgb, var(--primary) 10%, #0a0a0a);
+  --card-foreground: #fafafa;
+  --popover: color-mix(in srgb, var(--primary) 10%, #0a0a0a);
+  --popover-foreground: #fafafa;
+  --secondary: color-mix(in srgb, var(--primary) 14%, #121212);
+  --secondary-foreground: #fafafa;
+  --muted: color-mix(in srgb, var(--primary) 12%, #141414);
+  --muted-foreground: #a1a1aa;
+  --sidebar: color-mix(in srgb, var(--primary) 12%, #080808);
+  --sidebar-foreground: #fafafa;
+  --sidebar-accent: color-mix(in srgb, var(--primary) 16%, #141414);
+  --sidebar-accent-foreground: #fafafa;
+  --sidebar-border: color-mix(
+    in srgb,
+    var(--primary) 16%,
+    rgba(255, 255, 255, 0.08)
+  );
+  --border: color-mix(in srgb, var(--primary) 16%, rgba(255, 255, 255, 0.08));
+  --input: color-mix(in srgb, var(--primary) 16%, rgba(255, 255, 255, 0.1));
+  --clay-ivory: color-mix(in srgb, var(--primary) 12%, #08080a) !important;
+  --clay-peach: color-mix(in srgb, var(--primary) 12%, #08080a) !important;
+  --clay-peach-text: #f3efe8 !important;
+  --clay-sage: color-mix(in srgb, var(--primary) 12%, #08080a) !important;
+  --clay-sage-text: #e1efe3 !important;
+  --clay-butter: color-mix(in srgb, var(--primary) 12%, #08080a) !important;
+  --clay-butter-text: #fbf1dd !important;
+  --clay-slate: color-mix(in srgb, var(--primary) 12%, #08080a) !important;
+  --clay-slate-text: #e0ebf2 !important;
+}
+
+/* AMOLED Mode: Keep lyrics background gradient dark, deep and rich on true black */
+.pure-black.dark [data-side-panel] .art-wash {
+  opacity: 0.15 !important;
+  mix-blend-mode: screen !important;
+}
+
+/* =============================================================================
+   Structural Layout & Tactile Component Geometry
+   ============================================================================= */
+
+/* Titlebar */
+header[data-tauri-drag-region] {
+  background: transparent;
+  border-bottom: none !important;
+}
+header[data-tauri-drag-region] button:not([data-window-control]) {
+  border-radius: calc(var(--radius) * 2.67);
+}
+
+/* Floating Navigation Capsule */
+[data-nav-rail] {
+  position: relative;
+  z-index: 30;
+  margin: 0.75rem 0 0.75rem 0.75rem;
+  border-radius: calc(var(--radius) * 2.33);
+  background: var(--sidebar);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-md);
+  height: calc(100% - 1.5rem);
+  contain: layout style;
+  transition:
+    width 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow var(--dur-fast) ease;
+}
+[data-nav-rail] nav a,
+[data-nav-rail] nav button,
+[data-nav-rail] [data-nav-playlists] a,
+[data-nav-rail] [data-nav-playlists] button {
+  border-radius: calc(var(--radius) * 1.5);
+  transition: none !important;
+}
+[data-nav-rail] nav a,
+[data-nav-rail] nav button {
+  padding-block: 0.55rem;
+}
+[data-nav-rail] nav a[data-nav-active] {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-weight: 600;
+  box-shadow: var(--shadow-xs);
+}
+[data-nav-rail] nav a [data-nav-indicator] {
+  display: none;
+}
+[data-nav-rail] > [data-nav-playlists] {
+  border-top-color: var(--border);
+}
+
+/* Persistent Dock Clearance Buffer & Main Content Box Capsule */
+[data-app-main] {
+  position: relative;
+  margin: 0.75rem 0.75rem 0.75rem 0.5rem;
+  border-radius: calc(var(--radius) * 2.33);
+  background: var(--card);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
+  height: calc(100% - 1.5rem);
+  padding-bottom: 0;
+  scrollbar-gutter: stable;
+  contain: layout style;
+}
+html.rail-animating [data-app-main] *,
+html.rail-animating [data-app-main] *::before,
+html.rail-animating [data-app-main] *::after {
+  transition: none !important;
+}
+
+.pure-black.dark [data-app-main],
+html.pure-black.dark [data-app-main] {
+  background: #000000 !important;
+  border-color: rgba(255, 255, 255, 0.08) !important;
+}
+
+html[data-transparent="true"] [data-app-main] {
+  background: color-mix(
+    in srgb,
+    var(--card)
+      calc(clamp(0.18, (var(--window-opacity, 1) * 0.65 + 0.12), 0.88) * 100%),
+    transparent
+  ) !important;
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+}
+
+html[data-transparent="true"].pure-black.dark [data-app-main] {
+  background: rgba(
+    0,
+    0,
+    0,
+    calc(clamp(0.4, var(--window-opacity, 1), 1))
+  ) !important;
+}
+
+/* Floating Player Dock */
+[data-player-bar] {
+  position: relative;
+  z-index: 30;
+  margin: 0 1.25rem 0.75rem 1.25rem;
+  border-radius: calc(var(--radius) * 2.67);
+  background: var(--sidebar);
+  border: 1px solid var(--sidebar-border);
+  box-shadow: var(--shadow-xl);
+}
+[data-player-bar] [data-player-art] {
+  border-radius: calc(var(--radius) * 1.5);
+  box-shadow: var(--shadow-xs);
+}
+[data-player-bar] [data-slot="button"]:not([data-play-button]),
+[data-player-bar] button:not([data-play-button]) {
+  border-radius: calc(var(--radius) * 1.33);
+  transition: none !important;
+}
+
+/* Side Drawers (Queue & Lyrics) */
+[data-side-panel] {
+  margin: 0.75rem 0.75rem 0.75rem 0;
+  border-radius: calc(var(--radius) * 2.33);
+  background: var(--sidebar);
+  border: 1px solid var(--border);
+  box-shadow:
+    var(--shadow-xl),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  height: calc(100% - 1.5rem);
+  overflow: hidden;
+  transition: box-shadow var(--dur-fast) ease;
+}
+
+/* Vinyl Hero Bento Card */
+[data-vinyl-hero] {
+  background: var(--card);
+}
+.pure-black.dark [data-vinyl-hero] {
+  background: var(--background);
+}
+
+/* Dialogs & Popovers */
+[data-slot="dialog-content"],
+[data-slot="alert-dialog-content"],
+[data-home-layout-dialog] {
+  border-radius: calc(var(--radius) * 2.33) !important;
+  background: var(--card) !important;
+  box-shadow: var(--shadow-2xl);
+  border: 1px solid var(--border) !important;
+}
+
+:not(.no-blur-ui) [data-slot="dialog-content"],
+:not(.no-blur-ui) [data-slot="alert-dialog-content"],
+:not(.no-blur-ui) [data-home-layout-dialog] {
+  background: color-mix(in srgb, var(--popover) 90%, transparent) !important;
+  backdrop-filter: blur(28px) saturate(180%) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(180%) !important;
+}
+
+/* Dialog Overlay / Backdrop: Blurs background page when dialog is open */
+:not(.no-blur-ui) [data-slot="dialog-overlay"],
+:not(.no-blur-ui) [data-slot="alert-dialog-overlay"] {
+  backdrop-filter: blur(16px) !important;
+  -webkit-backdrop-filter: blur(16px) !important;
+}
+
+[data-slot="popover-content"],
+[data-lyrics-source-popover] {
+  border-radius: calc(var(--radius) * 2) !important;
+  background: var(--popover) !important;
+  border: 1px solid var(--border) !important;
+  box-shadow: var(--shadow-xl);
+}
+
+:not(.no-blur-ui) [data-slot="popover-content"],
+:not(.no-blur-ui) [data-lyrics-source-popover] {
+  background: color-mix(in srgb, var(--popover) 90%, transparent) !important;
+  backdrop-filter: blur(24px) saturate(180%) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(180%) !important;
+}
+
+.pure-black.dark [data-slot="dialog-content"],
+.pure-black.dark [data-slot="alert-dialog-content"],
+.pure-black.dark [data-slot="popover-content"],
+.pure-black.dark [data-home-layout-dialog],
+.pure-black.dark [data-lyrics-source-popover],
+html.pure-black.dark [data-slot="dialog-content"],
+html.pure-black.dark [data-slot="alert-dialog-content"],
+html.pure-black.dark [data-slot="popover-content"],
+html.pure-black.dark [data-home-layout-dialog],
+html.pure-black.dark [data-lyrics-source-popover] {
+  background: #000000 !important;
+  border-color: var(--border) !important;
+}
+
+.pure-black.dark:not(.no-blur-ui) [data-slot="dialog-content"],
+.pure-black.dark:not(.no-blur-ui) [data-slot="alert-dialog-content"],
+.pure-black.dark:not(.no-blur-ui) [data-slot="popover-content"],
+.pure-black.dark:not(.no-blur-ui) [data-home-layout-dialog],
+.pure-black.dark:not(.no-blur-ui) [data-lyrics-source-popover],
+html.pure-black.dark:not(.no-blur-ui) [data-slot="dialog-content"],
+html.pure-black.dark:not(.no-blur-ui) [data-slot="alert-dialog-content"],
+html.pure-black.dark:not(.no-blur-ui) [data-slot="popover-content"],
+html.pure-black.dark:not(.no-blur-ui) [data-home-layout-dialog],
+html.pure-black.dark:not(.no-blur-ui) [data-lyrics-source-popover] {
+  background: color-mix(in srgb, #000000 90%, transparent) !important;
+  backdrop-filter: blur(28px) saturate(180%) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(180%) !important;
+}
+
+[data-cozy-tooltip] {
+  border-radius: calc(var(--radius) * 1.5) !important;
+  background: color-mix(in srgb, var(--popover) 92%, var(--card)) !important;
+  color: var(--popover-foreground) !important;
+  border: 1px solid
+    color-mix(
+      in srgb,
+      var(--border) 70%,
+      color-mix(in srgb, var(--foreground) 12%, transparent)
+    ) !important;
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  box-shadow:
+    0 4px 20px -2px color-mix(in srgb, var(--background) 50%, transparent),
+    0 2px 6px -1px color-mix(in srgb, var(--background) 25%, transparent),
+    inset 0 1px 0.5px color-mix(in srgb, var(--foreground) 12%, transparent) !important;
+}
+
+/* AMOLED True Black Mode */
+.pure-black.dark [data-cozy-tooltip],
+html.pure-black.dark [data-cozy-tooltip] {
+  background: color-mix(in srgb, var(--popover) 95%, var(--card)) !important;
+  color: var(--popover-foreground) !important;
+  border: 1px solid
+    color-mix(
+      in srgb,
+      var(--border) 60%,
+      color-mix(in srgb, var(--foreground) 18%, transparent)
+    ) !important;
+  box-shadow:
+    0 4px 20px -2px color-mix(in srgb, var(--background) 80%, transparent),
+    inset 0 1px 0.5px color-mix(in srgb, var(--foreground) 12%, transparent) !important;
+}
+
+/* Light Mode */
+html:not(.dark) [data-cozy-tooltip] {
+  background: color-mix(in srgb, var(--popover) 95%, var(--card)) !important;
+  color: var(--popover-foreground) !important;
+  border: 1px solid
+    color-mix(
+      in srgb,
+      var(--border) 65%,
+      color-mix(in srgb, var(--foreground) 10%, transparent)
+    ) !important;
+  box-shadow:
+    0 4px 18px -2px color-mix(in srgb, var(--foreground) 12%, transparent),
+    0 2px 6px -1px color-mix(in srgb, var(--foreground) 6%, transparent),
+    inset 0 1px 0.5px color-mix(in srgb, var(--background) 90%, transparent) !important;
+}
+
+/* Adaptive Artwork Tint */
+html.art-tint [data-cozy-tooltip] {
+  border-color: color-mix(
+    in srgb,
+    var(--border) 60%,
+    var(--primary) 40%
+  ) !important;
+}
+
+/* Window Opacity & Translucency Mode */
+html[data-transparent="true"] [data-cozy-tooltip] {
+  background: color-mix(
+    in srgb,
+    var(--popover)
+      calc(clamp(0.4, (var(--window-opacity, 1) * 0.85 + 0.15), 0.96) * 100%),
+    transparent
+  ) !important;
+  border-color: color-mix(
+    in srgb,
+    var(--border) calc(var(--window-opacity, 1) * 45%),
+    color-mix(in srgb, var(--foreground) 14%, transparent)
+  ) !important;
+}
+
+/* Blur UI Disabled: disable frosted glass filter on tooltip */
+html.no-blur-ui [data-cozy-tooltip] {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+/* Window Opacity and Frosted Glass */
+html[data-transparent="true"],
+html[data-transparent="true"] body {
+  background-color: transparent !important;
+  background: transparent !important;
+}
+
+html[data-transparent="true"] [data-app-shell] {
+  background-color: color-mix(
+    in srgb,
+    var(--background) calc(var(--window-opacity, 1) * 100%),
+    transparent
+  ) !important;
+}
+
+/* Titlebar: Section-Specific Opacity & Frosted Glass */
+html[data-transparent="true"] header[data-tauri-drag-region],
+html[data-transparent="true"] [data-titlebar] {
+  background-color: color-mix(
+    in srgb,
+    var(--background)
+      calc(clamp(0.15, (var(--window-opacity, 1) * 0.65 + 0.1), 0.85) * 100%),
+    transparent
+  ) !important;
+  border-bottom: 1px solid
+    color-mix(
+      in srgb,
+      var(--border) calc(var(--window-opacity, 1) * 35%),
+      transparent
+    ) !important;
+}
+html[data-transparent="true"]:not(.no-blur-ui) header[data-tauri-drag-region],
+html[data-transparent="true"]:not(.no-blur-ui) [data-titlebar] {
+  backdrop-filter: blur(28px) saturate(180%) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(180%) !important;
+}
+
+/* Sidebar Nav Rail: Section-Specific Opacity & Frosted Glass */
+:not(.no-blur-ui) [data-nav-rail] {
+  background-color: color-mix(in srgb, var(--sidebar) 90%, transparent) !important;
+  backdrop-filter: blur(16px) !important;
+  -webkit-backdrop-filter: blur(16px) !important;
+}
+html[data-transparent="true"] [data-nav-rail] {
+  background-color: color-mix(
+    in srgb,
+    var(--sidebar)
+      calc(clamp(0.15, (var(--window-opacity, 1) * 0.85), 0.92) * 100%),
+    transparent
+  ) !important;
+  border: 1px solid
+    color-mix(
+      in srgb,
+      var(--border) calc(var(--window-opacity, 1) * 35%),
+      transparent
+    ) !important;
+  box-shadow: none !important;
+}
+html[data-transparent="true"]:not(.no-blur-ui) [data-nav-rail] {
+  backdrop-filter: blur(16px) !important;
+  -webkit-backdrop-filter: blur(16px) !important;
+}
+
+/* Bottom Player Bar: Default Frosted Glass & Dynamic Opacity (matches Sidebar) */
+:not(.no-blur-ui) [data-player-bar] {
+  background-color: color-mix(in srgb, var(--sidebar) 90%, transparent) !important;
+  backdrop-filter: blur(16px) !important;
+  -webkit-backdrop-filter: blur(16px) !important;
+}
+
+html[data-transparent="true"] [data-player-bar] {
+  background-color: color-mix(
+    in srgb,
+    var(--sidebar)
+      calc(clamp(0.15, (var(--window-opacity, 1) * 0.85), 0.95) * 100%),
+    transparent
+  ) !important;
+  border: 1px solid
+    color-mix(
+      in srgb,
+      var(--border) calc(var(--window-opacity, 1) * 35%),
+      transparent
+    ) !important;
+  box-shadow: none !important;
+}
+html[data-transparent="true"]:not(.no-blur-ui) [data-player-bar] {
+  backdrop-filter: blur(28px) saturate(180%) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(180%) !important;
+}
+
+/* Side Drawers (Queue & Lyrics) Frosted Glass & Translucency */
+:not(.no-blur-ui) [data-side-panel] {
+  background-color: color-mix(in srgb, var(--sidebar) 90%, transparent) !important;
+  backdrop-filter: blur(28px) saturate(180%) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(180%) !important;
+}
+.pure-black.dark:not(.no-blur-ui) [data-side-panel],
+html.pure-black.dark:not(.no-blur-ui) [data-side-panel] {
+  background-color: color-mix(in srgb, #000000 90%, transparent) !important;
+}
+
+html[data-transparent="true"] [data-side-panel] {
+  background-color: color-mix(
+    in srgb,
+    var(--sidebar)
+      calc(clamp(0.2, (var(--window-opacity, 1) * 0.75 + 0.15), 0.92) * 100%),
+    transparent
+  ) !important;
+  border: 1px solid
+    color-mix(
+      in srgb,
+      var(--border) calc(var(--window-opacity, 1) * 35%),
+      transparent
+    ) !important;
+}
+html[data-transparent="true"]:not(.no-blur-ui) [data-side-panel] {
+  backdrop-filter: blur(28px) saturate(180%) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(180%) !important;
+}
+
+/* Now Playing View: Section-Specific Opacity & Frosted Glass */
+html[data-transparent="true"] [data-np-view] {
+  background-color: color-mix(
+    in srgb,
+    var(--background)
+      calc(clamp(0.18, (var(--window-opacity, 1) * 0.75 + 0.15), 0.95) * 100%),
+    transparent
+  ) !important;
+}
+html[data-transparent="true"]:not(.no-blur-ui) [data-np-view] {
+  backdrop-filter: blur(28px) saturate(180%);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+}
+
+html[data-transparent="true"] [data-np-view] .art-wash {
+  opacity: calc(var(--window-opacity, 1));
+}
+
+/* Vinyl Hero Bento Card: Dynamic Opacity & Frosted Glass */
+html[data-transparent="true"] [data-vinyl-hero] {
+  background: color-mix(
+    in srgb,
+    var(--card)
+      calc(clamp(0.2, (var(--window-opacity, 1) * 0.75 + 0.15), 0.92) * 100%),
+    transparent
+  ) !important;
+  border-color: color-mix(
+    in srgb,
+    var(--border) calc(var(--window-opacity, 1) * 35%),
+    transparent
+  ) !important;
+}
+html[data-transparent="true"]:not(.no-blur-ui) [data-vinyl-hero] {
+  backdrop-filter: blur(28px) saturate(180%) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(180%) !important;
+}
+
+html[data-transparent="true"].pure-black.dark [data-vinyl-hero] {
+  background: color-mix(
+    in srgb,
+    var(--background)
+      calc(clamp(0.2, (var(--window-opacity, 1) * 0.75 + 0.15), 0.92) * 100%),
+    transparent
+  ) !important;
+}
+
+/* Mini Player Widget: Dynamic Opacity & Frosted Glass */
+[data-mini-player] {
+  background-color: var(--card);
+  border: 1px solid var(--border);
+}
+.pure-black.dark [data-mini-player],
+html.pure-black.dark [data-mini-player] {
+  background-color: #000000 !important;
+  border-color: var(--border) !important;
+}
+html[data-transparent="true"] [data-mini-player] {
+  background-color: color-mix(
+    in srgb,
+    var(--card)
+      calc(clamp(0.2, (var(--window-opacity, 1) * 0.75 + 0.15), 0.95) * 100%),
+    transparent
+  ) !important;
+  border: 1px solid
+    color-mix(
+      in srgb,
+      var(--border) calc(var(--window-opacity, 1) * 35%),
+      transparent
+    ) !important;
+}
+html[data-transparent="true"].pure-black.dark [data-mini-player] {
+  background-color: color-mix(
+    in srgb,
+    var(--background)
+      calc(clamp(0.2, (var(--window-opacity, 1) * 0.75 + 0.15), 0.95) * 100%),
+    transparent
+  ) !important;
+}
+
+/* Dialog Scrim / Overlay: soft translucent veil when window is transparent */
+html[data-transparent="true"] [data-slot="dialog-overlay"],
+html[data-transparent="true"] [data-slot="alert-dialog-overlay"] {
+  background-color: rgba(
+    0,
+    0,
+    0,
+    calc(0.35 * var(--window-opacity, 1))
+  ) !important;
+}
+html[data-transparent="true"]:not(.no-blur-ui) [data-slot="dialog-overlay"],
+html[data-transparent="true"]:not(.no-blur-ui)
+  [data-slot="alert-dialog-overlay"] {
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+/* Dialog Shells (All Dialogs: Settings, Tempo, Home Layout, Share, Link, Import, Karaoke, Alert) */
+html[data-transparent="true"] [data-slot="dialog-content"],
+html[data-transparent="true"] [data-slot="alert-dialog-content"],
+html[data-transparent="true"] [data-home-layout-dialog] {
+  background: color-mix(
+    in srgb,
+    var(--popover)
+      calc(clamp(0.2, (var(--window-opacity, 1) * 0.75 + 0.15), 0.95) * 100%),
+    transparent
+  ) !important;
+  border: 1px solid
+    color-mix(
+      in srgb,
+      var(--border) calc(var(--window-opacity, 1) * 35%),
+      transparent
+    ) !important;
+  border-radius: calc(var(--radius) * 2.33) !important;
+  box-shadow: var(--shadow-2xl) !important;
+}
+html[data-transparent="true"]:not(.no-blur-ui) [data-slot="dialog-content"],
+html[data-transparent="true"]:not(.no-blur-ui)
+  [data-slot="alert-dialog-content"],
+html[data-transparent="true"]:not(.no-blur-ui) [data-home-layout-dialog] {
+  backdrop-filter: blur(28px) saturate(180%);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+}
+
+/* Sticky Header Box Blur & Shadow on Home and Search */
+[data-sticky-chips] {
+  background: var(--card) !important;
+  border: 1px solid var(--border) !important;
+  box-shadow: var(--shadow-sm) !important;
+}
+
+html[data-transparent="true"] [data-sticky-chips] {
+  background: color-mix(
+    in srgb,
+    var(--card) calc(clamp(0.4, (var(--window-opacity, 1) * 0.88), 0.94) * 100%),
+    transparent
+  ) !important;
+  border: 1px solid
+    color-mix(
+      in srgb,
+      var(--border) calc(var(--window-opacity, 1) * 35%),
+      transparent
+    ) !important;
+}
+html[data-transparent="true"]:not(.no-blur-ui) [data-sticky-chips] {
+  backdrop-filter: blur(28px) saturate(180%) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(180%) !important;
+}
+
+/* Inner sub-panels for Settings, Tempo, and Karaoke inside Dialog/Popover Content */
+[data-settings-dialog],
+[data-tempo-dialog],
+[data-karaoke-panel] {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+
+/* Left Sidebar Section in Settings */
+[data-settings-nav] {
+  background: var(--sidebar) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: calc(max(0px, var(--radius) * 2.33 - 0.625rem)) !important;
+  box-shadow: var(--shadow-sm);
+}
+[data-settings-nav] button,
+[data-settings-dialog] button:not([data-slot="switch"]),
+[data-settings-dialog] [data-slot="button"] {
+  transition: none !important;
+}
+
+html[data-transparent="true"] [data-settings-nav] {
+  background: color-mix(
+    in srgb,
+    var(--sidebar)
+      calc(clamp(0.2, (var(--window-opacity, 1) * 0.75 + 0.15), 0.92) * 100%),
+    transparent
+  ) !important;
+  border: 1px solid
+    color-mix(
+      in srgb,
+      var(--border) calc(var(--window-opacity, 1) * 35%),
+      transparent
+    ) !important;
+}
+
+/* Right Content Area: Pure transparent canvas */
+[data-settings-content] {
+  background: transparent !important;
+}
+
+[data-settings-header] {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+
+/* Settings Sections/Cards, Community Cards, and Universal Dialog Footer Boxes */
+[data-settings-card],
+[data-community-card],
+[data-slot="dialog-footer"],
+[data-slot="alert-dialog-footer"] {
+  background: var(--card) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: calc(var(--radius) * 1.5) !important;
+  box-shadow: var(--shadow-xs);
+}
+
+html[data-transparent="true"] [data-settings-card],
+html[data-transparent="true"] [data-community-card],
+html[data-transparent="true"] [data-slot="dialog-footer"],
+html[data-transparent="true"] [data-slot="alert-dialog-footer"] {
+  background: color-mix(
+    in srgb,
+    var(--card)
+      calc(clamp(0.18, (var(--window-opacity, 1) * 0.65 + 0.12), 0.9) * 100%),
+    transparent
+  ) !important;
+  border: 1px solid
+    color-mix(
+      in srgb,
+      var(--border) calc(var(--window-opacity, 1) * 35%),
+      transparent
+    ) !important;
+}
+
+[data-slot="dialog-content"] [data-settings-card],
+[data-slot="alert-dialog-content"] [data-settings-card],
+[data-home-layout-dialog] [data-settings-card],
+[data-tempo-dialog] [data-settings-card],
+[data-settings-dialog] [data-settings-card],
+[data-lyrics-source-popover] [data-settings-card],
+[data-slot="dialog-footer"],
+[data-slot="alert-dialog-footer"] {
+  border-radius: calc(max(0px, var(--radius) * 2.33 - 0.75rem)) !important;
+}
+
+[data-slot="dialog-header"],
+[data-slot="alert-dialog-header"],
+[data-side-panel-header] {
+  background: transparent !important;
+  border: none !important;
+  border-bottom: none !important;
+  box-shadow: none !important;
+}
+
+[data-slot="dialog-footer"],
+[data-slot="alert-dialog-footer"] {
+  padding: 0.75rem 1rem !important;
+}
+
+/* Popovers, Context Menus, and Command Palette */
+[data-slot="popover-content"],
+[data-slot="dropdown-menu-content"],
+[data-slot="command"] {
+  background: var(--popover) !important;
+  border: 1px solid var(--border) !important;
+}
+
+html[data-transparent="true"] [data-slot="popover-content"],
+html[data-transparent="true"] [data-slot="dropdown-menu-content"],
+html[data-transparent="true"] [data-slot="command"] {
+  background: color-mix(
+    in srgb,
+    var(--popover)
+      calc(clamp(0.25, (var(--window-opacity, 1) * 0.75 + 0.18), 0.95) * 100%),
+    transparent
+  ) !important;
+  backdrop-filter: blur(24px) saturate(160%);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  border: 1px solid
+    color-mix(
+      in srgb,
+      var(--border) calc(var(--window-opacity, 1) * 35%),
+      transparent
+    ) !important;
+}
+
+/* Cozy Floating Close Button in Settings & Dialogs */
+[data-slot="dialog-content"]:has([data-settings-dialog])
+  [data-slot="dialog-close"]
+  button,
+[data-slot="dialog-content"]:has([data-tempo-dialog])
+  [data-slot="dialog-close"]
+  button {
+  top: 1rem;
+  right: 1.25rem;
+  border-radius: 9999px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-xs);
+  transition: none !important;
+}
+[data-slot="dialog-content"]:has([data-settings-dialog])
+  [data-slot="dialog-close"]
+  button:hover,
+[data-slot="dialog-content"]:has([data-tempo-dialog])
+  [data-slot="dialog-close"]
+  button:hover {
+  background: var(--muted);
+}
+
+/* Universal instant button & interactive control response across the entire app */
+button:not([data-slot="switch"]),
+[data-slot="button"],
+[role="button"],
+[data-slot="radio-group-item"],
+[data-slot="tabs-trigger"] {
+  transition-duration: 0ms !important;
+}
+button:not([data-slot="switch"]):active,
+[data-slot="button"]:active,
+[role="button"]:active,
+[data-slot="radio-group-item"]:active,
+[data-slot="tabs-trigger"]:active {
+  transform: none !important;
+}
+
+[data-slot="popover-content"],
+[data-slot="alert-dialog-content"] {
+  will-change: transform, opacity;
+}
+
+/* Pause background backdrop blurs while a modal dialog is open so the dialog opens/closes without composite stalls */
+html:has([data-slot="dialog-content"]) [data-app-main],
+html:has([data-slot="dialog-content"]) [data-side-panel],
+html:has([data-slot="dialog-content"]) header[data-tauri-drag-region] {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+/* Shortcuts, Card Tiles & Row Hover Capsules */
+[data-grid] [data-pick] > [data-pick-tile] {
+  border-radius: calc(var(--radius) * 1.5);
+  background: var(--card);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-xs);
+  transition:
+    background-color var(--dur-normal) var(--ease-cozy),
+    border-color var(--dur-normal) var(--ease-cozy),
+    box-shadow var(--dur-normal) var(--ease-cozy),
+    transform var(--dur-normal) var(--ease-cozy);
+}
+html[data-transparent="true"] [data-grid] [data-pick] > [data-pick-tile] {
+  background: color-mix(
+    in srgb,
+    var(--card)
+      calc(clamp(0.2, (var(--window-opacity, 1) * 0.75 + 0.15), 0.92) * 100%),
+    transparent
+  );
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid
+    color-mix(
+      in srgb,
+      var(--border) calc(var(--window-opacity, 1) * 35%),
+      transparent
+    );
+}
+[data-grid] [data-pick] > [data-pick-tile]:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
+}
+[role="button"][data-ctx] {
+  border-radius: calc(var(--radius) * 1.33);
+  transition:
+    background-color var(--dur-fast) ease,
+    border-color var(--dur-fast) ease,
+    box-shadow var(--dur-fast) ease;
+}
+
+/* Track rows, jump-back-in rows, and menu hover backgrounds */
+.group\/row,
+[data-track-row],
+[role="menuitem"],
+[role="option"] {
+  border-radius: calc(var(--radius) * 0.9);
+}
+
+/* Clean plain surfaces */
+[data-app-shell],
+[data-np-view] {
+  background-image: none;
+}
+
+/* View Transition Root Animation Override */
+html.theme-switching *:not([data-slot="switch"]):not([data-slot="switch-thumb"]),
+html.theme-switching *:not([data-slot="switch"]):not([data-slot="switch-thumb"])::before,
+html.theme-switching *:not([data-slot="switch"]):not([data-slot="switch-thumb"])::after {
+  transition: none !important;
+}
+html.theme-fade body,
+html.theme-fade [data-app-main],
+html.theme-fade [data-nav-rail],
+html.theme-fade [data-player-bar],
+html.theme-fade [data-slot="dialog-content"],
+html.theme-fade [data-settings-nav],
+html.theme-fade [data-settings-card] {
+  transition:
+    background-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 180ms cubic-bezier(0.22, 1, 0.36, 1) !important;
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+::view-transition-old(root) {
+  z-index: 1;
+}
+::view-transition-new(root) {
+  z-index: 9999;
+}
+
+/* The blurred cover behind a hero (HomeHero, NowPlaying, the album and library headers), on its
+   own compositing layer. Put it on the element that holds the blurred image *and* the gradient
+   that fades it out, clipped (`overflow-hidden`), never on the image alone: two layers land a pixel
+   apart during WebKitGTK's animated wheel scroll, and a row of the raw wash flickers past the
+   fade's last line. NowPlaying's image carries it directly because it has no fade and never
+   scrolls. That promotion is the whole point of the class: left unpromoted,
+   WebKitGTK re-runs the 40px gaussian over the element every time anything underneath it repaints,
+   and the artwork tint below repaints the entire document on every frame of its crossfade. In the
+   now-playing view the wash is the size of the window, so a track change spent more time
+   re-blurring than on everything else put together.
+
+   Measured 2026-08-24, perf/arttint.mjs, now-playing view open, one track change, mean frame:
+   104ms as it was, 37ms promoted, 32ms with the wash deleted outright. Promotion buys back nearly
+   all of it, so the wash stays. (An earlier note in NowPlaying.svelte has promotion measuring as
+   noise: that was the video case, where the damage is the video *under* the blur every frame and
+   the layer has to be re-rasterized regardless. Still true, and still why the wash is dropped
+   while a video plays.)
+
+   Not on Chromium (WebView2, Windows), where the promotion is what costs the frames (#341). There
+   the wash's layer is re-blurred every time something above it repaints, and every hover animation
+   that creates a layer pays overlap tests against it. Unpromoted, the blur is rasterized into the
+   page's tiles once. Measured 2026-09-28, perf/scroll.mjs, 1920x1080, 4x CPU, frames over 20 ms:
+   lyrics panel idle while playing 100% -> 4-11%, Home top hover 53% -> 30%. */
+html:not(.chromium) .art-wash {
+  will-change: transform;
+}
+
+/* --- Artwork tint ---
+   "Adapt colors to artwork" (Themes tab). `theme.svelte.ts` puts the playing cover's hue in
+   --art-h and toggles .art-tint on <html>, and the fills below are derived from that one number so
+   the whole UI drifts with the cover instead of only the accent. Written as static CSS rather than
+   generated in JS because the light/dark split has to stay a CSS concern.
+
+   These override whichever palette is selected, so the selectors have to outrank `.dark.theme-x`
+   (0,2,0): all three below are (0,2,1) or more. --primary / --accent are not here: they stay
+   inline styles on <html>, which beat any of this.
+
+   AMOLED takes the dark fills in light mode too. It stays black in light mode by design and keeps
+   its white text there, so light fills under it put white text on near-white.
+
+   **Fills only.** Text, borders, inputs and rings used to be tinted from --art-h as well, ~40
+   custom properties in all, and that is the bug behind #217 ("memory grows and the window freezes
+   after 12-24h"). Every element inherits a root custom property, so one cover change restyled the
+   whole document, and re-rasterizing every text run in a new colour is what made it expensive:
+   WebKitGTK kept about 20 MB of each change permanently and a night of autoplay reached several
+   GB, until the main thread stopped keeping up while mpv and the tray carried on. Measured
+   2026-09-14/15 on Fedora 44 / WebKitGTK 2.52.5, cover colour changed every 2 s:
+
+       all ~40 properties (what shipped in 0.7.0)    300 ms recalc, +21 MB per change
+       --primary / --accent alone                    160 ms recalc, +0.7 MB per change
+
+   Keep this list to flat fills. Adding a foreground, a border or a ring back means re-running that
+   measurement first; `progress/active/issue-217-ui-freeze.md` has the harness.
+
+   Chroma is what makes it visible: the default palette's neutrals sit at 0.003-0.034, which reads
+   as grey. Turn the numbers here down together if a saturated cover is too much. */
+html.art-tint:not(.dark):not(.theme-amoled) {
+  --background: oklch(0.985 calc(0.01 * var(--art-sat, 1)) var(--art-h));
+  --card: oklch(0.985 calc(0.01 * var(--art-sat, 1)) var(--art-h));
+  --popover: oklch(0.99 calc(0.008 * var(--art-sat, 1)) var(--art-h));
+  --secondary: oklch(0.95 calc(0.018 * var(--art-sat, 1)) var(--art-h));
+  --muted: oklch(0.95 calc(0.016 * var(--art-sat, 1)) var(--art-h));
+  --sidebar: oklch(0.955 calc(0.024 * var(--art-sat, 1)) var(--art-h));
+  --sidebar-accent: oklch(0.925 calc(0.032 * var(--art-sat, 1)) var(--art-h));
+}
+
+html.art-tint.dark:not(.pure-black) {
+  --background: oklch(0.12 calc(0.012 * var(--art-sat, 1)) var(--art-h));
+  --card: oklch(0.17 calc(0.02 * var(--art-sat, 1)) var(--art-h));
+  --popover: oklch(0.17 calc(0.02 * var(--art-sat, 1)) var(--art-h));
+  --secondary: oklch(0.2 calc(0.025 * var(--art-sat, 1)) var(--art-h));
+  --muted: oklch(0.19 calc(0.022 * var(--art-sat, 1)) var(--art-h));
+  --sidebar: oklch(0.14 calc(0.015 * var(--art-sat, 1)) var(--art-h));
+  --sidebar-accent: oklch(0.2 calc(0.025 * var(--art-sat, 1)) var(--art-h));
+}
+
+html.art-tint.dark.pure-black,
+html.art-tint.dark .pure-black {
+  --background: #000000;
+  --card: oklch(0.13 calc(0.025 * var(--art-sat, 1)) var(--art-h));
+  --popover: oklch(0.13 calc(0.025 * var(--art-sat, 1)) var(--art-h));
+  --secondary: oklch(0.17 calc(0.03 * var(--art-sat, 1)) var(--art-h));
+  --muted: oklch(0.15 calc(0.025 * var(--art-sat, 1)) var(--art-h));
+  --sidebar: oklch(0.11 calc(0.02 * var(--art-sat, 1)) var(--art-h));
+  --sidebar-accent: oklch(0.17 calc(0.03 * var(--art-sat, 1)) var(--art-h));
+  --border: color-mix(
+    in srgb,
+    oklch(0.65 calc(0.1 * var(--art-sat, 1)) var(--art-h)) 18%,
+    rgba(255, 255, 255, 0.08)
+  );
+  --sidebar-border: color-mix(
+    in srgb,
+    oklch(0.65 calc(0.1 * var(--art-sat, 1)) var(--art-h)) 18%,
+    rgba(255, 255, 255, 0.08)
+  );
+}
+
+@theme inline {
+  --font-sans: var(--font-sans);
+  --font-heading: var(--font-heading);
+  --font-serif: var(--font-serif);
+  --font-mono: var(--font-mono);
+  --shadow-2xs: var(--shadow-2xs);
+  --shadow-xs: var(--shadow-xs);
+  --shadow-sm: var(--shadow-sm);
+  --shadow-md: var(--shadow-md);
+  --shadow-lg: var(--shadow-lg);
+  --shadow-xl: var(--shadow-xl);
+  --shadow-2xl: var(--shadow-2xl);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+  --radius-xs: calc(var(--radius) * 0.4);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+  --radius-full: calc(var(--radius) * 2.67);
+}
+
+/* Circular elements that must always remain 50% circle */
+.vinyl-disc,
+.vinyl-disc *,
+.rounded-circle,
+[data-circle] {
+  border-radius: 50% !important;
+}
+
+/* Pill / capsule elements that must always remain stadium-rounded regardless of --radius */
+[data-pill] {
+  border-radius: 9999px !important;
+}
+
+/* Dynamic pill buttons, mood chips and hover pills scale with Roundness */
+.rounded-full:not(.vinyl-disc):not(.vinyl-disc *):not(.rounded-circle):not(
+    [data-circle]
+  ):not([data-pill]) {
+  border-radius: calc(var(--radius) * 2.67);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    /* Transparent, not bg-background: the window itself is transparent so the root container
+		   can paint rounded corners (see +layout.svelte). */
+    @apply bg-transparent text-foreground;
+  }
+  html,
+  body {
+    height: 100%;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+  html {
+    @apply font-sans;
+  }
+  html[data-transparent="true"],
+  html[data-transparent="true"] body {
+    background-color: transparent !important;
+  }
+  html[data-transparent="true"] [data-app-shell]:not([data-video-hole]) {
+    background-color: color-mix(
+      in srgb,
+      var(--background) calc(var(--window-opacity, 1) * 100%),
+      transparent
+    ) !important;
+  }
+  /* Dialog overlay: subtle diffused dark scrim that preserves the window transparency */
+  html[data-transparent="true"] [data-slot="dialog-overlay"] {
+    background-color: rgba(
+      0,
+      0,
+      0,
+      calc(0.35 * var(--window-opacity, 1))
+    ) !important;
+  }
+  html[data-transparent="true"]:not(.no-blur-ui) [data-slot="dialog-overlay"] {
+    backdrop-filter: blur(12px) !important;
+    -webkit-backdrop-filter: blur(12px) !important;
+  }
+  /* All dialogs, popovers, dropdown menus, and command palettes */
+  html[data-transparent="true"] [data-slot="dialog-content"],
+  html[data-transparent="true"] [data-slot="popover-content"],
+  html[data-transparent="true"] [data-slot="dropdown-menu-content"],
+  html[data-transparent="true"] [data-slot="command"],
+  html[data-transparent="true"] [data-slot="alert-dialog-content"],
+  html[data-transparent="true"]
+    [data-slot="dialog-content"]:has([data-settings-dialog]),
+  html[data-transparent="true"]
+    [data-slot="dialog-content"]:has([data-tempo-dialog]),
+  html[data-transparent="true"]
+    [data-slot="dialog-content"]:has([data-home-layout-dialog]),
+  html[data-transparent="true"] [data-tempo-dialog],
+  html[data-transparent="true"] [data-home-layout-dialog],
+  html[data-transparent="true"] [data-lyrics-source-popover] {
+    background-color: color-mix(
+      in srgb,
+      var(--popover)
+        calc(clamp(0.2, (var(--window-opacity, 1) * 0.75 + 0.15), 0.95) * 100%),
+      transparent
+    ) !important;
+  }
+  html[data-transparent="true"]:not(.no-blur-ui) [data-slot="dialog-content"],
+  html[data-transparent="true"]:not(.no-blur-ui) [data-slot="popover-content"],
+  html[data-transparent="true"]:not(.no-blur-ui)
+    [data-slot="dropdown-menu-content"],
+  html[data-transparent="true"]:not(.no-blur-ui) [data-slot="command"],
+  html[data-transparent="true"]:not(.no-blur-ui)
+    [data-slot="alert-dialog-content"],
+  html[data-transparent="true"]:not(.no-blur-ui)
+    [data-slot="dialog-content"]:has([data-settings-dialog]),
+  html[data-transparent="true"]:not(.no-blur-ui)
+    [data-slot="dialog-content"]:has([data-tempo-dialog]),
+  html[data-transparent="true"]:not(.no-blur-ui)
+    [data-slot="dialog-content"]:has([data-home-layout-dialog]),
+  html[data-transparent="true"]:not(.no-blur-ui) [data-tempo-dialog],
+  html[data-transparent="true"]:not(.no-blur-ui) [data-home-layout-dialog],
+  html[data-transparent="true"]:not(.no-blur-ui) [data-lyrics-source-popover] {
+    backdrop-filter: blur(24px) !important;
+    -webkit-backdrop-filter: blur(24px) !important;
+  }
+  /* Pure black overrides when transparent: must be translucent too */
+  html[data-transparent="true"].pure-black.dark
+    [data-slot="dialog-content"]:has([data-settings-dialog]),
+  html[data-transparent="true"].pure-black.dark
+    [data-slot="dialog-content"]:has([data-tempo-dialog]),
+  html[data-transparent="true"].pure-black.dark
+    [data-slot="dialog-content"]:has([data-home-layout-dialog]),
+  html[data-transparent="true"].pure-black.dark
+    [data-slot="popover-content"]:has([data-karaoke-panel]),
+  html[data-transparent="true"].pure-black.dark
+    [data-slot="popover-content"]:has([data-lyrics-source-popover]),
+  html[data-transparent="true"].pure-black.dark [data-settings-dialog],
+  html[data-transparent="true"].pure-black.dark [data-tempo-dialog],
+  html[data-transparent="true"].pure-black.dark [data-home-layout-dialog],
+  html[data-transparent="true"].pure-black.dark [data-lyrics-source-popover] {
+    background-color: color-mix(
+      in srgb,
+      var(--background)
+        calc(clamp(0.2, (var(--window-opacity, 1) * 0.75 + 0.15), 0.95) * 100%),
+      transparent
+    ) !important;
+  }
+  html[data-transparent="true"].pure-black.dark:not(.no-blur-ui)
+    [data-slot="dialog-content"]:has([data-settings-dialog]),
+  html[data-transparent="true"].pure-black.dark:not(.no-blur-ui)
+    [data-slot="dialog-content"]:has([data-tempo-dialog]),
+  html[data-transparent="true"].pure-black.dark:not(.no-blur-ui)
+    [data-slot="dialog-content"]:has([data-home-layout-dialog]),
+  html[data-transparent="true"].pure-black.dark:not(.no-blur-ui)
+    [data-slot="popover-content"]:has([data-karaoke-panel]),
+  html[data-transparent="true"].pure-black.dark:not(.no-blur-ui)
+    [data-slot="popover-content"]:has([data-lyrics-source-popover]),
+  html[data-transparent="true"].pure-black.dark:not(.no-blur-ui)
+    [data-settings-dialog],
+  html[data-transparent="true"].pure-black.dark:not(.no-blur-ui)
+    [data-tempo-dialog],
+  html[data-transparent="true"].pure-black.dark:not(.no-blur-ui)
+    [data-home-layout-dialog],
+  html[data-transparent="true"].pure-black.dark:not(.no-blur-ui)
+    [data-lyrics-source-popover] {
+    backdrop-filter: blur(24px) !important;
+    -webkit-backdrop-filter: blur(24px) !important;
+  }
+  html[data-transparent="true"].pure-black.dark header[data-tauri-drag-region],
+  html[data-transparent="true"].pure-black.dark [data-titlebar],
+  html[data-transparent="true"].pure-black.dark [data-nav-rail],
+  html[data-transparent="true"].pure-black.dark [data-player-bar] {
+    background-color: color-mix(
+      in srgb,
+      var(--background)
+        calc(clamp(0.2, (var(--window-opacity, 1) * 0.75 + 0.15), 0.95) * 100%),
+      transparent
+    ) !important;
+  }
+  /* Sub-panels inside dialogs */
+  html[data-transparent="true"] [data-settings-dialog] {
+    background-color: transparent !important;
+  }
+  html[data-transparent="true"] [data-settings-nav] {
+    background-color: color-mix(
+      in srgb,
+      var(--sidebar)
+        calc(clamp(0.15, (var(--window-opacity, 1) * 0.65 + 0.1), 0.88) * 100%),
+      transparent
+    ) !important;
+  }
+  /* Settings cards, shelves, rails, and cards across all views */
+  html[data-transparent="true"] [data-settings-card] {
+    background-color: color-mix(
+      in srgb,
+      var(--card)
+        calc(clamp(0.12, (var(--window-opacity, 1) * 0.55 + 0.08), 0.85) * 100%),
+      transparent
+    ) !important;
+  }
+  html[data-transparent="true"] [data-nav-rail],
+  html[data-transparent="true"] aside {
+    background-color: color-mix(
+      in srgb,
+      var(--card)
+        calc(clamp(0.2, (var(--window-opacity, 1) * 0.7 + 0.15), 0.9) * 100%),
+      transparent
+    ) !important;
+  }
+  html[data-transparent="true"]:not(.no-blur-ui) [data-nav-rail],
+  html[data-transparent="true"]:not(.no-blur-ui) aside {
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+  }
+  html[data-transparent="true"] .bg-card {
+    background-color: color-mix(
+      in srgb,
+      var(--card)
+        calc(clamp(0.22, (var(--window-opacity, 1) * 0.75 + 0.15), 0.92) * 100%),
+      transparent
+    ) !important;
+  }
+  html[data-transparent="true"] [data-player-bar] {
+    background-color: color-mix(
+      in srgb,
+      var(--sidebar)
+        calc(clamp(0.22, (var(--window-opacity, 1) * 0.75 + 0.15), 0.92) * 100%),
+      transparent
+    ) !important;
+  }
+  html[data-transparent="true"]:not(.no-blur-ui) .bg-card,
+  html[data-transparent="true"]:not(.no-blur-ui) [data-player-bar] {
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+  }
+  button:not(:disabled),
+  [role="button"] {
+    /* Tailwind v4's preflight drops the UA stylesheet's pointer cursor on <button>, so a control
+		   only got one where someone remembered a cursor-pointer class, and most did not (issue #257).
+		   One base rule covers every button and every div-as-button card; anything that wants a
+		   different cursor still wins with its own utility, since utilities come after base. */
+    cursor: pointer;
+  }
+  img {
+    /* No artwork in this app is a drag payload: the drag sources for the shortcuts grid and the
+		   queue are the wrapping card/row, never the image. Left native, every <img> peels off a
+		   ghost on mousedown-drag (issue #53). The wrapper still starts its own drag, same as the
+		   draggable="false" the cards already carry on their images. */
+    -webkit-user-drag: none;
+  }
+}
+
+/* --- Motion & interaction polish --- */
+
+/* Loaded page content fades in over the skeleton/route swap it replaces. Opacity-only —
+   cheap to composite on WebKitGTK. */
+@keyframes content-in {
+  from {
+    opacity: 0;
+  }
+}
+.content-in {
+  animation: content-in 150ms ease-out;
+}
+
+/* The card grid behind Library, Local music, search results and "See all". Same reasoning as
+   Shelf.svelte: WebKit keeps every card in style, layout and paint, and because it rasterizes in
+   tiles, one card's hover repaint re-rasterizes the images around it — so hovering gets slower the
+   more cards there are, and a full library is hundreds. Skipping off-screen cards caps that at a
+   screenful, and their thumbnails stop being fetched until you scroll near them.
+   12.75rem is a card exactly (8px padding + 144px cover + 8px gap + title + subtitle + 8px); the
+   `auto` keyword swaps in the measured size after a card's first paint, so the scrollbar stays put.
+   Paint containment clips at the card's own box, which the group-hover shadow stays inside: it
+   reaches ~27px below the cover and there are 52px of title, subtitle and padding under it. */
+.card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, 11rem);
+  grid-auto-rows: 1fr;
+  gap: 1.25rem 1rem;
+}
+.card-grid > * {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 12.75rem;
+}
+
+/* --- Moods & Genres tiles (search page) ---
+   Three sections, one family: the name top left, the service's colour for the tile (--mood, set inline)
+   mixed into --card so the name stays --foreground on every theme whatever colour the service picked,
+   and a cover from the tile's category fading into the card on the right. What changes per section
+   is how that cover sits: For you gets a panel and the app's mark, Moods & moments a record that
+   spins under the pointer, Genres a tilted sleeve with its colour glowing up from behind it.
+   Every hover effect is a transform or an opacity, and only on the one tile under the pointer. */
+.mood-grid {
+  display: grid;
+  gap: 0.75rem;
+}
+.mood-grid.for-you {
+  grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
+}
+.mood-grid.moods {
+  grid-template-columns: repeat(auto-fill, minmax(13.5rem, 1fr));
+}
+.mood-grid.genres {
+  grid-template-columns: repeat(auto-fill, minmax(11.5rem, 1fr));
+}
+.mood {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: flex-start;
+  padding: 1rem 1.125rem;
+  border: 1px solid color-mix(in oklab, var(--foreground) 7%, transparent);
+  border-radius: calc(var(--radius) * 2 + 0.375rem);
+  background: color-mix(in oklab, var(--mood) 14%, var(--card));
+  color: var(--foreground);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 200ms ease-out,
+    transform 150ms ease-out;
+}
+.mood:hover {
+  border-color: color-mix(in oklab, var(--mood) 50%, transparent);
+}
+.mood:active {
+  transform: scale(0.98);
+}
+.mood:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.mood-title {
+  max-width: 58%;
+  font-family: var(--font-heading);
+  font-weight: 700;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+/* Fades in once decoded rather than popping in; a cover that fails is dropped by the page. */
+.mood-art {
+  position: absolute;
+  z-index: -1;
+  object-fit: cover;
+  opacity: 0;
+  transition:
+    opacity 300ms ease-out,
+    transform 400ms ease-out;
+}
+.mood-art.ready {
+  opacity: 1;
+}
+
+/* For you: the cover as a panel on the right, fading left into the card, and the app's mark. */
+.for-you .mood {
+  height: 8.5rem;
+}
+.for-you .mood-title {
+  font-size: 1.25rem;
+}
+.for-you .mood-art {
+  top: 0;
+  right: 0;
+  width: 58%;
+  height: 100%;
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 70%);
+  mask-image: linear-gradient(to right, transparent, #000 70%);
+}
+.for-you .mood:hover .mood-art {
+  transform: scale(1.06);
+}
+.mood-logo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.875rem;
+  height: 1.875rem;
+  border-radius: 9999px;
+  background: color-mix(in oklab, var(--background) 70%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--mood) 50%, transparent);
+}
+.mood-logo img {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+/* Moods & moments: the cover as a record half off the right edge. The fade lives on the outer
+   ring and the spin on the inner one, or the fade would turn with the record. */
+.moods .mood {
+  height: 7rem;
+}
+.moods .mood-title {
+  font-size: 1.0625rem;
+}
+.mood-disc {
+  position: absolute;
+  z-index: -1;
+  top: 50%;
+  right: -1.75rem;
+  width: 7.5rem;
+  height: 7.5rem;
+  margin-top: -3.75rem;
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 60%);
+  mask-image: linear-gradient(to right, transparent, #000 60%);
+}
+.mood-spin {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: 9999px;
+  background: color-mix(in oklab, var(--mood) 45%, transparent);
+}
+.mood-spin .mood-art {
+  /* Over the frame's placeholder tint: at the shared -1 it would paint behind it. */
+  z-index: 0;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+/* The spindle hole, in the card's own colour. */
+.mood-spin::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 1rem;
+  height: 1rem;
+  margin: -0.5rem;
+  border-radius: 9999px;
+  background: color-mix(in oklab, var(--mood) 14%, var(--card));
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--foreground) 12%, transparent);
+}
+.moods .mood:hover .mood-spin {
+  animation: mood-spin 5s linear infinite;
+}
+@keyframes mood-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.mood-pill {
+  width: 1.75rem;
+  height: 0.3125rem;
+  border-radius: 9999px;
+  background: var(--mood);
+}
+
+/* Genres: the cover as a tilted sleeve in the corner that straightens under the pointer, with the
+   genre's colour as light coming from behind it rather than a mark of its own. Below the sleeve
+   (-2 against its -1), above the card's tint. */
+.genres .mood {
+  height: 6.25rem;
+}
+.genres .mood::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  background: radial-gradient(
+    55% 95% at 100% 100%,
+    color-mix(in oklab, var(--mood) 50%, transparent),
+    transparent 75%
+  );
+}
+.genres .mood-title {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  max-width: 62%;
+  font-size: 0.975rem;
+}
+/* Centred on the first line, so a name that wraps hangs under itself, not under the dot. */
+.mood-dot {
+  flex-shrink: 0;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-top: 0.32em;
+  border-radius: 9999px;
+  background: var(--mood);
+}
+.mood-sleeve {
+  position: absolute;
+  z-index: -1;
+  right: -0.5rem;
+  bottom: -1.25rem;
+  width: 5.25rem;
+  height: 5.25rem;
+  overflow: hidden;
+  border-radius: calc(var(--radius) + 0.125rem);
+  background: color-mix(in oklab, var(--mood) 45%, transparent);
+  transform: rotate(16deg);
+  transition: transform 250ms ease-out;
+  -webkit-mask-image: linear-gradient(to left, #000 45%, transparent);
+  mask-image: linear-gradient(to left, #000 45%, transparent);
+}
+.mood-sleeve .mood-art {
+  z-index: 0;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.genres .mood:hover .mood-sleeve {
+  transform: rotate(6deg) translateY(-0.375rem);
+}
+
+/* A track title too wide for the player scrolls itself instead of stopping at an ellipsis.
+   --marquee-dx is one text width plus the gap, measured in Marquee.svelte, which also sets the
+   duration to keep the speed constant. One direction, looping: the second copy lands where the
+   first started, so translating back to 0 is not a visible jump. */
+@keyframes marquee {
+  to {
+    transform: translateX(calc(var(--marquee-dx) * -1));
+  }
+}
+/* Three passes, not `infinite`: an overflowing title kept a transform animation running for the
+   whole session, so the compositor never reached an idle frame and every other repaint in the app
+   was re-incurred at refresh rate. Three passes is enough to read a long title; hovering still
+   holds it still, and `{#key text}` in Marquee.svelte restarts it on every track change. */
+.marquee {
+  animation: marquee linear 3;
+}
+/* Hovering holds it still: the artist line's names are links, and hitting a moving target is not.
+   Triggered from the clipping box, not the scrolling track: the trailing copy is inert, so it is
+   not hit-testable and hovering it would never reach the track itself. */
+.marquee-box:hover .marquee {
+  animation-play-state: paused;
+}
+
+/* A small "pop" for the like button when a track is favourited. */
+@keyframes heart-pop {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.4);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+.animate-heart-pop {
+  animation: heart-pop 0.3s ease-out;
+}
+
+/* Fully shown, for something that rests at `opacity-0` and appears on hover or focus: write
+   `opacity-0 group-hover:shown`, not `group-hover:opacity-100`. WebKit gives an element below full
+   opacity a layer of its own, and the style change that creates or destroys that layer asks for a
+   layout. Nothing above a card is a layout boundary, so that layout ran from the document root:
+   twice per card the pointer crossed, more with the play button and the menu button fading too.
+   At 0.999 the element never leaves its layer and the pixels are the same. perf/framecost.py,
+   WebKitGTK 2.52, Home: main thread while hovering along a shelf 7.8-11.6% -> 6.5%, worst frame
+   27-87 ms -> 20 ms; while scrolling under a resting pointer 40-43% -> 35%. Not for an element
+   that is on screen at rest: below 1 it paints through an offscreen group every time. */
+@utility shown {
+  opacity: 0.999;
+}
+
+/* The note under the now-playing cover while the song is between sung lines (CoverLyric). Transform
+   and opacity only, so it stays off the main thread. A utility, not a class, so `motion-safe:`
+   applies to it. */
+@keyframes note-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+  50% {
+    transform: scale(1.18);
+    opacity: 1;
+  }
+}
+@utility animate-note-pulse {
+  animation: note-pulse 1.6s ease-in-out infinite;
+}
+
+/* A held note in a synced lyric (`animations.ts`): its letters crest one by one as they light and
+   settle back on the line (`lyric-held`), and a halo builds behind them letter by letter, then lets
+   go slowly once the note ends (`lyric-halo`). The halo is a copy of the letters with clear glyphs
+   under a text shadow that never changes, so it is drawn once and only its opacity moves. A
+   `drop-shadow` filter over the swept letters glowed as a box on WebKitGTK, around the whole
+   background the sweep is clipped from. Dark themes only: on a light one a glow is a dark smudge.
+   Only held notes glow: a glow on every word cost the lyrics tab 56% to 70% of a core on WebKitGTK
+   2.52 and 3% to 11% of frames over 20 ms (docs/UI-PERFORMANCE.md). */
+.lyric-halo {
+  display: none;
+}
+.dark .lyric-halo {
+  display: block;
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  user-select: none;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  text-shadow:
+    0 0 0.18em color-mix(in oklab, var(--foreground) 55%, transparent),
+    0 0 0.55em color-mix(in oklab, var(--foreground) 30%, transparent);
+}
+.lyric-halo > span {
+  display: inline-block;
+  opacity: 0;
+  transition: opacity 1.2s ease-out;
+}
+/* 0.999, never 1: the letter keeps its layer, so lighting it asks for no layout. */
+.lyric-halo > span.lit {
+  opacity: 0.999;
+  transition: opacity 0.3s ease-out;
+}
+.lyric-held.sung {
+  animation: lyric-held 0.9s cubic-bezier(0.3, 0.7, 0.4, 1) both;
+}
+@keyframes lyric-held {
+  40% {
+    translate: 0 -0.12em;
+    scale: 1.12;
+  }
+  to {
+    translate: 0 0;
+    scale: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lyric-held.sung {
+    animation: none;
+  }
+}
+
+/* Range inputs (seek + volume): filled progress driven by --pct, with a thumb that
+   only appears on hover/focus. Every Tauri target is WebKit/Chromium, so the
+   -webkit- pseudo-elements cover Fedora (WebKitGTK), macOS (WebKit) and Windows (WebView2). */
+input[type="range"].range {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 16px;
+  background: transparent;
+  cursor: pointer;
+}
+input[type="range"].range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(
+    to right,
+    var(--primary) var(--pct, 0%),
+    var(--muted) var(--pct, 0%)
+  );
+}
+input[type="range"].range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  margin-top: -4px;
+  height: 12px;
+  width: 12px;
+  border-radius: 50%;
+  background: var(--primary);
+  opacity: 0;
+  transition: opacity 80ms ease;
+}
+/* Full screen bar is the width of the cover and is being read from across a room, where 4px on
+   that width reads as a hairline. */
+input[type="range"].range.fullscreen-range::-webkit-slider-runnable-track {
+  height: 6px;
+}
+input[type="range"].range.fullscreen-range::-webkit-slider-thumb {
+  margin-top: -4px;
+  height: 14px;
+  width: 14px;
+}
+/* The mini player's seek bar sits on cover art, where --muted has nothing to contrast with. */
+input[type="range"].range.on-art::-webkit-slider-runnable-track {
+  background: linear-gradient(
+    to right,
+    var(--primary) var(--pct, 0%),
+    rgb(255 255 255 / 0.35) var(--pct, 0%)
+  );
+}
+input[type="range"].range:hover::-webkit-slider-thumb,
+input[type="range"].range:active::-webkit-slider-thumb,
+input[type="range"].range:focus-visible::-webkit-slider-thumb {
+  opacity: 1;
+}
+
+/* Custom smooth floating scrollbars - connected to Appearance tokens */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: color-mix(
+    in srgb,
+    var(--primary) 22%,
+    color-mix(in srgb, var(--muted-foreground) 26%, transparent)
+  );
+  border: 3px solid transparent;
+  background-clip: padding-box;
+  border-radius: calc(var(--radius, 0.75rem) * 4);
+  min-height: 32px;
+  transition:
+    background-color 0.25s cubic-bezier(0.16, 1, 0.3, 1),
+    border-width 0.15s ease;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: color-mix(
+    in srgb,
+    var(--primary) 50%,
+    color-mix(in srgb, var(--foreground) 35%, transparent)
+  );
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:active {
+  background: var(--primary);
+  border: 1.5px solid transparent;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* Appearance: Pure Black (AMOLED) Scrollbars */
+.pure-black.dark ::-webkit-scrollbar-thumb,
+html.pure-black.dark ::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--primary) 25%, rgba(255, 255, 255, 0.18));
+}
+.pure-black.dark ::-webkit-scrollbar-thumb:hover,
+html.pure-black.dark ::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--primary) 60%, rgba(255, 255, 255, 0.35));
+}
+.pure-black.dark ::-webkit-scrollbar-thumb:active,
+html.pure-black.dark ::-webkit-scrollbar-thumb:active {
+  background: var(--primary);
+}
+
+/* Appearance: Translucent Window Scrollbars */
+html[data-transparent="true"] ::-webkit-scrollbar-thumb {
+  background: color-mix(
+    in srgb,
+    var(--primary) 25%,
+    color-mix(in srgb, var(--muted-foreground) 30%, transparent)
+  );
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+/* Prevent double / overlapping scrollbars when dialogs, side panels, or popovers are open */
+body:has([data-slot="dialog-content"]) [data-app-main],
+html:has([data-slot="dialog-content"]) [data-app-main],
+body:has([data-home-layout-dialog]) [data-app-main],
+html:has([data-home-layout-dialog]) [data-app-main],
+body:has([data-side-panel]) [data-app-main],
+html:has([data-side-panel]) [data-app-main],
+body:has([data-lyrics-source-popover]) [data-app-main],
+body:has([data-lyrics-source-popover]) [data-lyrics-scroller],
+[data-side-panel]:has([data-lyrics-source-popover]) [data-lyrics-scroller] {
+  overflow-y: hidden !important;
+}
+
+/* Smooth scrolling connected with Appearance smoothScroll toggle */
+html.smooth-scroll,
+html.smooth-scroll body,
+html.smooth-scroll [data-app-main] {
+  scroll-behavior: smooth;
+  overscroll-behavior-y: none;
+}
+html.no-smooth-scroll,
+html.no-smooth-scroll body,
+html.no-smooth-scroll [data-app-main] {
+  scroll-behavior: auto !important;
+}
+
+/* A shelf's sideways scrollbar - connected to Appearance */
+.rail::-webkit-scrollbar {
+  height: 6px;
+}
+.rail::-webkit-scrollbar-thumb {
+  background: transparent;
+  border: 1.5px solid transparent;
+  background-clip: padding-box;
+  border-radius: calc(var(--radius, 0.75rem) * 4);
+}
+.rail:hover::-webkit-scrollbar-thumb {
+  background: color-mix(
+    in srgb,
+    var(--primary) 30%,
+    color-mix(in srgb, var(--muted-foreground) 30%, transparent)
+  );
+  border: 1.5px solid transparent;
+  background-clip: padding-box;
+}
+.rail:hover::-webkit-scrollbar-thumb:hover {
+  background: color-mix(
+    in srgb,
+    var(--primary) 55%,
+    color-mix(in srgb, var(--foreground) 35%, transparent)
+  );
+}
+.rail:hover::-webkit-scrollbar-thumb:active {
+  background: var(--primary);
+}
+
+/* Respect users who ask the OS to minimise motion. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Universal High-Specificity Kill-Switch for Blur UI (Settings > Appearance > Blur UI toggled off) */
+html.no-blur-ui,
+html.no-blur-ui *,
+html.no-blur-ui *::before,
+html.no-blur-ui *::after,
+html[data-transparent="true"].no-blur-ui,
+html[data-transparent="true"].no-blur-ui *,
+html[data-transparent="true"].no-blur-ui *::before,
+html[data-transparent="true"].no-blur-ui *::after,
+html.no-blur-ui[data-transparent="true"] *,
+html.no-blur-ui [class*="backdrop-blur"],
+html.no-blur-ui [data-slot],
+html.no-blur-ui [data-slot="dialog-content"],
+html.no-blur-ui [data-slot="popover-content"],
+html.no-blur-ui [data-slot="dropdown-menu-content"],
+html.no-blur-ui [data-slot="command"],
+html.no-blur-ui [data-slot="alert-dialog-content"],
+html.no-blur-ui [data-slot="dialog-overlay"],
+html.no-blur-ui [data-slot="alert-dialog-overlay"],
+html.no-blur-ui [data-player-bar],
+html.no-blur-ui [data-nav-rail],
+html.no-blur-ui [data-side-panel],
+html.no-blur-ui [data-np-view],
+html.no-blur-ui [data-mini-player],
+html.no-blur-ui [data-vinyl-hero],
+html.no-blur-ui [data-sticky-chips],
+html.no-blur-ui [data-settings-nav],
+html.no-blur-ui [data-settings-card],
+html.no-blur-ui [data-community-card],
+html.no-blur-ui [data-cozy-tooltip],
+html.no-blur-ui header,
+html.no-blur-ui aside,
+html.no-blur-ui footer {
+  --tw-backdrop-blur: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}

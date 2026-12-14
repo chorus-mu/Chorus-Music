@@ -120,7 +120,11 @@ object AndroidDrawables {
                                 if (rootTag(text) == "vector") {
                                     claim(targets, "$target/${file.nameWithoutExtension}", where)
                                     outFile.parentFile.mkdirs()
-                                    outFile.writeText(convertVector(text, where, colors), Charsets.UTF_8)
+                                    val normalized = text.replace(
+                                        Regex("""(android:(?:width|height)\s*=\s*")([0-9.]+)dip(")"""),
+                                        "$1$2dp$3",
+                                    )
+                                    outFile.writeText(convertVector(normalized, where, colors), Charsets.UTF_8)
                                     written++
                                 } else {
                                     skipped += "$where (<${rootTag(text)}>)"

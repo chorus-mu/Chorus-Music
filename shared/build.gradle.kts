@@ -18,7 +18,7 @@ kotlin {
         minSdk = 26
     }
 
-    jvm("desktop")
+    jvm()
 
     applyDefaultHierarchyTemplate()
 
@@ -61,24 +61,24 @@ kotlin {
             }
         }
         androidMain.get().dependsOn(jvmSharedMain)
-        getByName("desktopMain").dependsOn(jvmSharedMain)
+        getByName("jvmMain").dependsOn(jvmSharedMain)
 
         androidMain.dependencies {
             implementation(libs.timber)
         }
-        getByName("desktopMain").dependencies {
+        getByName("jvmMain").dependencies {
             implementation(libs.json)
             implementation(libs.sqlite.bundled)
             api(libs.koin.core)
         }
-        getByName("desktopTest").dependencies {
+        getByName("jvmTest").dependencies {
             implementation(kotlin("test"))
         }
     }
 }
 
 dependencies {
-    add("kspDesktop", libs.room.compiler)
+    add("kspJvm", libs.room.compiler)
 }
 
 ksp {

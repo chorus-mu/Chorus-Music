@@ -314,56 +314,14 @@ fun UpdateScreen(navController: NavHostController) {
                                                 return@AnimatedActionButton
                                             }
                                             file.let { f ->
-                                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                                                    if (!context.packageManager.canRequestPackageInstalls()) {
-                                                        val intent =
-                                                            Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
-                                                                data = Uri.parse("package:${context.packageName}")
-                                                            }
-                                                        context.startActivity(intent)
-                                                        return@let
-                                                    }
-                                                }
-                                                val uri = FileProvider.getUriForFile(
-                                                    context,
-                                                    "${context.packageName}.FileProvider",
-                                                    file
-                                                )
-                                                val installIntent = Intent(Intent.ACTION_VIEW).apply {
-                                                    setDataAndType(uri, "application/vnd.android.package-archive")
-                                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                                }
-                                                context.startActivity(installIntent)
+                                                installDownloadedApk(context, f)
                                             }
                                         } else {
-                                            val urlToDownload = currentStatus.apkUrl
-                                                ?: "https://github.com/chorus-mu/Chorus-Music/releases/download/${currentStatus.version}/chorusmusic.apk"
-
-                                            val constraints = Constraints.Builder()
-                                                .setRequiredNetworkType(NetworkType.CONNECTED)
-                                                .build()
-
-                                            val downloadRequest = OneTimeWorkRequestBuilder<UpdateDownloadWorker>()
-                                                .setInputData(
-                                                    workDataOf(
-                                                        "apk_url" to urlToDownload,
-                                                        "version" to currentStatus.version,
-                                                        "file_size" to currentStatus.size
-                                                    )
-                                                )
-                                                .setConstraints(constraints)
-                                                .setBackoffCriteria(
-                                                    BackoffPolicy.EXPONENTIAL,
-                                                    10,
-                                                    java.util.concurrent.TimeUnit.SECONDS
-                                                )
-                                                .addTag("update_download")
-                                                .build()
-                                            WorkManager.getInstance(context).enqueueUniqueWork(
-                                                "update_download",
-                                                ExistingWorkPolicy.REPLACE,
-                                                downloadRequest
+                                            enqueueUpdateDownload(
+                                                context = context,
+                                                version = currentStatus.version,
+                                                size = currentStatus.size,
+                                                apkUrl = currentStatus.apkUrl
                                             )
                                             isDownloading = true
                                         }
@@ -655,6 +613,63 @@ fun isNewerVersion(latestVersion: String, currentVersion: String): Boolean {
     }
 
     return false
+}
+
+fun enqueueUpdateDownload(
+    context: Context,
+    version: String,
+    size: String,
+    apkUrl: String?,
+) {
+    val constraints = Constraints.Builder()
+        .setRequiredNetworkType(NetworkType.CONNECTED)
+        .build()
+
+    val downloadRequest = OneTimeWorkRequestBuilder<UpdateDownloadWorker>()
+        .setInputData(
+            workDataOf(
+                "apk_url" to (apkUrl ?: ""),
+                "version" to version,
+                "file_size" to size
+            )
+        )
+        .setConstraints(constraints)
+        .setBackoffCriteria(
+            BackoffPolicy.EXPONENTIAL,
+            10,
+            java.util.concurrent.TimeUnit.SECONDS
+        )
+        .addTag("update_download")
+        .build()
+
+    WorkManager.getInstance(context).enqueueUniqueWork(
+        "update_download",
+        ExistingWorkPolicy.REPLACE,
+        downloadRequest
+    )
+}
+
+fun installDownloadedApk(context: Context, file: File) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        if (!context.packageManager.canRequestPackageInstalls()) {
+            val intent = Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
+                data = Uri.parse("package:${context.packageName}")
+            }
+            context.startActivity(intent)
+            return
+        }
+    }
+    val uri = FileProvider.getUriForFile(
+        context,
+        "${context.packageName}.FileProvider",
+        file
+    )
+    val installIntent = Intent(Intent.ACTION_VIEW).apply {
+        setDataAndType(uri, "application/vnd.android.package-archive")
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    context.startActivity(installIntent)
 }
 
 suspend fun checkForUpdate(

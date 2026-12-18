@@ -43,7 +43,6 @@ import pushkar.chorus.music.R
 import pushkar.chorus.music.ui.component.IconButton
 import pushkar.chorus.music.ui.component.Material3SettingsGroup
 import pushkar.chorus.music.ui.component.Material3SettingsItem
-import pushkar.chorus.music.chorusmusic.component.UpdateInfoDialog
 import pushkar.chorus.music.ui.utils.backToMain
 import pushkar.chorus.music.chorusmusic.updater.getAutoUpdateCheckSetting
 import pushkar.chorus.music.chorusmusic.updater.saveAutoUpdateCheckSetting
@@ -51,13 +50,8 @@ import pushkar.chorus.music.chorusmusic.updater.getUpdateAvailableState
 import pushkar.chorus.music.chorusmusic.updater.saveUpdateAvailableState
 import pushkar.chorus.music.chorusmusic.updater.getUpdateNotificationsSetting
 import pushkar.chorus.music.chorusmusic.updater.saveUpdateNotificationsSetting
-import android.widget.Toast
-import androidx.compose.ui.res.pluralStringResource
-import pushkar.chorus.music.chorusmusic.updater.getDownloadedApkCount
-import pushkar.chorus.music.chorusmusic.updater.clearDownloadedApks
 import pushkar.chorus.music.chorusmusic.updater.getBetaUpdatesSetting
 import pushkar.chorus.music.chorusmusic.updater.saveBetaUpdatesSetting
-import pushkar.chorus.music.chorusmusic.updater.autoClearOldApks
 import androidx.compose.material3.MaterialTheme
 import pushkar.chorus.music.BuildConfig
 
@@ -72,17 +66,6 @@ fun UpdateSettings(
     var updateNotificationsEnabled by remember { mutableStateOf(getUpdateNotificationsSetting(context)) }
     var betaUpdatesEnabled by remember { mutableStateOf(getBetaUpdatesSetting(context)) }
     val isUpdateAvailable = getUpdateAvailableState(context) && autoUpdateEnabled
-    var apkCount by remember { mutableStateOf(getDownloadedApkCount(context)) }
-    var showInfoDialog by remember { mutableStateOf(false) }
-
-    LaunchedEffect(Unit) {
-        autoClearOldApks(context)
-        apkCount = getDownloadedApkCount(context)
-    }
-
-    if (showInfoDialog) {
-        UpdateInfoDialog(onDismiss = { showInfoDialog = false })
-    }
 
     val hazeState = remember { dev.chrisbanes.haze.HazeState() }
 
@@ -195,47 +178,6 @@ fun UpdateSettings(
                     onClick = {
                         updateNotificationsEnabled = !updateNotificationsEnabled
                         saveUpdateNotificationsSetting(context, updateNotificationsEnabled)
-                    }
-                ),
-                Material3SettingsItem(
-    isHighlighted = (highlightKey == stringResource(R.string.clear_downloaded_updates)),
-                    icon = painterResource(R.drawable.delete),
-                    title = { Text(stringResource(R.string.clear_downloaded_updates)) },
-                    description = {
-                        if (apkCount == 0) {
-                            Text(
-                                text = stringResource(R.string.clear_downloaded_updates_desc),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        } else {
-                            Text(
-                                text = pluralStringResource(R.plurals.n_apk_found, apkCount, apkCount),
-                                color = MaterialTheme.colorScheme.error
-                            )
-                        }
-                    },
-                    trailingContent = {
-                        IconButton(
-                            onClick = { showInfoDialog = true },
-                            onLongClick = {}
-                        ) {
-                            Icon(
-                                painterResource(R.drawable.info),
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    },
-                    onClick = {
-                        if (apkCount > 0) {
-                            if (clearDownloadedApks(context)) {
-                                apkCount = 0
-                                Toast.makeText(context, "Deleted successfully", Toast.LENGTH_SHORT).show()
-                            } else {
-                                Toast.makeText(context, "Failed to delete some files", Toast.LENGTH_SHORT).show()
-                                apkCount = getDownloadedApkCount(context)
-                            }
-                        }
                     }
                 )
 

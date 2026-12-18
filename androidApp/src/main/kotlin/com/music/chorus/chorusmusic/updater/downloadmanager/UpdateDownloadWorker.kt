@@ -1,6 +1,7 @@
 package pushkar.chorus.music.chorusmusic.updater.downloadmanager
 
 import android.content.Context
+import android.net.Uri
 import android.os.Environment
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
@@ -8,6 +9,7 @@ import androidx.work.workDataOf
 import pushkar.chorus.music.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
@@ -21,8 +23,29 @@ import java.util.zip.ZipInputStream
 class UpdateDownloadWorker(private val context: Context, workerParams: WorkerParameters) :
     CoroutineWorker(context, workerParams) {
 
+    private fun resolveLatestReleaseApkUrl(): String? {
+        val releaseJson = URL("https://api.github.com/repos/chorus-mu/Chorus-Music/releases/latest")
+            .openStream()
+            .bufferedReader()
+            .use { it.readText() }
+        val assets = JSONObject(releaseJson).getJSONArray("assets")
+        for (i in 0 until assets.length()) {
+            val asset = assets.getJSONObject(i)
+            val assetName = asset.getString("name")
+            if (assetName.endsWith(".apk", ignoreCase = true) && !assetName.lowercase().contains("debug")) {
+                return asset.getString("browser_download_url")
+            }
+        }
+        return null
+    }
+
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
-        val apkUrl = inputData.getString("apk_url") ?: return@withContext Result.failure()
+        val rawApkUrl = inputData.getString("apk_url")?.takeIf { it.isNotBlank() }
+        val apkUrl = rawApkUrl ?: try {
+            resolveLatestReleaseApkUrl()
+        } catch (_: Exception) {
+            null
+        } ?: return@withContext Result.failure()
         val version = inputData.getString("version") ?: "unknown"
         val fileSize = inputData.getString("file_size") ?: ""
 
@@ -70,10 +93,18 @@ class UpdateDownloadWorker(private val context: Context, workerParams: WorkerPar
             )
             if (!downloadDir.exists()) {
                 downloadDir.mkdirs()
+            } else {
+                // Remove any previous or partial update packages before downloading a new one
+                downloadDir.listFiles { file ->
+                    file.isFile && (file.name.endsWith(".apk", ignoreCase = true) || file.name.equals("chorus_temp.zip", ignoreCase = true))
+                }?.forEach { it.delete() }
             }
 
             val isZip = apkUrl.contains("nightly.link") || apkUrl.endsWith(".zip")
-            val downloadFile = if (isZip) File(downloadDir, "chorus_temp.zip") else File(downloadDir, "chorusmusic.apk")
+            val apkFileName = Uri.parse(apkUrl).lastPathSegment
+                ?.takeIf { it.endsWith(".apk", ignoreCase = true) }
+                ?: "chorus_update.apk"
+            val downloadFile = if (isZip) File(downloadDir, "chorus_temp.zip") else File(downloadDir, apkFileName)
             val outputStream = FileOutputStream(downloadFile)
 
             val buffer = ByteArray(8192)
@@ -119,13 +150,17 @@ class UpdateDownloadWorker(private val context: Context, workerParams: WorkerPar
             connection.disconnect()
 
             val finalFile = if (isZip) {
-                val targetApkFile = File(downloadDir, "chorusmusic.apk")
+                var targetApkFile = File(downloadDir, "chorus_update.apk")
                 var extracted = false
                 try {
                     ZipInputStream(downloadFile.inputStream()).use { zis ->
                         var entry = zis.nextEntry
                         while (entry != null) {
-                            if (!entry.isDirectory && entry.name.endsWith(".apk")) {
+                            if (!entry.isDirectory && entry.name.endsWith(".apk", ignoreCase = true)) {
+                                val entryName = File(entry.name).name.takeIf { it.endsWith(".apk", ignoreCase = true) }
+                                if (entryName != null) {
+                                    targetApkFile = File(downloadDir, entryName)
+                                }
                                 FileOutputStream(targetApkFile).use { fos ->
                                     zis.copyTo(fos)
                                 }

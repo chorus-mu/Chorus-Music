@@ -52,8 +52,6 @@ fun getAllSearchableSettings(): List<Triple<String, String, String>> {
             Triple(stringResource(R.string.cd_palette_item), "Appearance", "settings/appearance"),
             Triple(stringResource(R.string.center), "Appearance", "settings/appearance"),
             Triple(stringResource(R.string.clear_all_downloads), "Storage", "settings/storage"),
-            Triple(stringResource(R.string.clear_downloaded_updates), "System Update", "settings/update"),
-            Triple(stringResource(R.string.clear_downloaded_updates_desc), "System Update", "settings/update"),
             Triple(stringResource(R.string.clear_downloads_dialog), "Storage", "settings/storage"),
             Triple(stringResource(R.string.clear_image_cache), "Storage", "settings/storage"),
             Triple(stringResource(R.string.clear_image_cache_dialog), "Storage", "settings/storage"),

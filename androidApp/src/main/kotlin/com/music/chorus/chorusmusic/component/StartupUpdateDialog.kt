@@ -4,9 +4,11 @@ package pushkar.chorus.music.chorusmusic.component
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -21,22 +23,37 @@ import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Observer
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
 import pushkar.chorus.music.R
 import pushkar.chorus.music.chorusmusic.updater.ChangelogSection
+import pushkar.chorus.music.chorusmusic.updater.enqueueUpdateDownload
+import pushkar.chorus.music.chorusmusic.updater.installDownloadedApk
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
+import java.io.File
 
 internal data class UpdateSummary(
     val added: List<String>,
@@ -120,11 +137,77 @@ fun StartupUpdateDialog(
     description: String?,
     size: String,
     releaseDate: String,
-    onUpdateNow: () -> Unit,
+    apkUrl: String?,
+    onOpenUpdateTab: () -> Unit,
     onLater: () -> Unit,
 ) {
+    val context = LocalContext.current
     val summary = remember(changelog, description) {
         summarizeChangelog(changelog, description)
+    }
+
+    var isDownloading by remember { mutableStateOf(false) }
+    var downloadProgress by remember { mutableFloatStateOf(0f) }
+    var isDownloadComplete by remember { mutableStateOf(false) }
+    var downloadFailed by remember { mutableStateOf(false) }
+    var downloadedFile by remember { mutableStateOf<File?>(null) }
+
+    val workManager = remember(context) { WorkManager.getInstance(context) }
+    DisposableEffect(workManager) {
+        val liveData = workManager.getWorkInfosForUniqueWorkLiveData("update_download")
+        val observer = Observer<List<WorkInfo>?> { workInfos ->
+            val workInfo = workInfos?.firstOrNull() ?: return@Observer
+            when (workInfo.state) {
+                WorkInfo.State.ENQUEUED,
+                WorkInfo.State.BLOCKED,
+                WorkInfo.State.RUNNING -> {
+                    isDownloading = true
+                    isDownloadComplete = false
+                    downloadFailed = false
+                    downloadProgress = workInfo.progress.getFloat("progress", 0f)
+                }
+
+                WorkInfo.State.SUCCEEDED -> {
+                    isDownloading = false
+                    downloadFailed = false
+                    val filePath = workInfo.outputData.getString("file_path")
+                    val file = filePath?.let(::File)
+                    if (file != null && file.exists()) {
+                        downloadedFile = file
+                        isDownloadComplete = true
+                    } else {
+                        downloadedFile = null
+                        isDownloadComplete = false
+                    }
+                }
+
+                WorkInfo.State.FAILED -> {
+                    isDownloading = false
+                    isDownloadComplete = false
+                    downloadFailed = true
+                    downloadProgress = 0f
+                }
+
+                WorkInfo.State.CANCELLED -> {
+                    isDownloading = false
+                    isDownloadComplete = false
+                    downloadFailed = false
+                    downloadProgress = 0f
+                }
+            }
+        }
+        liveData.observeForever(observer)
+        onDispose {
+            liveData.removeObserver(observer)
+        }
+    }
+
+    LaunchedEffect(isDownloadComplete, downloadedFile) {
+        if (isDownloadComplete && downloadedFile?.exists() != true) {
+            isDownloadComplete = false
+            downloadedFile = null
+            downloadProgress = 0f
+        }
     }
 
     val cardShape = AbsoluteSmoothCornerShape(30.dp, 60)
@@ -261,23 +344,118 @@ fun StartupUpdateDialog(
                     }
                 }
 
+                if (isDownloading || downloadFailed) {
+                    Surface(
+                        shape = blockShape,
+                        color = if (downloadFailed) {
+                            MaterialTheme.colorScheme.errorContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerLow
+                        },
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            if (downloadFailed) {
+                                Text(
+                                    text = stringResource(R.string.download_failed),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                )
+                            } else {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.downloading),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Text(
+                                        text = "${(downloadProgress * 100).toInt()}%",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                                LinearProgressIndicator(
+                                    progress = { downloadProgress.coerceIn(0f, 1f) },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(6.dp),
+                                    strokeCap = StrokeCap.Round,
+                                )
+                            }
+                        }
+                    }
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     TextButton(
+                        onClick = onOpenUpdateTab,
+                        shape = actionShape,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    ) {
+                        Text(
+                            text = "Update tab",
+                            maxLines = 1,
+                        )
+                    }
+                    Spacer(modifier = Modifier.weight(1f))
+                    TextButton(
                         onClick = onLater,
                         shape = actionShape,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                     ) {
-                        Text(stringResource(R.string.update_popup_later))
+                        Text(
+                            text = stringResource(R.string.update_popup_later),
+                            maxLines = 1,
+                        )
                     }
-                    Spacer(modifier = Modifier.size(8.dp))
+                    Spacer(modifier = Modifier.size(6.dp))
                     Button(
-                        onClick = onUpdateNow,
+                        onClick = {
+                            if (isDownloadComplete) {
+                                val file = downloadedFile
+                                if (file != null && file.exists()) {
+                                    installDownloadedApk(context, file)
+                                } else {
+                                    isDownloadComplete = false
+                                    downloadedFile = null
+                                    downloadProgress = 0f
+                                }
+                            } else if (!isDownloading) {
+                                downloadFailed = false
+                                enqueueUpdateDownload(
+                                    context = context,
+                                    version = version,
+                                    size = size,
+                                    apkUrl = apkUrl,
+                                )
+                                isDownloading = true
+                            }
+                        },
+                        enabled = !isDownloading || isDownloadComplete,
                         shape = actionShape,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                     ) {
-                        Text(stringResource(R.string.update_popup_update_now))
+                        Text(
+                            text = when {
+                                isDownloadComplete -> stringResource(R.string.install)
+                                isDownloading -> "${(downloadProgress * 100).toInt()}%"
+                                else -> stringResource(R.string.update_popup_update_now)
+                            },
+                            maxLines = 1,
+                        )
                     }
                 }
             }

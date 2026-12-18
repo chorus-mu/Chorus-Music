@@ -179,7 +179,10 @@ import pushkar.chorus.music.constants.NavigationBarAnimationSpec
 import pushkar.chorus.music.constants.NavigationBarHeight
 import pushkar.chorus.music.chorusmusic.component.StartupUpdateDialog
 import pushkar.chorus.music.chorusmusic.updater.ChangelogSection
+import pushkar.chorus.music.chorusmusic.updater.autoClearApksOnAppUpdate
+import pushkar.chorus.music.chorusmusic.updater.autoClearOldApks
 import pushkar.chorus.music.chorusmusic.updater.checkForUpdate
+import pushkar.chorus.music.chorusmusic.updater.clearDownloadedApks
 import pushkar.chorus.music.chorusmusic.updater.getAutoUpdateCheckSetting
 import pushkar.chorus.music.chorusmusic.updater.isNewerVersion
 import pushkar.chorus.music.chorusmusic.updater.saveUpdateAvailableState
@@ -536,12 +539,17 @@ class MainActivity : ComponentActivity() {
         var latestUpdateChangelog by remember { mutableStateOf<List<ChangelogSection>>(emptyList()) }
         var latestUpdateSize by remember { mutableStateOf("") }
         var latestUpdateDate by remember { mutableStateOf("") }
+        var latestUpdateApkUrl by remember { mutableStateOf<String?>(null) }
 
         val networkObserver = remember(context) { pushkar.chorus.music.utils.NetworkConnectivityObserver(context) }
         val isOnline by networkObserver.networkStatus.collectAsState(initial = networkObserver.isCurrentlyConnected())
         val isOffline = !isOnline
 
         LaunchedEffect(Unit) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                autoClearApksOnAppUpdate(context)
+                autoClearOldApks(context)
+            }
             val prefs = context.dataStore.data.first()
 
             if (getAutoUpdateCheckSetting(context)) {
@@ -549,7 +557,7 @@ class MainActivity : ComponentActivity() {
                 delay(2000L)
                 checkForUpdate(
                     context = context,
-                    onSuccess = { latestVersion, isAvailable, changelog, size, date, description, _, _ ->
+                    onSuccess = { latestVersion, isAvailable, changelog, size, date, description, _, apkUrl ->
                         val currentVersion = BuildConfig.VERSION_NAME
                         Log.d("UpdateCheck", "Startup check success. Latest: $latestVersion, Current: $currentVersion, isAvailable: $isAvailable")
                         saveUpdateAvailableState(context, isAvailable)
@@ -561,9 +569,28 @@ class MainActivity : ComponentActivity() {
                             latestUpdateChangelog = changelog
                             latestUpdateSize = size
                             latestUpdateDate = date
+                            latestUpdateApkUrl = apkUrl
                             showUpdateDialog = true
                             if (getUpdateNotificationsSetting(context)) {
                                 UpdateNotificationHelper.showUpdateNotification(context, latestVersion)
+                            }
+                        } else if (!isAvailable) {
+                            lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                                val activeDownload = try {
+                                    androidx.work.WorkManager.getInstance(context)
+                                        .getWorkInfosForUniqueWork("update_download")
+                                        .get()
+                                        .any {
+                                            it.state == androidx.work.WorkInfo.State.RUNNING ||
+                                                it.state == androidx.work.WorkInfo.State.ENQUEUED ||
+                                                it.state == androidx.work.WorkInfo.State.BLOCKED
+                                        }
+                                } catch (_: Exception) {
+                                    false
+                                }
+                                if (!activeDownload) {
+                                    clearDownloadedApks(context)
+                                }
                             }
                         }
                     },
@@ -748,6 +775,7 @@ class MainActivity : ComponentActivity() {
                 val inSearchScreen = currentRoute?.startsWith("search/") == true
                 val inLockscreenSettings = currentRoute?.startsWith("settings/lockscreen") == true
                 val inAmbientMode = currentRoute == "ambient_mode"
+                val inUpdateScreen = currentRoute == "update"
                 val inAuthOrWebViewRoute =
                     currentRoute == "login" ||
                     currentRoute == "settings/spotify_import" ||
@@ -760,9 +788,9 @@ class MainActivity : ComponentActivity() {
                 // Keep navigation bar and mini-player height bounds stable so AnimatedVisibility
                 // fades bottom chrome out smoothly in place on settings/lockscreen without jumping.
                 val shouldShowNavigationBar =
-                    currentRoute != null && !inAmbientMode && !inAuthOrWebViewRoute
+                    currentRoute != null && !inAmbientMode && !inAuthOrWebViewRoute && !inUpdateScreen
 
-                val shouldShowMiniPlayer = !inAmbientMode && !inAuthOrWebViewRoute
+                val shouldShowMiniPlayer = !inAmbientMode && !inAuthOrWebViewRoute && !inUpdateScreen
 
                 val isLandscape = configuration.containerDpSize.width > configuration.containerDpSize.height
 
@@ -1144,7 +1172,7 @@ class MainActivity : ComponentActivity() {
                             }
 
                             AnimatedVisibility(
-                                visible = showRail && !inLockscreenSettings && currentRoute != "update",
+                                visible = showRail && !inLockscreenSettings && !inUpdateScreen,
                                 enter = fadeIn(
                                     animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing)
                                 ),
@@ -1330,7 +1358,8 @@ class MainActivity : ComponentActivity() {
                             description = latestUpdateDescription,
                             size = latestUpdateSize,
                             releaseDate = latestUpdateDate,
-                            onUpdateNow = {
+                            apkUrl = latestUpdateApkUrl,
+                            onOpenUpdateTab = {
                                 showUpdateDialog = false
                                 navController.navigate("update")
                             },

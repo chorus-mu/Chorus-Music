@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
@@ -185,10 +186,9 @@ open class LibrarySearchViewModel(
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
-            baseDataFlow.collect { snapshot ->
-                hydrateArtistsOnline(snapshot.artists)
-                hydrateAlbumsOnline(snapshot.allSongs, snapshot.albums)
-            }
+            val snapshot = baseDataFlow.first { it.allSongs.isNotEmpty() || it.artists.isNotEmpty() || it.albums.isNotEmpty() }
+            hydrateArtistsOnline(snapshot.artists.take(10))
+            hydrateAlbumsOnline(snapshot.allSongs.take(10), snapshot.albums.take(10))
         }
     }
 
@@ -236,20 +236,24 @@ open class LibrarySearchViewModel(
         val filteredAllSongs = snapshot.allSongs
             .filter { songMatchesQuery(it, q) }
             .distinctBy { it.id }
+            .sortedByDescending { songRelevanceScore(it, q) }
 
         val filteredAlbums = snapshot.albums
             .filter { album ->
-                q.isEmpty() ||
-                    album.album.title.contains(q, ignoreCase = true) ||
-                    album.artists.any { it.name.contains(q, ignoreCase = true) }
+                textMatchesQuery(
+                    text = "${album.album.title} ${album.artists.joinToString(" ") { it.name }}",
+                    query = q,
+                )
             }
             .distinctBy { it.id }
+            .sortedByDescending { textRelevanceScore(it.album.title, q) }
 
         val filteredArtists = snapshot.artists
             .filter { artist ->
-                q.isEmpty() || artist.artist.name.contains(q, ignoreCase = true)
+                textMatchesQuery(artist.artist.name, q)
             }
             .distinctBy { it.id }
+            .sortedByDescending { textRelevanceScore(it.artist.name, q) }
 
         val songSections = buildSongSections(snapshot, q)
 
@@ -308,9 +312,41 @@ open class LibrarySearchViewModel(
 
     private fun songMatchesQuery(song: Song, query: String): Boolean {
         if (query.isEmpty()) return true
-        return song.song.title.contains(query, ignoreCase = true) ||
-            song.song.albumName.orEmpty().contains(query, ignoreCase = true) ||
-            song.artists.any { it.name.contains(query, ignoreCase = true) }
+        val combined = buildString {
+            append(song.song.title)
+            append(' ')
+            append(song.artists.joinToString(" ") { it.name })
+            song.song.albumName?.let {
+                append(' ')
+                append(it)
+            }
+        }
+        return textMatchesQuery(combined, query)
+    }
+
+    private fun textMatchesQuery(text: String, query: String): Boolean {
+        if (query.isEmpty()) return true
+        if (text.contains(query, ignoreCase = true)) return true
+        val tokens = query.trim().lowercase().split(Regex("\\s+")).filter { it.isNotBlank() }
+        if (tokens.size <= 1) return false
+        val lowerText = text.lowercase()
+        return tokens.all { lowerText.contains(it) }
+    }
+
+    private fun songRelevanceScore(song: Song, query: String): Int {
+        if (query.isEmpty()) return 0
+        return textRelevanceScore(song.song.title, query) +
+            if (song.artists.any { it.name.equals(query, ignoreCase = true) }) 300 else 0
+    }
+
+    private fun textRelevanceScore(title: String, query: String): Int {
+        if (query.isEmpty()) return 0
+        return when {
+            title.equals(query, ignoreCase = true) -> 1000
+            title.startsWith(query, ignoreCase = true) -> 500
+            title.contains(query, ignoreCase = true) -> 250
+            else -> 100
+        }
     }
 
     private fun buildSongSections(

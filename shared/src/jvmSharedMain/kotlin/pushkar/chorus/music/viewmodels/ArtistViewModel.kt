@@ -40,9 +40,7 @@ open class ArtistViewModel(
     private val artistVideoLookup: ArtistVideoLookup,
 ) : ViewModel() {
     val artistId = savedStateHandle.get<String>("artistId")!!
-    var artistPage by mutableStateOf<ArtistPage?>(
-        pushkar.chorus.music.ui.utils.PageCache.getCachedArtistPage(artistId)
-    )
+    var artistPage by mutableStateOf<ArtistPage?>(null)
 
     private val _artistVideoUrl = MutableStateFlow<String?>(null)
     val artistVideoUrl: StateFlow<String?> = _artistVideoUrl
@@ -82,7 +80,10 @@ open class ArtistViewModel(
                     )
                 }
                 .distinctUntilChanged()
-                .collect {
+                .collect { (hideExplicit, hideVideoSongs, hideYoutubeShorts) ->
+                    pushkar.chorus.music.ui.utils.PageCache.getCachedArtistPage(artistId)?.let { cached ->
+                        artistPage = applyArtistFilters(cached, hideExplicit, hideVideoSongs, hideYoutubeShorts)
+                    }
                     fetchArtistsFromYTM()
                 }
         }
@@ -106,19 +107,32 @@ open class ArtistViewModel(
         }
     }
 
+    private fun applyArtistFilters(
+        page: ArtistPage,
+        hideExplicit: Boolean,
+        hideVideoSongs: Boolean,
+        hideYoutubeShorts: Boolean,
+    ): ArtistPage {
+        val filteredSections = page.sections
+            .map { section ->
+                section.copy(
+                    items = section.items
+                        .filterExplicit(hideExplicit)
+                        .filterVideoSongs(hideVideoSongs)
+                        .filterYoutubeShorts(hideYoutubeShorts)
+                )
+            }
+            .filter { section -> section.items.isNotEmpty() }
+        return page.copy(sections = filteredSections)
+    }
+
     private suspend fun loadArtistsFromYTM() {
         val hideExplicit = dataStore.get(HideExplicitKey, false)
         val hideVideoSongs = dataStore.get(HideVideoSongsKey, false)
         val hideYoutubeShorts = dataStore.get(HideYoutubeShortsKey, false)
         YouTube.artist(artistId)
             .onSuccess { page ->
-                val filteredSections = page.sections
-                    .map { section ->
-                        section.copy(items = section.items.filterExplicit(hideExplicit).filterVideoSongs(hideVideoSongs).filterYoutubeShorts(hideYoutubeShorts))
-                    }
-                    .filter { section -> section.items.isNotEmpty() }
-
-                artistPage = page.copy(sections = filteredSections)
+                artistPage = applyArtistFilters(page, hideExplicit, hideVideoSongs, hideYoutubeShorts)
                 pushkar.chorus.music.ui.utils.PageCache.putCachedArtistPage(artistId, page)
 
                 val topSongsSection = page.sections.find { it.items.firstOrNull() is com.music.innertube.models.SongItem }

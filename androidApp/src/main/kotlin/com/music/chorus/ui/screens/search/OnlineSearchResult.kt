@@ -2,7 +2,12 @@ package pushkar.chorus.music.ui.screens.search
 import pushkar.chorus.music.ui.utils.navigateToArtist
 import pushkar.chorus.music.ui.utils.navigateToAlbum
 
+import android.Manifest
+import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
@@ -52,9 +57,11 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
@@ -128,10 +135,20 @@ fun OnlineSearchResult(
 
     val coroutineScope = rememberCoroutineScope()
     val lazyListState = rememberLazyListState()
+    val context = LocalContext.current
     val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
 
     var isSearchFocused by remember { mutableStateOf(false) }
+    var showVoiceSearchSheet by rememberSaveable { mutableStateOf(false) }
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            showVoiceSearchSheet = true
+        }
+    }
 
     val pauseSearchHistory by rememberPreference(PauseSearchHistoryKey, defaultValue = false)
 
@@ -300,8 +317,7 @@ fun OnlineSearchResult(
                         }
                     },
                     onLongClick = longClick,
-                )
-                .animateItem(),
+                ),
         )
     }
 
@@ -333,13 +349,14 @@ fun OnlineSearchResult(
                     searchSummary?.summaries?.forEach { summary ->
                         val validSummaryItems = summary.items.filter { it.id.isNotBlank() && it.title.isNotBlank() }
                         if (validSummaryItems.isNotEmpty()) {
-                            item {
+                            item(key = "header_${summary.title}", contentType = "header") {
                                 NavigationTitle(summary.title)
                             }
 
                             itemsIndexed(
                                 items = validSummaryItems,
                                 key = { index, item -> "${summary.title}/${item.id}/$index" },
+                                contentType = { _, item -> item::class },
                             ) { index, item ->
                                 ytItemContent(item, index, validSummaryItems.size)
                             }
@@ -361,6 +378,7 @@ fun OnlineSearchResult(
                     itemsIndexed(
                         items = validFilteredItems,
                         key = { _, it -> "filtered_${it.id}" },
+                        contentType = { _, item -> item::class },
                     ) { index, item ->
                         ytItemContent(item, index, validFilteredItems.size)
                     }
@@ -465,8 +483,8 @@ fun OnlineSearchResult(
                         )
                     }
                 },
-                trailingIcon = if (query.text.isNotEmpty()) {
-                    {
+                trailingIcon = {
+                    if (query.text.isNotEmpty()) {
                         IconButton(
                             onClick = {
                                 query = TextFieldValue("")
@@ -478,8 +496,28 @@ fun OnlineSearchResult(
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+                    } else {
+                        IconButton(
+                            onClick = {
+                                keyboardController?.hide()
+                                focusManager.clearFocus()
+                                if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                                    PackageManager.PERMISSION_GRANTED
+                                ) {
+                                    showVoiceSearchSheet = true
+                                } else {
+                                    micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                }
+                            }
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.mic),
+                                contentDescription = stringResource(R.string.voice_search),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
-                } else null,
+                },
                 keyboardOptions = KeyboardOptions(
                     imeAction = ImeAction.Search
                 ),
@@ -538,6 +576,17 @@ fun OnlineSearchResult(
                     }
                 },
                 modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        if (showVoiceSearchSheet) {
+            pushkar.chorus.music.ui.component.VoiceSearchSheet(
+                onDismiss = { showVoiceSearchSheet = false },
+                onResult = { spokenText ->
+                    showVoiceSearchSheet = false
+                    query = TextFieldValue(spokenText, TextRange(spokenText.length))
+                    onSearch(spokenText)
+                },
             )
         }
     }

@@ -157,7 +157,9 @@ import pushkar.chorus.music.lyrics.synced.LyricWord
 import pushkar.chorus.music.lyrics.synced.withBackgroundVocals
 import pushkar.chorus.music.lyrics.synced.withInstrumentalGaps
 import pushkar.chorus.music.playback.audio.VocalEnergyMonitor
+import pushkar.chorus.music.ui.player.LocalBackdropLuminance
 import pushkar.chorus.music.ui.player.LocalDefaultChrome
+import pushkar.chorus.music.ui.player.adaptiveLyricChrome
 import pushkar.chorus.music.ui.player.additiveChrome
 import pushkar.chorus.music.ui.player.defaultChromeWhite
 import pushkar.chorus.music.ui.theme.SFProDisplay
@@ -891,7 +893,8 @@ fun SyncedLyricsView(
 
     val edgePx = with(density) { 28.dp.toPx() }
     val duet = remember(lines) { lines.any { it.alignment == LyricAlignment.End } }
-    val lyricColor = if (LocalDefaultChrome.current) Color.White else MaterialTheme.colorScheme.onSurface
+    val lyricColor = Color.White
+    val backdropLuminance = LocalBackdropLuminance.current
     Box(modifier = modifier.fillMaxSize()) {
     val controlsOnScroll = rememberPlayerControlsOnScroll(
         enabled = showLyrics,
@@ -916,6 +919,10 @@ fun SyncedLyricsView(
             .onSizeChanged { viewportHeightPx = it.height }
             .nestedScroll(controlsOnScroll)
             .nestedScroll(userScrollConnection)
+            .adaptiveLyricChrome(
+                enabled = true,
+                backdropLuminance = { backdropLuminance },
+            )
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .drawWithContent {
                 drawContent()
@@ -1491,7 +1498,7 @@ private fun SyncedDiscToggleButton(
     onClick: () -> Unit,
 ) {
     val chrome = LocalDefaultChrome.current
-    val contentTint = androidx.compose.material3.LocalContentColor.current
+    val contentTint = Color.White
     val tint = when {
         disabled -> if (chrome) defaultChromeWhite(0.42f) else contentTint.copy(alpha = 0.42f)
         chrome && active -> defaultChromeWhite(0.95f)

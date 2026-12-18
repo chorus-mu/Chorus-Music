@@ -1,4 +1,4 @@
-Chorus Music delivers a seamless, premium listening experience by leveraging YouTube Music's vast library — without the ads. It adds powerful extras including offline downloads, real-time synchronized lyrics, live video canvases, and environment-aware music recognition.
+Chorus Music delivers a seamless, premium listening experience by leveraging YouTube Music's vast library — without the ads. It adds powerful extras including offline downloads, real-time synchronized lyrics, and live video canvases.
 
 Features:
 * Ad-Free — Stream without any interruptions.
@@ -9,6 +9,5 @@ Features:
 * Multi-Source Synced Lyrics — Unmatched coverage powered by Musixmatch, lrc.red, BiniLyrics, YouLyPlus, BetterLyrics, Unison, PaxSenix, SimpMusic, LRCLIB, KuGou, Megalobiz, and Genius.
 * Rich Word & Syllable Synchronization — Choose from glowing karaoke, word-by-word highlight animations, and real-time lyric translations.
 * Live Canvases — Immersive animated album canvases powered by Apple Music, Tidal, and artist video providers.
-* Chorus Find — Identify songs playing around you using advanced audio recognition.
 * Smart Recommendations — Personalized suggestions based on your listening history.
 * Chorus Brain — An intelligent, on-device engine that analyzes your listening momentum and auto-injects perfectly aligned tracks into your queue.

@@ -38,6 +38,8 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.material.icons.Icons
@@ -417,99 +419,69 @@ internal fun ColumnScope.PlayerControls(
                         ) {
                             if (mediaMetadata.explicit) MIcon.Explicit()
 
-                            if (mediaMetadata.artists.any { it.name.isNotBlank() }) {
-                                val annotatedString = remember(mediaMetadata.id, mediaMetadata.artists, TextBackgroundColor) {
-                                    buildAnnotatedString {
-                                        mediaMetadata.artists.forEachIndexed { index, artist ->
-                                            val tag = "artist_${artist.id.orEmpty()}"
-                                            pushStringAnnotation(tag = tag, annotation = artist.id.orEmpty())
-                                            withStyle(SpanStyle(color = TextBackgroundColor, fontSize = 16.sp)) {
-                                                append(artist.name)
-                                            }
-                                            pop()
-                                            if (index != mediaMetadata.artists.lastIndex) append(", ")
-                                        }
-                                    }
+                            val visibleArtists = remember(mediaMetadata.artists) {
+                                mediaMetadata.artists.filter { it.name.isNotBlank() }
+                            }
+                            if (visibleArtists.isNotEmpty()) {
+                                val fullArtistText = remember(visibleArtists) {
+                                    visibleArtists.joinToString(", ") { it.name }
                                 }
-                                val primaryArtistId = remember(mediaMetadata.artists) {
-                                    mediaMetadata.artists.firstOrNull { !it.id.isNullOrBlank() }?.id
+                                val copyAllArtists: () -> Unit = {
+                                    val clip = ClipData.newPlainText(
+                                        context.getString(R.string.copied_artist),
+                                        fullArtistText
+                                    )
+                                    clipboardManager.setPrimaryClip(clip)
+                                    Toast.makeText(
+                                        context,
+                                        context.getString(R.string.copied_artist),
+                                        Toast.LENGTH_SHORT
+                                    ).show()
                                 }
 
-                                Box(
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(end = 12.dp)
+                                        .horizontalScroll(rememberScrollState()),
                                 ) {
-                                    var layoutResult by remember(annotatedString) { mutableStateOf<TextLayoutResult?>(null) }
-                                    var clickOffset by remember(annotatedString) { mutableStateOf<Offset?>(null) }
-                                    Text(
-                                        text = annotatedString,
-                                        style = MaterialTheme.typography.titleMedium.copy(color = TextBackgroundColor),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        onTextLayout = { layoutResult = it },
-                                        modifier = Modifier
-                                            .pointerInput(annotatedString) {
-                                                awaitPointerEventScope {
-                                                    while (true) {
-                                                        val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-                                                        val tapPosition = event.changes.firstOrNull()?.position
-                                                        if (tapPosition != null) {
-                                                            clickOffset = tapPosition
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                            .combinedClickable(
+                                    visibleArtists.forEachIndexed { index, artist ->
+                                        Text(
+                                            text = artist.name,
+                                            style = MaterialTheme.typography.titleMedium.copy(
+                                                color = TextBackgroundColor,
+                                                fontSize = 16.sp,
+                                            ),
+                                            maxLines = 1,
+                                            modifier = Modifier.combinedClickable(
                                                 enabled = true,
                                                 indication = null,
-                                                interactionSource = remember { MutableInteractionSource() },
+                                                interactionSource = remember(artist.id, artist.name) { MutableInteractionSource() },
                                                 onClick = {
-                                                    val tapPosition = clickOffset
-                                                    val layout = layoutResult
-                                                    val tappedTag = if (tapPosition != null && layout != null) {
-                                                        val offset = layout.getOffsetForPosition(tapPosition)
-                                                            .coerceIn(0, annotatedString.length.coerceAtLeast(0))
-                                                        annotatedString
-                                                            .getStringAnnotations(offset, offset)
-                                                            .firstOrNull()
-                                                    } else null
-                                                    val tappedArtistId = tappedTag?.item?.takeIf { it.isNotBlank() }
-                                                    val tappedArtistName = if (tappedTag != null) {
-                                                        annotatedString.text.substring(
-                                                            tappedTag.start.coerceIn(0, annotatedString.length),
-                                                            tappedTag.end.coerceIn(0, annotatedString.length),
-                                                        ).trim()
-                                                    } else {
-                                                        mediaMetadata.artists.firstOrNull()?.name.orEmpty()
-                                                    }
                                                     pushkar.chorus.music.ui.utils.MediaMetadataResolver.navigateToArtist(
                                                         navController = navController,
                                                         bottomSheetState = state,
-                                                        artistName = tappedArtistName,
-                                                        artistId = tappedArtistId ?: primaryArtistId,
+                                                        artistName = artist.name,
+                                                        artistId = artist.id,
                                                         mediaMetadata = mediaMetadata,
                                                         coroutineScope = playerScope,
                                                     )
                                                 },
-                                                onLongClick = {
-                                                    val clip =
-                                                        ClipData.newPlainText(
-                                                            context.getString(R.string.copied_artist),
-                                                            annotatedString
-                                                        )
-                                                    clipboardManager.setPrimaryClip(clip)
-                                                    Toast
-                                                        .makeText(
-                                                            context,
-                                                            context.getString(R.string.copied_artist),
-                                                            Toast.LENGTH_SHORT
-                                                        )
-                                                        .show()
-                                                }
+                                                onLongClick = copyAllArtists,
+                                            ),
+                                        )
+                                        if (index != visibleArtists.lastIndex) {
+                                            Text(
+                                                text = ", ",
+                                                style = MaterialTheme.typography.titleMedium.copy(
+                                                    color = TextBackgroundColor,
+                                                    fontSize = 16.sp,
+                                                ),
+                                                maxLines = 1,
                                             )
-                                            .basicMarquee(iterations = 1, initialDelayMillis = 3000, velocity = 30.dp)
-                                    )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -703,9 +675,16 @@ internal fun ColumnScope.PlayerControls(
                         playerBackground = playerBackground,
                         useDarkTheme = useDarkTheme
                     )
-                    val onSeekChange: (Float) -> Unit = { onSliderPositionChange(it.toLong()) }
+                    var latestSeekTarget by remember { mutableStateOf<Long?>(null) }
+                    val onSeekChange: (Float) -> Unit = {
+                        val targetMs = it.toLong()
+                        latestSeekTarget = targetMs
+                        onSliderPositionChange(targetMs)
+                    }
                     val onSeekFinished: () -> Unit = {
-                        sliderPosition?.let {
+                        val targetMs = latestSeekTarget ?: sliderPosition
+                        latestSeekTarget = null
+                        targetMs?.let {
                             if (isCasting) {
                                 castHandler?.seekTo(it)
                                 onLastManualSeekTimeChange(System.currentTimeMillis())

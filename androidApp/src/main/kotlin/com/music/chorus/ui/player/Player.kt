@@ -880,7 +880,6 @@ fun BottomSheetPlayer(
 
     val bottomSheetBackgroundColor = Color.Transparent
 
-    val backgroundAlpha = state.progress.coerceIn(0f, 1f)
     val isDefaultOverlayOpen = showInlineLyrics ||
         showInlineQueue ||
         (playerStyle == PlayerStyle.CLASSIC && !queueSheetState.isCollapsed && !queueSheetState.isDismissed && queueSheetState.progress > 0.1f)
@@ -1024,6 +1023,45 @@ fun BottomSheetPlayer(
         artworkDock.updateFullBleedTarget(useFullBleedDockTarget)
     }
 
+    val precomputedMesh = if (defaultPlayerTheme == pushkar.chorus.music.constants.DefaultPlayerTheme.MESH) {
+        rememberArtworkMesh(
+            artworkUrl = backgroundThumbnailUrl,
+            vibranceMultiplier = defaultMeshIntensity,
+        )
+    } else {
+        null
+    }
+    val meshLuminance = remember(precomputedMesh) {
+        computeImageLuminance(precomputedMesh)
+    }
+    val rawBackdropLuminance = remember(
+        meshLuminance,
+        gradientColors,
+        defaultPlayerTheme,
+        isDefaultOverlayOpen,
+        defaultLyricsQueueBlur,
+    ) {
+        val baseLuma = when (defaultPlayerTheme) {
+            pushkar.chorus.music.constants.DefaultPlayerTheme.MESH ->
+                meshLuminance ?: computeGradientLuminance(gradientColors)
+            pushkar.chorus.music.constants.DefaultPlayerTheme.LEGACY,
+            pushkar.chorus.music.constants.DefaultPlayerTheme.SIMPLE ->
+                computeGradientLuminance(gradientColors)
+        }
+        val usesBlurScrim = when (defaultPlayerTheme) {
+            pushkar.chorus.music.constants.DefaultPlayerTheme.MESH ->
+                isDefaultOverlayOpen && defaultLyricsQueueBlur
+            pushkar.chorus.music.constants.DefaultPlayerTheme.SIMPLE -> true
+            pushkar.chorus.music.constants.DefaultPlayerTheme.LEGACY -> false
+        }
+        if (usesBlurScrim) baseLuma * 0.52f else baseLuma
+    }
+    val backdropLuminance by animateFloatAsState(
+        targetValue = rawBackdropLuminance,
+        animationSpec = tween(durationMillis = 500, easing = FastOutSlowInEasing),
+        label = "backdropLuminance",
+    )
+
     CompositionLocalProvider(LocalPlayerArtworkDock provides artworkDock) {
     BottomSheet(
         state = state,
@@ -1056,7 +1094,12 @@ fun BottomSheetPlayer(
                     reduceMotion = reduceDynamicBlur,
                     trackKey = mediaMetadata?.id,
                     spotifyCanvasActive = songFullBleedMode && enableCanvas && prewarmedCanvas != null,
-                    modifier = if (playerStyle == PlayerStyle.DEFAULT) Modifier else Modifier.alpha(backgroundAlpha)
+                    precomputedMesh = precomputedMesh,
+                    modifier = if (playerStyle == PlayerStyle.DEFAULT) {
+                        Modifier
+                    } else {
+                        Modifier.graphicsLayer { alpha = state.progress.coerceIn(0f, 1f) }
+                    }
                 )
             }
         },
@@ -1094,6 +1137,7 @@ fun BottomSheetPlayer(
         LocalDefaultChrome provides false,
         LocalChromeSoftened provides false,
         LocalDefaultGradientColors provides gradientColors,
+        LocalBackdropLuminance provides backdropLuminance,
     ) {
     val isDarkPlayerSurface = true
     val dominantPlayerTint = remember(gradientColors) {
@@ -1458,11 +1502,21 @@ fun BottomSheetPlayer(
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()
                             )
-                            if (heroCanvas != null && state.progress > 0.001f && defaultCollapseProgress() < 0.5f) {
+                            val showHeroCanvas by remember(heroCanvas, state) {
+                                derivedStateOf {
+                                    heroCanvas != null && state.progress > 0.001f && defaultCollapseProgress() < 0.5f
+                                }
+                            }
+                            val playHeroCanvas by remember(isPlaying, state, isDefaultOverlayOpen, queueDragging) {
+                                derivedStateOf {
+                                    isPlaying && state.progress > 0.05f && !isDefaultOverlayOpen && !queueDragging
+                                }
+                            }
+                            if (showHeroCanvas && heroCanvas != null) {
                                 CanvasArtworkPlayer(
                                     primaryUrl = heroCanvas.animated,
                                     fallbackUrl = heroCanvas.videoUrl,
-                                    isPlaying = isPlaying && state.progress > 0.05f && !isDefaultOverlayOpen && !queueDragging,
+                                    isPlaying = playHeroCanvas,
                                     surfaceTag = "player",
                                     modifier = Modifier
                                         .fillMaxSize()

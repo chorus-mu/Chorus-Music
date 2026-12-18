@@ -21,6 +21,7 @@ class CustomEqualizerAudioProcessor : AudioProcessor {
     private var equalizerEnabled = false
 
     private var inputBuffer: ByteBuffer = EMPTY_BUFFER
+    private var internalBuffer: ByteBuffer = EMPTY_BUFFER
     private var outputBuffer: ByteBuffer = EMPTY_BUFFER
     private var inputEnded = false
 
@@ -121,13 +122,9 @@ class CustomEqualizerAudioProcessor : AudioProcessor {
             val remaining = inputBuffer.remaining()
             if (remaining == 0) return
 
-            if (outputBuffer.capacity() < remaining) {
-                outputBuffer = ByteBuffer.allocateDirect(remaining).order(ByteOrder.nativeOrder())
-            } else {
-                outputBuffer.clear()
-            }
-            outputBuffer.put(inputBuffer)
-            outputBuffer.flip()
+            val out = replaceOutputBuffer(remaining)
+            out.put(inputBuffer)
+            out.flip()
             return
         }
 
@@ -136,29 +133,20 @@ class CustomEqualizerAudioProcessor : AudioProcessor {
             return
         }
 
-        if (outputBuffer === EMPTY_BUFFER || outputBuffer === inputBuffer) {
-
-            outputBuffer = ByteBuffer.allocateDirect(inputSize).order(ByteOrder.nativeOrder())
-        } else if (outputBuffer.capacity() < inputSize) {
-
-            outputBuffer = ByteBuffer.allocateDirect(inputSize).order(ByteOrder.nativeOrder())
-        } else {
-
-            outputBuffer.clear()
-        }
+        val out = replaceOutputBuffer(inputSize)
 
         when (encoding) {
             C.ENCODING_PCM_16BIT -> {
 
-                processAudioBuffer16Bit(inputBuffer, outputBuffer)
+                processAudioBuffer16Bit(inputBuffer, out)
             }
             else -> {
 
-                outputBuffer.put(inputBuffer)
+                out.put(inputBuffer)
             }
         }
 
-        outputBuffer.flip()
+        out.flip()
 
     }
 
@@ -234,10 +222,21 @@ class CustomEqualizerAudioProcessor : AudioProcessor {
         filters.forEach { it.reset() }
     }
 
+    private fun replaceOutputBuffer(size: Int): ByteBuffer {
+        if (internalBuffer.capacity() < size) {
+            internalBuffer = ByteBuffer.allocateDirect(size).order(ByteOrder.nativeOrder())
+        } else {
+            internalBuffer.clear()
+        }
+        outputBuffer = internalBuffer
+        return internalBuffer
+    }
+
     override fun reset() {
         @Suppress("DEPRECATION")
         flush()
         inputBuffer = EMPTY_BUFFER
+        internalBuffer = EMPTY_BUFFER
         sampleRate = 0
         channelCount = 0
         encoding = C.ENCODING_INVALID

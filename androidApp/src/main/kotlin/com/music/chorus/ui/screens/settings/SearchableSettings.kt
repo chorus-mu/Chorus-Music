@@ -92,8 +92,6 @@ fun getAllSearchableSettings(): List<Triple<String, String, String>> {
             Triple(stringResource(R.string.enable_better_lyrics), "Content", "settings/content"),
             Triple(stringResource(R.string.enable_better_lyrics_desc), "Content", "settings/content"),
             Triple(stringResource(R.string.enable_dynamic_theme), "Appearance", "settings/appearance"),
-            Triple(stringResource(R.string.enable_high_refresh_rate), "Appearance", "settings/appearance"),
-            Triple(stringResource(R.string.enable_high_refresh_rate_desc), "Appearance", "settings/appearance"),
             Triple(stringResource(R.string.enable_kugou), "Content", "settings/content"),
 
             Triple(stringResource(R.string.enable_lrclib), "Content", "settings/content"),

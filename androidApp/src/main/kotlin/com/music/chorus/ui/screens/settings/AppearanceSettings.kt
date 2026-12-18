@@ -166,10 +166,6 @@ fun AppearanceSettings(
         EnableLucentIconKey,
         defaultValue = false
     )
-    val (enableHighRefreshRate, onEnableHighRefreshRateChange) = rememberPreference(
-        pushkar.chorus.music.constants.EnableHighRefreshRateKey,
-        defaultValue = true
-    )
     val (enableHaptics, onEnableHapticsChange) = rememberPreference(
         pushkar.chorus.music.constants.EnableHapticsKey,
         defaultValue = false
@@ -480,31 +476,6 @@ fun AppearanceSettings(
                         title = { Text(stringResource(R.string.theme)) },
                         description = { Text(stringResource(R.string.theme_desc)) },
                         onClick = { navController.navigate("settings/appearance/theme") }
-                    )
-                )
-
-                add(
-                    Material3SettingsItem(
-                        isHighlighted = (highlightKey == stringResource(R.string.enable_high_refresh_rate)),
-                        icon = painterResource(R.drawable.speed),
-                        title = { Text(stringResource(R.string.enable_high_refresh_rate)) },
-                        description = { Text(stringResource(R.string.enable_high_refresh_rate_desc)) },
-                        trailingContent = {
-                            Switch(
-                                checked = enableHighRefreshRate,
-                                onCheckedChange = onEnableHighRefreshRateChange,
-                                thumbContent = {
-                                    Icon(
-                                        painter = painterResource(
-                                            id = if (enableHighRefreshRate) R.drawable.check else R.drawable.close
-                                        ),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(SwitchDefaults.IconSize)
-                                    )
-                                }
-                            )
-                        },
-                        onClick = { onEnableHighRefreshRateChange(!enableHighRefreshRate) }
                     )
                 )
 

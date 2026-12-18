@@ -179,7 +179,7 @@ fun LibrarySearchScreen(
                 }
             }
     ) {
-        stickyHeader {
+        stickyHeader(key = "chips_header", contentType = "chips") {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -346,7 +346,7 @@ fun LibrarySearchScreen(
                 itemsIndexed(
                     items = distinctItems,
                     key = { _, item -> "${filter.name}_${item.id}" },
-                    contentType = { _, _ -> CONTENT_TYPE_LIST },
+                    contentType = { _, item -> item::class },
                 ) { index, item ->
                     val itemShape = listItemShape(index, distinctItems.size)
                     when (item) {

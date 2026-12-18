@@ -1,27 +1,28 @@
 {
-  "description": "Chorus Music v2.0 refreshes the player with Fluid and Solid styles, adds new artwork options, a dedicated Explore page with charts and albums, Online and Library search, voice search, an updated startup updater, improved lyrics and music videos, and Pocket Mode.",
+  "description": "Chorus Music v2.1 brings adaptive mesh-aware lyric chrome, smoother 120 Hz scrolling and player transitions across all devices, Artist Top Songs queue priority, listening-history-aware recommendations, improved search relevance and voice search, and key playback stability fixes.",
   "image": "",
   "changelog": [
     {
       "title": "New Features & Improvements",
       "items": [
-        "Fluid and Solid Player Styles: Added two distinct player experiences: Fluid brings flowing visuals and seamless gestures, while Solid offers a grounded layout, tactile covers, and a bottom queue dock",
-        "Artwork and Player Customization: Added Card, immersive full-screen, vinyl record and sleeve, and Clover artwork styles, plus an optional tonearm; customize backgrounds, button colors, and slider appearance",
-        "Explore and Charts: Added a dedicated destination in the main navigation with Explore, Charts, and Albums tabs for mood and genre discovery, recommendations, charts, and new releases",
-        "Online and Library Search: Split search into Online for the streaming catalog and Library for your collection; Library search covers songs, albums, artists, and playlists, with quick item actions",
-        "Voice Search: Added microphone search that uses the language set on your phone",
-        "Startup Update Window: Shows the version, release date, download size, and a short summary; open the updater for full release details, or choose Later or Update Now",
-        "Synced Lyrics and Music Videos: Expanded lyrics sources, improved lyric timing, and refined music-video playback, matching, and overlays",
-        "Playlist Artwork Tools: Added options to refresh playlist artwork and retry images that fail to load",
-        "Pocket Mode: Helps prevent accidental touches while your phone is in a pocket, including on the lock screen and Always-On Display"
+        "Adaptive Chrome Lyrics: Synced lyrics now dynamically adjust brightness against dark and vibrant background meshes and stay crisp white in both Light and Dark modes",
+        "Artist Top Songs Queue Priority: Playing from an Artist page now queues all of the artist's Top Songs in order before continuing seamlessly into similar-genre recommendations",
+        "Smart Recent-History Filtering: Newly generated radio and automix queues exclude songs played within your last 10 listening history entries without touching your active queue",
+        "Individually Clickable Full Player Artists: Tapping any co-artist name in the Full Player now opens that specific artist's page directly",
+        "Search Relevance & Voice Recognition: Improved online and library search ranking with multi-word matching, and upgraded voice search to use web-search language modeling and confidence scoring",
+        "120 Hz By Default & Universal Smoothness: Removed the 120 FPS toggle so high refresh rate is enabled automatically, eliminated per-frame shape, player-sheet, and background library-search recompositions, and added a Baseline Profile for smoother scrolling on all phones",
+        "SponsorBlock Default Off: SponsorBlock skipping is now disabled by default"
       ]
     },
     {
       "title": "Bug Fixes & Refinements",
       "items": [
-        "Music Video Playback: Improved video matching and stream selection so switching from a song finds a playable video more reliably",
-        "Player, Queue, and Artwork: Refined playback transitions, queue interactions, artwork animations, and image loading",
-        "Lock Screen and Interface: Polished lock-screen controls, Always-On Display previews, player visuals, and library and album screens"
+        "Background Audio Skipping Fix: Eliminated per-frame native ByteBuffer allocations in audio processors and increased AudioTrack and LoadControl buffer headroom to prevent background audio drops",
+        "Full Player Album & Artist Navigation: Fixed navigation from the Full Player so opening a different Album or Artist works while already on an Album or Artist page, while still preventing duplicate same-page stacking",
+        "Offline-to-Online Playback Fix: Selecting a song from an Artist page or Playlist after reconnecting now plays the exact chosen track instead of restarting from the first song",
+        "Notification Player Album Metadata: Synchronized resolved album titles to the active MediaSession item so notification and system media controls display album information reliably",
+        "Custom Slider Tap-to-Seek Fix: Fixed tap and quick-drag seeking across Capsule, Waveform, Dot Matrix, Minimal, Wavy, and Squiggly seekbar styles",
+        "Auth & WebView Chrome Hiding: Faded out the navigation bar and mini-player on Discord and Last.fm login/settings pages just like YouTube and Spotify login"
       ]
     }
   ]

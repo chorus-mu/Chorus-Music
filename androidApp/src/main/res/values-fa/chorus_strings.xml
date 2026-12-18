@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="explore">Ú¯Ø´Øª Ùˆ Ú¯Ø°Ø§Ø±</string>
     <string name="tab_explore">Ú¯Ø´Øª Ùˆ Ú¯Ø°Ø§Ø±</string>
@@ -762,23 +762,6 @@
     <string name="enable_high_refresh_rate">ÙØ¹Ø§Ù„â€ŒØ³Ø§Ø²ÛŒ Ù†Ø±Ø® Ù†ÙˆØ³Ø§Ø²ÛŒ Ø¨Ø§Ù„Ø§</string>
     <string name="enable_high_refresh_rate_desc">Ø§Ø¬Ø¨Ø§Ø± ØµÙØ­Ù‡ Ù†Ù…Ø§ÛŒØ´ Ø¨Ù‡ Ø§Ø¬Ø±Ø§ Ø¯Ø± Ø¨Ø§Ù„Ø§ØªØ±ÛŒÙ† Ù†Ø±Ø® Ù†ÙˆØ³Ø§Ø²ÛŒ Ù¾Ø´ØªÛŒØ¨Ø§Ù†ÛŒâ€ŒØ´Ø¯Ù‡ (Ù…Ø§Ù†Ù†Ø¯ Û±Û²Û° Ù‡Ø±ØªØ²)</string>
 
-    <!-- Music Recognition -->
-    <string name="recognition">ØªØ´Ø®ÛŒØµ Ù…ÙˆØ³ÛŒÙ‚ÛŒ</string>
-    <string name="recognize_music">ØªØ´Ø®ÛŒØµ Ø¢Ù‡Ù†Ú¯</string>
-    <string name="tap_to_recognize">Ø¨Ø±Ø§ÛŒ ØªØ´Ø®ÛŒØµ Ø¶Ø±Ø¨Ù‡ Ø¨Ø²Ù†ÛŒØ¯</string>
-    <string name="listening">Ø¯Ø± Ø­Ø§Ù„ Ú¯ÙˆØ´ Ø¯Ø§Ø¯Ù†â€¦</string>
-    <string name="processing">Ø¯Ø± Ø­Ø§Ù„ Ù¾Ø±Ø¯Ø§Ø²Ø´â€¦</string>
-    <string name="no_match_found">Ø¢Ù‡Ù†Ú¯ÛŒ ÛŒØ§ÙØª Ù†Ø´Ø¯</string>
-    <string name="recognition_error">Ø®Ø·Ø§ Ø¯Ø± ØªØ´Ø®ÛŒØµ Ø¢Ù‡Ù†Ú¯</string>
-    <string name="try_again">ØªÙ„Ø§Ø´ Ù…Ø¬Ø¯Ø¯</string>
-    <string name="recognition_history">ØªØ§Ø±ÛŒØ®Ú†Ù‡ ØªØ´Ø®ÛŒØµ Ø¢Ù‡Ù†Ú¯</string>
-    <string name="clear_recognition_history">Ù¾Ø§Ú©â€ŒØ³Ø§Ø²ÛŒ ØªØ§Ø±ÛŒØ®Ú†Ù‡ ØªØ´Ø®ÛŒØµ Ø¢Ù‡Ù†Ú¯</string>
-    <string name="clear_recognition_history_confirm">Ø¢ÛŒØ§ Ù…Ø·Ù…Ø¦Ù† Ù‡Ø³ØªÛŒØ¯ Ú©Ù‡ Ù…ÛŒâ€ŒØ®ÙˆØ§Ù‡ÛŒØ¯ ØªÙ…Ø§Ù… ØªØ§Ø±ÛŒØ®Ú†Ù‡ ØªØ´Ø®ÛŒØµ Ø¢Ù‡Ù†Ú¯ Ø±Ø§ Ù¾Ø§Ú© Ú©Ù†ÛŒØ¯ØŸ</string>
-    <string name="delete_from_history">Ø­Ø°Ù Ø§Ø² ØªØ§Ø±ÛŒØ®Ú†Ù‡</string>
-    <string name="re_listen">Ú¯ÙˆØ´ Ø¯Ø§Ø¯Ù† Ù…Ø¬Ø¯Ø¯</string>
-    <string name="hold_to_recognize">Ø¨Ø±Ø§ÛŒ ØªØ´Ø®ÛŒØµ Ù…ÙˆØ³ÛŒÙ‚ÛŒØŒ Ø¢ÛŒÚ©ÙˆÙ† Ø¬Ø³ØªØ¬Ùˆ Ø±Ø§ Ù†Ú¯Ù‡ Ø¯Ø§Ø±ÛŒØ¯</string>
-    <string name="play_on_app">Ù¾Ø®Ø´ Ø¯Ø± Chorus Music</string>
-    <string name="recognized_track">Ø¢Ù‡Ù†Ú¯ Ø´Ù†Ø§Ø³Ø§ÛŒÛŒ Ø´Ø¯Ù‡</string>
 
     <!-- CSV Import Strings -->
     <string name="map_csv_columns">Ø§Ù†Ø·Ø¨Ø§Ù‚ Ø³ØªÙˆÙ†â€ŒÙ‡Ø§ÛŒ CSV</string>
@@ -965,20 +948,6 @@
     <string name="local_songs_empty_desc">ØªÙ†Ø¸ÛŒÙ…Ø§Øª Ø±Ø§ Ø§Ø² Ù†ÙˆØ§Ø± Ø¨Ø§Ù„Ø§ÛŒÛŒ Ø¨Ø§Ø² Ú©Ø±Ø¯Ù‡ Ùˆ ÛŒÚ© Ø§Ø³Ú©Ù† Ø¯Ø³ØªÚ¯Ø§Ù‡ Ø§Ø¬Ø±Ø§ Ú©Ù†ÛŒØ¯ ØªØ§ ÙØ§ÛŒÙ„â€ŒÙ‡Ø§ÛŒ ØµÙˆØªÛŒ Ø¢ÙÙ„Ø§ÛŒÙ† Ø¯Ø± Ø§ÛŒÙ† Ø¯Ø³ØªÚ¯Ø§Ù‡ Ù¾ÛŒØ¯Ø§ Ø´ÙˆÙ†Ø¯.</string>
     <string name="local_songs_no_matches_desc">Ù†Ø§Ù… Ø¢Ù‡Ù†Ú¯ØŒ Ù‡Ù†Ø±Ù…Ù†Ø¯ ÛŒØ§ Ø¢Ù„Ø¨ÙˆÙ… Ø¯ÛŒÚ¯Ø±ÛŒ Ø±Ø§ Ø§Ù…ØªØ­Ø§Ù† Ú©Ù†ÛŒØ¯.</string>
     <!-- Music Recognizer Widget strings -->
-    <string name="widget_recognizer_name">ØªØ´Ø®ÛŒØµâ€ŒØ¯Ù‡Ù†Ø¯Ù‡ Ù…ÙˆØ³ÛŒÙ‚ÛŒ</string>
-    <string name="widget_recognizer_description">Ø¢Ù‡Ù†Ú¯â€ŒÙ‡Ø§ÛŒ Ø¯Ø± Ø­Ø§Ù„ Ù¾Ø®Ø´ Ø§Ø·Ø±Ø§Ù Ø®ÙˆØ¯ Ø±Ø§ Ù…Ø³ØªÙ‚ÛŒÙ…Ø§Ù‹ Ø§Ø² ØµÙØ­Ù‡ Ø§ØµÙ„ÛŒ Ø´Ù†Ø§Ø³Ø§ÛŒÛŒ Ú©Ù†ÛŒØ¯</string>
-    <string name="widget_recognizer_tap_to_search">Ø¨Ø±Ø§ÛŒ Ø´Ù†Ø§Ø³Ø§ÛŒÛŒ Ø¢Ù‡Ù†Ú¯ Ø¶Ø±Ø¨Ù‡ Ø¨Ø²Ù†ÛŒØ¯</string>
-    <string name="widget_recognizer_listening">Ø¯Ø± Ø­Ø§Ù„ Ú¯ÙˆØ´ Ø¯Ø§Ø¯Ù†â€¦</string>
-    <string name="widget_recognizer_processing">Ø¯Ø± Ø­Ø§Ù„ Ø´Ù†Ø§Ø³Ø§ÛŒÛŒâ€¦</string>
-    <string name="widget_recognizer_no_match">Ø¢Ù‡Ù†Ú¯ÛŒ ÛŒØ§ÙØª Ù†Ø´Ø¯. Ø¯ÙˆØ¨Ø§Ø±Ù‡ Ø§Ù…ØªØ­Ø§Ù† Ú©Ù†ÛŒØ¯</string>
-    <string name="widget_recognizer_error">ØªØ´Ø®ÛŒØµ Ø¨Ø§ Ø®Ø·Ø§ Ù…ÙˆØ§Ø¬Ù‡ Ø´Ø¯</string>
-    <string name="widget_recognizer_error_generic">Ø®Ø·Ø§ÛŒÛŒ Ø±Ø® Ø¯Ø§Ø¯. Ù„Ø·ÙØ§Ù‹ Ø¯ÙˆØ¨Ø§Ø±Ù‡ ØªÙ„Ø§Ø´ Ú©Ù†ÛŒØ¯</string>
-    <string name="widget_recognizer_unknown_song">Ø¢Ù‡Ù†Ú¯ Ù†Ø§Ø´Ù†Ø§Ø®ØªÙ‡</string>
-    <string name="widget_recognizer_unknown_artist">Ù‡Ù†Ø±Ù…Ù†Ø¯ Ù†Ø§Ø´Ù†Ø§Ø³</string>
-    <string name="widget_recognizer_mic_desc">Ø´Ù†Ø§Ø³Ø§ÛŒÛŒ ÛŒÚ© Ø¢Ù‡Ù†Ú¯</string>
-    <string name="widget_recognizer_channel_name">ØªØ´Ø®ÛŒØµ Ù…ÙˆØ³ÛŒÙ‚ÛŒ</string>
-    <string name="widget_recognizer_channel_desc">Ù†Ù…Ø§ÛŒØ´ ÛŒÚ© Ø§Ø¹Ù„Ø§Ù† Ù‡Ù†Ú¯Ø§Ù… Ø´Ù†Ø§Ø³Ø§ÛŒÛŒ Ø¢Ù‡Ù†Ú¯ Ø§Ø² Ø·Ø±ÛŒÙ‚ ÙˆÛŒØ¬Øª</string>
-    <string name="widget_recognizer_notification_text">Ø¯Ø± Ø­Ø§Ù„ Ø¶Ø¨Ø· ØµØ¯Ø§ Ø¨Ø±Ø§ÛŒ Ø´Ù†Ø§Ø³Ø§ÛŒÛŒ Ø¢Ù‡Ù†Ú¯â€¦</string>
     <string name="widget_playlists">Ù„ÛŒØ³Øªâ€ŒÙ‡Ø§ÛŒ Ù¾Ø®Ø´</string>
     <string name="widget_playlists_description">Ù…ÛŒØ§Ù†Ø¨Ø±Ù‡Ø§ÛŒ Ù„ÛŒØ³Øª Ù¾Ø®Ø´ Ø¨Ù‡ Ù‡Ù…Ø±Ø§Ù‡ Ú©Ù†ØªØ±Ù„â€ŒÙ‡Ø§ÛŒ Ù…ÛŒÙ†ÛŒâ€ŒÙ¾Ù„ÛŒØ±</string>
 

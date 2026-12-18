@@ -77,10 +77,42 @@ data class SearchSummaryPage(
         }
 
     companion object {
+        private fun stripCardTypeLabel(runs: List<com.music.innertube.models.Run>?): List<com.music.innertube.models.Run>? {
+            if (runs.isNullOrEmpty()) return runs
+            val separatorIdx = runs.indexOfFirst { it.text.contains("•") }
+            val prefixRuns = if (separatorIdx < 0) runs else runs.take(separatorIdx + 1)
+            if (prefixRuns.any { it.navigationEndpoint != null }) return runs
+            if (separatorIdx < 0) return emptyList()
+            val boundary = runs[separatorIdx]
+            val remainingText = boundary.text.substringAfter("•").trimStart()
+            return buildList {
+                if (remainingText.isNotBlank()) add(boundary.copy(text = remainingText))
+                addAll(runs.drop(separatorIdx + 1))
+            }
+        }
+
+        private fun isTypeLabelGroup(group: List<com.music.innertube.models.Run>?): Boolean {
+            if (group.isNullOrEmpty()) return false
+            if (group.any { it.navigationEndpoint != null }) return false
+            val text = group.joinToString("") { it.text }.trim().lowercase()
+            return text in setOf("song", "video", "album", "single", "ep", "artist", "playlist", "podcast", "episode")
+        }
+
         fun fromMusicCardShelfRenderer(renderer: MusicCardShelfRenderer): YTItem? {
-            val subtitle = renderer.subtitle.runs?.splitBySeparator()
+            val cleanedRuns = if (renderer.onTap.watchEndpoint != null) {
+                stripCardTypeLabel(renderer.subtitle.runs)
+            } else {
+                renderer.subtitle.runs
+            }
+            val subtitle = cleanedRuns?.splitBySeparator()
             return when {
                 renderer.onTap.watchEndpoint != null -> {
+                    val artistGroup = subtitle?.firstOrNull { group ->
+                        !isTypeLabelGroup(group) && group.any { it.navigationEndpoint?.browseEndpoint != null || it.text.isNotBlank() }
+                    }
+                    val albumGroup = subtitle?.dropWhile { it !== artistGroup }?.drop(1)?.firstOrNull { group ->
+                        group.any { it.navigationEndpoint?.browseEndpoint != null }
+                    }
                     SongItem(
                         id = renderer.onTap.watchEndpoint.videoId ?: return null,
                         title =
@@ -88,14 +120,14 @@ data class SearchSummaryPage(
                                 ?.firstOrNull()
                                 ?.text ?: return null,
                         artists =
-                            subtitle?.getOrNull(1)?.oddElements()?.map {
+                            artistGroup?.oddElements()?.map {
                                 Artist(
                                     name = it.text,
                                     id = it.navigationEndpoint?.browseEndpoint?.browseId,
                                 )
-                            } ?: return null,
+                            } ?: emptyList(),
                         album =
-                            subtitle.getOrNull(2)?.firstOrNull()?.takeIf { it.navigationEndpoint?.browseEndpoint != null }?.let {
+                            albumGroup?.firstOrNull()?.takeIf { it.navigationEndpoint?.browseEndpoint != null }?.let {
                                 Album(
                                     name = it.text,
                                     id = it.navigationEndpoint?.browseEndpoint?.browseId!!,
@@ -103,7 +135,7 @@ data class SearchSummaryPage(
                             },
                         duration =
                             subtitle
-                                .lastOrNull()
+                                ?.lastOrNull()
                                 ?.firstOrNull()
                                 ?.text
                                 ?.parseTime(),
@@ -129,13 +161,13 @@ data class SearchSummaryPage(
                                 .find { it.buttonRenderer.icon?.iconType == "MUSIC_SHUFFLE" }
                                 ?.buttonRenderer
                                 ?.command
-                                ?.watchPlaylistEndpoint ?: return null,
+                                ?.watchPlaylistEndpoint,
                         radioEndpoint =
                             renderer.buttons
                                 .find { it.buttonRenderer.icon?.iconType == "MIX" }
                                 ?.buttonRenderer
                                 ?.command
-                                ?.watchPlaylistEndpoint ?: return null,
+                                ?.watchPlaylistEndpoint,
                     )
                 }
 
@@ -148,18 +180,18 @@ data class SearchSummaryPage(
                                 ?.buttonRenderer
                                 ?.command
                                 ?.anyWatchEndpoint
-                                ?.playlistId ?: return null,
+                                ?.playlistId.orEmpty(),
                         title =
                             renderer.title.runs
                                 ?.firstOrNull()
                                 ?.text ?: return null,
                         artists =
-                            subtitle?.getOrNull(1)?.oddElements()?.map {
+                            subtitle?.firstOrNull { !isTypeLabelGroup(it) }?.oddElements()?.map {
                                 Artist(
                                     name = it.text,
                                     id = it.navigationEndpoint?.browseEndpoint?.browseId,
                                 )
-                            } ?: return null,
+                            } ?: emptyList(),
                         year = null,
                         thumbnail = renderer.thumbnail.musicThumbnailRenderer?.getThumbnailUrl() ?: return null,
                         explicit =
@@ -225,6 +257,7 @@ data class SearchSummaryPage(
                     ?.splitBySeparator()
                     ?: emptyList()
             val listRun = (secondaryLine + thirdLine).clean()
+                .let { groups -> if (isTypeLabelGroup(groups.firstOrNull())) groups.drop(1) else groups }
             return when {
                 renderer.isSong -> {
 
@@ -253,7 +286,7 @@ data class SearchSummaryPage(
                                 name = it.text,
                                 id = it.navigationEndpoint?.browseEndpoint?.browseId
                             )
-                        } ?: return null,
+                        } ?: emptyList(),
                         album = listRun.getOrNull(1)?.firstOrNull()?.takeIf { it.navigationEndpoint?.browseEndpoint != null }?.let {
                             Album(
                                 name = it.text,
@@ -297,13 +330,15 @@ data class SearchSummaryPage(
                                 ?.find { it.menuNavigationItemRenderer?.icon?.iconType == "MUSIC_SHUFFLE" }
                                 ?.menuNavigationItemRenderer
                                 ?.navigationEndpoint
-                                ?.watchPlaylistEndpoint ?: return null,
+                                ?.watchPlaylistEndpoint,
                         radioEndpoint =
-                            renderer.menu.menuRenderer.items
-                                .find { it.menuNavigationItemRenderer?.icon?.iconType == "MIX" }
+                            renderer.menu
+                                ?.menuRenderer
+                                ?.items
+                                ?.find { it.menuNavigationItemRenderer?.icon?.iconType == "MIX" }
                                 ?.menuNavigationItemRenderer
                                 ?.navigationEndpoint
-                                ?.watchPlaylistEndpoint ?: return null,
+                                ?.watchPlaylistEndpoint,
                     )
                 }
 
@@ -393,13 +428,15 @@ data class SearchSummaryPage(
                                 ?.find { it.menuNavigationItemRenderer?.icon?.iconType == "MUSIC_SHUFFLE" }
                                 ?.menuNavigationItemRenderer
                                 ?.navigationEndpoint
-                                ?.watchPlaylistEndpoint ?: return null,
+                                ?.watchPlaylistEndpoint,
                         radioEndpoint =
-                            renderer.menu.menuRenderer.items
-                                .find { it.menuNavigationItemRenderer?.icon?.iconType == "MIX" }
+                            renderer.menu
+                                ?.menuRenderer
+                                ?.items
+                                ?.find { it.menuNavigationItemRenderer?.icon?.iconType == "MIX" }
                                 ?.menuNavigationItemRenderer
                                 ?.navigationEndpoint
-                                ?.watchPlaylistEndpoint ?: return null,
+                                ?.watchPlaylistEndpoint,
                     )
                 }
 

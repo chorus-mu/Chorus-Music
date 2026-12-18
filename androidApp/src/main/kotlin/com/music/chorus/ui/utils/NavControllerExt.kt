@@ -15,9 +15,7 @@ fun NavController.navigateToArtist(artistId: String?) {
     if (popBackStack(targetRoute, inclusive = false)) {
         return
     }
-    navigate(targetRoute) {
-        launchSingleTop = true
-    }
+    navigate(targetRoute)
 }
 
 fun NavController.navigateToAlbum(albumId: String?) {
@@ -33,7 +31,5 @@ fun NavController.navigateToAlbum(albumId: String?) {
     if (popBackStack(targetRoute, inclusive = false)) {
         return
     }
-    navigate(targetRoute) {
-        launchSingleTop = true
-    }
+    navigate(targetRoute)
 }

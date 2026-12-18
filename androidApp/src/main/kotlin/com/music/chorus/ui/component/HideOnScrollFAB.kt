@@ -63,7 +63,7 @@ fun BoxScope.HideOnScrollFAB(
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.mic),
-                        contentDescription = stringResource(R.string.recognize_music),
+                        contentDescription = stringResource(R.string.voice_search),
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -114,7 +114,7 @@ fun BoxScope.HideOnScrollFAB(
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.mic),
-                        contentDescription = stringResource(R.string.recognize_music),
+                        contentDescription = stringResource(R.string.voice_search),
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -165,7 +165,7 @@ fun BoxScope.HideOnScrollFAB(
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.mic),
-                        contentDescription = stringResource(R.string.recognize_music),
+                        contentDescription = stringResource(R.string.voice_search),
                         modifier = Modifier.size(20.dp)
                     )
                 }

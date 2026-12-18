@@ -10,6 +10,11 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.music.innertube.YouTube
+import com.music.innertube.models.AlbumItem
+import com.music.innertube.models.ArtistItem
+import com.music.innertube.models.PlaylistItem
+import com.music.innertube.models.SongItem
+import com.music.innertube.models.YTItem
 import com.music.innertube.models.filterExplicit
 import com.music.innertube.models.filterVideoSongs
 import com.music.innertube.models.filterYoutubeShorts
@@ -30,38 +35,75 @@ open class OnlineSearchViewModel(
 ) : ViewModel() {
     val query = runCatching {
         val raw = savedStateHandle.get<String>("query").orEmpty()
-        URLDecoder.decode(raw, "UTF-8")
-    }.getOrDefault(savedStateHandle.get<String>("query").orEmpty())
+        URLDecoder.decode(raw, "UTF-8").trim()
+    }.getOrDefault(savedStateHandle.get<String>("query").orEmpty().trim())
     val filter = MutableStateFlow<YouTube.SearchFilter?>(null)
-    var summaryPage by mutableStateOf<SearchSummaryPage?>(
-        pushkar.chorus.music.ui.utils.PageCache.getCachedSearchSummary(query)
-    )
+    var summaryPage by mutableStateOf<SearchSummaryPage?>(null)
     val viewStateMap = mutableStateMapOf<String, ItemsPage?>()
+
+    private fun applySummaryFilters(
+        raw: SearchSummaryPage,
+        hideExplicit: Boolean,
+        hideVideoSongs: Boolean,
+        hideYoutubeShorts: Boolean,
+    ): SearchSummaryPage {
+        val filtered = raw
+            .filterExplicit(hideExplicit)
+            .filterVideoSongs(hideVideoSongs)
+            .filterYoutubeShorts(hideYoutubeShorts)
+        return filtered.copy(
+            summaries = filtered.summaries.mapNotNull { summary ->
+                val valid = summary.items.filter { item ->
+                    item.id.isNotBlank() && item.title.isNotBlank()
+                }
+                if (valid.isEmpty()) null
+                else summary.copy(items = rankByRelevance(valid, query))
+            }
+        )
+    }
+
+    private fun applyItemsFilters(
+        raw: ItemsPage,
+        filterValue: String,
+        hideExplicit: Boolean,
+        hideVideoSongs: Boolean,
+        hideYoutubeShorts: Boolean,
+    ): ItemsPage {
+        val validItems = raw.items
+            .filter { item -> item.id.isNotBlank() && item.title.isNotBlank() }
+            .distinctBy { it.id }
+            .filterExplicit(hideExplicit)
+            .let { items ->
+                if (filterValue == YouTube.SearchFilter.FILTER_VIDEO.value) items
+                else items.filterVideoSongs(hideVideoSongs)
+            }
+            .filterYoutubeShorts(hideYoutubeShorts)
+            .let { rankByRelevance(it, query) }
+        return ItemsPage(validItems, raw.continuation)
+    }
 
     init {
         viewModelScope.launch {
             filter.collect { filter ->
+                val hideExplicit = dataStore.get(HideExplicitKey, false)
+                val hideVideoSongs = dataStore.get(HideVideoSongsKey, false)
+                val hideYoutubeShorts = dataStore.get(HideYoutubeShortsKey, false)
                 if (filter == null) {
-                    if (summaryPage == null) {
+                    val cachedSummary = pushkar.chorus.music.ui.utils.PageCache.getCachedSearchSummary(query)
+                    if (cachedSummary != null) {
+                        summaryPage = applySummaryFilters(cachedSummary, hideExplicit, hideVideoSongs, hideYoutubeShorts)
+                        launch(kotlinx.coroutines.Dispatchers.IO) {
+                            pushkar.chorus.music.ui.utils.PageCache.prewarmSearchResults(
+                                summaryPage?.summaries?.flatMap { s -> s.items }.orEmpty()
+                            )
+                        }
+                    } else {
                         YouTube
                             .searchSummary(query)
-                            .onSuccess {
-                                val hideExplicit = dataStore.get(HideExplicitKey, false)
-                                val hideVideoSongs = dataStore.get(HideVideoSongsKey, false)
-                                val hideYoutubeShorts = dataStore.get(HideYoutubeShortsKey, false)
-                                val filtered = it.filterExplicit(
-                                    hideExplicit,
-                                ).filterVideoSongs(hideVideoSongs).filterYoutubeShorts(hideYoutubeShorts)
-                                val cleaned = filtered.copy(
-                                    summaries = filtered.summaries.mapNotNull { summary ->
-                                        val valid = summary.items.filter { item ->
-                                            item.id.isNotBlank() && item.title.isNotBlank()
-                                        }
-                                        if (valid.isEmpty()) null else summary.copy(items = valid)
-                                    }
-                                )
+                            .onSuccess { raw ->
+                                pushkar.chorus.music.ui.utils.PageCache.putCachedSearchSummary(query, raw)
+                                val cleaned = applySummaryFilters(raw, hideExplicit, hideVideoSongs, hideYoutubeShorts)
                                 summaryPage = cleaned
-                                pushkar.chorus.music.ui.utils.PageCache.putCachedSearchSummary(query, cleaned)
                                 launch(kotlinx.coroutines.Dispatchers.IO) {
                                     pushkar.chorus.music.ui.utils.PageCache.prewarmSearchResults(
                                         cleaned.summaries.flatMap { s -> s.items }
@@ -70,41 +112,35 @@ open class OnlineSearchViewModel(
                             }.onFailure {
                                 reportException(it)
                             }
-                    } else {
-                        launch(kotlinx.coroutines.Dispatchers.IO) {
-                            pushkar.chorus.music.ui.utils.PageCache.prewarmSearchResults(
-                                summaryPage?.summaries?.flatMap { s -> s.items }.orEmpty()
-                            )
-                        }
                     }
                 } else {
+                    val cachedItems = pushkar.chorus.music.ui.utils.PageCache.getCachedSearchItems(query, filter.value)
+                    if (cachedItems != null) {
+                        viewStateMap[filter.value] = applyItemsFilters(
+                            cachedItems,
+                            filter.value,
+                            hideExplicit,
+                            hideVideoSongs,
+                            hideYoutubeShorts,
+                        )
+                        return@collect
+                    }
                     if (viewStateMap[filter.value] == null) {
-                        pushkar.chorus.music.ui.utils.PageCache.getCachedSearchItems(query, filter.value)?.let { cached ->
-                            viewStateMap[filter.value] = cached
-                            return@collect
-                        }
                         YouTube
                             .search(query, filter)
                             .onSuccess { result ->
-                                val hideExplicit = dataStore.get(HideExplicitKey, false)
-                                val hideVideoSongs = dataStore.get(HideVideoSongsKey, false)
-                                val hideYoutubeShorts = dataStore.get(HideYoutubeShortsKey, false)
-                                val validItems = result.items
-                                    .filter { item -> item.id.isNotBlank() && item.title.isNotBlank() }
-                                    .distinctBy { it.id }
-                                    .filterExplicit(
-                                        hideExplicit,
-                                    )
-                                    .let { items ->
-                                        if (filter.value == YouTube.SearchFilter.FILTER_VIDEO.value) items
-                                        else items.filterVideoSongs(hideVideoSongs)
-                                    }
-                                    .filterYoutubeShorts(hideYoutubeShorts)
-                                val page = ItemsPage(validItems, result.continuation)
-                                viewStateMap[filter.value] = page
-                                pushkar.chorus.music.ui.utils.PageCache.putCachedSearchItems(query, filter.value, page)
+                                val rawPage = ItemsPage(result.items, result.continuation)
+                                pushkar.chorus.music.ui.utils.PageCache.putCachedSearchItems(query, filter.value, rawPage)
+                                val filteredPage = applyItemsFilters(
+                                    rawPage,
+                                    filter.value,
+                                    hideExplicit,
+                                    hideVideoSongs,
+                                    hideYoutubeShorts,
+                                )
+                                viewStateMap[filter.value] = filteredPage
                                 launch(kotlinx.coroutines.Dispatchers.IO) {
-                                    pushkar.chorus.music.ui.utils.PageCache.prewarmSearchResults(validItems)
+                                    pushkar.chorus.music.ui.utils.PageCache.prewarmSearchResults(filteredPage.items)
                                 }
                             }.onFailure {
                                 reportException(it)
@@ -141,4 +177,59 @@ open class OnlineSearchViewModel(
             }
         }
     }
+
+    private fun rankByRelevance(items: List<YTItem>, rawQuery: String): List<YTItem> {
+        val normQuery = normalizeForMatch(rawQuery)
+        if (normQuery.isBlank() || items.size <= 1) return items
+        val tokens = normQuery.split(' ').filter { it.isNotBlank() }
+        return items
+            .mapIndexed { index, item ->
+                IndexedValue(index, item) to relevanceScore(item, normQuery, tokens)
+            }
+            .sortedWith(compareByDescending<Pair<IndexedValue<YTItem>, Int>> { it.second }.thenBy { it.first.index })
+            .map { it.first.value }
+    }
+
+    private fun relevanceScore(item: YTItem, normQuery: String, tokens: List<String>): Int {
+        val normTitle = normalizeForMatch(item.title)
+        val secondaryText = when (item) {
+            is SongItem -> buildString {
+                append(item.artists.joinToString(" ") { it.name })
+                item.album?.name?.let {
+                    append(' ')
+                    append(it)
+                }
+            }
+            is AlbumItem -> item.artists.orEmpty().joinToString(" ") { it.name }
+            is ArtistItem -> ""
+            is PlaylistItem -> item.author?.name.orEmpty()
+        }
+        val normSecondary = normalizeForMatch(secondaryText)
+        val combined = "$normTitle $normSecondary".trim()
+
+        var score = 0
+        when {
+            normTitle == normQuery -> score += 1000
+            normTitle.startsWith(normQuery) -> score += 500
+            normTitle.contains(normQuery) -> score += 250
+        }
+        if (normSecondary == normQuery) score += 400
+        else if (normSecondary.contains(normQuery)) score += 150
+
+        if (tokens.isNotEmpty()) {
+            val matchedTokens = tokens.count { token -> combined.contains(token) }
+            if (matchedTokens == tokens.size) {
+                score += 350
+            } else {
+                score += matchedTokens * 80
+            }
+        }
+        return score
+    }
+
+    private fun normalizeForMatch(input: String): String =
+        input.lowercase()
+            .replace(Regex("[^\\p{L}\\p{Nd}\\s]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
 }

@@ -171,7 +171,6 @@ import pushkar.chorus.music.constants.DarkModeKey
 import pushkar.chorus.music.constants.DefaultOpenTabKey
 import pushkar.chorus.music.constants.DisableScreenshotKey
 import pushkar.chorus.music.constants.DynamicThemeKey
-import pushkar.chorus.music.constants.EnableHighRefreshRateKey
 import pushkar.chorus.music.constants.FloatingToolbarBottomPadding
 import pushkar.chorus.music.constants.FloatingToolbarHorizontalPadding
 import pushkar.chorus.music.constants.MiniPlayerBottomSpacing
@@ -529,7 +528,6 @@ class MainActivity : ComponentActivity() {
         syncUtils: SyncUtils,
     ) {
         val enableDynamicTheme by rememberPreference(DynamicThemeKey, defaultValue = true)
-        val enableHighRefreshRate by rememberPreference(EnableHighRefreshRateKey, defaultValue = true)
         val context = LocalContext.current
 
         var showUpdateDialog by remember { mutableStateOf(false) }
@@ -577,33 +575,20 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        LaunchedEffect(enableHighRefreshRate) {
+        LaunchedEffect(Unit) {
             val window = this@MainActivity.window
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 val layoutParams = window.attributes
                 val modes = this@MainActivity.display?.supportedModes
                     ?: window.windowManager.defaultDisplay.supportedModes
-                if (enableHighRefreshRate) {
-                    val maxMode = modes.maxByOrNull { it.refreshRate }
-                    layoutParams.preferredDisplayModeId = maxMode?.modeId ?: 0
-                } else {
-                    val mode60 = modes.firstOrNull { kotlin.math.abs(it.refreshRate - 60f) < 1f }
-                        ?: modes.minByOrNull { kotlin.math.abs(it.refreshRate - 60f) }
-
-                    if (mode60 != null) {
-                        layoutParams.preferredDisplayModeId = mode60.modeId
-                    }
-                }
+                val maxMode = modes.maxByOrNull { it.refreshRate }
+                layoutParams.preferredDisplayModeId = maxMode?.modeId ?: 0
                 window.attributes = layoutParams
             } else {
                 val params = window.attributes
                 @Suppress("DEPRECATION")
                 val modes = window.windowManager.defaultDisplay.supportedModes
-                if (enableHighRefreshRate) {
-                    params.preferredRefreshRate = modes.maxOfOrNull { it.refreshRate } ?: 0f
-                } else {
-                    params.preferredRefreshRate = 60f
-                }
+                params.preferredRefreshRate = modes.maxOfOrNull { it.refreshRate } ?: 0f
                 window.attributes = params
             }
         }
@@ -763,7 +748,11 @@ class MainActivity : ComponentActivity() {
                 val inSearchScreen = currentRoute?.startsWith("search/") == true
                 val inLockscreenSettings = currentRoute?.startsWith("settings/lockscreen") == true
                 val inAmbientMode = currentRoute == "ambient_mode"
-                val inAuthOrWebViewRoute = currentRoute == "login" || currentRoute == "settings/spotify_import"
+                val inAuthOrWebViewRoute =
+                    currentRoute == "login" ||
+                    currentRoute == "settings/spotify_import" ||
+                    currentRoute?.startsWith("settings/discord") == true ||
+                    currentRoute?.startsWith("settings/lastfm") == true
                 val navigationItemRoutes = remember(navigationItems) {
                     navigationItems.map { it.route }.toSet()
                 }
@@ -1024,7 +1013,11 @@ class MainActivity : ComponentActivity() {
                     LocalSyncUtils provides syncUtils,
                     LocalSnackbarHostState provides snackbarHostState,
                     LocalIsOffline provides isOffline,
-                    LocalIsPlayerExpanded provides (playerBottomSheetState.isExpanded && playerBottomSheetState.progress >= 0.99f),
+                    LocalIsPlayerExpanded provides remember(playerBottomSheetState) {
+                        derivedStateOf {
+                            playerBottomSheetState.isExpanded && playerBottomSheetState.progress >= 0.99f
+                        }
+                    }.value,
                     LocalTopRefreshOverlay provides topRefreshOverlayState,
                     LocalAppStrings provides AndroidAppStrings,
                     LocalAppDrawables provides AndroidAppDrawables,
@@ -1211,7 +1204,10 @@ class MainActivity : ComponentActivity() {
                                 scaleY = s
                             }
                     ) {
-                        if (isMainTabRoute && playerBottomSheetState.progress < 0.35f) {
+                        val showAccountBtn by remember(isMainTabRoute, playerBottomSheetState) {
+                            derivedStateOf { isMainTabRoute && playerBottomSheetState.progress < 0.35f }
+                        }
+                        if (showAccountBtn) {
                             pushkar.chorus.music.ui.component.TopBarAccountButton(
                                 accountImageUrl = if (isOffline) null else accountImageUrl,
                                 onClick = { navController.navigate("settings") },

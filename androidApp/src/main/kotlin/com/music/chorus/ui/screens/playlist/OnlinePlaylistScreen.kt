@@ -155,6 +155,7 @@ import androidx.compose.material3.ToggleButtonDefaults
 import androidx.core.net.toUri
 import pushkar.chorus.music.playback.queues.YouTubeQueue
 import pushkar.chorus.music.ui.component.OnlineBlur
+import pushkar.chorus.music.ui.screens.NetworkReload
 import pushkar.chorus.music.constants.AppBarHeight
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
@@ -188,6 +189,10 @@ fun OnlinePlaylistScreen(
     val error by viewModel.error.collectAsState()
 
     val hideExplicit by rememberPreference(key = HideExplicitKey, defaultValue = false)
+
+    NetworkReload(
+        onReload = viewModel::refresh
+    )
 
     val lazyListState = rememberLazyListState()
     val snackbarHostState = remember { SnackbarHostState() }

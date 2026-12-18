@@ -57,6 +57,7 @@ import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.analytics.PlaybackStats
 import androidx.media3.exoplayer.analytics.PlaybackStatsListener
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioTrackBufferSizeProvider
 import androidx.media3.exoplayer.audio.SilenceSkippingAudioProcessor
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder
@@ -597,7 +598,12 @@ class MusicService :
             connectivityObserver.networkStatus.collect { isConnected ->
                 isNetworkConnected.value = isConnected
                 if (isConnected && waitingForNetworkConnection.value) {
-                    triggerRetry()
+                    if (playQueueJob?.isActive != true && (player.playbackState == Player.STATE_IDLE || player.playerError != null)) {
+                        triggerRetry()
+                    } else {
+                        waitingForNetworkConnection.value = false
+                        retryJob?.cancel()
+                    }
                 }
 
                 if (isConnected && player.isPlaying) {
@@ -930,8 +936,8 @@ class MusicService :
                     .setBufferDurationsMs(
                         DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
                         15 * 60 * 1000,
-                        250,
-                        2_000,
+                        DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS,
+                        DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS,
                     )
                     .setTargetBufferBytes(8 * 1024 * 1024)
                     .setBackBuffer(30_000, true)
@@ -1279,6 +1285,33 @@ class MusicService :
             mediaMetadata
         }
 
+        if (effectiveMetadata.album?.title != null || effectiveMetadata != mediaMetadata) {
+            withContext(Dispatchers.Main) {
+                val idx = player.currentMediaItemIndex
+                if (idx in 0 until player.mediaItemCount) {
+                    val existing = player.getMediaItemAt(idx)
+                    val targetAlbum = effectiveMetadata.album?.title
+                    if (existing.mediaId == mediaId &&
+                        (existing.mediaMetadata.albumTitle?.toString() != targetAlbum || existing.metadata != effectiveMetadata)
+                    ) {
+                        val updatedMetadata = existing.mediaMetadata.buildUpon()
+                            .setTitle(effectiveMetadata.title)
+                            .setSubtitle(effectiveMetadata.artists.joinToString { it.name })
+                            .setArtist(effectiveMetadata.artists.joinToString { it.name })
+                            .setAlbumTitle(targetAlbum)
+                            .setAlbumArtist(effectiveMetadata.artists.firstOrNull()?.name)
+                            .build()
+                        val updatedItem = existing.buildUpon()
+                            .setTag(effectiveMetadata)
+                            .setMediaMetadata(updatedMetadata)
+                            .build()
+                        player.replaceMediaItem(idx, updatedItem)
+                        updateNotification()
+                    }
+                }
+            }
+        }
+
         if (!isOfflinePlayback) {
             val dataSaverEnabled = dataStore.get(pushkar.chorus.music.constants.DataSaverEnabledKey, false)
             val canvasEnabled = !dataSaverEnabled && dataStore.get(pushkar.chorus.music.constants.CanvasThumbnailAnimationKey, false)
@@ -1326,6 +1359,10 @@ class MusicService :
         }
 
         playQueueJob?.cancel()
+        waitingForNetworkConnection.value = false
+        retryJob?.cancel()
+        retryCount = 0
+        consecutivePlaybackErr = 0
         currentQueue = queue
         queueTitle = null
         val persistShuffleAcrossQueues = dataStore.get(PersistentShuffleAcrossQueuesKey, false)
@@ -1382,35 +1419,49 @@ class MusicService :
             }
 
             val resolvedStatus = initialStatus ?: return@launch
-            if (resolvedStatus.title != null) {
-                queueTitle = resolvedStatus.title
+            val filteredStatus = if (currentQueue is YouTubeQueue) {
+                val preserveId = preload?.id
+                    ?: resolvedStatus.items.getOrNull(resolvedStatus.mediaItemIndex)?.mediaId
+                val filteredItems = filterRecentlyPlayedRecommendations(
+                    items = resolvedStatus.items,
+                    preserveMediaId = preserveId,
+                )
+                val mappedIdx = preserveId?.let { id ->
+                    filteredItems.indexOfFirst { it.mediaId == id }.takeIf { it >= 0 }
+                } ?: resolvedStatus.mediaItemIndex.coerceIn(0, (filteredItems.size - 1).coerceAtLeast(0))
+                resolvedStatus.copy(items = filteredItems, mediaItemIndex = mappedIdx)
+            } else {
+                resolvedStatus
             }
-            if (resolvedStatus.items.isEmpty()) return@launch
+            if (filteredStatus.title != null) {
+                queueTitle = filteredStatus.title
+            }
+            if (filteredStatus.items.isEmpty()) return@launch
 
-            originalQueueSize = resolvedStatus.items.size
+            originalQueueSize = filteredStatus.items.size
             if (preload != null) {
-                val matchIndex = resolvedStatus.items.indexOfFirst { it.mediaId == preload.id }
+                val matchIndex = filteredStatus.items.indexOfFirst { it.mediaId == preload.id }
                     .takeIf { it >= 0 }
                 if (matchIndex != null) {
                     if (matchIndex > 0) {
-                        player.addMediaItems(0, resolvedStatus.items.subList(0, matchIndex))
+                        player.addMediaItems(0, filteredStatus.items.subList(0, matchIndex))
                     }
-                    if (matchIndex + 1 < resolvedStatus.items.size) {
+                    if (matchIndex + 1 < filteredStatus.items.size) {
                         player.addMediaItems(
-                            resolvedStatus.items.subList(matchIndex + 1, resolvedStatus.items.size)
+                            filteredStatus.items.subList(matchIndex + 1, filteredStatus.items.size)
                         )
                     }
                 } else {
-                    player.addMediaItems(resolvedStatus.items)
+                    player.addMediaItems(filteredStatus.items)
                 }
                 resyncCastQueueIfCasting()
             } else {
                 val safeIndex =
-                    resolvedStatus.mediaItemIndex.coerceIn(0, (resolvedStatus.items.size - 1).coerceAtLeast(0))
+                    filteredStatus.mediaItemIndex.coerceIn(0, (filteredStatus.items.size - 1).coerceAtLeast(0))
                 player.setMediaItems(
-                    resolvedStatus.items,
+                    filteredStatus.items,
                     safeIndex,
-                    resolvedStatus.position,
+                    filteredStatus.position,
                 )
                 player.prepare()
                 player.playWhenReady = playWhenReady
@@ -1465,9 +1516,11 @@ class MusicService :
                     queueTitle = initialStatus.title
                 }
 
-                val radioItems = initialStatus.items.filter { item ->
-                    item.mediaId != currentMediaId
-                }
+                val radioItems = filterRecentlyPlayedRecommendations(
+                    items = initialStatus.items.filter { item ->
+                        item.mediaId != currentMediaId
+                    },
+                )
 
                 if (radioItems.isNotEmpty()) {
                     val itemCount = player.mediaItemCount
@@ -1551,16 +1604,16 @@ class MusicService :
                         .onSuccess { firstResult ->
                             YouTube.next(WatchEndpoint(playlistId = firstResult.endpoint.playlistId))
                                 .onSuccess { secondResult ->
-                                    automixItems.value = secondResult.items.map { song ->
-                                        song.toMediaItem()
-                                    }
+                                    automixItems.value = filterRecentlyPlayedRecommendations(
+                                        secondResult.items.map { song -> song.toMediaItem() }
+                                    )
                                 }
                                 .onFailure {
 
                                     if (firstResult.items.isNotEmpty()) {
-                                        automixItems.value = firstResult.items.map { song ->
-                                            song.toMediaItem()
-                                        }
+                                        automixItems.value = filterRecentlyPlayedRecommendations(
+                                            firstResult.items.map { song -> song.toMediaItem() }
+                                        )
                                     }
                                 }
                         }
@@ -1574,9 +1627,11 @@ class MusicService :
                                         videoId = currentSong.id
                                     )
                                 ).onSuccess { radioResult ->
-                                    val filteredItems = radioResult.items
-                                        .filter { it.id != currentSong.id }
-                                        .map { it.toMediaItem() }
+                                    val filteredItems = filterRecentlyPlayedRecommendations(
+                                        radioResult.items
+                                            .filter { it.id != currentSong.id }
+                                            .map { it.toMediaItem() }
+                                    )
                                     if (filteredItems.isNotEmpty()) {
                                         automixItems.value = filteredItems
                                     }
@@ -1585,9 +1640,11 @@ class MusicService :
                                     YouTube.next(WatchEndpoint(videoId = currentSong.id))
                                         .getOrNull()?.relatedEndpoint?.let { relatedEndpoint ->
                                             YouTube.related(relatedEndpoint).onSuccess { relatedPage ->
-                                                val relatedItems = relatedPage.songs
-                                                    .filter { it.id != currentSong.id }
-                                                    .map { it.toMediaItem() }
+                                                val relatedItems = filterRecentlyPlayedRecommendations(
+                                                    relatedPage.songs
+                                                        .filter { it.id != currentSong.id }
+                                                        .map { it.toMediaItem() }
+                                                )
                                                 if (relatedItems.isNotEmpty()) {
                                                     automixItems.value = relatedItems
 
@@ -1948,7 +2005,7 @@ class MusicService :
             if (player.mediaItemCount - player.currentMediaItemIndex <= 5 && currentQueue.hasNextPage()) {
                 scope.launch(SilentHandler) {
                     val mediaItems = withContext(Dispatchers.IO) {
-                        currentQueue.nextPage()
+                        val raw = currentQueue.nextPage()
                             .filterExplicit(dataStore.get(HideExplicitKey, false))
                             .filterVideoSongs(
                                 dataStore.get(
@@ -1956,6 +2013,14 @@ class MusicService :
                                     false
                                 ) || dataStore.get(pushkar.chorus.music.constants.DataSaverEnabledKey, false)
                             )
+                        if (currentQueue is YouTubeQueue ||
+                            currentQueue is pushkar.chorus.music.playback.queues.ArtistTopSongsQueue ||
+                            currentQueue is pushkar.chorus.music.playback.queues.YouTubeAlbumRadio
+                        ) {
+                            filterRecentlyPlayedRecommendations(raw)
+                        } else {
+                            raw
+                        }
                     }
                     if (player.playbackState != STATE_IDLE && mediaItems.isNotEmpty()) {
                         player.addMediaItems(mediaItems)
@@ -3068,6 +3133,21 @@ class MusicService :
             androidx.media3.extractor.DefaultExtractorsFactory()
         )
 
+    private suspend fun filterRecentlyPlayedRecommendations(
+        items: List<MediaItem>,
+        preserveMediaId: String? = null,
+    ): List<MediaItem> {
+        if (items.isEmpty()) return items
+        val recentIds = withContext(Dispatchers.IO) {
+            runCatching { database.recentEventSongIds(10).toSet() }.getOrDefault(emptySet())
+        }
+        if (recentIds.isEmpty()) return items
+        val filtered = items.filter { item ->
+            item.mediaId == preserveMediaId || item.mediaId !in recentIds
+        }
+        return filtered.ifEmpty { items }
+    }
+
     private fun createRenderersFactory(
         eqProcessor: CustomEqualizerAudioProcessor,
         silenceProcessor: SilenceDetectorAudioProcessor,
@@ -3081,6 +3161,12 @@ class MusicService :
                 .Builder(this@MusicService)
                 .setEnableFloatOutput(enableFloatOutput)
                 .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                .setAudioTrackBufferSizeProvider(
+                    DefaultAudioTrackBufferSizeProvider.Builder()
+                        .setMinPcmBufferDurationUs(500_000)
+                        .setMaxPcmBufferDurationUs(1_500_000)
+                        .build(),
+                )
                 .setAudioProcessorChain(
                     DefaultAudioSink.DefaultAudioProcessorChain(
 

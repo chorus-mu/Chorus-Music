@@ -12,6 +12,7 @@ import androidx.compose.ui.unit.sp
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 import androidx.compose.ui.graphics.Shape
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 /** Converts a TextStyle's lineHeight to Dp safely without throwing when lineHeight is Unspecified or Em. */
 fun TextStyle.lineHeightDp(
@@ -32,30 +33,37 @@ fun setAppLocale(context: Context, locale: Locale) {
     context.resources.updateConfiguration(config, context.resources.displayMetrics)
 }
 
+private val cachedListItemShapes = ConcurrentHashMap<Long, Shape>()
+
 fun listItemShape(index: Int, count: Int, radius: Dp = 24.dp): Shape {
-    val smoothness = 60
-    return when {
-        count == 1 -> AbsoluteSmoothCornerShape(
-            cornerRadiusTL = radius, smoothnessAsPercentTL = smoothness,
-            cornerRadiusTR = radius, smoothnessAsPercentTR = smoothness,
-            cornerRadiusBL = radius, smoothnessAsPercentBL = smoothness,
-            cornerRadiusBR = radius, smoothnessAsPercentBR = smoothness
-        )
-
-        index == 0 -> AbsoluteSmoothCornerShape(
-            cornerRadiusTL = radius, smoothnessAsPercentTL = smoothness,
-            cornerRadiusTR = radius, smoothnessAsPercentTR = smoothness,
-            cornerRadiusBL = 0.dp, smoothnessAsPercentBL = 0,
-            cornerRadiusBR = 0.dp, smoothnessAsPercentBR = 0
-        )
-
-        index == count - 1 -> AbsoluteSmoothCornerShape(
-            cornerRadiusTL = 0.dp, smoothnessAsPercentTL = 0,
-            cornerRadiusTR = 0.dp, smoothnessAsPercentTR = 0,
-            cornerRadiusBL = radius, smoothnessAsPercentBL = smoothness,
-            cornerRadiusBR = radius, smoothnessAsPercentBR = smoothness
-        )
-
-        else -> RectangleShape
+    val kind = when {
+        count == 1 -> 0L
+        index == 0 -> 1L
+        index == count - 1 -> 2L
+        else -> return RectangleShape
+    }
+    val key = (radius.value.toRawBits().toLong() shl 2) or kind
+    return cachedListItemShapes.getOrPut(key) {
+        val smoothness = 60
+        when (kind) {
+            0L -> AbsoluteSmoothCornerShape(
+                cornerRadiusTL = radius, smoothnessAsPercentTL = smoothness,
+                cornerRadiusTR = radius, smoothnessAsPercentTR = smoothness,
+                cornerRadiusBL = radius, smoothnessAsPercentBL = smoothness,
+                cornerRadiusBR = radius, smoothnessAsPercentBR = smoothness
+            )
+            1L -> AbsoluteSmoothCornerShape(
+                cornerRadiusTL = radius, smoothnessAsPercentTL = smoothness,
+                cornerRadiusTR = radius, smoothnessAsPercentTR = smoothness,
+                cornerRadiusBL = 0.dp, smoothnessAsPercentBL = 0,
+                cornerRadiusBR = 0.dp, smoothnessAsPercentBR = 0
+            )
+            else -> AbsoluteSmoothCornerShape(
+                cornerRadiusTL = 0.dp, smoothnessAsPercentTL = 0,
+                cornerRadiusTR = 0.dp, smoothnessAsPercentTR = 0,
+                cornerRadiusBL = radius, smoothnessAsPercentBL = smoothness,
+                cornerRadiusBR = radius, smoothnessAsPercentBR = smoothness
+            )
+        }
     }
 }

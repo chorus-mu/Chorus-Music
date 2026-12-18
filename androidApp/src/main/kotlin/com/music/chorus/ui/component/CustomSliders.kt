@@ -18,9 +18,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -39,27 +41,31 @@ private fun Modifier.seekGestureModifier(
     onDragFraction: (Float) -> Unit,
     onDragEnd: () -> Unit,
     onTapFraction: (Float) -> Unit,
-): Modifier {
-    if (!enabled) return this
-    return this
+): Modifier = composed {
+    if (!enabled) return@composed this
+    val currentOnDragStart by rememberUpdatedState(onDragStartFraction)
+    val currentOnDrag by rememberUpdatedState(onDragFraction)
+    val currentOnDragEnd by rememberUpdatedState(onDragEnd)
+    val currentOnTap by rememberUpdatedState(onTapFraction)
+    this
         .pointerInput(valueRange) {
             detectTapGestures { offset ->
                 val fraction = if (size.width > 0) (offset.x / size.width).coerceIn(0f, 1f) else 0f
-                onTapFraction(fraction)
+                currentOnTap(fraction)
             }
         }
         .pointerInput(valueRange) {
             detectHorizontalDragGestures(
                 onDragStart = { offset ->
                     val fraction = if (size.width > 0) (offset.x / size.width).coerceIn(0f, 1f) else 0f
-                    onDragStartFraction(fraction)
+                    currentOnDragStart(fraction)
                 },
-                onDragEnd = onDragEnd,
-                onDragCancel = onDragEnd,
+                onDragEnd = { currentOnDragEnd() },
+                onDragCancel = { currentOnDragEnd() },
                 onHorizontalDrag = { change, _ ->
                     change.consume()
                     val fraction = if (size.width > 0) (change.position.x / size.width).coerceIn(0f, 1f) else 0f
-                    onDragFraction(fraction)
+                    currentOnDrag(fraction)
                 },
             )
         }

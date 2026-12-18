@@ -782,23 +782,6 @@
     <string name="enable_high_refresh_rate">Enable high refresh rate</string>
     <string name="enable_high_refresh_rate_desc">Force the display to run at the highest supported refresh rate (e.g. 120Hz)</string>
 
-    <!-- Music Recognition -->
-    <string name="recognition">Recognition</string>
-    <string name="recognize_music">Recognize Music</string>
-    <string name="tap_to_recognize">Tap to recognize</string>
-    <string name="listening">Listeningâ€¦</string>
-    <string name="processing">Processingâ€¦</string>
-    <string name="no_match_found">No match found</string>
-    <string name="recognition_error">Recognition error</string>
-    <string name="try_again">Try again</string>
-    <string name="recognition_history">Recognition History</string>
-    <string name="clear_recognition_history">Clear recognition history</string>
-    <string name="clear_recognition_history_confirm">Are you sure you want to clear all recognition history?</string>
-    <string name="delete_from_history">Delete from history</string>
-    <string name="re_listen">Re-listen</string>
-    <string name="hold_to_recognize">Hold search icon to recognize music</string>
-    <string name="play_on_app">Play on Chorus Music</string>
-    <string name="recognized_track">Recognized Track</string>
 
     <!-- CSV Import Strings -->
     <string name="map_csv_columns">Map CSV Columns</string>
@@ -994,20 +977,6 @@
     <string name="local_songs_empty_desc">Open settings from the top bar and run a device scan to find offline audio on this device.</string>
     <string name="local_songs_no_matches_desc">Try a different song, artist, or album name.</string>
     <!-- Music Recognizer Widget strings -->
-    <string name="widget_recognizer_name">Music Recognizer</string>
-    <string name="widget_recognizer_description">Identify songs playing around you directly from your home screen</string>
-    <string name="widget_recognizer_tap_to_search">Tap to identify a song</string>
-    <string name="widget_recognizer_listening">Listeningâ€¦</string>
-    <string name="widget_recognizer_processing">Identifyingâ€¦</string>
-    <string name="widget_recognizer_no_match">No match found. Try again</string>
-    <string name="widget_recognizer_error">Recognition failed</string>
-    <string name="widget_recognizer_error_generic">Something went wrong. Please try again</string>
-    <string name="widget_recognizer_unknown_song">Unknown song</string>
-    <string name="widget_recognizer_unknown_artist">Unknown artist</string>
-    <string name="widget_recognizer_mic_desc">Identify a song</string>
-    <string name="widget_recognizer_channel_name">Music Recognition</string>
-    <string name="widget_recognizer_channel_desc">Shows a notification while identifying a song from the widget</string>
-    <string name="widget_recognizer_notification_text">Recording audio to identify the songâ€¦</string>
     <string name="widget_playlists">Playlists</string>
     <string name="widget_playlists_description">Playlist shortcuts with mini-player controls</string>
 

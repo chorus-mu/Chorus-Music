@@ -515,7 +515,7 @@ class PlayerConnection(
     private fun startSponsorBlockPolling() {
         sponsorBlockJob?.cancel()
         sponsorBlockJob = scope.launch {
-            val sponsorBlockEnabledFlow = context.dataStore.data.map { it[SponsorBlockEnabledKey] ?: true }
+            val sponsorBlockEnabledFlow = context.dataStore.data.map { it[SponsorBlockEnabledKey] ?: false }
 
             launch {
                 combine(mediaMetadata, sponsorBlockEnabledFlow, MusicVideoEngine.manualVideoIds) { metadata, enabled, manualVideos ->

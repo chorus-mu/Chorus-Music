@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.isSupported
@@ -63,6 +64,12 @@ val LocalDefaultChrome = compositionLocalOf { false }
 val LocalChromeSoftened = compositionLocalOf { false }
 
 val LocalDefaultGradientColors = compositionLocalOf<List<Color>> { emptyList() }
+
+/**
+ * Animated average relative luminance (0f..1f) of the active player backdrop,
+ * used to dynamically scale lyric chrome brightness against dark vs. vibrant meshes.
+ */
+val LocalBackdropLuminance = compositionLocalOf { 0.18f }
 
 const val DEFAULT_CHROME_FULL_ALPHA = 0.73f
 private const val DEFAULT_CHROME_ALPHA_DROP = 0.15f
@@ -126,6 +133,80 @@ fun Modifier.vibrantChrome(enabled: Boolean): Modifier =
             }
         }
     }
+
+/**
+ * Adaptive chrome blending for synced lyrics over dynamic artwork meshes.
+ * Combines a luminance-scaled additive [BlendMode.Plus] floor with [BlendMode.ColorDodge]
+ * so active lyrics stay crisp white on dark meshes (e.g. dark album covers) while still
+ * blending naturally with brighter, colorful meshes.
+ */
+fun Modifier.adaptiveLyricChrome(
+    enabled: Boolean,
+    backdropLuminance: () -> Float,
+): Modifier =
+    if (!enabled || !BlendMode.ColorDodge.isSupported()) {
+        this
+    } else {
+        drawWithCache {
+            val floor = obtainGraphicsLayer().apply {
+                blendMode = BlendMode.Plus
+            }
+            val dodge = obtainGraphicsLayer().apply {
+                blendMode = BlendMode.ColorDodge
+            }
+            onDrawWithContent {
+                val luma = backdropLuminance().coerceIn(0f, 1f)
+                val darkness = ((0.32f - luma) / 0.28f).coerceIn(0f, 1f)
+                floor.alpha = 0.14f + darkness * 0.56f
+                val brightness = ((luma - 0.35f) / 0.45f).coerceIn(0f, 1f)
+                dodge.alpha = 0.76f - brightness * 0.14f
+
+                floor.record { this@onDrawWithContent.drawContent() }
+                dodge.record { this@onDrawWithContent.drawContent() }
+                drawLayer(floor)
+                drawLayer(dodge)
+            }
+        }
+    }
+
+/**
+ * Computes average relative luminance (0f..1f) from a small [ImageBitmap] such as the
+ * 32x32 artwork mesh, striding larger bitmaps to stay well within a single frame budget.
+ */
+fun computeImageLuminance(bitmap: ImageBitmap?): Float? {
+    val bmp = bitmap?.asAndroidBitmap() ?: return null
+    val w = bmp.width
+    val h = bmp.height
+    if (w <= 0 || h <= 0) return null
+    val stepX = (w / 16).coerceAtLeast(1)
+    val stepY = (h / 16).coerceAtLeast(1)
+    var sum = 0.0
+    var count = 0
+    var y = 0
+    while (y < h) {
+        var x = 0
+        while (x < w) {
+            val px = bmp.getPixel(x, y)
+            val r = ((px ushr 16) and 0xFF) / 255f
+            val g = ((px ushr 8) and 0xFF) / 255f
+            val b = (px and 0xFF) / 255f
+            sum += 0.2126f * r + 0.7152f * g + 0.0722f * b
+            count++
+            x += stepX
+        }
+        y += stepY
+    }
+    return if (count > 0) (sum / count).toFloat().coerceIn(0f, 1f) else null
+}
+
+fun computeGradientLuminance(colors: List<Color>): Float {
+    if (colors.isEmpty()) return 0.12f
+    var sum = 0f
+    for (c in colors) {
+        sum += 0.2126f * c.red + 0.7152f * c.green + 0.0722f * c.blue
+    }
+    return (sum / colors.size).coerceIn(0f, 1f)
+}
 
 private val fullBlurCache = LruCache<String, ImageBitmap>(8)
 
@@ -204,6 +285,7 @@ fun DefaultPlayerBackdrop(
     trackKey: Any? = artworkUrl,
     canvasFrame: android.graphics.Bitmap? = null,
     spotifyCanvasActive: Boolean = false,
+    precomputedMesh: ImageBitmap? = null,
     modifier: Modifier = Modifier,
 ) {
     val blurredCover = rememberPreBlurredArtworkBackdrop(
@@ -239,7 +321,7 @@ fun DefaultPlayerBackdrop(
             )
         }
         if (artworkMeshBackdrop) {
-            val mesh = rememberArtworkMesh(
+            val mesh = precomputedMesh ?: rememberArtworkMesh(
                 artworkUrl = artworkUrl,
                 vibranceMultiplier = vibranceMultiplier,
                 canvasFrame = canvasFrame,

@@ -83,6 +83,7 @@ class SilenceDetectorAudioProcessor(
     private var channelCount = 0
     private var encoding = C.ENCODING_INVALID
 
+    private var internalBuffer: ByteBuffer = EMPTY_BUFFER
     private var outputBuffer: ByteBuffer = EMPTY_BUFFER
     private var inputEnded = false
 
@@ -457,18 +458,20 @@ class SilenceDetectorAudioProcessor(
     @Deprecated("Deprecated in AudioProcessor")
     override fun reset() {
         flush()
+        internalBuffer = EMPTY_BUFFER
         sampleRate = 0
         channelCount = 0
         encoding = C.ENCODING_INVALID
     }
 
     private fun replaceOutputBuffer(size: Int): ByteBuffer {
-        if (outputBuffer.capacity() < size) {
-            outputBuffer = ByteBuffer.allocateDirect(size).order(ByteOrder.nativeOrder())
+        if (internalBuffer.capacity() < size) {
+            internalBuffer = ByteBuffer.allocateDirect(size).order(ByteOrder.nativeOrder())
         } else {
-            outputBuffer.clear()
+            internalBuffer.clear()
         }
-        return outputBuffer
+        outputBuffer = internalBuffer
+        return internalBuffer
     }
 
     companion object {

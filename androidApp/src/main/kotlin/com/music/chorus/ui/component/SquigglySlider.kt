@@ -18,6 +18,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
@@ -104,6 +105,9 @@ fun SquigglySlider(
         }
     }
 
+    val currentOnValueChange by rememberUpdatedState(onValueChange)
+    val currentOnValueChangeFinished by rememberUpdatedState(onValueChangeFinished)
+
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -115,8 +119,8 @@ fun SquigglySlider(
                             detectTapGestures { offset ->
                                 val newPosition = (offset.x / size.width) * duration
                                 val mappedValue = valueRange.start + newPosition.coerceIn(0f, duration)
-                                onValueChange(mappedValue)
-                                onValueChangeFinished?.invoke()
+                                currentOnValueChange(mappedValue)
+                                currentOnValueChangeFinished?.invoke()
                             }
                         }
                         .pointerInput(valueRange) {
@@ -125,11 +129,11 @@ fun SquigglySlider(
                                     isDragging = true
                                     val newPosition = (offset.x / size.width) * duration
                                     dragPosition = valueRange.start + newPosition.coerceIn(0f, duration)
-                                    onValueChange(dragPosition)
+                                    currentOnValueChange(dragPosition)
                                 },
                                 onDragEnd = {
                                     isDragging = false
-                                    onValueChangeFinished?.invoke()
+                                    currentOnValueChangeFinished?.invoke()
                                 },
                                 onDragCancel = {
                                     isDragging = false
@@ -138,7 +142,7 @@ fun SquigglySlider(
                                     change.consume()
                                     val newPosition = (change.position.x / size.width) * duration
                                     dragPosition = valueRange.start + newPosition.coerceIn(0f, duration)
-                                    onValueChange(dragPosition)
+                                    currentOnValueChange(dragPosition)
                                 }
                             )
                         }

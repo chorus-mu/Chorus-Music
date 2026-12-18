@@ -108,8 +108,10 @@ import pushkar.chorus.music.constants.ShowMonthlyListenersKey
 import pushkar.chorus.music.db.entities.ArtistEntity
 import pushkar.chorus.music.extensions.toMediaItem
 import pushkar.chorus.music.models.toMediaMetadata
+import pushkar.chorus.music.playback.queues.ArtistTopSongsQueue
 import pushkar.chorus.music.playback.queues.ListQueue
 import pushkar.chorus.music.playback.queues.YouTubeQueue
+import pushkar.chorus.music.ui.screens.NetworkReload
 import pushkar.chorus.music.ui.component.AlbumGridItem
 import pushkar.chorus.music.ui.component.ExpandableText
 import dev.chrisbanes.haze.HazeState
@@ -214,6 +216,10 @@ fun ArtistScreen(
         showLocal = libraryArtist?.artist?.isLocal == true
     }
 
+    NetworkReload(
+        onReload = viewModel::refresh
+    )
+
     val hazeState = remember { HazeState() }
     val statusBarTop = WindowInsets.systemBars.only(WindowInsetsSides.Top).asPaddingValues().calculateTopPadding()
 
@@ -243,9 +249,10 @@ fun ArtistScreen(
                             if (result != null && result.items.isNotEmpty()) {
                                 val songs = result.items.filterIsInstance<SongItem>().map { it.toMediaItem() }
                                 playerConnection.playQueue(
-                                    ListQueue(
+                                    ArtistTopSongsQueue(
                                         title = artistPage.artist.title,
-                                        items = songs
+                                        topSongs = songs,
+                                        startIndex = 0,
                                     )
                                 )
                             } else {
@@ -253,9 +260,10 @@ fun ArtistScreen(
                                     songSection.items.filterIsInstance<SongItem>().map { it.toMediaItem() }
                                 if (songs.isNotEmpty()) {
                                     playerConnection.playQueue(
-                                        ListQueue(
+                                        ArtistTopSongsQueue(
                                             title = artistPage.artist.title,
-                                            items = songs
+                                            topSongs = songs,
+                                            startIndex = 0,
                                         )
                                     )
                                 }
@@ -265,9 +273,10 @@ fun ArtistScreen(
                 } else if (songSection != null) {
                     val songs = songSection.items.filterIsInstance<SongItem>().map { it.toMediaItem() }
                     playerConnection.playQueue(
-                        ListQueue(
+                        ArtistTopSongsQueue(
                             title = artistPage.artist.title,
-                            items = songs
+                            topSongs = songs,
+                            startIndex = 0,
                         )
                     )
                 } else {
@@ -766,12 +775,33 @@ fun ArtistScreen(
                                                 if (song.id == mediaMetadata?.id) {
                                                     playerConnection.togglePlayPause()
                                                 } else {
-                                                    playerConnection.playQueue(
-                                                        YouTubeQueue(
-                                                            WatchEndpoint(videoId = song.id),
-                                                            song.toMediaMetadata()
-                                                        ),
-                                                    )
+                                                    val topSongsSection = artistPage?.sections?.find { sec ->
+                                                        (sec.items.firstOrNull() as? SongItem)?.album != null
+                                                    } ?: section
+                                                    val topSongItems = topSongsSection.items
+                                                        .filterIsInstance<SongItem>()
+                                                        .distinctBy { it.id }
+                                                    val tappedIndex = topSongItems.indexOfFirst { it.id == song.id }
+                                                    if (tappedIndex >= 0 && topSongItems.isNotEmpty()) {
+                                                        playerConnection.playQueue(
+                                                            ArtistTopSongsQueue(
+                                                                title = artistPage?.artist?.title,
+                                                                topSongs = topSongItems.map { it.toMediaItem() },
+                                                                startIndex = tappedIndex,
+                                                            )
+                                                        )
+                                                    } else {
+                                                        val fallbackSongs = (listOf(song) + topSongItems)
+                                                            .distinctBy { it.id }
+                                                            .map { it.toMediaItem() }
+                                                        playerConnection.playQueue(
+                                                            ArtistTopSongsQueue(
+                                                                title = artistPage?.artist?.title,
+                                                                topSongs = fallbackSongs,
+                                                                startIndex = 0,
+                                                            )
+                                                        )
+                                                    }
                                                 }
                                             },
                                             onLongClick = {

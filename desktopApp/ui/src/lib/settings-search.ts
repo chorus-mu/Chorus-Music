@@ -37,6 +37,7 @@ const TABLE: [SettingsTab, K | null, Row[]][] = [
 	// One entry per tab, so a word from a tab's hint ("phone") finds the tab itself.
 	['general', null, [['settings.tabs.general', 'settings.tabs.general_hint']]],
 	['themes', null, [['settings.tabs.themes', 'settings.tabs.themes_hint']]],
+	['player', null, [['settings.tabs.player', 'settings.tabs.player_hint']]],
 	['playback', null, [['settings.tabs.playback', 'settings.tabs.playback_hint']]],
 	['hotkeys', null, [['settings.tabs.hotkeys', 'settings.tabs.hotkeys_hint']]],
 	['discord', null, [['settings.tabs.discord', 'settings.tabs.discord_hint']]],
@@ -45,7 +46,20 @@ const TABLE: [SettingsTab, K | null, Row[]][] = [
 	['about', null, [['settings.tabs.about', 'settings.tabs.about_hint']]],
 
 	['general', 'settings.sections.language', [['settings.general.language', 'settings.general.language_hint']]],
-	['general', 'settings.sections.activity', [['player.history', 'settings.playback.play_history_hint']]],
+	['general', 'settings.sections.activity', [
+		['player.history', 'settings.playback.play_history_hint'],
+		['settings.general.clear_listen_history', 'settings.general.clear_listen_history_hint'],
+		['settings.general.pause_search_history', 'settings.general.pause_search_history_hint'],
+		['settings.general.clear_search_history', 'settings.general.clear_search_history_hint']
+	]],
+	['general', 'settings.sections.content', [
+		['settings.general.content_country', 'settings.general.content_country_hint'],
+		['settings.general.hide_explicit', 'settings.general.hide_explicit_hint'],
+		['settings.general.sponsor_block', 'settings.general.sponsor_block_hint'],
+		['settings.general.show_artist_desc'],
+		['settings.general.show_artist_subs'],
+		['settings.general.show_artist_monthly']
+	]],
 	[
 		'general',
 		'settings.sections.system',
@@ -69,6 +83,7 @@ const TABLE: [SettingsTab, K | null, Row[]][] = [
 		'settings.sections.theme',
 		[
 			['settings.themes.artwork_accent', 'settings.themes.artwork_accent_hint'],
+			['settings.themes.matugen', 'settings.themes.matugen_hint'],
 			['settings.themes.pure_black', 'settings.themes.pure_black_hint']
 		]
 	],
@@ -81,7 +96,20 @@ const TABLE: [SettingsTab, K | null, Row[]][] = [
 			['settings.themes.app_icon', 'settings.themes.app_icon_hint'],
 			['settings.themes.blur_playlist_header', 'settings.themes.blur_playlist_header_hint'],
 			['settings.themes.now_playing_pill', 'settings.themes.now_playing_pill_hint'],
-			['settings.themes.smooth_scroll', 'settings.themes.smooth_scroll_hint']
+			['settings.themes.smooth_scroll', 'settings.themes.smooth_scroll_hint'],
+			['settings.themes.default_open_tab', 'settings.themes.default_open_tab_hint'],
+			['settings.themes.default_library_tab', 'settings.themes.default_library_tab_hint']
+		]
+	],
+	[
+		'themes',
+		'settings.sections.library',
+		[
+			['settings.themes.lib_card_liked'],
+			['settings.themes.lib_card_downloaded'],
+			['settings.themes.lib_card_exported'],
+			['settings.themes.lib_card_top'],
+			['settings.themes.lib_card_cached']
 		]
 	],
 	[
@@ -106,6 +134,11 @@ const TABLE: [SettingsTab, K | null, Row[]][] = [
 		'player.now_playing',
 		[
 			['settings.themes.artwork_background', 'settings.themes.artwork_background_hint'],
+			['settings.themes.backdrop_style', 'settings.themes.backdrop_style_hint', 'settings.themes.artwork_background'],
+			['settings.themes.mesh_intensity', 'settings.themes.mesh_intensity_hint', 'settings.themes.artwork_background'],
+			['settings.themes.backdrop_crossfade', 'settings.themes.backdrop_crossfade_hint', 'settings.themes.artwork_background'],
+			['settings.themes.lyrics_queue_blur', 'settings.themes.lyrics_queue_blur_hint', 'settings.themes.artwork_background'],
+			['settings.themes.reduce_backdrop_motion', 'settings.themes.reduce_backdrop_motion_hint', 'settings.themes.artwork_background'],
 			['settings.themes.ambient_motion', 'settings.themes.ambient_motion_hint'],
 			['settings.themes.visualizer'],
 			['settings.themes.visualizer_show_in'],
@@ -120,6 +153,11 @@ const TABLE: [SettingsTab, K | null, Row[]][] = [
 		'settings.sections.player_view',
 		[
 			['settings.themes.classic_player', 'settings.themes.classic_player_hint'],
+			['settings.themes.cover_art_style', 'settings.themes.cover_art_style_hint'],
+			['settings.themes.vinyl_tonearm', 'settings.themes.vinyl_tonearm_hint'],
+			['settings.themes.slider_style', 'settings.themes.slider_style_hint'],
+			['settings.themes.show_codec', 'settings.themes.show_codec_hint'],
+			['settings.themes.mini_player_style', 'settings.themes.mini_player_style_hint'],
 			['settings.themes.cover_lyric_romanized', 'settings.themes.cover_lyric_romanized_hint'],
 			['settings.themes.open_player', 'settings.themes.open_player_hint'],
 			['settings.themes.empty_click_player', 'settings.themes.empty_click_player_hint'],
@@ -141,7 +179,14 @@ const TABLE: [SettingsTab, K | null, Row[]][] = [
 			['settings.playback.prevent_duplicates', 'settings.playback.prevent_duplicates_hint'],
 			['settings.playback.auto_pause_other_audio', 'settings.playback.auto_pause_other_audio_hint'],
 			['settings.playback.sticky_shuffle', 'settings.playback.sticky_shuffle_hint'],
-			['settings.playback.shuffle_whole_queue', 'settings.playback.shuffle_whole_queue_hint']
+			['settings.playback.shuffle_whole_queue', 'settings.playback.shuffle_whole_queue_hint'],
+			['settings.playback.data_saver', 'settings.playback.data_saver_hint'],
+			['settings.playback.skip_silence', 'settings.playback.skip_silence_hint'],
+			['settings.playback.skip_silence_instant', 'settings.playback.skip_silence_instant_hint', 'settings.playback.skip_silence'],
+			['settings.playback.eq_enabled', 'settings.playback.eq_enabled_hint'],
+			['settings.playback.preload_count', 'settings.playback.preload_count_hint'],
+			['settings.playback.preload_lyrics', 'settings.playback.preload_lyrics_hint'],
+			['settings.playback.auto_skip_error', 'settings.playback.auto_skip_error_hint']
 		]
 	],
 	[
@@ -160,11 +205,6 @@ const TABLE: [SettingsTab, K | null, Row[]][] = [
 		'settings.sections.lyrics',
 		[
 			['settings.themes.enhanced_lyrics', 'settings.themes.enhanced_lyrics_hint'],
-			[
-				'settings.themes.enhanced_lyrics_line_sync',
-				'settings.themes.enhanced_lyrics_line_sync_hint',
-				'settings.themes.enhanced_lyrics'
-			],
 			['settings.themes.lyrics_anim', 'settings.themes.lyrics_anim_hint', 'settings.themes.enhanced_lyrics'],
 			['settings.themes.lyrics_style', 'settings.themes.lyrics_style_hint', 'settings.themes.enhanced_lyrics'],
 			[
@@ -173,6 +213,12 @@ const TABLE: [SettingsTab, K | null, Row[]][] = [
 				'settings.themes.enhanced_lyrics'
 			],
 			['settings.themes.lyrics_glow', 'settings.themes.lyrics_glow_hint', 'settings.themes.enhanced_lyrics'],
+			['settings.themes.lyrics_text_align', 'settings.themes.lyrics_text_align_hint', 'settings.themes.enhanced_lyrics'],
+			['settings.themes.lyrics_line_spacing', 'settings.themes.lyrics_line_spacing_hint', 'settings.themes.enhanced_lyrics'],
+			['settings.themes.lyrics_converted_syllable', 'settings.themes.lyrics_converted_syllable_hint'],
+			['settings.themes.lyrics_converted_synced', 'settings.themes.lyrics_converted_synced_hint'],
+			['settings.themes.neural_vocal_alignment', 'settings.themes.neural_vocal_alignment_hint'],
+			['settings.themes.romanize_as_main', 'settings.themes.romanize_as_main_hint'],
 			['settings.playback.lyrics_sources', 'settings.playback.lyrics_sources_hint'],
 			['settings.playback.lyrics_prefer_words', 'settings.playback.lyrics_prefer_words_hint']
 		]
@@ -189,7 +235,18 @@ const TABLE: [SettingsTab, K | null, Row[]][] = [
 			['karaoke.settings.credit', 'karaoke.consent.credit']
 		]
 	],
-	['playback', 'settings.sections.advanced', [['settings.general.stream_clients']]],
+	['playback', 'settings.sections.scrobbling', [
+		['settings.playback.scrobble_lastfm'],
+		['settings.playback.scrobble_listenbrainz'],
+		['settings.playback.scrobble_enable'],
+		['settings.playback.scrobble_now_playing'],
+		['settings.playback.lastfm_primary_artist', 'settings.playback.lastfm_primary_artist_hint'],
+		['settings.playback.lastfm_primary_strict', 'settings.playback.lastfm_primary_strict_hint']
+	]],
+	['playback', 'settings.sections.advanced', [
+		['settings.general.stream_clients'],
+		['settings.playback.cipher_refresh', 'settings.playback.cipher_refresh_hint']
+	]],
 
 	['hotkeys', null, [['settings.hotkeys.enable', 'settings.hotkeys.description']]],
 
@@ -209,6 +266,7 @@ const TABLE: [SettingsTab, K | null, Row[]][] = [
 		'settings.sections.discord_status',
 		[
 			['settings.discord.status_line', 'settings.discord.status_line_hint'],
+			['settings.discord.activity_type', 'settings.discord.activity_type_hint'],
 			['settings.discord.app_name', 'settings.discord.app_name_hint']
 		]
 	],
@@ -221,6 +279,7 @@ const TABLE: [SettingsTab, K | null, Row[]][] = [
 			['settings.discord.cover', 'settings.discord.cover_hint'],
 			['settings.discord.badge', 'settings.discord.badge_hint', 'settings.discord.cover'],
 			['settings.discord.line3', 'settings.discord.line3_hint', 'settings.discord.cover'],
+			['settings.discord.large_image_url', 'settings.discord.large_image_url_hint', 'settings.discord.cover'],
 			['settings.discord.timestamps', 'settings.discord.timestamps_hint']
 		]
 	],
@@ -236,10 +295,35 @@ const TABLE: [SettingsTab, K | null, Row[]][] = [
 	[
 		'discord',
 		'settings.sections.discord_buttons',
-		[['settings.discord.button1'], ['settings.discord.button2']]
+		[
+			['settings.discord.button1'],
+			['settings.discord.button1_label'],
+			['settings.discord.button1_url'],
+			['settings.discord.button2'],
+			['settings.discord.button2_label'],
+			['settings.discord.button2_url']
+		]
 	],
 
-	['data', 'settings.sections.network', [['settings.general.proxy', 'settings.general.proxy_hint']]],
+	[
+		'data',
+		'settings.sections.network',
+		[
+			['settings.general.proxy', 'settings.general.proxy_hint'],
+			['settings.general.proxy_type', 'settings.general.proxy_type_hint'],
+			['settings.general.ip_version', 'settings.general.ip_version_hint']
+		]
+	],
+	[
+		'data',
+		'settings.sections.backup',
+		[
+			['settings.data.export_backup', 'settings.data.export_backup_hint'],
+			['settings.data.import_backup', 'settings.data.import_backup_hint'],
+			['settings.data.export_library', 'settings.data.export_library_hint'],
+			['settings.data.import_library', 'settings.data.import_library_hint']
+		]
+	],
 	[
 		'data',
 		'settings.sections.storage',
@@ -250,7 +334,8 @@ const TABLE: [SettingsTab, K | null, Row[]][] = [
 			['settings.data.karaoke', 'karaoke.settings.cache_used_desc'],
 			['settings.data.models', 'settings.data.models_hint'],
 			['settings.data.web', 'settings.data.web_hint'],
-			['settings.data.other', 'settings.data.other_hint']
+			['settings.data.other', 'settings.data.other_hint'],
+			['settings.data.max_audio_cache', 'settings.data.max_audio_cache_hint']
 		]
 	],
 
@@ -277,7 +362,9 @@ const TABLE: [SettingsTab, K | null, Row[]][] = [
 		[
 			['settings.about.diagnostics', 'settings.about.diagnostics_hint'],
 			['settings.about.diagnostics_save', 'settings.about.diagnostics_save_hint'],
-			['settings.about.report_issue', 'settings.about.report_issue_hint']
+			['settings.about.report_issue', 'settings.about.report_issue_hint'],
+			['settings.about.service_uptime', 'settings.about.service_uptime_hint'],
+			['settings.about.developer_links', 'settings.about.developer_links_hint']
 		]
 	],
 	['about', 'settings.sections.whats_new', [['settings.about.changelog']]]

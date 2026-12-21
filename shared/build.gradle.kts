@@ -33,6 +33,8 @@ kotlin {
         commonMain.dependencies {
             api(libs.kotlinx.coroutines.core)
             api(libs.kotlinx.serialization.json)
+            implementation(libs.ktor.client.core)
+            implementation(libs.ktor.client.websockets)
             api(libs.cmp.runtime)
             api(libs.cmp.foundation)
             api(libs.cmp.ui)

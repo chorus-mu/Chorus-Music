@@ -6,6 +6,8 @@ import android.content.Context
 import android.view.TextureView
 import android.view.ViewGroup
 import androidx.annotation.OptIn
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -14,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -26,6 +27,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -54,6 +56,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import pushkar.chorus.music.playback.ChunkingDataSourceFactory
+import pushkar.chorus.music.playback.CounterpartPositionMap
 import pushkar.chorus.music.utils.YTPlayerUtils
 import pushkar.chorus.music.utils.isLocalMediaId
 import java.util.concurrent.ConcurrentHashMap
@@ -108,7 +111,10 @@ object MusicVideoEngine {
     private var lastSeekAt = 0L
     private var seekStartedAt = 0L
     private var seekLeadMs = 250L
-    private var enabled = false
+    private var enabled = true
+
+    private val _subtitlesEnabled = MutableStateFlow(false)
+    val subtitlesEnabled: StateFlow<Boolean> = _subtitlesEnabled.asStateFlow()
 
     private val _manualVideoIds = MutableStateFlow<Set<String>>(emptySet())
     val manualVideoIds: StateFlow<Set<String>> = _manualVideoIds.asStateFlow()
@@ -118,6 +124,7 @@ object MusicVideoEngine {
 
     private val streams = ConcurrentHashMap<String, Triple<YTPlayerUtils.VideoStream, Int, Long>>()
     private val videoIdOverrides = ConcurrentHashMap<String, String>()
+    private val positionMaps = ConcurrentHashMap<String, CounterpartPositionMap>()
     private val noPicture: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private val stepDown: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private val refusedClients = ConcurrentHashMap<String, MutableSet<String>>()
@@ -215,6 +222,26 @@ object MusicVideoEngine {
 
     fun setFullscreen(fullscreen: Boolean) {
         _isFullscreen.value = fullscreen
+    }
+
+    fun setSubtitlesEnabled(enabled: Boolean) {
+        _subtitlesEnabled.value = enabled
+    }
+
+    fun toggleSubtitles() {
+        _subtitlesEnabled.value = !_subtitlesEnabled.value
+    }
+
+    fun setPositionMap(audioId: String, map: CounterpartPositionMap) {
+        if (map.segments.isNotEmpty()) {
+            positionMaps[audioId] = map
+        }
+    }
+
+    private fun liveTargetPositionMs(audioId: String?): Long {
+        val rawPos = controller?.currentPosition?.coerceAtLeast(0L) ?: 0L
+        val map = audioId?.let { positionMaps[it] } ?: return rawPos
+        return map.mapPosition(rawPos)
     }
 
     fun resolvedVideoId(audioId: String): String = videoIdOverrides[audioId] ?: audioId
@@ -398,7 +425,9 @@ object MusicVideoEngine {
                 activeHeight = stream.height
             )
             loadedClient = stream.clientName
-            val startPos = controller?.currentPosition?.coerceAtLeast(0L) ?: 0L
+            // Read the live audio timestamp right at commit time and apply segmentMap offset
+            // so switching Audio -> Video never rewinds or lands on the wrong beat.
+            val startPos = liveTargetPositionMs(videoId)
             exo.setMediaSource(source, startPos + seekLeadMs)
             exo.playWhenReady = controller?.isPlaying == true
             exo.prepare()
@@ -432,7 +461,7 @@ object MusicVideoEngine {
             video.playbackState == Player.STATE_ENDED
         ) return
 
-        val audioPos = audio.currentPosition.coerceAtLeast(0L)
+        val audioPos = liveTargetPositionMs(loadedId)
         val videoPos = video.currentPosition.coerceAtLeast(0L)
         val drift = audioPos - videoPos
         val baseSpeed = audio.playbackParameters.speed
@@ -518,8 +547,14 @@ internal fun MusicVideoSurface(
         }
     }
 
+    val videoAlpha by animateFloatAsState(
+        targetValue = if (rendered) 1f else 0f,
+        animationSpec = tween(durationMillis = 180),
+        label = "musicVideoFade",
+    )
+
     BoxWithConstraints(
-        modifier = modifier.background(Color.Black),
+        modifier = modifier,
         contentAlignment = Alignment.Center
     ) {
         val containerAspect = if (maxHeight > 0.dp) maxWidth / maxHeight else safeAspect
@@ -541,19 +576,12 @@ internal fun MusicVideoSurface(
             },
             update = { if (view !== it) view = it },
             onRelease = { if (view === it) view = null },
-            modifier = videoModifier,
+            modifier = videoModifier.alpha(videoAlpha),
         )
         DisposableEffect(view, priority) {
             val target = view
             val release = target?.let { MusicVideoEngine.claim(it, priority) }
             onDispose { release?.invoke() }
-        }
-        if (!rendered) {
-            CircularProgressIndicator(
-                color = Color.White,
-                strokeWidth = 3.dp,
-                modifier = Modifier.size(34.dp)
-            )
         }
     }
 }

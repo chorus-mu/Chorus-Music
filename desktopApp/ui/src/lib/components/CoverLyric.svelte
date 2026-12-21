@@ -1,65 +1,101 @@
 <script lang="ts">
-	import { cubicOut, quintOut } from 'svelte/easing';
+	import { cubicOut } from 'svelte/easing';
 	import { MediaQuery } from 'svelte/reactivity';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
-	import { MusicNote01Icon } from '@hugeicons/core-free-icons';
+	import { ArrowRight01Icon, MusicNote01Icon } from '@hugeicons/core-free-icons';
 	import * as api from '$lib/api';
 	import { playback, ui } from '$lib/player.svelte';
-	import { showVideo } from '$lib/video.svelte';
 	import { lyricsFor, nowLyrics, setNowLyrics } from '$lib/nowlyrics.svelte';
 	import { t } from '$lib/i18n.svelte';
-	import { glowing, letters, sweep } from '$lib/animations';
+	import { sweep } from '$lib/animations';
 	import { appearance } from '$lib/theme.svelte';
+	import { prefs as lyricsPrefs } from './SyncedLyricsView.svelte';
+	import {
+		LyricClock,
+		convertLrcToWordLines,
+		convertPlainTextToLines,
+		projectSubLineWords,
+		withInstrumentalGaps
+	} from '$lib/lyrics-engine';
 
-	// The line being sung, under the now-playing cover (the Android app's CoverLyricLine). Two lines
-	// tall whatever line it holds, so the title under it never moves when a line ends. A one-line
-	// lyric sits in the middle of it, so its gaps to the cover and to the title match. Word-synced
-	// lines light as they are sung; line-synced ones show whole. Its own Romanized setting
-	// (`coverLyricRomanized`) swaps the line for its reading: two lines hold one script, not both.
-	// The sizes are in `em` off the font size set here, which NowPlaying's title budget (`ART_SIDE`)
-	// counts. Clicking it opens the lyrics.
 	let { onopen }: { onopen: () => void } = $props();
 
-	// Asked only when nothing in this window has the song's lyrics yet. The lyrics tab asks too when
-	// it is open, and `lyricsFor` makes the two one request.
 	$effect(() => {
 		const now = playback.now;
 		if (!now || nowLyrics.id === now.videoId) return;
-		lyricsFor(now).then((l) => setNowLyrics(now.videoId, l), () => {});
+		lyricsFor(now).then(
+			(l) => setNowLyrics(now.videoId, l),
+			() => {}
+		);
 	});
-	// The cache brought the song's lyrics up to date behind the ones on screen (`refresh_stale`).
+
 	$effect(() => {
 		const sub = api.onLyricsUpdated((id) => {
 			const now = playback.now;
-			if (now?.videoId === id) lyricsFor(now).then((l) => setNowLyrics(id, l), () => {});
+			if (now?.videoId === id) {
+				lyricsFor(now).then(
+					(l) => setNowLyrics(id, l),
+					() => {}
+				);
+			}
 		});
 		return () => void sub.then((u) => u());
 	});
 
 	const lyrics = $derived(nowLyrics.id === playback.now?.videoId ? nowLyrics.lyrics : null);
-	const lines = $derived(lyrics?.synced && !lyrics.instrumental ? lyrics.lines : null);
-	// The frame clock is for the sweep and nothing else (docs/UI-PERFORMANCE.md), and full screen mode
-	// covers this view.
-	const worded = $derived(!!lines?.some((l) => l.words?.length));
+	const isLoading = $derived(!!playback.now && nowLyrics.id !== playback.now.videoId);
+	const isSynced = $derived(!!lyrics && !lyrics.instrumental && lyrics.synced && lyrics.lines.length > 0);
 
-	// mpv's position arrives ~4x a second; run a local clock on from each tick so the sweep moves
-	// every frame, at the song's speed. Same clock as LyricsView's.
+	const lines = $derived.by(() => {
+		if (!lyrics || lyrics.instrumental) return null;
+		let base: api.LyricLine[] | null = null;
+		if (lyrics.synced) {
+			base = appearance.lyricsConvertedSyllable
+				? convertLrcToWordLines(lyrics.lines, appearance.neuralVocalAlignment)
+				: lyrics.lines;
+		} else if (appearance.lyricsConvertedSynced || appearance.lyricsConvertedSyllable) {
+			const durMs = playback.duration > 0 ? playback.duration * 1000 : 180_000;
+			base = convertPlainTextToLines(
+				lyrics.lines,
+				durMs,
+				appearance.lyricsConvertedSyllable,
+				appearance.neuralVocalAlignment
+			);
+		}
+		return base && base.length ? withInstrumentalGaps(base) : null;
+	});
+
+	const clock = new LyricClock();
+	let clockDiscontinuity = 0;
+	let lastSamplePos = -1;
+	let lastTrackId = '';
 	let pos = $state(playback.position);
+
 	$effect(() => {
+		const id = playback.now?.videoId ?? '';
+		if (id !== lastTrackId) {
+			lastTrackId = id;
+			clock.reset();
+			clockDiscontinuity++;
+			lastSamplePos = -1;
+		}
 		const base = playback.position;
-		pos = base;
-		if (playback.paused || !worded || ui.fullScreenOpen) return;
-		const at = performance.now();
-		const speed = playback.speed;
+		if (lastSamplePos >= 0 && (Math.abs(base - lastSamplePos) > 1.0 || base < lastSamplePos - 0.05)) {
+			clockDiscontinuity++;
+		}
+		lastSamplePos = base;
+		clock.sample(base * 1000, performance.now(), !playback.paused, playback.speed, clockDiscontinuity);
+		pos = clock.advance(performance.now()) / 1000;
+		if (playback.paused || ui.fullScreenOpen || !lines) return;
 		let frame = requestAnimationFrame(function tick() {
-			pos = base + ((performance.now() - at) / 1000) * speed;
+			pos = clock.advance(performance.now()) / 1000;
 			frame = requestAnimationFrame(tick);
 		});
 		return () => cancelAnimationFrame(frame);
 	});
+
 	const ms = $derived(pos * 1000 - (lyrics?.offset_ms ?? 0));
 
-	// Last line whose cue has passed (lines arrive sorted), held until the next one starts.
 	const at = $derived.by(() => {
 		let i = -1;
 		for (const [j, l] of (lines ?? []).entries()) {
@@ -69,138 +105,123 @@
 		}
 		return i;
 	});
+
+	const firstSung = $derived((lines ?? []).findIndex((l) => l.text.trim().replace(/^♪$/, '').length > 0));
 	const line = $derived(lines?.[at]);
-	// A song without synced lyrics closes the slot, leaving the cover and the title their old gap.
-	// Only an answer moves it: while the next song's lyrics load it stays as it was, or every change
-	// between two songs with lyrics would close and reopen it.
-	let wasOpen = false;
-	const open = $derived.by(() => {
-		if (nowLyrics.id === playback.now?.videoId) wasOpen = !!lines;
-		return wasOpen;
+	const rawText = $derived(line?.text.trim().replace(/^♪$/, '') ?? '');
+	const isInstrumental = $derived(!!lines && (at < 0 || rawText.length === 0));
+	const isIntro = $derived(isInstrumental && firstSung >= 0 && at < firstSung);
+	// Connected directly to the same Romaji toggle as SyncedLyricsView (stays single-line in preview).
+	const roman = $derived(
+		appearance.romanizationEnabled && lyricsPrefs.romanized
+			? line?.romanized?.trim()
+			: undefined
+	);
+
+	const displayText = $derived.by(() => {
+		if (isLoading) return t('common.loading');
+		if (!lyrics) return '';
+		if (lyrics.instrumental) return t('lyrics.instrumental');
+		if (!isSynced && !lines) return t('player.lyrics');
+		if (isIntro) return ' ';
+		if (isInstrumental) return t('lyrics.instrumental');
+		return roman || rawText;
 	});
-	const text = $derived(line?.text.trim().replace(/^♪$/, ''));
-	const roman = $derived(appearance.coverLyricRomanized ? line?.romanized?.trim() : undefined);
-	// Background vocals stay in the lyrics tab: here they'd read as part of the lead line. A line
-	// that is nothing but them (an "Oh, oh" answering the lead) sweeps them, or it would show flat.
+
+	const gapStart = $derived(line?.time_ms ?? 0);
+	const gapEnd = $derived(line?.end_time_ms ?? lines?.[at + 1]?.time_ms ?? gapStart + 4000);
+	const gapThrough = $derived(
+		Math.min(1, Math.max(0, (ms - gapStart) / Math.max(1, gapEnd - gapStart)))
+	);
+
 	const lead = (all: api.LyricWord[]) => {
 		const sung = all.filter((w) => !w.bg);
 		return sung.length ? sung : all;
 	};
 	const words = $derived.by(() => {
-		const sung = lead(line?.words ?? []);
+		if (isInstrumental || !line?.words?.length) return [];
+		const sung = lead(line.words);
 		if (!roman) return sung;
-		if (line?.romanized_words?.length) return lead(line.romanized_words);
-		// Our own reading is timed to nothing (only Apple's is). Under a word-synced line it shares
-		// the line's sung span out by length, so it still sweeps; under a line-synced one it shows whole.
-		if (!sung.length) return [];
-		const parts = roman.split(/\s+/);
-		const from = sung[0].start_ms;
-		const per = (sung[sung.length - 1].end_ms - from) / parts.reduce((n, p) => n + p.length, 0);
-		let at = from;
-		return parts.map((p, i) => ({
-			text: i < parts.length - 1 ? `${p} ` : p,
-			start_ms: at,
-			end_ms: (at += p.length * per)
-		}));
+		if (line.romanized_words?.length) return lead(line.romanized_words);
+		return projectSubLineWords(sung, roman);
 	});
-	// A change of key is a new line rising in. Before the first line and in an instrumental break the
-	// slot holds a pulsing note, so an intro doesn't read as a song without lyrics, or as lyrics
-	// still loading.
-	const key = $derived(!lines ? '' : text ? `${nowLyrics.id}:${at}` : 'wait');
+
+	const key = $derived(
+		isLoading
+			? 'loading'
+			: !lyrics
+				? 'empty'
+				: lyrics.instrumental
+					? 'inst'
+					: !lines
+						? 'open'
+						: isInstrumental
+							? `gap:${at}`
+							: `${nowLyrics.id}:${at}`
+	);
 
 	const still = new MediaQuery('prefers-reduced-motion: reduce');
-	// Long enough to read as travel, short enough that fast lines don't queue.
-	const dur = $derived(still.current ? 0 : 420);
+	const fadeInDur = $derived(still.current ? 0 : 260);
+	const fadeOutDur = $derived(still.current ? 0 : 180);
 
-	/** The handoff between two lines (Better Lyrics' one-line stage): the old line rises away and is
-	 *  gone in 220 ms, out of the way, while the new one rises in from a third of the slot below,
-	 *  a beat later, and sharpens out of a slight blur as it settles. The two share the cell, so the
-	 *  quick fade out is what keeps them from reading as one smear. */
-	function handoff(_: Element, { out }: { out: boolean }) {
+	// Match Chorus-Music Android InlineLyricsView.kt: calm crossfade, no bouncing/splash slide.
+	function stripFade(_: Element, { out }: { out: boolean }) {
 		return {
-			duration: dur,
-			// `t` runs 0 to 1 coming in and 1 to 0 going out; `gone` is the time spent, either way.
-			css: (t: number) => {
-				const gone = (out ? 1 - t : t) * dur;
-				const move = quintOut(gone / dur);
-				const fade = out
-					? Math.min(1, gone / 220)
-					: cubicOut(Math.min(1, Math.max(0, (gone - 70) / 300)));
-				const shown = out ? 1 - fade : fade;
-				const y = out ? -35 * move : 35 * (1 - move);
-				return `translate:0 ${y}%;opacity:${shown};filter:blur(${(3 * (1 - shown)).toFixed(2)}px)`;
-			}
+			duration: out ? fadeOutDur : fadeInDur,
+			css: (u: number) => `opacity:${cubicOut(u).toFixed(3)}`
 		};
 	}
+
+	const canOpen = $derived(!!lyrics && !lyrics.instrumental && lyrics.lines.length > 0);
 </script>
 
-<!-- Open, the padding plus the two lines; closed, the padding alone, which with the title's own
-     margin is the gap the two had before this line existed. It glides between them, except under a
-     video: mpv's picture on Linux cannot follow a box that moves every frame (see `holeFor`). -->
-<div
-	class="overflow-hidden pt-3 font-heading leading-[1.35] font-semibold {showVideo() || still.current
-		? ''
-		: 'transition-[height] duration-300 ease-out'}"
-	style="font-size:clamp(0.9375rem, var(--side) * 0.032, 1.125rem);height:{open
-		? 'calc(2.7em + 0.75rem)'
-		: '0.75rem'}"
->
-	<button
-		type="button"
-		onclick={onopen}
-		disabled={!lines}
-		class="grid h-[2.7em] w-full cursor-pointer text-left disabled:cursor-default"
-	>
-		<!-- The old line and the new share the one cell while they cross: the new one rises in from a
-		     third of the slot below as the old one rises away, the way the lyrics tab scrolls. Spans, not
-		     divs: a button holds phrasing content only. -->
-		{#key key}
-			<span
-				in:handoff={{ out: false }}
-				out:handoff={{ out: true }}
-				class="[grid-area:1/1] min-w-0 self-center"
-				dir="auto"
-			>
-				{#if key === 'wait'}
-					<!-- The note the lyrics tab draws for a break, pulsing while the song plays and
-					     held while it's paused. -->
-					<span class="flex h-[1.35em] items-center text-foreground">
-						<HugeiconsIcon
-							icon={MusicNote01Icon}
-							class="size-[1.1em] motion-safe:animate-note-pulse {playback.paused
-								? '[animation-play-state:paused]'
-								: ''}"
-						/>
-						<span class="sr-only">{t('lyrics.instrumental')}</span>
-					</span>
-				{:else if key}
-					<span class="line-clamp-2 text-start [overflow-wrap:anywhere]">
-						{#if words.length}
-							<!-- Each word lights the way it does in the lyrics tab (`animations.ts`), a
-							     held note letter by letter, cresting and glowing. -->
-							{#each words as w, i (i)}{@const held = letters(w)}{#if held}<span
-										class="relative isolate inline-block whitespace-nowrap"
-										><span class="lyric-halo" aria-hidden="true"
-											>{#each held as l, k (k)}<span class={glowing(l, w, ms) ? 'lit' : ''}
-													>{l.text}</span
-												>{/each}</span
-										>{#each held as l, k (k)}{@render glyph(l, 'lyric-held')}{/each}</span
-									>{:else}{@render glyph(w, '')}{/if}{w.text.endsWith(' ') ? ' ' : ''}{/each}
+{#if displayText || isIntro}
+	<div class="pt-2">
+		<button
+			type="button"
+			onclick={onopen}
+			disabled={!canOpen}
+			dir="auto"
+			class="group flex min-h-9 w-full cursor-pointer items-center gap-1.5 rounded-lg px-1 py-0.5 text-left transition-colors hover:bg-foreground/5 disabled:cursor-default disabled:hover:bg-transparent"
+		>
+			<span class="relative grid min-w-0 flex-1 overflow-hidden min-h-[30px] items-center">
+				{#key key}
+					<span
+						in:stripFade={{ out: false }}
+						out:stripFade={{ out: true }}
+						class="[grid-area:1/1] truncate py-[0.2em] text-[0.95rem] font-semibold leading-[1.45] tracking-[-0.01em] text-foreground/95"
+					>
+						{#if isLoading}
+							<span class="inline-block h-[14px] w-2/3 animate-pulse rounded-md bg-foreground/12 align-middle" style="animation-duration:1400ms;"></span>
+						{:else if isIntro}
+							<span class="inline-flex items-center gap-[5px] py-1" aria-label={t('lyrics.instrumental')}>
+								{#each [0, 1, 2] as dot (dot)}
+									{@const lit = Math.min(1, Math.max(0, gapThrough * 3 - dot))}
+									{@const dotAlpha = 0.25 + 0.75 * lit}
+									<span
+										class="inline-block h-[7px] w-[7px] rounded-full bg-foreground"
+										style="opacity:{dotAlpha.toFixed(3)}"
+									></span>
+								{/each}
+							</span>
+						{:else if words.length}
+							{#each words as w, i (i)}<span
+									class="inline-block whitespace-pre bg-clip-text py-[0.18em] -my-[0.18em] text-transparent [-webkit-text-fill-color:transparent]"
+									style={sweep(w, ms)}>{w.text}</span
+								>{/each}
 						{:else}
-							<span class="text-foreground">{roman || text}</span>
+							{displayText}
 						{/if}
 					</span>
-				{/if}
+				{/key}
 			</span>
-		{/key}
-	</button>
-</div>
 
-<!-- Theme tokens both, opaque: a translucent colour composites glyph by glyph. -->
-{#snippet glyph(w: api.LyricWord, extra: string)}<span
-		class="inline-block bg-clip-text text-transparent [-webkit-text-fill-color:transparent] {extra} {extra &&
-		ms >= w.start_ms
-			? 'sung'
-			: ''}"
-		style={sweep(w, ms)}>{w.text.trimEnd()}</span
-	>{/snippet}
+			{#if canOpen}
+				<HugeiconsIcon
+					icon={ArrowRight01Icon}
+					class="h-3.5 w-3.5 shrink-0 text-foreground/45 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-foreground/75"
+				/>
+			{/if}
+		</button>
+	</div>
+{/if}

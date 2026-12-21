@@ -342,8 +342,8 @@
 							{@const width = Math.max(0.2, pct(w.end!) - left)}
 							<div
 								class="absolute {lane(!!w.bg)} flex items-center justify-center overflow-hidden rounded-[7px] border text-xs font-semibold {w.bg
-									? 'border-dashed border-foreground/40 bg-foreground/5 text-muted-foreground italic'
-									: 'border-primary/55 bg-primary/20 text-foreground'} {edge?.k === k
+									? 'border-dashed border-transparent bg-foreground/5 text-muted-foreground italic'
+									: 'border-transparent bg-primary/20 text-foreground'} {edge?.k === k
 									? 'outline-2 outline-offset-1 outline-foreground outline-solid'
 									: ''}"
 								style="left:{left}%;width:{width}%"
@@ -394,7 +394,7 @@
 					<div
 						bind:this={head}
 						aria-hidden="true"
-						class="pointer-events-none absolute inset-0 border-l-2 border-foreground before:absolute before:top-0 before:-left-[6px] before:border-[5px] before:border-transparent before:border-t-foreground"
+						class="pointer-events-none absolute inset-0 border-l-2 border-transparent before:absolute before:top-0 before:-left-[6px] before:border-[5px] before:border-transparent before:border-t-foreground"
 					></div>
 				</div>
 			</div>

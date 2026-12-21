@@ -290,7 +290,7 @@
 			onclick={(e) => run(e, () => (isPick ? removePick(item.id) : addPick(item)))}
 		>
 			<HugeiconsIcon icon={DashboardSquare02Icon} class="h-4 w-4" />
-			{isPick ? t('home.remove_shortcut') : t('player.add_to_shortcuts')}
+			{isPick ? 'Unpin from Speed dial' : 'Pin to Speed dial'}
 		</button>
 		{#if isRemote}
 			<button

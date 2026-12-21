@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Bottom navigation -->
     <string name="home">Home</string>
@@ -350,8 +350,6 @@
     <string name="bluetooth_headphones">Bluetooth headphone</string>
     <string name="license">GNU General Public License v3.0</string>
     <string name="standard_lyrics_blur">Karaniwang blur ng lyrics</string>
-    <string name="listen_together_smart_resync">Smart Network Resync</string>
-    <string name="listen_together_smart_resync_desc">Awtomatikong humabol sa host pagkatapos ng pagkawala ng koneksyon</string>
     <string name="spotify_import_title">Mag-import Mula sa Spotify</string>
     <string name="spotify_import_desc">Ikonekta ang Spotify, pumili ng mga playlist, at i-mirror ang mga ito sa mga lokal na Chorus Music playlist.</string>
     <string name="spotify_connect">Ikonekta ang Spotify</string>

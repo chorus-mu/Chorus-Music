@@ -15,16 +15,14 @@
   import { Button } from "$lib/components/ui/button";
   import MediaCardSkeleton from "$lib/components/MediaCardSkeleton.svelte";
   import ErrorState from "$lib/components/ErrorState.svelte";
-  import VinylHero from "$lib/components/VinylHero.svelte";
-  import HomeHero from "$lib/components/HomeHero.svelte";
   import QuickPicksShelf from "$lib/components/QuickPicksShelf.svelte";
   import SpeedDialShelf from "$lib/components/SpeedDialShelf.svelte";
   import KeepListeningShelf from "$lib/components/KeepListeningShelf.svelte";
+  import ForgottenFavoritesShelf from "$lib/components/ForgottenFavoritesShelf.svelte";
   import DailyDiscoverShelf from "$lib/components/DailyDiscoverShelf.svelte";
   import CommunityPlaylistsShelf from "$lib/components/CommunityPlaylistsShelf.svelte";
   import SimilarShelf from "$lib/components/SimilarShelf.svelte";
   import LibraryPlaylistsShelf from "$lib/components/LibraryPlaylistsShelf.svelte";
-  import MoodsAndGenresGrid from "$lib/components/MoodsAndGenresGrid.svelte";
   import OfflineSanctuary from "$lib/components/OfflineSanctuary.svelte";
   import Shelf from "$lib/components/Shelf.svelte";
   import LiveNow from "$lib/components/LiveNow.svelte";
@@ -47,7 +45,14 @@
     hiddenSections,
     interleave,
   } from "$lib/personal";
-  import { getCached, putCached } from "$lib/pagecache";
+  import { getCached, putCached, onCacheUpdated } from "$lib/pagecache";
+  import {
+    homeFeed,
+    loadLocalHomeFeed,
+    reseedHomeOrder,
+    setHomeYtItems,
+    sortHomeSectionsAndroid,
+  } from "$lib/homeFeed.svelte";
 
   const cachedHome = getCached<HomePage>("home");
   let home = $state<HomePage | null>(cachedHome ?? null);
@@ -111,6 +116,7 @@
   const QUICK_PICKS = "@quick_picks";
   const SPEED_DIAL = "@speed_dial";
   const KEEP_LISTENING = "@keep_listening";
+  const FORGOTTEN_FAVORITES = "@forgotten_favorites";
   const DAILY_DISCOVER = "@daily_discover";
   const COMMUNITY = "@community";
   const SIMILAR = "@similar";
@@ -127,12 +133,11 @@
     { id: QUICK_PICKS, key: QUICK_PICKS, title: t("home.quick_picks") },
     { id: SPEED_DIAL, key: SPEED_DIAL, title: t("home.speed_dial") },
     { id: KEEP_LISTENING, key: KEEP_LISTENING, title: t("home.keep_listening") },
+    { id: FORGOTTEN_FAVORITES, key: FORGOTTEN_FAVORITES, title: "Forgotten favorites" },
     { id: DAILY_DISCOVER, key: DAILY_DISCOVER, title: t("home.daily_discover") },
     { id: COMMUNITY, key: COMMUNITY, title: t("home.community_playlists") },
     { id: SIMILAR, key: SIMILAR, title: t("home.similar_shelves") },
-    { id: LIVE, key: LIVE, title: t("home.live_now") },
     { id: LIBRARY_PLAYLISTS, key: LIBRARY_PLAYLISTS, title: t("home.library_playlists") },
-    { id: MOODS_GENRES, key: MOODS_GENRES, title: t("home.moods_genres") },
   ]);
 
   const blocks = $derived.by(() => {
@@ -142,9 +147,10 @@
       title: s.title,
       shelf: s,
     }));
-    return selected
-      ? shelves
-      : arrangeSections([...local, ...shelves], personal);
+    if (selected) return shelves;
+    return personal.home.order.length > 0
+      ? arrangeSections([...local, ...shelves], personal)
+      : sortHomeSectionsAndroid([...local, ...shelves], homeFeed.daySeed);
   });
   const visible = $derived(
     selected ? blocks : blocks.filter((b) => !hidden.has(b.key)),
@@ -293,7 +299,7 @@
 
   /**
    * service's "From the community" shelf is already account-personalized, but it isn't tied to what
-   * the user actually plays *in Limusic*. Swap its items for community playlists searched from
+   * the user actually plays *in Chorus*. Swap its items for community playlists searched from
    * their top artists, keeping the shelf's title and position. With no listening signal yet — or if
    * the searches fail — service's own items are left exactly as they came. Best-effort: this can
    * never fail the page.
@@ -333,11 +339,20 @@
     if (home?.chips?.length) chips = home.chips;
   });
 
-  onMount(() => load(null));
+  onMount(() => {
+    load(null);
+    return onCacheUpdated((key) => {
+      if (key.startsWith("home:")) load(activeChip);
+    });
+  });
 
   // On Repeat crosses its threshold while you listen, so re-check on every track change rather
   // than once per visit: sitting on home through your fifth song should be enough to see the tile.
   // The check is a local SQLite read, and `seedPick` is what actually decides.
+  $effect(() => {
+    setHomeYtItems(feed.flatMap((s) => s.items));
+  });
+
   $effect(() => {
     playback.now?.videoId;
     seedOnRepeatPick();
@@ -351,7 +366,6 @@
     class="pointer-events-none absolute inset-x-0 top-0 h-[400px]"
     {@attach watchScroll}
   ></div>
-  <HomeHero />
   <!-- The feed's control row: Edit Home, then the mood chips. Sticky, so both
 	     stay reachable while the feed scrolls under them instead of leaving with the header.
 	     Always rendered, even with the chips switched off in Edit home: the button that switches them
@@ -362,7 +376,7 @@
   <div class="sticky top-0 z-20 px-6 py-2">
     <div
       data-sticky-chips={stuck ? "" : undefined}
-      class="flex items-center gap-2.5 rounded-2xl border border-border/60 bg-card/90 p-2 px-3 shadow-xs transition-[background-color,border-color,box-shadow] duration-150"
+      class="flex items-center gap-2.5 rounded-2xl border border-transparent bg-card/90 p-2 px-3 shadow-xs transition-[background-color,border-color,box-shadow] duration-150"
       style="border-radius: calc(var(--radius) * 1.8);"
     >
       <!-- Leads the row, ahead of the chips, and never scrolls away with them: the only way into
@@ -372,13 +386,26 @@
         onclick={() => (editing = true)}
         title={chipRow ? t("home.edit_home") : undefined}
         aria-label={chipRow ? t("home.edit_home") : undefined}
-        class="flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-full border border-border/70 bg-foreground/5 py-1.5 text-muted-foreground transition-all hover:bg-foreground/10 hover:text-foreground active:scale-95 {chipRow
+        class="flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-full border border-transparent bg-foreground/5 py-1.5 text-muted-foreground transition-all hover:bg-foreground/10 hover:text-foreground active:scale-95 {chipRow
           ? 'px-2'
           : 'pl-3 pr-3.5 text-xs font-semibold'}"
         style="border-radius: calc(var(--radius) * 1.6);"
       >
         <HugeiconsIcon icon={DashboardSquareEditIcon} class="size-4" />
         {#if !chipRow}{t("home.edit_home")}{/if}
+      </button>
+      <button
+        onclick={() => {
+          reseedHomeOrder();
+          void loadLocalHomeFeed(true);
+          void load(selected);
+        }}
+        title={t("common.refresh") || "Refresh"}
+        aria-label={t("common.refresh") || "Refresh"}
+        class="flex shrink-0 cursor-pointer items-center justify-center rounded-full border border-transparent bg-foreground/5 p-1.5 text-muted-foreground transition-all hover:bg-foreground/10 hover:text-foreground active:scale-95"
+        style="border-radius: calc(var(--radius) * 1.6);"
+      >
+        <HugeiconsIcon icon={IterationCcwIcon} class="size-4 {loading ? 'animate-spin' : ''}" />
       </button>
       <div class="min-w-0 flex-1">
         {#if showChips}
@@ -388,7 +415,7 @@
             <button onclick={() => load(null)} class={chipClass(!selected)}
               >{t("common.all")}</button
             >
-            {#each chips as chip (chip.params)}
+            {#each chips.filter((c) => !/^(podcasts|uploaded)$/i.test(c.title)) as chip (chip.params)}
               <button
                 onclick={() =>
                   load(selected === chip.params ? null : chip.params)}
@@ -411,23 +438,38 @@
   </div>
   <div class="px-6 pb-8 pt-4">
     {#snippet shelfSkeletons(n: number)}
-      {#each Array(n) as _, s (s)}
-        <section aria-hidden="true">
-          <Skeleton class="mb-4 h-6 w-44 rounded" />
-          <div class="flex gap-2 overflow-hidden pb-2">
-            {#each Array(6) as _, i (i)}
-              <div class="w-40 shrink-0"><MediaCardSkeleton /></div>
+      <section aria-hidden="true" class="flex flex-col gap-6">
+        <div>
+          <Skeleton class="mb-4 h-6 w-40 rounded" />
+          <div class="grid grid-cols-3 gap-3">
+            {#each Array(3) as _, i (i)}
+              <MediaCardSkeleton />
             {/each}
           </div>
-        </section>
-      {/each}
+        </div>
+        <div>
+          <Skeleton class="mb-4 h-6 w-44 rounded" />
+          <div class="flex flex-col gap-2">
+            {#each Array(4) as _, i (i)}
+              <Skeleton class="h-14 w-full rounded-xl" />
+            {/each}
+          </div>
+        </div>
+        <div>
+          <Skeleton class="mb-4 h-6 w-36 rounded" />
+          <div class="flex gap-3 overflow-hidden pb-2">
+            {#each Array(3) as _, i (i)}
+              <Skeleton class="h-44 w-56 shrink-0 rounded-2xl" />
+            {/each}
+          </div>
+        </div>
+      </section>
     {/snippet}
     <!-- One ordered column, so the sections the app builds itself sit among service's shelves
 		     instead of above them, and a drag in Edit home can put any of them anywhere.
 		     Space is the only thing between sections, no rules (#319), so it has to be generous:
 		     any closer than gap-12 and a heading reads as the caption of the row above it. -->
     <div class="content-in flex flex-col gap-12">
-      <VinylHero />
       {#each visible as block (block.id)}
         {#if block.shelf}
           <Shelf
@@ -449,18 +491,16 @@
           <SpeedDialShelf />
         {:else if block.key === KEEP_LISTENING}
           <KeepListeningShelf />
+        {:else if block.key === FORGOTTEN_FAVORITES}
+          <ForgottenFavoritesShelf />
         {:else if block.key === DAILY_DISCOVER}
           <DailyDiscoverShelf />
         {:else if block.key === COMMUNITY}
           <CommunityPlaylistsShelf />
         {:else if block.key === SIMILAR}
           <SimilarShelf />
-        {:else if block.key === LIVE}
-          <LiveNow />
         {:else if block.key === LIBRARY_PLAYLISTS}
           <LibraryPlaylistsShelf />
-        {:else if block.key === MOODS_GENRES}
-          <MoodsAndGenresGrid {chips} onSelect={(p) => load(p)} />
         {/if}
       {/each}
       {#if !selected && !visible.length && home?.sections.length && !loading && !loadingMore}

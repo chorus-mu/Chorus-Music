@@ -48,6 +48,7 @@
   import {
     clearSearches,
     forgetSearch,
+    library,
     noteSearch,
     openAddToPlaylist,
     personal,
@@ -79,6 +80,37 @@
   // The query of the most recent runSearch call, so an older in-flight one can't clobber it.
   let latest = "";
 
+  function localSearchSongs(q: string): SongItem[] {
+    const needle = q.trim().toLowerCase();
+    if (!needle) return [];
+    const seen = new Set<string>();
+    const out: SongItem[] = [];
+    for (const it of library.items) {
+      if (it.kind !== "song" || !it.id || seen.has(it.id)) continue;
+      if (
+        it.title?.toLowerCase().includes(needle) ||
+        it.subtitle?.toLowerCase().includes(needle)
+      ) {
+        seen.add(it.id);
+        out.push(asSong(it));
+        if (out.length >= 10) break;
+      }
+    }
+    return out;
+  }
+
+  function mergeSongs(local: SongItem[], remote: SongItem[]): SongItem[] {
+    if (!local.length) return remote;
+    const seen = new Set<string>();
+    const out: SongItem[] = [];
+    for (const s of [...local, ...remote]) {
+      if (!s?.video_id || seen.has(s.video_id)) continue;
+      seen.add(s.video_id);
+      out.push(s);
+    }
+    return out;
+  }
+
   async function runSearch() {
     if (!query.trim()) return;
     const q = query;
@@ -87,13 +119,18 @@
     noteSearch(q);
     const key = `search:${q}`;
     const hit = getCached<Cached>(key);
+    const localHits = localSearchSongs(q);
     if (hit) {
       res = hit.res;
-      songs = hit.songs;
+      songs = mergeSongs(localHits, hit.songs);
       videos = hit.videos;
       searched = q;
       searching = false;
     } else {
+      if (localHits.length) {
+        songs = localHits;
+        searched = q;
+      }
       searching = true;
     }
     error = null;
@@ -101,20 +138,18 @@
       // In parallel, and the filtered one may fail on its own: the list falls back to the
       // unfiltered rows rather than the whole search erroring out.
       const [fresh, freshSongs, freshVideos] = await Promise.all([
-        // The one search the user actually asked for, so this is the one that goes to
-        // service connected and lands in their search history (#203).
         api.searchAll(q, true),
-        // Not recorded: the unfiltered search above already wrote this query to the
-        // account's history, and recording it twice is two entries for one search.
         api.search(q, false).catch(() => [] as SongItem[]),
         api.searchVideos(q).catch(() => [] as SongItem[]),
       ]);
       if (latest !== q) return; // a newer search superseded this one
+      const safeSongs = Array.isArray(freshSongs) ? freshSongs : [];
+      const safeVideos = Array.isArray(freshVideos) ? freshVideos : [];
       res = fresh;
-      songs = freshSongs;
-      videos = freshVideos;
+      songs = mergeSongs(localHits, safeSongs);
+      videos = safeVideos;
       searched = q;
-      putCached(key, { res: fresh, songs: freshSongs, videos: freshVideos });
+      putCached(key, { res: fresh, songs: safeSongs, videos: safeVideos });
     } catch (e) {
       if (latest !== q) return;
       if (!hit) error = String(e);
@@ -268,7 +303,7 @@
   // Tile covers. localStorage rather than SQLite, like `personal`: only the webview reads them.
   // A category's first playlist changes over weeks, so a stale cover still shows while its
   // replacement is fetched, and a fresh one is never asked for twice.
-  const ART_KEY = "limusic:mood-art";
+  const ART_KEY = "chorus:mood-art";
   const ART_TTL_MS = 7 * 24 * 3600_000;
   type ArtStore = Record<string, { url: string; at: number }>;
   let art = $state<Record<string, string>>({});
@@ -330,10 +365,10 @@
   const songRows = $derived(
     songs.length ? songs : (res?.songs ?? []).map(asSong),
   );
-  const top = $derived(res?.top[0]);
+  const top = $derived(Array.isArray(res?.top) ? res.top[0] : undefined);
   // On "All", Songs shares the row with the top result, and five rows is about its height.
   const songList = $derived(cat === "songs" ? songRows : songRows.slice(0, 5));
-  const videoList = $derived(cat === "videos" ? videos : videos.slice(0, 4));
+  const videoList = $derived(cat === "videos" ? videos : (Array.isArray(videos) ? videos : []).slice(0, 4));
   const selection = trackSelection(
     () => songList,
     () => songList,
@@ -376,7 +411,7 @@
     `shrink-0 cursor-pointer rounded-full px-4 py-1.5 text-sm font-medium transition-all duration-150 ${
       active
         ? "bg-primary text-primary-foreground shadow-xs scale-[1.02] font-semibold"
-        : "bg-card/70 border border-border/50 text-foreground/80 hover:bg-foreground/10 hover:text-foreground active:scale-[0.98]"
+        : "bg-card/70 border border-transparent text-foreground/80 hover:bg-foreground/10 hover:text-foreground active:scale-[0.98]"
     }`;
 
   // The field sits on the header's wash until it pins to the top, and only then needs a
@@ -435,7 +470,7 @@
 <div class="relative isolate" bind:this={root}>
   <div class="flex items-center gap-3 px-6 pt-10 pb-1">
     <div
-      class="flex size-9 shrink-0 items-center justify-center bg-primary/14 text-primary shadow-xs ring-1 ring-primary/20"
+      class="flex size-9 shrink-0 items-center justify-center bg-primary/14 text-primary shadow-xs "
       style="border-radius: calc(var(--radius) * 1.3);"
     >
       <HugeiconsIcon icon={Search01Icon} class="size-5" />
@@ -449,7 +484,7 @@
   <div class="sticky top-0 z-20 px-6 py-2">
     <div
       data-sticky-chips={stuck ? "" : undefined}
-      class="rounded-2xl border border-border/60 bg-card/90 p-3 shadow-xs transition-[background-color,border-color,box-shadow] duration-150"
+      class="rounded-2xl border border-transparent bg-card/90 p-3 shadow-xs transition-[background-color,border-color,box-shadow] duration-150"
       style="border-radius: calc(var(--radius) * 1.8);"
     >
       <form
@@ -560,7 +595,7 @@
                   title={t("common.top_result")}
                   icon={SparklesIcon}
                 />
-                <TopResult item={top} related={res.top.slice(1)} />
+                <TopResult item={top} related={(Array.isArray(res?.top) ? res.top : []).slice(1)} />
               </section>
             {/if}
             {#if songList.length}
@@ -665,7 +700,7 @@
             <div class="flex flex-wrap gap-2">
               {#each personal.searches as q (q)}
                 <div
-                  class="flex items-center rounded-full border border-border/50 bg-card/85 text-sm shadow-xs hover:bg-card"
+                  class="flex items-center rounded-full border border-transparent bg-card/85 text-sm shadow-xs hover:bg-card"
                 >
                   <button
                     class="flex cursor-pointer items-center gap-2 py-1.5 pl-3.5 pr-1.5 font-medium text-foreground/80 hover:text-foreground"

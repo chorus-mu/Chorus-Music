@@ -14,7 +14,7 @@ Update both when a step changes the plan; update this file after every step.
 
 **Where we are (keep this block short and current):**
 
-**Desktop App folder:** `desktopApp/` (renamed from `deck/`).
+**Desktop App:** `desktopApp/` is the current Tauri + Svelte desktop app.
 
 **Last pushed commit:** `a16ee44` "feat(kmp): share mood, new release, browse screens and item components"
 
@@ -43,7 +43,7 @@ Checkpoint: `step-70-D9-shared-youtube-grid-item.patch`.
 **Next — D9 remaining bottom-up moves:**
 1. Move `ItemThumbnail` / `YouTubeGridItem` / `YouTubeListItem` / `SongListItem` (and menus) into `:shared`.
 2. Move remaining screens whose ViewModels are already in `:shared` (`YouTubeBrowseScreen`, `BrowseScreen`, `OnlinePlaylistScreen`, `AccountScreen`, `StatsScreen`, `HistoryScreen`, etc.).
-3. D10: Wire `desktopApp` to render the shared root composable.
+3. D10: `desktopApp/` (Tauri + Svelte) is connected as the current desktop app.
 
 **Commits since v2.0 (newest first):**
 - `a16ee44` feat(kmp): share mood, new release, browse screens and item components

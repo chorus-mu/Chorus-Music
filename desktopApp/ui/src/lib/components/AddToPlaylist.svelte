@@ -217,7 +217,7 @@
 							>
 								<span
 									aria-hidden="true"
-									class="flex h-4 w-4 shrink-0 items-center justify-center rounded-sm border {selectedIds.includes(pl.id) ? 'bg-primary text-primary-foreground border-primary' : ''}"
+									class="flex h-4 w-4 shrink-0 items-center justify-center rounded-sm border {selectedIds.includes(pl.id) ? 'bg-primary text-primary-foreground border-transparent' : ''}"
 								>
 									{#if selectedIds.includes(pl.id)}
 										<HugeiconsIcon icon={Tick02Icon} strokeWidth={2.5} class="h-3 w-3" />

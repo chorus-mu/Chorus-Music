@@ -33,7 +33,7 @@
 	<div class="relative flex flex-wrap items-center gap-5 p-5">
 		<div
 			style="background: linear-gradient(135deg, {gradientStart}, {gradientEnd});"
-			class="relative flex h-28 w-28 shrink-0 items-center justify-center overflow-hidden rounded-3xl border border-white/30 shadow-lg"
+			class="relative flex h-28 w-28 shrink-0 items-center justify-center overflow-hidden rounded-3xl border border-transparent shadow-lg"
 		>
 			<svg
 				aria-hidden="true"
@@ -52,7 +52,7 @@
 				/>
 			</svg>
 			<div
-				class="relative z-10 flex h-14 w-14 items-center justify-center rounded-2xl border border-white/35 bg-white/24 backdrop-blur-xs"
+				class="relative z-10 flex h-14 w-14 items-center justify-center rounded-2xl border border-transparent bg-white/24 backdrop-blur-xs"
 			>
 				<HugeiconsIcon {icon} class="h-7 w-7 text-white" />
 			</div>

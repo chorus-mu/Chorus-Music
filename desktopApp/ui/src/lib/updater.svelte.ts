@@ -2,17 +2,17 @@
 // startup check is silent unless an update exists, the Settings check always reports a result.
 // Only self-updates the AppImage build on Linux (Tauri limitation) — .deb, .rpm and distro packages
 // update through their package manager, so they get a download link instead. See `canInstall`.
-import { check, Update } from '@tauri-apps/plugin-updater';
-import { relaunch } from '@tauri-apps/plugin-process';
+import { check, Update } from '$lib/ipc';
+import { relaunch } from '$lib/ipc';
 import { toast } from './player.svelte';
 import { t } from './i18n.svelte';
 import { friendlyNetError } from './neterr';
 import { canSelfUpdate, checkBetaUpdate, getSettings, openExternal, releaseNotes } from './api';
 import { isNewer, isPrerelease } from './version';
-import { getVersion } from '@tauri-apps/api/app';
+import { getVersion } from '$lib/ipc';
 import { dev } from '$app/environment';
 
-const RELEASES_URL = 'https://github.com/chorus-mu/Chorus-Deck/releases/latest';
+const RELEASES_URL = 'https://github.com/chorus-mu/Chorus-Music/releases/latest';
 
 /** How often the quiet check repeats while the app stays open. */
 export const QUIET_INTERVAL_MS = 6 * 60 * 60 * 1000;

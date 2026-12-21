@@ -3,10 +3,10 @@ resolver = "2"
 members = [
     "crates/innertube",
     "crates/player",
-    "crates/listen-protocol",
-    "crates/sync-server",
     "crates/karaoke",
-    "src-tauri",
+    "crates/core",
+    "crates/listen-protocol",
+    "crates/desktop",
 ]
 
 [workspace.package]
@@ -24,7 +24,6 @@ anyhow = "1"
 thiserror = "2"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 rand = "0.8"
-listen-protocol = { path = "crates/listen-protocol" }
 
 # Release profile: thin LTO + one codegen unit for cross-crate optimization, symbols stripped
 # for size (this binary ships via AppImage self-update — size = every user's download).

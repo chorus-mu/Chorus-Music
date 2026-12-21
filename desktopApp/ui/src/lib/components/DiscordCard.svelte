@@ -5,7 +5,7 @@
 	// what your friends will read.
 	//
 	// The colors are Discord's, hardcoded rather than taken from the theme tokens. This is a picture
-	// of another application, so following the user's Limusic theme would make it *less* accurate,
+	// of another application, so following the user's Chorus theme would make it *less* accurate,
 	// not more. Same reasoning for the English strings marked below: Discord renders "Listening to"
 	// in the *viewer's* language, and the button labels are ours, sent over the wire in English.
 	import { HugeiconsIcon } from '@hugeicons/svelte';
@@ -90,7 +90,7 @@
 
 <!-- Unified Profile Popout Mock (themed to match ChorusDeck's active palette) -->
 <div
-	class="relative w-full max-w-[22rem] overflow-hidden rounded-2xl border border-border/60 bg-background/70 text-left text-foreground shadow-sm backdrop-blur-md select-none transition-opacity duration-300 {offAir
+	class="relative w-full max-w-[22rem] overflow-hidden rounded-2xl border border-transparent bg-background/70 text-left text-foreground shadow-sm backdrop-blur-md select-none transition-opacity duration-300 {offAir
 		? 'opacity-80'
 		: 'opacity-100'}"
 >
@@ -108,7 +108,7 @@
 			/>
 			<div class="absolute inset-0 bg-gradient-to-b from-transparent to-background/80"></div>
 		{/if}
-		<div class="absolute top-2.5 right-3 flex items-center gap-1.5 rounded-full border border-border/50 bg-card/75 px-2.5 py-0.5 text-[10px] font-semibold text-foreground/85 backdrop-blur-md">
+		<div class="absolute top-2.5 right-3 flex items-center gap-1.5 rounded-full border border-transparent bg-card/75 px-2.5 py-0.5 text-[10px] font-semibold text-foreground/85 backdrop-blur-md">
 			<DiscordIcon class="size-3 text-primary" />
 			<span>Discord</span>
 		</div>
@@ -120,7 +120,7 @@
 			<div class="relative size-12 shrink-0">
 				<div
 					data-circle
-					class="flex size-12 items-center justify-center rounded-full border border-primary/35 bg-card text-primary ring-4 ring-background shadow-sm"
+					class="flex size-12 items-center justify-center rounded-full border border-transparent bg-card text-primary ring-4 ring-background shadow-sm"
 					style="background: radial-gradient(circle at 30% 30%, color-mix(in srgb, var(--primary) 26%, var(--card)), var(--card));"
 				>
 					<DiscordIcon class="size-6 text-primary" />
@@ -145,7 +145,7 @@
 		</div>
 
 		<!-- Listening Activity Card -->
-		<div class="rounded-xl border border-border/50 bg-card/85 p-3 shadow-2xs">
+		<div class="rounded-xl border border-transparent bg-card/85 p-3 shadow-2xs">
 			<div class="mb-2.5 flex items-center justify-between gap-2">
 				<div class="flex min-w-0 items-center gap-1.5">
 					<span class="truncate text-[11px] font-bold tracking-[0.06em] text-muted-foreground uppercase">
@@ -169,7 +169,7 @@
 					{#if cfg.cover}
 						<div
 							class="relative size-[60px] shrink-0 rounded-lg bg-muted shadow-sm {linkCover
-								? 'cursor-pointer ring-1 ring-primary/40'
+								? 'cursor-pointer '
 								: 'ring-1 ring-border/50'}"
 							title={line3 ?? undefined}
 						>
@@ -239,7 +239,7 @@
 					<!-- Unkeyed: both slots can hold the same choice, and two identical keys throw. -->
 					{#each buttons as kind}
 						<div
-							class="cursor-pointer rounded-xl border border-border/50 bg-foreground/[0.06] px-3 py-1.5 text-center text-[12.5px] leading-4 font-medium text-foreground transition-colors hover:bg-foreground/[0.12]"
+							class="cursor-pointer rounded-xl border border-transparent bg-foreground/[0.06] px-3 py-1.5 text-center text-[12.5px] leading-4 font-medium text-foreground transition-colors hover:bg-foreground/[0.12]"
 						>
 							{BUTTON_LABELS[kind]}
 						</div>
@@ -251,7 +251,7 @@
 </div>
 
 {#if offAir}
-	<div class="mt-3 flex items-start gap-2 rounded-xl border border-border/50 bg-foreground/[0.04] px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">
+	<div class="mt-3 flex items-start gap-2 rounded-xl border border-transparent bg-foreground/[0.04] px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">
 		<span class="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-muted-foreground/60"></span>
 		<p>{enabled ? t('settings.discord.preview_paused') : t('settings.discord.off_notice')}</p>
 	</div>

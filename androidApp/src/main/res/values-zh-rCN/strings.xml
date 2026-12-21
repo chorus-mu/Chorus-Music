@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
     <string name="home">é¦–é¡µ</string>
     <string name="songs">æ­Œæ›²</string>
@@ -327,8 +327,6 @@
     <string name="bluetooth_headphones">è“ç‰™è€³æœº</string>
     <string name="license">GNU é€šç”¨å…¬å…±è®¸å¯è¯ v3.0</string>
     <string name="standard_lyrics_blur">æ ‡å‡†æ­Œè¯æ¨¡ç³Š</string>
-    <string name="listen_together_smart_resync">æ™ºèƒ½ç½‘ç»œé‡æ–°åŒæ­¥</string>
-    <string name="listen_together_smart_resync_desc">è¿žæŽ¥æ–­å¼€åŽè‡ªåŠ¨ä¸Žä¸»æœºåŒæ­¥</string>
     <string name="spotify_import_title">ä»Ž Spotify å¯¼å…¥</string>
     <string name="spotify_import_desc">è¿žæŽ¥ Spotifyï¼Œé€‰æ‹©æ’­æ”¾åˆ—è¡¨ï¼Œå¹¶å°†å…¶é•œåƒåˆ°æœ¬åœ° Chorus Music æ’­æ”¾åˆ—è¡¨ã€‚</string>
     <string name="spotify_connect">è¿žæŽ¥ Spotify</string>

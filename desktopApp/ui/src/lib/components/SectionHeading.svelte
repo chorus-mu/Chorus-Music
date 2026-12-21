@@ -50,7 +50,7 @@
 		     once its items arrive. -->
 		{#key icon}
 			<div
-				class="flex size-7 shrink-0 items-center justify-center rounded-xl bg-primary/14 text-primary shadow-xs ring-1 ring-primary/20"
+				class="flex size-7 shrink-0 items-center justify-center rounded-xl bg-primary/14 text-primary shadow-xs "
 				style="border-radius: calc(var(--radius) * 1.1);"
 			>
 				<HugeiconsIcon {icon} {strokeWidth} class="size-4" />
@@ -68,7 +68,7 @@
 	{@render children?.()}
 	{#if onMore}
 		<button
-			class="flex shrink-0 cursor-pointer items-center gap-1 rounded-full border border-border/40 bg-foreground/5 px-2.5 py-1 text-xs font-medium text-muted-foreground transition-all duration-150 hover:bg-foreground/10 hover:text-foreground active:scale-95"
+			class="flex shrink-0 cursor-pointer items-center gap-1 rounded-full border border-transparent bg-foreground/5 px-2.5 py-1 text-xs font-medium text-muted-foreground transition-all duration-150 hover:bg-foreground/10 hover:text-foreground active:scale-95"
 			onclick={onMore}
 		>
 			<span>{more}</span>

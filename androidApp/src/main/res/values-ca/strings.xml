@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="filter_library">ColÂ·lecciÃ³</string>
     <string name="history">Historial</string>
@@ -346,8 +346,6 @@
     <string name="bluetooth_headphones">Auriculars Bluetooth</string>
     <string name="license">GNU General Public License v3.0</string>
     <string name="standard_lyrics_blur">Desenfocament estÃ ndard de la lletra</string>
-    <string name="listen_together_smart_resync">ResincronitzaciÃ³ intelÂ·ligent de xarxa</string>
-    <string name="listen_together_smart_resync_desc">Posiâ€™s al dia automÃ ticament amb lâ€™amfitriÃ³ desprÃ©s dâ€™una caiguda de la connexiÃ³</string>
     <string name="spotify_import_title">Importa des de Spotify</string>
     <string name="spotify_import_desc">Connecteu Spotify, trieu llistes de reproducciÃ³ i copieu-les a les llistes locals dâ€™Chorus Music.</string>
     <string name="spotify_connect">Connecta Spotify</string>

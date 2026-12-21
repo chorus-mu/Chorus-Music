@@ -668,6 +668,10 @@ fun NavGraphBuilder.navigationBuilder(
         pushkar.chorus.music.ui.screens.settings.DiscordSettings(navController, scrollBehavior)
     }
 
+    composable("settings/devices") {
+        com.music.chorus.ui.screens.settings.DevicesSettingsScreen(navController)
+    }
+
     composable("settings/lastfm") {
         com.music.chorus.ui.screens.settings.LastFMSettingsScreen(navController)
     }

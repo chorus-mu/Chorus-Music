@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { HugeiconsIcon } from '@hugeicons/svelte';
+	import { appearance } from '$lib/theme.svelte';
 	import {
 		Download04Icon,
 		DriveIcon,
@@ -88,15 +89,25 @@
 			onclick: () => onSelectTab('artists')
 		}
 	];
+	const visibleCards = $derived(
+		cards.filter((c) => {
+			if (c.id === 'liked') return appearance.libraryQuickCards.liked;
+			if (c.id === 'downloaded') return appearance.libraryQuickCards.downloaded;
+			if (c.id === 'exported') return appearance.libraryQuickCards.exported;
+			if (c.id === 'cached') return appearance.libraryQuickCards.cached;
+			return true;
+		})
+	);
 </script>
 
+{#if visibleCards.length > 0}
 <div class="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-	{#each cards as card (card.id)}
+	{#each visibleCards as card (card.id)}
 		<button
 			type="button"
 			onclick={card.onclick}
 			style="background: linear-gradient(135deg, {card.gradientStart}, {card.gradientEnd});"
-			class="group relative flex h-[76px] w-full cursor-pointer items-center gap-3.5 overflow-hidden rounded-2xl border border-white/20 px-4 text-left text-white shadow-sm transition-transform duration-150 hover:brightness-105 active:scale-[0.98]"
+			class="group relative flex h-[76px] w-full cursor-pointer items-center gap-3.5 overflow-hidden rounded-2xl border border-transparent px-4 text-left text-white shadow-sm transition-transform duration-150 hover:brightness-105 active:scale-[0.98]"
 		>
 			<!-- Decorative trailing-edge motif -->
 			<svg
@@ -191,3 +202,4 @@
 		</button>
 	{/each}
 </div>
+{/if}

@@ -14,7 +14,7 @@
 export interface DiscordConfig {
 	/** Which slot Discord repeats after "Listening to": `app` | `line1` | `line2`. */
 	status_line: string;
-	/** Replaces the registered application name in that slot. Empty keeps "Limusic". */
+	/** Replaces the registered application name in that slot. Empty keeps "Chorus". */
 	app_name: string;
 	/** The card's first (bold) line: `title` | `artist` | `album`. */
 	line1: string;
@@ -30,7 +30,7 @@ export interface DiscordConfig {
 	link_cover: boolean;
 	/** Ignored while paused: Discord has no paused state, so a bar left up keeps running and lies. */
 	timestamps: boolean;
-	/** The Limusic badge in the artwork's corner. Needs `cover`: on its own `small_image` is not a
+	/** The Chorus badge in the artwork's corner. Needs `cover`: on its own `small_image` is not a
 	 *  badge, it becomes the card's image. */
 	badge: boolean;
 	/** Keep the card up while paused. The backend also requires playback to have started once this
@@ -39,12 +39,18 @@ export interface DiscordConfig {
 	/** Say only that music is playing. Overrides every other field, which is why the tab hides the
 	 *  rest of the controls when it is on. */
 	hide_details: boolean;
-	/** In card order: `listen` | `album` | `artist` | `app` | `off`. */
+	/** In card order: `listen` | `album` | `artist` | `app` | `custom` | `off`. */
 	button1: string;
 	button2: string;
+	activity_type: 'listening' | 'playing' | 'watching' | 'competing';
+	large_image_url: string;
+	button1_label: string;
+	button1_url: string;
+	button2_label: string;
+	button2_url: string;
 }
 
-/** Must match `impl Default for RpcConfig` — the card Limusic showed before the tab existed, plus
+/** Must match `impl Default for RpcConfig` — the card Chorus showed before the tab existed, plus
  *  the badge, which is on by default. */
 export const DISCORD_DEFAULTS: DiscordConfig = {
 	status_line: 'line2',
@@ -61,7 +67,13 @@ export const DISCORD_DEFAULTS: DiscordConfig = {
 	show_paused: false,
 	hide_details: false,
 	button1: 'listen',
-	button2: 'app'
+	button2: 'app',
+	activity_type: 'listening',
+	large_image_url: '',
+	button1_label: '',
+	button1_url: '',
+	button2_label: '',
+	button2_url: ''
 };
 
 /** Anything unparseable is the default card, exactly as Rust's `RpcConfig::parse` treats it. */

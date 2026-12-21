@@ -1,0 +1,938 @@
+use std::sync::LazyLock;
+
+use lindera::{DictionaryKind, DictionaryLoader, Mode, Tokenizer};
+use pinyin::ToPinyin;
+use wana_kana::ConvertJapanese;
+
+use crate::lyrics_types::{LyricWord, Lyrics};
+
+pub fn fill(lyrics: &mut Lyrics) {
+    if !lyrics.lines.iter().any(|l| l.romanized.is_some()) {
+        let texts: Vec<&str> = lyrics.lines.iter().map(|l| l.text.as_str()).collect();
+        let readings = readings(&texts);
+        for (line, r) in lyrics.lines.iter_mut().zip(readings) {
+            line.romanized = r;
+        }
+    }
+    time_readings(lyrics);
+}
+
+fn time_readings(lyrics: &mut Lyrics) {
+    let todo: Vec<usize> = (0..lyrics.lines.len())
+        .filter(|&i| {
+            let l = &lyrics.lines[i];
+            l.romanized.is_some()
+                && l.romanized_words.is_none()
+                && l.words.as_ref().is_some_and(|w| !w.is_empty())
+        })
+        .collect();
+    if todo.is_empty() {
+        return;
+    }
+    let texts: Vec<Vec<String>> = todo
+        .iter()
+        .map(|&i| lyrics.lines[i].words.iter().flatten().map(|w| w.text.clone()).collect())
+        .collect();
+
+    let all: String = lyrics.lines.iter().map(|l| l.text.as_str()).collect();
+    for (i, parts) in todo.into_iter().zip(word_readings_in(&texts, is_japanese(&all))) {
+        let line = &mut lyrics.lines[i];
+        line.romanized_words = time_reading(
+            line.romanized.as_deref().unwrap_or_default(),
+            line.words.as_deref().unwrap_or_default(),
+            &parts,
+        );
+    }
+}
+
+fn time_reading(
+    reading: &str,
+    words: &[LyricWord],
+    parts: &[Option<String>],
+) -> Option<Vec<LyricWord>> {
+    let r: Vec<char> = reading.chars().collect();
+    let skip = |mut at: usize| {
+        while at < r.len() && !r[at].is_alphanumeric() {
+            at += 1;
+        }
+        at
+    };
+    let mut at = 0;
+    let mut out = Vec::new();
+    for (w, part) in words.iter().zip(parts) {
+        let from = at;
+        for c in part.as_deref().unwrap_or(w.text.trim()).chars().filter(|c| c.is_alphanumeric()) {
+            at = skip(at);
+            if at == r.len() || !r[at].to_lowercase().eq(c.to_lowercase()) {
+                return None;
+            }
+            at += 1;
+        }
+        at = skip(at);
+        if at > from {
+            out.push(LyricWord {
+                text: r[from..at].iter().collect(),
+                start_ms: w.start_ms,
+                end_ms: w.end_ms,
+                bg: w.bg,
+            });
+        }
+    }
+    (at == r.len() && !out.is_empty()).then_some(out)
+}
+
+fn readings<S: AsRef<str>>(texts: &[S]) -> Vec<Option<String>> {
+    let all: String = texts.iter().map(AsRef::as_ref).collect();
+    let song_japanese = is_japanese(&all);
+    texts
+        .iter()
+        .map(|t| {
+            let t = t.as_ref();
+            let r = romanize_line(t, song_japanese || is_japanese(t));
+            (r != t).then_some(r)
+        })
+        .collect()
+}
+
+fn is_kana(c: char) -> bool {
+    matches!(c, '\u{3040}'..='\u{30FF}' | '\u{31F0}'..='\u{31FF}')
+}
+
+fn is_japanese(text: &str) -> bool {
+    let kana = text.chars().filter(|&c| is_kana(c)).count();
+    let han = text.chars().filter(|&c| class(c) == Class::Cjk && !is_kana(c)).count();
+    kana > 0 && kana * 10 >= han
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Class {
+    Keep,
+    Cjk,
+    Hangul,
+    Alphabet,
+    Indic,
+    Punct,
+}
+
+fn class(c: char) -> Class {
+    match c as u32 {
+        0x3040..=0x30FA | 0x30FC..=0x30FF | 0x31F0..=0x31FF | 0x3005..=0x3006 => Class::Cjk,
+        0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xF900..=0xFAFF => Class::Cjk,
+        0xAC00..=0xD7A3 => Class::Hangul,
+        0x0900..=0x0D7F | 0xA8E0..=0xA8FF => Class::Indic,
+        0x0370..=0x03FF | 0x1F00..=0x1FFF => Class::Alphabet,
+        0x0400..=0x052F => Class::Alphabet,
+        0x0530..=0x058F => Class::Alphabet,
+        0x10A0..=0x10FF => Class::Alphabet,
+        0x3000..=0x303F | 0x30FB | 0xFF00..=0xFFEF => Class::Punct,
+        _ => Class::Keep,
+    }
+}
+
+fn romanize_line(line: &str, japanese: bool) -> String {
+    let mut out = String::new();
+    let chars: Vec<char> = line.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        let cls = class(chars[i]);
+        let start = i;
+        while i < chars.len() && class(chars[i]) == cls {
+            i += 1;
+        }
+        let run: String = chars[start..i].iter().collect();
+        let piece = match cls {
+            Class::Keep => run,
+            Class::Punct | Class::Alphabet => any_ascii::any_ascii(&run),
+            Class::Indic => indic(&run),
+            Class::Hangul => korean(&run),
+            Class::Cjk if japanese => japanese_run(&run),
+            Class::Cjk => chinese(&run),
+        };
+
+        let joins = out.chars().last().is_some_and(|c| c.is_alphanumeric() || ",.!?;:".contains(c))
+            && piece.chars().next().is_some_and(char::is_alphanumeric);
+        if joins {
+            out.push(' ');
+        }
+        out.push_str(&piece);
+    }
+    out
+}
+
+fn indic(run: &str) -> String {
+    let mut out = String::new();
+    let chars: Vec<char> = run.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        let next = chars.get(i + 1).copied();
+
+        let (consonant_base, is_nukta) = if next == Some('\u{093C}') {
+            (c, true)
+        } else {
+            (c, false)
+        };
+
+        if let Some(cons) = devanagari_consonant(consonant_base, is_nukta) {
+            if is_nukta {
+                i += 1;
+            }
+            let after_cons = chars.get(i + 1).copied();
+            match after_cons {
+                Some('\u{094D}') => {
+                    out.push_str(cons);
+                    i += 2;
+                }
+                Some(matra) if is_devanagari_matra(matra) => {
+                    out.push_str(cons);
+                    out.push_str(devanagari_matra(matra));
+                    i += 2;
+                }
+                _ => {
+                    let at_word_end = match after_cons {
+                        None => true,
+                        Some(nc) => nc.is_whitespace() || ",.!?;:-'\"()[]{}".contains(nc),
+                    };
+                    out.push_str(cons);
+                    if !at_word_end {
+                        out.push('a');
+                    }
+                    i += 1;
+                }
+            }
+            continue;
+        }
+
+        if let Some(vowel) = devanagari_vowel(c) {
+            out.push_str(vowel);
+            i += 1;
+            continue;
+        }
+
+        if c == '\u{0902}' || c == '\u{0901}' {
+            out.push('n');
+            i += 1;
+            continue;
+        }
+
+        if c == '\u{0903}' {
+            out.push('h');
+            i += 1;
+            continue;
+        }
+
+        let mut single = String::new();
+        single.push(c);
+        out.push_str(&deunicode::deunicode(&single));
+        i += 1;
+    }
+    out
+}
+
+fn devanagari_consonant(c: char, nukta: bool) -> Option<&'static str> {
+    if nukta {
+        return match c {
+            'क' => Some("q"),
+            'ख' => Some("kh"),
+            'ग' => Some("gh"),
+            'ज' => Some("z"),
+            'ड' => Some("d"),
+            'ढ' => Some("dh"),
+            'फ' => Some("f"),
+            _ => None,
+        };
+    }
+    match c {
+        'क' => Some("k"),
+        'ख' => Some("kh"),
+        'ग' => Some("g"),
+        'घ' => Some("gh"),
+        'ङ' => Some("ng"),
+        'च' => Some("ch"),
+        'छ' => Some("chh"),
+        'ज' => Some("j"),
+        'झ' => Some("jh"),
+        'ञ' => Some("ny"),
+        'ट' => Some("t"),
+        'ठ' => Some("th"),
+        'ड' => Some("d"),
+        'ढ' => Some("dh"),
+        'ण' => Some("n"),
+        'त' => Some("t"),
+        'थ' => Some("th"),
+        'द' => Some("d"),
+        'ध' => Some("dh"),
+        'न' => Some("n"),
+        'प' => Some("p"),
+        'फ' => Some("ph"),
+        'ब' => Some("b"),
+        'भ' => Some("bh"),
+        'म' => Some("m"),
+        'य' => Some("y"),
+        'र' => Some("r"),
+        'ल' => Some("l"),
+        'व' => Some("v"),
+        'श' => Some("sh"),
+        'ष' => Some("sh"),
+        'स' => Some("s"),
+        'ह' => Some("h"),
+        _ => None,
+    }
+}
+
+fn is_devanagari_matra(c: char) -> bool {
+    matches!(c, '\u{093E}'..='\u{094C}' | '\u{0962}' | '\u{0963}')
+}
+
+fn devanagari_matra(c: char) -> &'static str {
+    match c {
+        '\u{093E}' => "aa", // ा
+        '\u{093F}' => "i",  // ि
+        '\u{0940}' => "i",  // ी
+        '\u{0941}' => "u",  // ु
+        '\u{0942}' => "u",  // ू
+        '\u{0943}' => "ri", // ृ
+        '\u{0947}' => "e",  // े
+        '\u{0948}' => "ai", // ै
+        '\u{0949}' => "o",  // ॉ
+        '\u{094A}' => "o",  // ॊ
+        '\u{094B}' => "o",  // ो
+        '\u{094C}' => "au", // ौ
+        _ => "",
+    }
+}
+
+fn devanagari_vowel(c: char) -> Option<&'static str> {
+    match c {
+        'अ' => Some("a"),
+        'आ' => Some("aa"),
+        'इ' => Some("i"),
+        'ई' => Some("ee"),
+        'उ' => Some("u"),
+        'ऊ' => Some("oo"),
+        'ऋ' => Some("ri"),
+        'ए' => Some("e"),
+        'ऐ' => Some("ai"),
+        'ओ' => Some("o"),
+        'औ' => Some("au"),
+        _ => None,
+    }
+}
+
+fn chinese(run: &str) -> String {
+    let syllables: Vec<String> = run
+        .chars()
+        .map(|c| c.to_pinyin().map_or_else(|| c.to_string(), |p| p.with_tone().to_owned()))
+        .collect();
+    syllables.join(" ")
+}
+
+static TOKENIZER: LazyLock<Option<Tokenizer>> = LazyLock::new(|| {
+    DictionaryLoader::load_dictionary_from_kind(DictionaryKind::IPADIC)
+        .map(|d| Tokenizer::new(d, None, Mode::Normal))
+        .inspect_err(|e| tracing::warn!(error = %e, "romanize: IPADIC failed to load"))
+        .ok()
+});
+
+struct Morph {
+    surface: String,
+    pos: String,
+    sub: String,
+    base: String,
+    reading: String,
+    glue: bool,
+}
+
+fn kanji_fallback(surface: &str) -> Option<&'static str> {
+    match surface {
+        "儘" | "侭" => Some("ママ"),
+        "我儘" | "気儘" | "気侭" => match surface {
+            "我儘" => Some("ワガママ"),
+            _ => Some("キママ"),
+        },
+        "繋ぐ" => Some("ツナグ"),
+        "繋いだ" => Some("ツナイダ"),
+        "繋いで" => Some("ツナイデ"),
+        "繋げ" => Some("ツナゲ"),
+        "繋げる" => Some("ツナゲル"),
+        "繋が" => Some("ツナガ"),
+        "繋ぎ" => Some("ツナギ"),
+        "呟く" => Some("ツブヤク"),
+        "呟き" => Some("ツブヤキ"),
+        "呟いた" => Some("ツブヤイダ"),
+        "呟いて" => Some("ツブヤイテ"),
+        "煌めく" => Some("キラメク"),
+        "煌めき" => Some("キラメキ"),
+        "彷徨う" => Some("サマヨウ"),
+        "彷徨い" => Some("サマヨイ"),
+        "頷く" => Some("ウナズク"),
+        "頷いた" => Some("ウナズイタ"),
+        "頷いて" => Some("ウナズイテ"),
+        "窺う" => Some("ウカガウ"),
+        "溢れる" => Some("アフレル"),
+        "溢れ" => Some("アフレビ"),
+        "零れる" => Some("コボレル"),
+        "零れ" => Some("コボレ"),
+        "塞ぐ" => Some("フサグ"),
+        "塞いで" => Some("フサイデ"),
+        "醒める" => Some("サメル"),
+        "醒めて" => Some("サメテ"),
+        "褪せる" => Some("アセル"),
+        "褪せて" => Some("アセテ"),
+        "躊躇う" => Some("タメラウ"),
+        "躊躇い" => Some("タメライ"),
+        "佇む" => Some("タタズム"),
+        "佇まい" => Some("タタズマイ"),
+        "流石" => Some("サスガ"),
+        "宛ら" => Some("サナガラ"),
+        _ => None,
+    }
+}
+
+fn morphs(run: &str) -> Option<Vec<Morph>> {
+    let mut tokens = TOKENIZER.as_ref()?.tokenize(run).ok()?;
+    let mut morphs: Vec<Morph> = tokens
+        .iter_mut()
+        .map(|t| {
+            let surface = t.text.to_owned();
+            let d = t.get_details().unwrap_or_default();
+            let field = |i: usize| d.get(i).filter(|s| **s != "*").map(|s| s.to_string());
+            Morph {
+                reading: field(7)
+                    .or_else(|| kanji_fallback(&surface).map(str::to_string))
+                    .unwrap_or_else(|| surface.clone()),
+                pos: field(0).unwrap_or_default(),
+                sub: field(1).unwrap_or_default(),
+                base: field(6).unwrap_or_default(),
+                surface,
+                glue: false,
+            }
+        })
+        .collect();
+
+    for i in 1..morphs.len() {
+        if morphs[i].surface == "人" && morphs[i - 1].sub == "数" {
+            let fused = match morphs[i - 1].surface.as_str() {
+                "一" => "ヒトリ",
+                "二" => "フタリ",
+                _ => continue,
+            };
+            morphs[i - 1].reading = fused.into();
+            morphs[i].reading.clear();
+        }
+    }
+
+    let mut prev_copula = false;
+    for m in &mut morphs {
+        if m.reading.is_empty() {
+            continue;
+        }
+        match (m.pos.as_str(), m.surface.as_str()) {
+            ("助詞", "は") => m.reading = "ワ".into(),
+            ("助詞", "へ") => m.reading = "エ".into(),
+            ("助詞", "を") => m.reading = "オ".into(),
+            _ => {}
+        }
+        let copula = m.pos == "助動詞" && matches!(m.base.as_str(), "だ" | "です");
+        m.glue = (m.pos == "助動詞" && (!copula || prev_copula))
+            || (m.sub == "接続助詞" && matches!(m.surface.as_str(), "て" | "で"))
+            || (m.sub == "非自立"
+                && matches!(m.base.as_str(), "てる" | "でる" | "とく" | "ちゃう" | "じゃう"))
+            || m.sub == "接尾";
+        prev_copula = copula;
+    }
+    Some(morphs)
+}
+
+fn japanese_run(run: &str) -> String {
+    let Some(morphs) = morphs(run) else {
+        return run.to_owned();
+    };
+    let mut words: Vec<String> = Vec::new();
+    for m in morphs.iter().filter(|m| !m.reading.is_empty()) {
+        match words.last_mut() {
+            Some(w) if m.glue => w.push_str(&m.reading),
+            _ => words.push(m.reading.clone()),
+        }
+    }
+
+    words.iter().map(|w| w.to_romaji()).collect::<Vec<_>>().join(" ")
+}
+
+pub fn word_readings(lines: &[Vec<String>]) -> Vec<Vec<Option<String>>> {
+    let all: String = lines.iter().flatten().map(String::as_str).collect();
+    word_readings_in(lines, is_japanese(&all))
+}
+
+fn word_readings_in(lines: &[Vec<String>], song_japanese: bool) -> Vec<Vec<Option<String>>> {
+    lines
+        .iter()
+        .map(|words| {
+            let pieces = if song_japanese || is_japanese(&words.concat()) {
+                japanese_pieces(words)
+            } else {
+                words.iter().map(|w| vec![Piece::Text(romanize_line(w, false))]).collect()
+            };
+
+            let opens: Vec<Option<String>> = pieces
+                .iter()
+                .map(|p| match p.first() {
+                    Some(Piece::Kana(k, _)) => Some(k.clone()),
+                    _ => None,
+                })
+                .collect();
+            pieces
+                .into_iter()
+                .zip(words)
+                .enumerate()
+                .map(|(k, (p, w))| {
+                    let next = opens.get(k + 1).and_then(Option::as_deref);
+                    join(p, next).filter(|r| r != w.trim())
+                })
+                .collect()
+        })
+        .collect()
+}
+
+enum Piece {
+    Kana(String, bool),
+    Text(String),
+}
+
+fn japanese_pieces(words: &[String]) -> Vec<Vec<Piece>> {
+    let owner: Vec<usize> = words
+        .iter()
+        .enumerate()
+        .flat_map(|(k, w)| std::iter::repeat_n(k, w.chars().count()))
+        .collect();
+    let chars: Vec<char> = words.concat().chars().collect();
+    let mut out: Vec<Vec<Piece>> = words.iter().map(|_| Vec::new()).collect();
+    let split = |from: usize, to: usize, f: &mut dyn FnMut(usize, usize, usize)| {
+        let mut a = from;
+        while a < to {
+            let b = (a..to).find(|&i| owner[i] != owner[a]).unwrap_or(to);
+            f(owner[a], a, b);
+            a = b;
+        }
+    };
+    let text = |out: &mut Vec<Vec<Piece>>, from: usize, to: usize| {
+        split(from, to, &mut |k, a, b| {
+            let part: String = chars[a..b].iter().collect();
+            out[k].push(Piece::Text(romanize_line(&part, true)));
+        });
+    };
+    let mut i = 0;
+    while i < chars.len() {
+        let start = i;
+        let cls = class(chars[i]);
+        while i < chars.len() && class(chars[i]) == cls {
+            i += 1;
+        }
+        let run: String = chars[start..i].iter().collect();
+        let morphs = (cls == Class::Cjk).then(|| morphs(&run)).flatten();
+        let Some(morphs) = morphs
+            .filter(|m| m.iter().map(|m| m.surface.chars().count()).sum::<usize>() == i - start)
+        else {
+            text(&mut out, start, i);
+            continue;
+        };
+        let mut at = start;
+        for m in morphs {
+            let surface: Vec<char> = m.surface.chars().collect();
+            let end = at + surface.len();
+            if !m.reading.is_empty() {
+                let reading: Vec<char> = m.reading.chars().collect();
+                let per_char = align(&surface, &reading).unwrap_or_else(|| {
+                    let mut v = vec![String::new(); surface.len()];
+                    v[0] = m.reading.clone();
+                    v
+                });
+                let mut glue = m.glue;
+                split(at, end, &mut |k, a, b| {
+                    let kana: String = per_char[a - at..b - at].concat();
+                    if !kana.is_empty() {
+                        out[k].push(Piece::Kana(kana, glue));
+                    }
+                    glue = false;
+                });
+            }
+            at = end;
+        }
+    }
+    out
+}
+
+fn align(surface: &[char], reading: &[char]) -> Option<Vec<String>> {
+    fn kata(c: char) -> char {
+        match c {
+            '\u{3041}'..='\u{3096}' => char::from_u32(c as u32 + 0x60).unwrap_or(c),
+            _ => c,
+        }
+    }
+    fn go(s: &[char], r: &[char], out: &mut Vec<String>) -> bool {
+        let Some(&c) = s.first() else {
+            return r.is_empty();
+        };
+        if is_kana(c) {
+            if r.first() != Some(&kata(c)) {
+                return false;
+            }
+            out.push(r[0].to_string());
+            if go(&s[1..], &r[1..], out) {
+                return true;
+            }
+            out.pop();
+            return false;
+        }
+        let n = s.iter().take_while(|c| !is_kana(**c)).count();
+        for len in 1..=r.len() {
+            out.push(r[..len].iter().collect());
+            out.extend(std::iter::repeat_n(String::new(), n - 1));
+            if go(&s[n..], &r[len..], out) {
+                return true;
+            }
+            out.truncate(out.len() - n);
+        }
+        false
+    }
+    let mut out = Vec::new();
+    go(surface, reading, &mut out).then_some(out)
+}
+
+fn join(pieces: Vec<Piece>, next: Option<&str>) -> Option<String> {
+    let mut words: Vec<(bool, String)> = Vec::new();
+    for p in pieces {
+        match p {
+            Piece::Kana(k, glue) => match words.last_mut() {
+                Some((true, w)) if glue => w.push_str(&k),
+                _ => words.push((true, k)),
+            },
+            Piece::Text(t) if !t.trim().is_empty() => words.push((false, t.trim().to_owned())),
+            Piece::Text(_) => {}
+        }
+    }
+    let last = words.len().saturating_sub(1);
+    let mut out = String::new();
+    for (i, (kana, w)) in words.into_iter().enumerate() {
+        let w = match next {
+            Some(n) if kana && i == last && w.ends_with('ッ') => {
+                let (both, after) = (format!("{w}{n}").to_romaji(), n.to_romaji());
+                both.strip_suffix(after.as_str())
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| w.to_romaji())
+            }
+            _ if kana => w.to_romaji(),
+            _ => w,
+        };
+        if !out.is_empty() && w.chars().next().is_some_and(char::is_alphanumeric) {
+            out.push(' ');
+        }
+        out.push_str(&w);
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+const INITIAL: [&str; 19] = [
+    "g", "kk", "n", "d", "tt", "r", "m", "b", "pp", "s", "ss", "", "j", "jj", "ch", "k", "t", "p",
+    "h",
+];
+const MEDIAL: [&str; 21] = [
+    "a", "ae", "ya", "yae", "eo", "e", "yeo", "ye", "o", "wa", "wae", "oe", "yo", "u", "wo", "we",
+    "wi", "yu", "eu", "ui", "i",
+];
+
+const F_G: usize = 1;
+const F_NH: usize = 6;
+const F_D: usize = 7;
+const F_LG: usize = 9;
+const F_LH: usize = 15;
+const F_B: usize = 17;
+const F_J: usize = 22;
+const F_T: usize = 25;
+const F_H: usize = 27;
+const I_G: usize = 0;
+const I_N: usize = 2;
+const I_D: usize = 3;
+const I_R: usize = 5;
+const I_M: usize = 6;
+const I_SILENT: usize = 11;
+const I_J: usize = 12;
+const I_H: usize = 18;
+
+const CODA: [&str; 28] = [
+    "", "k", "k", "k", "n", "n", "n", "t", "l", "k", "m", "l", "l", "l", "p", "l", "m", "p", "p",
+    "t", "t", "ng", "t", "t", "k", "t", "p", "t",
+];
+
+const LIAISON: [(&str, &str); 28] = [
+    ("", ""),
+    ("", "g"),
+    ("", "kk"),
+    ("k", "s"),
+    ("", "n"),
+    ("n", "j"),
+    ("", "n"),
+    ("", "d"),
+    ("", "r"),
+    ("l", "g"),
+    ("l", "m"),
+    ("l", "b"),
+    ("l", "s"),
+    ("l", "t"),
+    ("l", "p"),
+    ("", "r"),
+    ("", "m"),
+    ("", "b"),
+    ("p", "s"),
+    ("", "s"),
+    ("", "ss"),
+    ("ng", ""),
+    ("", "j"),
+    ("", "ch"),
+    ("", "k"),
+    ("", "t"),
+    ("", "p"),
+    ("", ""),
+];
+
+fn link(fin: usize, ini: usize, next_medial: usize) -> (&'static str, &'static str) {
+    if ini == I_SILENT {
+        return match fin {
+            F_D if next_medial == 20 => ("", "j"),
+            F_T if next_medial == 20 => ("", "ch"),
+            _ => LIAISON[fin],
+        };
+    }
+
+    match (fin, ini) {
+        (F_H | F_NH | F_LH, I_G | I_D | I_J) => {
+            let rest = match fin {
+                F_NH => "n",
+                F_LH => "l",
+                _ => "",
+            };
+            let aspirated = match ini {
+                I_G => "k",
+                I_D => "t",
+                _ => "ch",
+            };
+            return (rest, aspirated);
+        }
+        (F_H, I_N) => return ("n", "n"),
+        (F_G | F_LG, I_H) => return ("", "k"),
+        (F_D, I_H) => return ("", "t"),
+        (F_B, I_H) => return ("", "p"),
+        (F_J, I_H) => return ("", "ch"),
+        _ => {}
+    }
+    let coda = if fin == F_LG && ini == I_G { "l" } else { CODA[fin] };
+    match (coda, ini) {
+        ("k", I_N | I_M) => ("ng", INITIAL[ini]),
+        ("t", I_N | I_M) => ("n", INITIAL[ini]),
+        ("p", I_N | I_M) => ("m", INITIAL[ini]),
+        ("n" | "l", I_R) | ("l", I_N) => ("l", "l"),
+        ("m" | "ng", I_R) => (coda, "n"),
+        ("k", I_R) => ("ng", "n"),
+        ("p", I_R) => ("m", "n"),
+        ("t", I_R) => ("n", "n"),
+        _ => (coda, INITIAL[ini]),
+    }
+}
+
+fn korean(run: &str) -> String {
+    let syl: Vec<(usize, usize, usize)> = run
+        .chars()
+        .map(|c| {
+            let s = c as usize - 0xAC00;
+            (s / 588, (s % 588) / 28, s % 28)
+        })
+        .collect();
+    let mut out = String::new();
+    let mut onset = INITIAL[syl[0].0];
+    for (i, &(_, medial, fin)) in syl.iter().enumerate() {
+        out.push_str(onset);
+        out.push_str(MEDIAL[medial]);
+        let (coda, next) = match syl.get(i + 1) {
+            Some(&(ini, next_medial, _)) => link(fin, ini, next_medial),
+            None => (CODA[fin], ""),
+        };
+        out.push_str(coda);
+        onset = next;
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn korean_applies_the_sound_changes() {
+        for (hangul, want) in [
+            ("좋아해", "joahae"),
+            ("같이", "gachi"),
+            ("있고", "itgo"),
+            ("싶어", "sipeo"),
+            ("않아", "ana"),
+            ("읽다", "ikda"),
+            ("숨이", "sumi"),
+            ("막혀", "makyeo"),
+            ("이렇게", "ireoke"),
+            ("한국말", "hangungmal"),
+            ("몰라", "molla"),
+            ("신라", "silla"),
+            ("입니다", "imnida"),
+            ("있는", "inneun"),
+            ("없어", "eopseo"),
+            ("괜찮아", "gwaenchana"),
+            ("꽃이", "kkochi"),
+            ("밖에", "bakke"),
+            ("앉아", "anja"),
+            ("닭", "dak"),
+            ("사랑해요", "saranghaeyo"),
+            ("웃었지만", "useotjiman"),
+            ("라면", "ramyeon"),
+            ("심리", "simni"),
+        ] {
+            assert_eq!(korean(hangul), want, "{hangul}");
+        }
+    }
+
+    #[test]
+    fn korean_line_keeps_the_english() {
+        assert_eq!(romanize_line("말해 줘 Say it back", false), "malhae jwo Say it back");
+        assert_eq!(romanize_line("Walk in this 미로", false), "Walk in this miro");
+    }
+
+    #[test]
+    fn japanese_reads_particles_and_breaks_words() {
+        for (ja, want) in [
+            ("夢ならばどれほどよかったでしょう", "yume nara ba dorehodo yokatta deshou"),
+            ("君の名は", "kimi no na wa"),
+            ("未だにあなたのことを夢にみる", "imadani anata no koto o yume ni miru"),
+            ("一人で歩いた道", "hitori de aruita michi"),
+            ("言えずに隠してた", "iezu ni kakushiteta"),
+            ("明日へ", "ashita e"),
+            ("Fortitude 勝ち取って 儘よ 誰の為?", "Fortitude kachitotte mama yo dare no tame?"),
+        ] {
+            assert_eq!(romanize_line(ja, true), want, "{ja}");
+        }
+    }
+
+    #[test]
+    fn mixed_scripts_get_a_space_at_the_seam() {
+        assert_eq!(romanize_line("Baby愛してる", true), "Baby aishiteru");
+        assert_eq!(romanize_line("你好，世界", false), "nǐ hǎo, shì jiè");
+        assert_eq!(romanize_line("僕は、君を", true), "boku wa, kimi o");
+    }
+
+    #[test]
+    fn the_whole_song_decides_japanese_or_chinese() {
+        assert!(is_japanese("東京の空\n東京"));
+        assert!(!is_japanese("还记得你说家是唯一的城堡の"));
+        assert!(!is_japanese("보고 싶다 Baby"));
+        let zh = readings(&["还记得你说家是唯一的城堡の"]);
+        assert!(zh[0].as_deref().unwrap().starts_with("hái jì"), "{zh:?}");
+        let ko = readings(&["보고 싶다", "보고 싶어", "東京の空"]);
+        assert_eq!(ko[2].as_deref(), Some("toukyou no sora"));
+    }
+
+    #[test]
+    fn editor_words_share_the_line_reading() {
+        let words = |ws: &[&str]| ws.iter().map(|w| w.to_string()).collect::<Vec<_>>();
+        let r = word_readings(&[
+            words(&["月明かり ", "流れ", "込", "んで ", "影 ", "を ", "並", "べた"]),
+            words(&["Baby ", "愛してる、", "待っ", "て", "待", "っ", "て"]),
+        ]);
+        let got = |l: &Vec<Option<String>>| {
+            l.iter().map(|w| w.clone().unwrap_or("-".into())).collect::<Vec<_>>()
+        };
+        assert_eq!(got(&r[0]), ["tsukiakari", "nagare", "ko", "nde", "kage", "o", "nara", "beta"]);
+        assert_eq!(got(&r[1]), ["-", "aishiteru,", "mat", "te", "ma", "t", "te"]);
+        assert_eq!(
+            align(&['流', 'れ', '込', 'ん'], &['ナ', 'ガ', 'レ', 'コ', 'ン']).unwrap(),
+            ["ナガ", "レ", "コ", "ン"]
+        );
+        assert_eq!(align(&['は'], &['ワ']), None);
+        let ko = word_readings(&[words(&["보고 ", "싶다 ", "Baby"])]);
+        assert_eq!(got(&ko[0]), ["bogo", "sipda", "-"]);
+    }
+
+    #[test]
+    fn fill_times_a_word_synced_reading_by_its_words() {
+        use crate::lyrics_types::LyricLine;
+        let ws = ["月明かり ", "流れ", "込", "んで ", "影 ", "を ", "並", "べた"];
+        let words: Vec<LyricWord> = ws
+            .iter()
+            .enumerate()
+            .map(|(i, w)| LyricWord {
+                text: w.to_string(),
+                start_ms: i as u64 * 100,
+                end_ms: i as u64 * 100 + 100,
+                bg: false,
+            })
+            .collect();
+        let line = LyricLine {
+            time_ms: Some(0),
+            text: ws.concat(),
+            words: Some(words),
+            ..Default::default()
+        };
+        let mut l = Lyrics { lines: vec![line.clone()], synced: true, ..Default::default() };
+        fill(&mut l);
+        let timed = l.lines[0].romanized_words.as_ref().unwrap();
+        let texts: Vec<&str> = timed.iter().map(|w| w.text.as_str()).collect();
+        assert_eq!(texts, ["tsukiakari ", "nagare", "ko", "nde ", "kage ", "o ", "nara", "beta"]);
+        assert_eq!((timed[2].start_ms, timed[2].end_ms), (200, 300));
+
+        let mut l = Lyrics {
+            lines: vec![LyricLine {
+                romanized: Some("tsukiakari nagarekonde kage wo narabeta".into()),
+                ..line
+            }],
+            synced: true,
+            ..Default::default()
+        };
+        fill(&mut l);
+        assert_eq!(l.lines[0].romanized_words, None);
+    }
+
+    #[test]
+    fn fill_skips_latin_lines_and_defers_to_apple() {
+        use crate::lyrics_types::LyricLine;
+        let mut l = Lyrics {
+            source: "t".into(),
+            lines: vec![
+                LyricLine::simple(None, "Я тебя люблю".into()),
+                LyricLine::simple(None, "Hey".into()),
+            ],
+            ..Default::default()
+        };
+        fill(&mut l);
+        assert_eq!(l.lines[0].romanized.as_deref(), Some("Ya tebya lyublyu"));
+        assert_eq!(l.lines[1].romanized, None);
+
+        l.lines[0].romanized = Some("from apple".into());
+        l.lines.push(LyricLine::simple(None, "Привет".into()));
+        fill(&mut l);
+        assert_eq!(l.lines[2].romanized, None);
+    }
+
+    #[test]
+    fn romanizes_hindi_indic_scripts() {
+        use crate::lyrics_types::LyricLine;
+        let mut l = Lyrics {
+            source: "t".into(),
+            lines: vec![
+                LyricLine::simple(None, "ज़िंदगी सारी आ मेरी".into()),
+                LyricLine::simple(None, "नमस्ते".into()),
+            ],
+            ..Default::default()
+        };
+        fill(&mut l);
+        let first = l.lines[0].romanized.as_deref().unwrap();
+        let second = l.lines[1].romanized.as_deref().unwrap();
+        eprintln!("HINDI ROMANIZED: first='{first}', second='{second}'");
+        assert_eq!(second, "namaste");
+    }
+}

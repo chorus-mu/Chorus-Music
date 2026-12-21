@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="home">Home</string>
     <string name="songs">Brani</string>
@@ -346,8 +346,6 @@
     <string name="bluetooth_headphones">Cuffie Bluetooth</string>
     <string name="license">GNU General Public License v3.0</string>
     <string name="standard_lyrics_blur">Sfocatura testo standard</string>
-    <string name="listen_together_smart_resync">Risincronizzazione intelligente della rete</string>
-    <string name="listen_together_smart_resync_desc">Raggiungi automaticamente lâ€™host dopo una caduta di connessione</string>
     <string name="spotify_import_title">Importa da Spotify</string>
     <string name="spotify_import_desc">Collega Spotify, scegli le playlist e specchiale in playlist Chorus Music locali.</string>
     <string name="spotify_connect">Collega Spotify</string>

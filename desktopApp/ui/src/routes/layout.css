@@ -1,134 +1,114 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn-svelte/tailwind.css";
-@import "@fontsource-variable/oxanium";
-@import "@fontsource-variable/ibm-plex-sans";
-@import "@fontsource-variable/montserrat";
-@import "@fontsource-variable/outfit";
-@import "@fontsource-variable/dm-sans";
-@import "@fontsource-variable/google-sans";
+
+@font-face {
+  font-family: "SF Pro Display";
+  src: url("/fonts/sf_pro_display_regular.otf") format("opentype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "SF Pro Display";
+  src: url("/fonts/sf_pro_display_medium.otf") format("opentype");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "SF Pro Display";
+  src: url("/fonts/sf_pro_display_semibold.otf") format("opentype");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "SF Pro Display";
+  src: url("/fonts/sf_pro_display_bold.otf") format("opentype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "SF Pro Display";
+  src: url("/fonts/sf_pro_display_heavy.otf") format("opentype");
+  font-weight: 800;
+  font-style: normal;
+  font-display: swap;
+}
 
 @custom-variant dark (&:is(.dark *));
 
-/* --primary and --accent used to be @property-registered so a 600 ms crossfade could interpolate
-   them when the artwork accent changed. That fade is gone with #217: every frame of it restyled
-   the whole document, and it doubled what a track change costs the web process (+1.7 MB per track
-   with it, +0.8 MB without, which is what the app costs with the feature off entirely). The tint
-   layer still crossfades, so the change is not abrupt. Re-adding it means registering the two
-   properties again and putting the transition back on <html>. */
-
-/* Desktop app on WebKitGTK: the webview can report no hover-capable pointer, so Tailwind v4's
-   default hover variant — gated behind @media (hover: hover) — never matches, silently killing
-   every hover: and group-hover: utility in the app. Redefine hover to fire on a real :hover
-   regardless of the pointer heuristic. (This is a desktop app; hover always applies.) */
 @custom-variant hover (&:hover);
 
-/* `.theme-default` as well as :root, so the default palette can be put on an element the way the
-   presets are. The Appearance tab's miniatures (`ThemeMock.svelte`) carry `theme-<id>` and `dark`
-   themselves, which re-resolves every token for that subtree only: a slider drag restyles the
-   miniature, not the document. */
 :root,
 .theme-default {
   --dur-instant: 100ms;
   --dur-fast: 150ms;
   --dur-normal: 200ms;
-  --dur-moderate: 260ms;
+  --dur-moderate: 320ms;
   --dur-slow: 400ms;
   --dur-ambient: 650ms;
 
-  --ease-cozy: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-cozy: cubic-bezier(0.33, 1, 0.68, 1);
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-in: cubic-bezier(0.4, 0, 1, 1);
-  --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
+  --ease-standard: cubic-bezier(0.33, 1, 0.68, 1);
 
-  --hue: 35;
-  --art-h: 35;
+  --hue: 0;
+  --art-h: 0;
   --background: #fafafa;
-  --foreground: #18181b;
+  --foreground: #111111;
   --card: #ffffff;
-  --card-foreground: #18181b;
+  --card-foreground: #111111;
   --popover: #ffffff;
-  --popover-foreground: #18181b;
-  --primary: #18181b;
+  --popover-foreground: #111111;
+  --primary: #000000;
   --primary-foreground: #fafafa;
-  --secondary: #f4f4f5;
-  --secondary-foreground: #18181b;
-  --muted: #f4f4f5;
-  --muted-foreground: #71717a;
-  --accent: #18181b;
+  --secondary: #f0f0f0;
+  --secondary-foreground: #111111;
+  --muted: #f0f0f0;
+  --muted-foreground: #666666;
+  --accent: #000000;
   --accent-foreground: #fafafa;
   --destructive: #ef4444;
-  --border: rgba(24, 24, 27, 0.08);
-  --input: rgba(24, 24, 27, 0.08);
-  --ring: #18181b;
-  --chart-1: #18181b;
-  --chart-2: #f7ceba;
-  --chart-3: #d8e2d6;
-  --chart-4: #fbe2b5;
-  --chart-5: #cad6df;
+  --border: transparent;
+  --input: rgba(0, 0, 0, 0.08);
+  --ring: #000000;
+  --chart-1: #000000;
+  --chart-2: #3f3f46;
+  --chart-3: #71717a;
+  --chart-4: #a1a1aa;
+  --chart-5: #d4d4d8;
   --radius: 0.75rem;
+  --radius-shell: 1.5rem;
+  --radius-card: 1rem;
+  --radius-control: 0.75rem;
+  --radius-chip: 0.5rem;
+  --radius-pill: 9999px;
+  --radius-thumb: 0.75rem;
   --sidebar: #ffffff;
-  --sidebar-foreground: #18181b;
-  --sidebar-primary: #18181b;
+  --sidebar-foreground: #111111;
+  --sidebar-primary: #000000;
   --sidebar-primary-foreground: #fafafa;
-  --sidebar-accent: #f4f4f5;
-  --sidebar-accent-foreground: #18181b;
-  --sidebar-border: rgba(24, 24, 27, 0.06);
-  --sidebar-ring: #18181b;
-  --font-sans: "DM Sans Variable", sans-serif;
-  --font-heading: "DM Sans Variable", sans-serif;
+  --sidebar-accent: #f0f0f0;
+  --sidebar-accent-foreground: #111111;
+  --sidebar-border: transparent;
+  --sidebar-ring: #000000;
+  --font-sans: "SF Pro Display", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-heading: "SF Pro Display", -apple-system, BlinkMacSystemFont, sans-serif;
   --font-serif: ui-serif, Georgia, serif;
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
-
-  --clay-peach: #f7ceba;
-  --clay-peach-text: #3b2820;
-  --clay-sage: #d8e2d6;
-  --clay-sage-text: #283c2d;
-  --clay-butter: #fbe2b5;
-  --clay-butter-text: #473718;
-  --clay-slate: #cad6df;
-  --clay-slate-text: #22333e;
-  --clay-ivory: #fffdf9;
-  --clay-espresso: #221a17;
-
-  --cozy-peach: var(--clay-peach);
-  --cozy-peach-text: var(--clay-peach-text);
-  --cozy-sage: var(--clay-sage);
-  --cozy-sage-text: var(--clay-sage-text);
-  --cozy-butter: var(--clay-butter);
-  --cozy-butter-text: var(--clay-butter-text);
-  --cozy-slate: var(--clay-slate);
-  --cozy-slate-text: var(--clay-slate-text);
-  --cozy-ivory: var(--clay-ivory);
-  --cozy-espresso: var(--clay-espresso);
-
-  --shadow-2xs: 0 2px 4px rgba(115, 85, 65, 0.04);
-  --shadow-xs:
-    0 4px 10px rgba(115, 85, 65, 0.06),
-    inset 0 1px 1px rgba(255, 255, 255, 0.75);
-  --shadow-sm:
-    0 6px 16px -2px rgba(115, 85, 65, 0.08),
-    inset 0 1px 1px rgba(255, 255, 255, 0.75);
-  --shadow-md:
-    0 12px 28px -4px rgba(115, 85, 65, 0.11),
-    0 4px 10px -2px rgba(115, 85, 65, 0.05),
-    inset 0 1px 1px rgba(255, 255, 255, 0.8);
-  --shadow-lg:
-    0 18px 36px -6px rgba(115, 85, 65, 0.14),
-    0 6px 14px -3px rgba(115, 85, 65, 0.08),
-    inset 0 1px 2px rgba(255, 255, 255, 0.9);
-  --shadow-xl:
-    0 24px 48px -8px rgba(115, 85, 65, 0.18),
-    0 8px 18px -4px rgba(115, 85, 65, 0.1),
-    inset 0 1px 2px rgba(255, 255, 255, 0.9);
-  --shadow-2xl: 0 32px 64px -12px rgba(115, 85, 65, 0.22);
+  --shadow-2xs: 0 1px 2px rgba(0, 0, 0, 0.05);
+  --shadow-xs: 0 2px 4px rgba(0, 0, 0, 0.06);
+  --shadow-sm: 0 4px 12px -2px rgba(0, 0, 0, 0.08);
+  --shadow-md: 0 8px 24px -4px rgba(0, 0, 0, 0.10);
+  --shadow-lg: 0 12px 32px -6px rgba(0, 0, 0, 0.12);
+  --shadow-xl: 0 20px 44px -8px rgba(0, 0, 0, 0.16);
+  --shadow-2xl: 0 28px 56px -12px rgba(0, 0, 0, 0.20);
 }
 
-/* The storage bar's kinds (Settings > Data & storage). Fixed hues in every theme: they name a kind
-   of data, and a theme's --chart-* is often one hue in five shades. Checked as a categorical set in
-   this order, light steps on a light card and dark steps on a dark one: adjacent pairs stay apart
-   for red-green and blue-yellow color blindness. Three light steps are under 3:1 on white, so the
-   rows under the bar label every color. */
 :root {
   --storage-1: #2a78d6;
   --storage-2: #eb6834;
@@ -160,7 +140,7 @@
   --accent: #fafafa;
   --accent-foreground: #0d0d0d;
   --destructive: #ef4444;
-  --border: rgba(255, 255, 255, 0.08);
+  --border: transparent;
   --input: rgba(255, 255, 255, 0.08);
   --ring: #fafafa;
   --chart-1: #fafafa;
@@ -175,58 +155,23 @@
   --sidebar-primary-foreground: #0d0d0d;
   --sidebar-accent: #1e1e1e;
   --sidebar-accent-foreground: #fafafa;
-  --sidebar-border: rgba(255, 255, 255, 0.07);
+  --sidebar-border: transparent;
   --sidebar-ring: #fafafa;
 
-  --clay-peach: #3a261e;
-  --clay-peach-text: #f7ede5;
-  --clay-sage: #243329;
-  --clay-sage-text: #e1efe3;
-  --clay-butter: #372e1c;
-  --clay-butter-text: #fbf1dd;
-  --clay-slate: #212e38;
-  --clay-slate-text: #e0ebf2;
-  --clay-ivory: #27201d;
-  --clay-espresso: #faf6f0;
-
-  --cozy-peach: var(--clay-peach);
-  --cozy-peach-text: var(--clay-peach-text);
-  --cozy-sage: var(--clay-sage);
-  --cozy-sage-text: var(--clay-sage-text);
-  --cozy-butter: var(--clay-butter);
-  --cozy-butter-text: var(--clay-butter-text);
-  --cozy-slate: var(--clay-slate);
-  --cozy-slate-text: var(--clay-slate-text);
-  --cozy-ivory: var(--clay-ivory);
-  --cozy-espresso: var(--clay-espresso);
-
-  --shadow-2xs: 0 2px 4px rgba(0, 0, 0, 0.25);
-  --shadow-xs:
-    0 4px 10px rgba(0, 0, 0, 0.35), inset 0 1px 1px rgba(255, 255, 255, 0.06);
-  --shadow-sm:
-    0 6px 16px -2px rgba(0, 0, 0, 0.45),
-    inset 0 1px 1px rgba(255, 255, 255, 0.06);
-  --shadow-md:
-    0 12px 28px -4px rgba(0, 0, 0, 0.55), 0 4px 10px -2px rgba(0, 0, 0, 0.3),
-    inset 0 1px 1px rgba(255, 255, 255, 0.08);
-  --shadow-lg:
-    0 18px 36px -6px rgba(0, 0, 0, 0.65), 0 6px 14px -3px rgba(0, 0, 0, 0.35),
-    inset 0 1px 2px rgba(255, 255, 255, 0.08);
-  --shadow-xl:
-    0 24px 48px -8px rgba(0, 0, 0, 0.75), 0 8px 18px -4px rgba(0, 0, 0, 0.4),
-    inset 0 1px 2px rgba(255, 255, 255, 0.08);
-  --shadow-2xl: 0 32px 64px -12px rgba(0, 0, 0, 0.85);
+  --shadow-2xs: 0 1px 2px rgba(0, 0, 0, 0.25);
+  --shadow-xs: 0 2px 4px rgba(0, 0, 0, 0.30);
+  --shadow-sm: 0 4px 12px -2px rgba(0, 0, 0, 0.40);
+  --shadow-md: 0 8px 24px -4px rgba(0, 0, 0, 0.50);
+  --shadow-lg: 0 12px 32px -6px rgba(0, 0, 0, 0.60);
+  --shadow-xl: 0 20px 44px -8px rgba(0, 0, 0, 0.70);
+  --shadow-2xl: 0 28px 56px -12px rgba(0, 0, 0, 0.80);
 }
 
 /* Standard Light Mode: subtle theme/accent tint on sidebar & dock */
 html:not(.dark):not(.art-tint):not(.theme-amoled) {
   --sidebar: color-mix(in srgb, var(--primary) 7%, #ffffff);
   --sidebar-accent: color-mix(in srgb, var(--primary) 13%, #f4f4f5);
-  --sidebar-border: color-mix(
-    in srgb,
-    var(--primary) 14%,
-    rgba(24, 24, 27, 0.08)
-  );
+  --sidebar-border: transparent;
 }
 
 /* Standard Dark Mode (non-AMOLED): clean dark surfaces tinted with theme/artwork accent */
@@ -236,12 +181,8 @@ html.dark:not(.pure-black) {
   --popover: color-mix(in srgb, var(--primary) 10%, #161616);
   --sidebar: color-mix(in srgb, var(--primary) 10%, #121212);
   --sidebar-accent: color-mix(in srgb, var(--primary) 16%, #1a1a1a);
-  --border: color-mix(in srgb, var(--primary) 14%, rgba(255, 255, 255, 0.08));
-  --sidebar-border: color-mix(
-    in srgb,
-    var(--primary) 14%,
-    rgba(255, 255, 255, 0.08)
-  );
+  --border: transparent;
+  --sidebar-border: transparent;
 }
 
 /* =============================================================================
@@ -265,22 +206,9 @@ html.pure-black.dark {
   --sidebar-foreground: #fafafa;
   --sidebar-accent: color-mix(in srgb, var(--primary) 16%, #141414);
   --sidebar-accent-foreground: #fafafa;
-  --sidebar-border: color-mix(
-    in srgb,
-    var(--primary) 16%,
-    rgba(255, 255, 255, 0.08)
-  );
-  --border: color-mix(in srgb, var(--primary) 16%, rgba(255, 255, 255, 0.08));
+  --sidebar-border: transparent;
+  --border: transparent;
   --input: color-mix(in srgb, var(--primary) 16%, rgba(255, 255, 255, 0.1));
-  --clay-ivory: color-mix(in srgb, var(--primary) 12%, #08080a) !important;
-  --clay-peach: color-mix(in srgb, var(--primary) 12%, #08080a) !important;
-  --clay-peach-text: #f3efe8 !important;
-  --clay-sage: color-mix(in srgb, var(--primary) 12%, #08080a) !important;
-  --clay-sage-text: #e1efe3 !important;
-  --clay-butter: color-mix(in srgb, var(--primary) 12%, #08080a) !important;
-  --clay-butter-text: #fbf1dd !important;
-  --clay-slate: color-mix(in srgb, var(--primary) 12%, #08080a) !important;
-  --clay-slate-text: #e0ebf2 !important;
 }
 
 /* AMOLED Mode: Keep lyrics background gradient dark, deep and rich on true black */
@@ -307,9 +235,9 @@ header[data-tauri-drag-region] button:not([data-window-control]) {
   position: relative;
   z-index: 30;
   margin: 0.75rem 0 0.75rem 0.75rem;
-  border-radius: calc(var(--radius) * 2.33);
+  border-radius: var(--radius-shell);
   background: var(--sidebar);
-  border: 1px solid var(--border);
+  border: 1px solid rgba(0, 0, 0, 0.08);
   box-shadow: var(--shadow-md);
   height: calc(100% - 1.5rem);
   contain: layout style;
@@ -345,9 +273,9 @@ header[data-tauri-drag-region] button:not([data-window-control]) {
 [data-app-main] {
   position: relative;
   margin: 0.75rem 0.75rem 0.75rem 0.5rem;
-  border-radius: calc(var(--radius) * 2.33);
+  border-radius: var(--radius-shell);
   background: var(--card);
-  border: 1px solid var(--border);
+  border: none;
   box-shadow: var(--shadow-sm);
   height: calc(100% - 1.5rem);
   padding-bottom: 0;
@@ -363,7 +291,7 @@ html.rail-animating [data-app-main] *::after {
 .pure-black.dark [data-app-main],
 html.pure-black.dark [data-app-main] {
   background: #000000 !important;
-  border-color: rgba(255, 255, 255, 0.08) !important;
+  border: none !important;
 }
 
 html[data-transparent="true"] [data-app-main] {
@@ -390,14 +318,18 @@ html[data-transparent="true"].pure-black.dark [data-app-main] {
 [data-player-bar] {
   position: relative;
   z-index: 30;
-  margin: 0 1.25rem 0.75rem 1.25rem;
-  border-radius: calc(var(--radius) * 2.67);
+  margin: 0 0.75rem 0.5rem 0.75rem;
+  border-radius: var(--radius-shell);
   background: var(--sidebar);
-  border: 1px solid var(--sidebar-border);
+  border: 1px solid rgba(0, 0, 0, 0.08);
   box-shadow: var(--shadow-xl);
 }
+.dark [data-nav-rail],
+.dark [data-player-bar] {
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
 [data-player-bar] [data-player-art] {
-  border-radius: calc(var(--radius) * 1.5);
+  border-radius: var(--radius-control);
   box-shadow: var(--shadow-xs);
 }
 [data-player-bar] [data-slot="button"]:not([data-play-button]),
@@ -409,12 +341,10 @@ html[data-transparent="true"].pure-black.dark [data-app-main] {
 /* Side Drawers (Queue & Lyrics) */
 [data-side-panel] {
   margin: 0.75rem 0.75rem 0.75rem 0;
-  border-radius: calc(var(--radius) * 2.33);
+  border-radius: var(--radius-shell);
   background: var(--sidebar);
-  border: 1px solid var(--border);
-  box-shadow:
-    var(--shadow-xl),
-    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  border: none;
+  box-shadow: var(--shadow-xl);
   height: calc(100% - 1.5rem);
   overflow: hidden;
   transition: box-shadow var(--dur-fast) ease;
@@ -432,10 +362,10 @@ html[data-transparent="true"].pure-black.dark [data-app-main] {
 [data-slot="dialog-content"],
 [data-slot="alert-dialog-content"],
 [data-home-layout-dialog] {
-  border-radius: calc(var(--radius) * 2.33) !important;
+  border-radius: var(--radius-shell) !important;
   background: var(--card) !important;
   box-shadow: var(--shadow-2xl);
-  border: 1px solid var(--border) !important;
+  border: none !important;
 }
 
 :not(.no-blur-ui) [data-slot="dialog-content"],
@@ -455,9 +385,9 @@ html[data-transparent="true"].pure-black.dark [data-app-main] {
 
 [data-slot="popover-content"],
 [data-lyrics-source-popover] {
-  border-radius: calc(var(--radius) * 2) !important;
+  border-radius: var(--radius-card) !important;
   background: var(--popover) !important;
-  border: 1px solid var(--border) !important;
+  border: none !important;
   box-shadow: var(--shadow-xl);
 }
 
@@ -498,15 +428,10 @@ html.pure-black.dark:not(.no-blur-ui) [data-lyrics-source-popover] {
 }
 
 [data-cozy-tooltip] {
-  border-radius: calc(var(--radius) * 1.5) !important;
+  border-radius: var(--radius-card) !important;
   background: color-mix(in srgb, var(--popover) 92%, var(--card)) !important;
   color: var(--popover-foreground) !important;
-  border: 1px solid
-    color-mix(
-      in srgb,
-      var(--border) 70%,
-      color-mix(in srgb, var(--foreground) 12%, transparent)
-    ) !important;
+  border: none !important;
   backdrop-filter: blur(20px) saturate(180%);
   -webkit-backdrop-filter: blur(20px) saturate(180%);
   box-shadow:
@@ -526,9 +451,7 @@ html.pure-black.dark [data-cozy-tooltip] {
       var(--border) 60%,
       color-mix(in srgb, var(--foreground) 18%, transparent)
     ) !important;
-  box-shadow:
-    0 4px 20px -2px color-mix(in srgb, var(--background) 80%, transparent),
-    inset 0 1px 0.5px color-mix(in srgb, var(--foreground) 12%, transparent) !important;
+  box-shadow: 0 4px 16px -2px rgba(0, 0, 0, 0.35) !important;
 }
 
 /* Light Mode */
@@ -541,10 +464,7 @@ html:not(.dark) [data-cozy-tooltip] {
       var(--border) 65%,
       color-mix(in srgb, var(--foreground) 10%, transparent)
     ) !important;
-  box-shadow:
-    0 4px 18px -2px color-mix(in srgb, var(--foreground) 12%, transparent),
-    0 2px 6px -1px color-mix(in srgb, var(--foreground) 6%, transparent),
-    inset 0 1px 0.5px color-mix(in srgb, var(--background) 90%, transparent) !important;
+  box-shadow: 0 4px 16px -2px rgba(0, 0, 0, 0.12) !important;
 }
 
 /* Adaptive Artwork Tint */
@@ -612,6 +532,16 @@ html[data-transparent="true"]:not(.no-blur-ui) header[data-tauri-drag-region],
 html[data-transparent="true"]:not(.no-blur-ui) [data-titlebar] {
   backdrop-filter: blur(28px) saturate(180%) !important;
   -webkit-backdrop-filter: blur(28px) saturate(180%) !important;
+}
+
+/* Seamless full-height artwork mesh behind titlebar when Now Playing is open */
+html [data-titlebar][data-over-mesh="true"],
+html[data-transparent="true"] [data-titlebar][data-over-mesh="true"],
+html[data-transparent="true"].pure-black.dark [data-titlebar][data-over-mesh="true"] {
+  background-color: transparent !important;
+  border-bottom: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
 
 /* Sidebar Nav Rail: Section-Specific Opacity & Frosted Glass */
@@ -746,7 +676,7 @@ html[data-transparent="true"].pure-black.dark [data-vinyl-hero] {
 /* Mini Player Widget: Dynamic Opacity & Frosted Glass */
 [data-mini-player] {
   background-color: var(--card);
-  border: 1px solid var(--border);
+  border: none;
 }
 .pure-black.dark [data-mini-player],
 html.pure-black.dark [data-mini-player] {
@@ -823,7 +753,7 @@ html[data-transparent="true"]:not(.no-blur-ui) [data-home-layout-dialog] {
 /* Sticky Header Box Blur & Shadow on Home and Search */
 [data-sticky-chips] {
   background: var(--card) !important;
-  border: 1px solid var(--border) !important;
+  border: none !important;
   box-shadow: var(--shadow-sm) !important;
 }
 
@@ -857,8 +787,8 @@ html[data-transparent="true"]:not(.no-blur-ui) [data-sticky-chips] {
 /* Left Sidebar Section in Settings */
 [data-settings-nav] {
   background: var(--sidebar) !important;
-  border: 1px solid var(--border) !important;
-  border-radius: calc(max(0px, var(--radius) * 2.33 - 0.625rem)) !important;
+  border: none !important;
+  border-radius: var(--radius-card) !important;
   box-shadow: var(--shadow-sm);
 }
 [data-settings-nav] button,
@@ -899,7 +829,7 @@ html[data-transparent="true"] [data-settings-nav] {
 [data-slot="dialog-footer"],
 [data-slot="alert-dialog-footer"] {
   background: var(--card) !important;
-  border: 1px solid var(--border) !important;
+  border: none !important;
   border-radius: calc(var(--radius) * 1.5) !important;
   box-shadow: var(--shadow-xs);
 }
@@ -1111,62 +1041,10 @@ html.theme-fade [data-settings-card] {
   z-index: 9999;
 }
 
-/* The blurred cover behind a hero (HomeHero, NowPlaying, the album and library headers), on its
-   own compositing layer. Put it on the element that holds the blurred image *and* the gradient
-   that fades it out, clipped (`overflow-hidden`), never on the image alone: two layers land a pixel
-   apart during WebKitGTK's animated wheel scroll, and a row of the raw wash flickers past the
-   fade's last line. NowPlaying's image carries it directly because it has no fade and never
-   scrolls. That promotion is the whole point of the class: left unpromoted,
-   WebKitGTK re-runs the 40px gaussian over the element every time anything underneath it repaints,
-   and the artwork tint below repaints the entire document on every frame of its crossfade. In the
-   now-playing view the wash is the size of the window, so a track change spent more time
-   re-blurring than on everything else put together.
-
-   Measured 2026-08-24, perf/arttint.mjs, now-playing view open, one track change, mean frame:
-   104ms as it was, 37ms promoted, 32ms with the wash deleted outright. Promotion buys back nearly
-   all of it, so the wash stays. (An earlier note in NowPlaying.svelte has promotion measuring as
-   noise: that was the video case, where the damage is the video *under* the blur every frame and
-   the layer has to be re-rasterized regardless. Still true, and still why the wash is dropped
-   while a video plays.)
-
-   Not on Chromium (WebView2, Windows), where the promotion is what costs the frames (#341). There
-   the wash's layer is re-blurred every time something above it repaints, and every hover animation
-   that creates a layer pays overlap tests against it. Unpromoted, the blur is rasterized into the
-   page's tiles once. Measured 2026-09-28, perf/scroll.mjs, 1920x1080, 4x CPU, frames over 20 ms:
-   lyrics panel idle while playing 100% -> 4-11%, Home top hover 53% -> 30%. */
 html:not(.chromium) .art-wash {
   will-change: transform;
 }
 
-/* --- Artwork tint ---
-   "Adapt colors to artwork" (Themes tab). `theme.svelte.ts` puts the playing cover's hue in
-   --art-h and toggles .art-tint on <html>, and the fills below are derived from that one number so
-   the whole UI drifts with the cover instead of only the accent. Written as static CSS rather than
-   generated in JS because the light/dark split has to stay a CSS concern.
-
-   These override whichever palette is selected, so the selectors have to outrank `.dark.theme-x`
-   (0,2,0): all three below are (0,2,1) or more. --primary / --accent are not here: they stay
-   inline styles on <html>, which beat any of this.
-
-   AMOLED takes the dark fills in light mode too. It stays black in light mode by design and keeps
-   its white text there, so light fills under it put white text on near-white.
-
-   **Fills only.** Text, borders, inputs and rings used to be tinted from --art-h as well, ~40
-   custom properties in all, and that is the bug behind #217 ("memory grows and the window freezes
-   after 12-24h"). Every element inherits a root custom property, so one cover change restyled the
-   whole document, and re-rasterizing every text run in a new colour is what made it expensive:
-   WebKitGTK kept about 20 MB of each change permanently and a night of autoplay reached several
-   GB, until the main thread stopped keeping up while mpv and the tray carried on. Measured
-   2026-09-14/15 on Fedora 44 / WebKitGTK 2.52.5, cover colour changed every 2 s:
-
-       all ~40 properties (what shipped in 0.7.0)    300 ms recalc, +21 MB per change
-       --primary / --accent alone                    160 ms recalc, +0.7 MB per change
-
-   Keep this list to flat fills. Adding a foreground, a border or a ring back means re-running that
-   measurement first; `progress/active/issue-217-ui-freeze.md` has the harness.
-
-   Chroma is what makes it visible: the default palette's neutrals sit at 0.003-0.034, which reads
-   as grey. Turn the numbers here down together if a saturated cover is too much. */
 html.art-tint:not(.dark):not(.theme-amoled) {
   --background: oklch(0.985 calc(0.01 * var(--art-sat, 1)) var(--art-h));
   --card: oklch(0.985 calc(0.01 * var(--art-sat, 1)) var(--art-h));
@@ -1508,15 +1386,6 @@ html.art-tint.dark .pure-black {
   animation: content-in 150ms ease-out;
 }
 
-/* The card grid behind Library, Local music, search results and "See all". Same reasoning as
-   Shelf.svelte: WebKit keeps every card in style, layout and paint, and because it rasterizes in
-   tiles, one card's hover repaint re-rasterizes the images around it — so hovering gets slower the
-   more cards there are, and a full library is hundreds. Skipping off-screen cards caps that at a
-   screenful, and their thumbnails stop being fetched until you scroll near them.
-   12.75rem is a card exactly (8px padding + 144px cover + 8px gap + title + subtitle + 8px); the
-   `auto` keyword swaps in the measured size after a card's first paint, so the scrollbar stays put.
-   Paint containment clips at the card's own box, which the group-hover shadow stays inside: it
-   reaches ~27px below the cover and there are 52px of title, subtitle and padding under it. */
 .card-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, 11rem);
@@ -1528,13 +1397,7 @@ html.art-tint.dark .pure-black {
   contain-intrinsic-size: auto 12.75rem;
 }
 
-/* --- Moods & Genres tiles (search page) ---
-   Three sections, one family: the name top left, the service's colour for the tile (--mood, set inline)
-   mixed into --card so the name stays --foreground on every theme whatever colour the service picked,
-   and a cover from the tile's category fading into the card on the right. What changes per section
-   is how that cover sits: For you gets a panel and the app's mark, Moods & moments a record that
-   spins under the pointer, Genres a tilted sleeve with its colour glowing up from behind it.
-   Every hover effect is a transform or an opacity, and only on the one tile under the pointer. */
+
 .mood-grid {
   display: grid;
   gap: 0.75rem;
@@ -1557,18 +1420,18 @@ html.art-tint.dark .pure-black {
   justify-content: space-between;
   align-items: flex-start;
   padding: 1rem 1.125rem;
-  border: 1px solid color-mix(in oklab, var(--foreground) 7%, transparent);
-  border-radius: calc(var(--radius) * 2 + 0.375rem);
+  border: none;
+  border-radius: var(--radius-card);
   background: color-mix(in oklab, var(--mood) 14%, var(--card));
   color: var(--foreground);
   text-align: left;
   cursor: pointer;
   transition:
-    border-color 200ms ease-out,
+    background-color 200ms ease-out,
     transform 150ms ease-out;
 }
 .mood:hover {
-  border-color: color-mix(in oklab, var(--mood) 50%, transparent);
+  background: color-mix(in oklab, var(--mood) 20%, var(--card));
 }
 .mood:active {
   transform: scale(0.98);
@@ -1789,22 +1652,10 @@ html.art-tint.dark .pure-black {
   animation: heart-pop 0.3s ease-out;
 }
 
-/* Fully shown, for something that rests at `opacity-0` and appears on hover or focus: write
-   `opacity-0 group-hover:shown`, not `group-hover:opacity-100`. WebKit gives an element below full
-   opacity a layer of its own, and the style change that creates or destroys that layer asks for a
-   layout. Nothing above a card is a layout boundary, so that layout ran from the document root:
-   twice per card the pointer crossed, more with the play button and the menu button fading too.
-   At 0.999 the element never leaves its layer and the pixels are the same. perf/framecost.py,
-   WebKitGTK 2.52, Home: main thread while hovering along a shelf 7.8-11.6% -> 6.5%, worst frame
-   27-87 ms -> 20 ms; while scrolling under a resting pointer 40-43% -> 35%. Not for an element
-   that is on screen at rest: below 1 it paints through an offscreen group every time. */
 @utility shown {
   opacity: 0.999;
 }
 
-/* The note under the now-playing cover while the song is between sung lines (CoverLyric). Transform
-   and opacity only, so it stays off the main thread. A utility, not a class, so `motion-safe:`
-   applies to it. */
 @keyframes note-pulse {
   0%,
   100% {
@@ -1820,18 +1671,7 @@ html.art-tint.dark .pure-black {
   animation: note-pulse 1.6s ease-in-out infinite;
 }
 
-/* A held note in a synced lyric (`animations.ts`): its letters crest one by one as they light and
-   settle back on the line (`lyric-held`), and a halo builds behind them letter by letter, then lets
-   go slowly once the note ends (`lyric-halo`). The halo is a copy of the letters with clear glyphs
-   under a text shadow that never changes, so it is drawn once and only its opacity moves. A
-   `drop-shadow` filter over the swept letters glowed as a box on WebKitGTK, around the whole
-   background the sweep is clipped from. Dark themes only: on a light one a glow is a dark smudge.
-   Only held notes glow: a glow on every word cost the lyrics tab 56% to 70% of a core on WebKitGTK
-   2.52 and 3% to 11% of frames over 20 ms (docs/UI-PERFORMANCE.md). */
 .lyric-halo {
-  display: none;
-}
-.dark .lyric-halo {
   display: block;
   position: absolute;
   inset: 0;
@@ -1840,6 +1680,11 @@ html.art-tint.dark .pure-black {
   user-select: none;
   color: transparent;
   -webkit-text-fill-color: transparent;
+  text-shadow:
+    0 0 0.18em color-mix(in oklab, var(--foreground) 32%, transparent),
+    0 0 0.55em color-mix(in oklab, var(--foreground) 16%, transparent);
+}
+.dark .lyric-halo {
   text-shadow:
     0 0 0.18em color-mix(in oklab, var(--foreground) 55%, transparent),
     0 0 0.55em color-mix(in oklab, var(--foreground) 30%, transparent);
@@ -1855,7 +1700,7 @@ html.art-tint.dark .pure-black {
   transition: opacity 0.3s ease-out;
 }
 .lyric-held.sung {
-  animation: lyric-held 0.9s cubic-bezier(0.3, 0.7, 0.4, 1) both;
+  animation: lyric-held 0.9s cubic-bezier(0.3, 0.7, 0.4, 1) var(--held-delay, 0ms) both;
 }
 @keyframes lyric-held {
   40% {
@@ -1873,9 +1718,6 @@ html.art-tint.dark .pure-black {
   }
 }
 
-/* Range inputs (seek + volume): filled progress driven by --pct, with a thumb that
-   only appears on hover/focus. Every Tauri target is WebKit/Chromium, so the
-   -webkit- pseudo-elements cover Fedora (WebKitGTK), macOS (WebKit) and Windows (WebView2). */
 input[type="range"].range {
   -webkit-appearance: none;
   appearance: none;
@@ -2096,4 +1938,88 @@ html.no-blur-ui footer {
   --tw-backdrop-blur: none !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
+}
+
+/* =============================================================================
+   Responsive Small-Window
+   ============================================================================= */
+@media (max-height: 580px) {
+  [data-nav-rail] {
+    margin: 0.4rem 0 0.4rem 0.4rem;
+    height: calc(100% - 0.8rem);
+  }
+  [data-app-main] {
+    margin: 0.4rem 0.4rem 0.4rem 0.35rem;
+    height: calc(100% - 0.8rem);
+  }
+  [data-side-panel] {
+    margin: 0.4rem 0.4rem 0.4rem 0;
+    height: calc(100% - 0.8rem);
+  }
+  [data-player-bar] {
+    margin: 0 0.4rem 0.35rem 0.4rem;
+    padding-block: 0.35rem;
+  }
+}
+
+@media (max-width: 720px) {
+  [data-nav-rail] {
+    margin: 0.4rem 0 0.4rem 0.4rem;
+    height: calc(100% - 0.8rem);
+  }
+  [data-app-main] {
+    margin: 0.4rem 0.4rem 0.4rem 0.35rem;
+    height: calc(100% - 0.8rem);
+  }
+  [data-player-bar] {
+    margin: 0 0.4rem 0.35rem 0.4rem;
+    gap: 0.35rem;
+    padding-inline: 0.5rem;
+  }
+  [data-player-bar] [data-player-art] {
+    height: 2.25rem;
+    width: 2.25rem;
+  }
+}
+
+/* =============================================================================
+   Responsive Small-Window Adjustments
+   ============================================================================= */
+@media (max-height: 580px) {
+  [data-nav-rail] {
+    margin: 0.4rem 0 0.4rem 0.4rem;
+    height: calc(100% - 0.8rem);
+  }
+  [data-app-main] {
+    margin: 0.4rem 0.4rem 0.4rem 0.35rem;
+    height: calc(100% - 0.8rem);
+  }
+  [data-side-panel] {
+    margin: 0.4rem 0.4rem 0.4rem 0;
+    height: calc(100% - 0.8rem);
+  }
+  [data-player-bar] {
+    margin: 0 0.4rem 0.35rem 0.4rem;
+    padding-block: 0.35rem;
+  }
+}
+
+@media (max-width: 720px) {
+  [data-nav-rail] {
+    margin: 0.4rem 0 0.4rem 0.4rem;
+    height: calc(100% - 0.8rem);
+  }
+  [data-app-main] {
+    margin: 0.4rem 0.4rem 0.4rem 0.35rem;
+    height: calc(100% - 0.8rem);
+  }
+  [data-player-bar] {
+    margin: 0 0.4rem 0.35rem 0.4rem;
+    gap: 0.35rem;
+    padding-inline: 0.5rem;
+  }
+  [data-player-bar] [data-player-art] {
+    height: 2.25rem;
+    width: 2.25rem;
+  }
 }

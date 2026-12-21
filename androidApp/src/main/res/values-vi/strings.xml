@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="home">Trang chá»§</string>
     <string name="songs">BÃ i hÃ¡t</string>
@@ -321,8 +321,6 @@
     <string name="bluetooth_headphones">Tai nghe Bluetooth</string>
     <string name="license">Giáº¥y phÃ©p CÃ´ng cá»™ng GNU v3.0</string>
     <string name="standard_lyrics_blur">LÃ m má» lá»i bÃ i hÃ¡t tiÃªu chuáº©n</string>
-    <string name="listen_together_smart_resync">Äá»“ng bá»™ láº¡i máº¡ng thÃ´ng minh</string>
-    <string name="listen_together_smart_resync_desc">Tá»± Ä‘á»™ng báº¯t ká»‹p mÃ¡y chá»§ sau khi máº¥t káº¿t ná»‘i</string>
     <string name="spotify_import_title">Nháº­p tá»« Spotify</string>
     <string name="spotify_import_desc">Káº¿t ná»‘i Spotify, chá»n danh sÃ¡ch phÃ¡t vÃ  pháº£n chiáº¿u chÃºng vÃ o danh sÃ¡ch phÃ¡t Chorus Music cá»¥c bá»™.</string>
     <string name="spotify_connect">Káº¿t ná»‘i Spotify</string>

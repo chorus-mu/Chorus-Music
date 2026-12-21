@@ -1,6 +1,6 @@
 // Retrying what failed while the network was down, once it is back (#483). A load that hit a dead
 // connection used to sit on "No connection" until the user pressed Try again, which is what every
-// launch at login looked like when Limusic beat the network up.
+// launch at login looked like when Chorus beat the network up.
 //
 // Three triggers, because none is enough alone:
 // - `online`: the webview's own signal, but at boot the adapter can be up before DNS answers, so
@@ -15,7 +15,7 @@
 //
 // One ladder for everyone, kept at module level: a failed retry unmounts and remounts the error
 // view that asked for it, so a ladder per caller would restart from the bottom on every failure.
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from '$lib/ipc';
 
 const LADDER_MS = [2_000, 4_000, 8_000, 15_000, 30_000, 30_000, 30_000, 30_000, 30_000, 30_000];
 /** A quiet spell this long means the last outage is over and the next failure starts afresh. */

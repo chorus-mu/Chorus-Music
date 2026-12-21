@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
     <string name="home">KezdÅ‘lap</string>
     <string name="songs">Dalok</string>
@@ -337,8 +337,6 @@
     <string name="bluetooth_headphones">Bluetooth-fejhallgatÃ³</string>
     <string name="license">GNU ÃltalÃ¡nos NyilvÃ¡nos Licenc v3.0</string>
     <string name="standard_lyrics_blur">NormÃ¡l dalszÃ¶vegelmosÃ¡s</string>
-    <string name="listen_together_smart_resync">Intelligens hÃ¡lÃ³zati ÃºjraszinkronizÃ¡lÃ¡s</string>
-    <string name="listen_together_smart_resync_desc">Automatikus felzÃ¡rkÃ³zÃ¡s a hÃ¡zigazdÃ¡hoz a kapcsolat megszakadÃ¡sa utÃ¡n</string>
     <string name="spotify_import_title">ImportÃ¡lÃ¡s a SpotifybÃ³l</string>
     <string name="spotify_import_desc">Csatlakoztasd a Spotifyt, vÃ¡lassz lejÃ¡tszÃ¡si listÃ¡kat, majd tÃ¼krÃ¶zd Å‘ket helyi Chorus Music-lejÃ¡tszÃ¡si listÃ¡kba.</string>
     <string name="spotify_connect">Spotify csatlakoztatÃ¡sa</string>

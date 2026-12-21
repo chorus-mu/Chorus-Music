@@ -6,8 +6,9 @@
   // drag region itself). Right cluster: Account | minimize / maximize / close.
   // Account (connect/out) sits first in that cluster, in its own component.
   import { onMount } from "svelte";
-  import { afterNavigate } from "$app/navigation";
-  import { getCurrentWindow } from "@tauri-apps/api/window";
+  import { afterNavigate, goto } from "$app/navigation";
+  import SearchSuggest from "./SearchSuggest.svelte";
+  import { getCurrentWindow } from "$lib/ipc";
   import { HugeiconsIcon } from "@hugeicons/svelte";
   import {
     ArrowLeft01Icon,
@@ -20,9 +21,10 @@
     MinimizeScreenIcon,
     Sun01Icon,
     Moon02Icon,
+    Search01Icon,
   } from "@hugeicons/core-free-icons";
   import { toggleMode } from "mode-watcher";
-  import { toggleThemeWithCircularRipple } from "$lib/theme.svelte";
+  import { appearance, toggleThemeWithCircularRipple } from "$lib/theme.svelte";
   import DiscordIcon from "./DiscordIcon.svelte";
   import { appIcon } from "$lib/appicon.svelte";
   import * as api from "$lib/api";
@@ -40,6 +42,15 @@
 
   // `w` is this window; `win` (imported) is the shared frame state.
   const w = getCurrentWindow();
+  let searchQuery = $state("");
+
+  function submitTitlebarSearch(e: SubmitEvent) {
+    e.preventDefault();
+    const q = searchQuery.trim();
+    if (!q) return;
+    goto(`/search?q=${encodeURIComponent(q)}`);
+    (document.activeElement as HTMLElement | null)?.blur?.();
+  }
 
   // Back/forward. `depth` is how many history entries deep the session is, `deepest` how far it
   // has ever been, so both buttons grey out instead of doing nothing. popstate carries a signed
@@ -84,9 +95,12 @@
 <header
   data-tauri-drag-region
   data-titlebar
+  data-over-mesh={np.open && playback.now && appearance.artworkBackground ? "true" : undefined}
   class="pointer-events-auto relative {ui.fullScreenOpen
     ? 'z-0'
-    : 'z-50'} flex h-10 shrink-0 select-none items-center justify-between border-none bg-background/60 px-3 backdrop-blur-xl"
+    : 'z-50'} flex h-10 shrink-0 select-none items-center justify-between border-none px-3 {np.open && playback.now && appearance.artworkBackground
+    ? 'bg-transparent'
+    : 'bg-background/60 backdrop-blur-xl'}"
 >
   <!-- macOS overlay style floats the traffic lights over the top-left of the webview, so the row
 	     starts clear of them. `trafficLightPosition` in tauri.macos.conf.json centres them in this
@@ -98,7 +112,7 @@
   >
     <!-- Brand Mark: Tactile squircle badge matching universal app icons -->
     <div
-      class="pointer-events-none flex size-6.5 shrink-0 items-center justify-center rounded-lg bg-primary/14 shadow-2xs ring-1 ring-primary/20"
+      class="pointer-events-none flex size-6.5 shrink-0 items-center justify-center rounded-lg bg-primary/14 shadow-2xs "
       style="border-radius: calc(var(--radius) * 0.9);"
     >
       <img
@@ -111,8 +125,8 @@
 
     <!-- Navigation Island: Sleek unified floating capsule -->
     <nav
-      class="flex items-center gap-0.5 rounded-full border border-border/50 bg-card p-0.5 shadow-2xs"
-      style="border-radius: calc(var(--radius) * 2);"
+      class="flex items-center gap-0.5 rounded-full bg-card p-0.5 shadow-2xs"
+      style="border-radius: var(--radius-pill);"
       aria-label="Navigation"
     >
       <button
@@ -148,46 +162,35 @@
     </nav>
   </div>
 
-  <!-- Dynamic Center Island / Status Pill -->
+  <!-- Center Search Bar (with live suggestions dropdown) -->
   <div
     data-tauri-drag-region
     class="pointer-events-none absolute inset-x-0 hidden items-center justify-center min-[52rem]:flex"
   >
-    {#if playback.now}
-      <button
-        type="button"
-        class="pointer-events-auto flex cursor-pointer items-center gap-2 rounded-full border border-border/50 bg-card px-3.5 py-1 shadow-2xs hover:bg-card/90"
-        style="border-radius: calc(var(--radius) * 2);"
-        onclick={() => (np.open = !np.open)}
-        title={t("player.now_playing")}
-      >
-        <span class="size-1.5 rounded-full bg-primary shadow-xs animate-pulse"></span>
-        <span class="truncate max-w-[22rem] text-xs font-medium text-foreground/90">
-          <span class="font-semibold">{playback.now.title}</span>
-          {#if playback.now.artists}
-            <span class="text-muted-foreground"> · {playback.now.artists}</span>
-          {/if}
-        </span>
-      </button>
-    {:else}
-      <div
-        class="pointer-events-auto flex items-center gap-2 rounded-full border border-border/40 bg-card px-3.5 py-1 shadow-2xs"
-        style="border-radius: calc(var(--radius) * 2);"
-      >
-        <span class="size-1.5 rounded-full bg-primary/70"></span>
-        <span class="font-heading text-[11.5px] font-bold tracking-tight text-foreground/80">
-          ChorusDeck
-        </span>
-      </div>
-    {/if}
+    <form
+      onsubmit={submitTitlebarSearch}
+      class="pointer-events-auto relative w-full max-w-[20rem] transition-[max-width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] focus-within:max-w-[34rem]"
+    >
+      <HugeiconsIcon
+        icon={Search01Icon}
+        strokeWidth={2}
+        class="pointer-events-none absolute left-3 top-1/2 z-10 size-3.5 -translate-y-1/2 text-muted-foreground"
+      />
+      <SearchSuggest
+        bind:value={searchQuery}
+        placeholder={t("nav.search")}
+        inputClass="h-8 w-full rounded-full border-0 bg-card pl-8.5 pr-3 text-xs text-foreground shadow-none outline-none placeholder:text-muted-foreground/80 focus-visible:border-0 focus-visible:ring-0 focus-visible:outline-none"
+        panelClass="left-0 right-0 mt-2 rounded-3xl"
+      />
+    </form>
   </div>
 
   <!-- Right Actions: Utility Tools Capsule + Window Controls -->
   <div class="flex h-full items-center gap-2">
     <!-- Utility Island: Theme, Discord, Fullscreen, Mini Player -->
     <div
-      class="flex items-center gap-0.5 rounded-full border border-border/50 bg-card/60 p-0.5 shadow-2xs"
-      style="border-radius: calc(var(--radius) * 2);"
+      class="flex items-center gap-0.5 rounded-full bg-card/60 p-0.5 shadow-2xs"
+      style="border-radius: var(--radius-pill);"
     >
       <button
         class="flex size-6.5 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:bg-foreground/10 hover:text-foreground"

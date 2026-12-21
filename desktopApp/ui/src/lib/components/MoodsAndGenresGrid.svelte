@@ -41,21 +41,17 @@
 </script>
 
 <section class="flex flex-col gap-3">
-	<SectionHeading title={t('home.moods_genres')} icon={Globe02Icon}>
-		<span class="text-xs text-muted-foreground hidden sm:inline">
-			{t('home.moods_genres_desc')}
-		</span>
-	</SectionHeading>
+	<SectionHeading title={t('home.moods_genres')} icon={Globe02Icon} />
 
-	<div class="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-8">
+	<div class="rail grid grid-flow-col grid-rows-4 auto-cols-[170px] gap-2.5 overflow-x-auto pb-2">
 		{#each DEFAULT_CATEGORIES as cat (cat.title)}
 			{@const chipMatch = chips.find((c) => c.title.toLowerCase() === cat.title.toLowerCase())}
 			<button
 				type="button"
 				onclick={() => handleClick(cat.title, chipMatch?.params)}
-				class="group flex flex-col items-center justify-center rounded-2xl border border-border/40 bg-gradient-to-br {cat.color} p-4 text-center transition-all hover:scale-[1.03] hover:border-border hover:shadow-xs cursor-pointer"
+				class="group flex h-12 items-center justify-center rounded-xl border border-transparent bg-gradient-to-br {cat.color} px-4 text-center transition-all hover:scale-[1.02] hover:border-transparent hover:shadow-xs cursor-pointer"
 			>
-				<span class="text-sm font-semibold tracking-wide text-foreground group-hover:text-primary transition-colors">
+				<span class="truncate text-sm font-semibold tracking-wide text-foreground group-hover:text-primary transition-colors">
 					{cat.title}
 				</span>
 			</button>

@@ -1,8 +1,8 @@
 <script lang="ts">
-	// The Devices tab: link Limusic on a phone so the two control each other and move the music
-	// between them (src-tauri/src/devicelink.rs). Three states: nothing linked, pairing (steps and
-	// the code), and the devices as cards: this computer first, then each linked phone with what it
-	// plays and a button to move the music there or back.
+	// The Devices tab: link Chorus on a phone or another computer so the two control each other and
+	// move the music between them (crates/desktop/src/sync.rs). Three states: nothing linked,
+	// pairing (steps and the code), and the devices as cards: this computer first, then each linked
+	// device with what it plays and a button to move the music there or back. No login required.
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import {
 		ComputerIcon,
@@ -11,6 +11,7 @@
 		SmartPhone01Icon
 	} from '@hugeicons/core-free-icons';
 	import { Button } from '$lib/components/ui/button';
+	import { Input } from '$lib/components/ui/input';
 	import * as AlertDialog from '$lib/components/ui/alert-dialog';
 	import * as Popover from '$lib/components/ui/popover';
 	import * as api from '$lib/api';
@@ -36,6 +37,26 @@
 	let unlinking = $state<LinkDevice | null>(null);
 	let confirmOpen = $state(false);
 	let menuFor = $state<string | null>(null);
+	let deviceNameInput = $state(link.selfName || '');
+	let serverUrlInput = $state(link.server || '');
+	let pairCodeInput = $state('');
+
+	$effect(() => {
+		if (!deviceNameInput && link.selfName) deviceNameInput = link.selfName;
+		if (!serverUrlInput && link.server) serverUrlInput = link.server;
+	});
+
+	function saveSyncIdentity() {
+		if (deviceNameInput.trim()) run(api.linkSetName(deviceNameInput.trim()));
+		run(api.syncSetServerUrl(serverUrlInput.trim()));
+		toast.success('Sync settings saved');
+	}
+	function claimCode() {
+		const code = pairCodeInput.trim();
+		if (!code) return;
+		run(api.linkClaimPairing(code));
+		pairCodeInput = '';
+	}
 
 	$effect(() => {
 		if (link.pairing || link.status === 'unsupported' || link.error) requested = false;
@@ -317,9 +338,44 @@
 						? t('settings.devices.try_again')
 						: t('settings.devices.link_phone')}
 				</Button>
+				<div class="mt-2 flex w-full max-w-md flex-wrap items-center gap-2 border-t pt-4">
+					<Input
+						bind:value={pairCodeInput}
+						placeholder="Enter 6-char code (or CODE@host)"
+						class="flex-1 uppercase"
+					/>
+					<Button variant="outline" disabled={!pairCodeInput.trim()} onclick={claimCode}>
+						Pair
+					</Button>
+				</div>
 			</div>
 		</section>
 	{/if}
+
+	<section class={GROUP}>
+		<h4 class={LABEL}>Sync settings (no login required)</h4>
+		<div class="{CARD} flex flex-col gap-3 px-5 py-4">
+			<div class="flex flex-col gap-1">
+				<label class="text-xs font-medium text-muted-foreground" for="sync-device-name">
+					Device name
+				</label>
+				<Input id="sync-device-name" bind:value={deviceNameInput} placeholder="My Desktop" />
+			</div>
+			<div class="flex flex-col gap-1">
+				<label class="text-xs font-medium text-muted-foreground" for="sync-server-url">
+					Chorus Sync server URL
+				</label>
+				<Input
+					id="sync-server-url"
+					bind:value={serverUrlInput}
+					placeholder="wss://chorus-sync.your-subdomain.workers.dev/ws"
+				/>
+			</div>
+			<div class="flex justify-end">
+				<Button size="sm" variant="secondary" onclick={saveSyncIdentity}>Save</Button>
+			</div>
+		</div>
+	</section>
 </div>
 
 <AlertDialog.Root bind:open={confirmOpen}>

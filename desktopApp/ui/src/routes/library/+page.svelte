@@ -1,7 +1,7 @@
 <script module lang="ts">
 	// Module scope, so returning to the library (back from an album you opened, or via the sidebar)
 	// keeps the tab you were on instead of snapping to All.
-	let lastTab = 'all';
+	let lastTab: string | null = null;
 </script>
 
 <script lang="ts">
@@ -44,10 +44,11 @@
 	import { reveal } from '$lib/reveal.svelte';
 	import { t } from '$lib/i18n.svelte';
 	import { openImport } from '$lib/import.svelte';
+	import { appearance } from '$lib/theme.svelte';
 
 	// `?tab=local` so anything that sends you back here (an album whose files were deleted) lands
 	// on the tab you came from instead of a connect prompt.
-	let tab = $state(page.url.searchParams.get('tab') ?? lastTab);
+	let tab = $state(page.url.searchParams.get('tab') ?? lastTab ?? appearance.defaultLibraryTab);
 	$effect(() => {
 		lastTab = tab;
 	});
@@ -118,7 +119,7 @@
 	<div class="mb-6 flex flex-wrap items-center justify-between gap-3">
 		<div class="flex items-center gap-3">
 			<div
-				class="flex size-9 shrink-0 items-center justify-center bg-primary/14 text-primary shadow-xs ring-1 ring-primary/20"
+				class="flex size-9 shrink-0 items-center justify-center bg-primary/14 text-primary shadow-xs "
 				style="border-radius: calc(var(--radius) * 1.3);"
 			>
 				<HugeiconsIcon icon={SquareStackIcon} class="size-5" />
@@ -145,7 +146,7 @@
 
 	<!-- The tabs always render: Local music needs neither an account nor a connection. -->
 	<Tabs.Root bind:value={tab}>
-		<Tabs.List class="mb-5 rounded-2xl border border-border/60 bg-card/60 p-1 shadow-xs" style="border-radius: calc(var(--radius) * 1.6);">
+		<Tabs.List class="mb-5 rounded-2xl border border-transparent bg-card/60 p-1 shadow-xs" style="border-radius: calc(var(--radius) * 1.6);">
 			<Tabs.Trigger value="all">
 				<HugeiconsIcon icon={SquareStackIcon} class="h-4 w-4" /> {t('common.all')}
 			</Tabs.Trigger>

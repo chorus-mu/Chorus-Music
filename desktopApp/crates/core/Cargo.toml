@@ -1,0 +1,58 @@
+[package]
+name = "core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Headless pure-Rust backend for ChorusDeck (no Tauri dependency)"
+
+[features]
+default = []
+# Optional V8-based BotGuard PoToken minter; off by default so UI builds stay fast.
+botguard = ["dep:rustypipe-botguard"]
+# Optional CJK/global lyrics romanization (embeds ~45 MB lindera IPADIC dictionary).
+romanize = ["dep:lindera", "dep:wana_kana", "dep:pinyin", "dep:any_ascii", "dep:deunicode"]
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true, features = ["net", "io-util", "sync"] }
+tracing = { workspace = true }
+thiserror = { workspace = true }
+rustfft = "6.4.1"
+innertube = { path = "../innertube" }
+karaoke = { path = "../karaoke" }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "gzip", "brotli", "stream"] }
+hyper = { version = "1", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
+regex = "1"
+zip = { version = "4", default-features = false, features = ["deflate-flate2"] }
+csv = "1"
+rand = { workspace = true }
+urlencoding = "2"
+rusqlite = { version = "0.32", features = ["bundled"] }
+sha2 = "0.10"
+futures-util = { workspace = true }
+notify = { workspace = true }
+discord-rich-presence = "1.1.0"
+lofty = "0.22.2"
+ort = { version = "=2.0.0-rc.13", default-features = false, features = ["std", "tracing", "load-dynamic", "api-24"] }
+base64 = "0.22"
+rustypipe-botguard = { version = "0.1.2", optional = true }
+lindera = { version = "=0.30.0", default-features = false, features = ["ipadic"], optional = true }
+wana_kana = { version = "5", default-features = false, optional = true }
+pinyin = { version = "0.11", default-features = false, features = ["with_tone"], optional = true }
+any_ascii = { version = "0.3", optional = true }
+deunicode = { version = "1.6", optional = true }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Media_Audio",
+  "Win32_System_Com",
+  "Win32_System_Com_StructuredStorage",
+  "Win32_System_Variant",
+] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = "5"

@@ -507,49 +507,8 @@
 
     <!-- Listen Together -->
     <string name="together">Beraber dinle</string>
-    <string name="listen_together">Birlikte Dinle</string>
-    <string name="listen_together_desc">Arkadaşlarınızla gerçek zamanlı olarak müzik dinleyin</string>
-    <string name="listen_together_server_url">Sunucu URL\'si</string>
-    <string name="listen_together_choose_server">Sunucu seç</string>
-    <string name="listen_together_custom_server">Özel sunucu</string>
-    <string name="listen_together_use_custom_server">Özel sunucu kullan</string>
-    <string name="listen_together_username">Kullanıcı adı</string>
-    <string name="listen_together_connected">Bağlanıldı</string>
-    <string name="listen_together_reconnecting">Yeniden bağlanılıyor…</string>
-    <string name="listen_together_disconnected">Bağlantı kesildi</string>
-    <string name="listen_together_connecting">Bağlanılıyor…</string>
-    <string name="listen_together_error">Bağlantı hatası</string>
-    <string name="listen_together_create_room">Oda oluştur</string>
-    <string name="listen_together_create_room_desc">Oda oluştur ve kodunu arkadaşlarınla paylaş</string>
-    <string name="listen_together_join_room">Odaya katıl</string>
-    <string name="listen_together_room_code">Oda kodu</string>
-    <string name="listen_together_leave_room">Odadan ayrıl</string>
-    <string name="listen_together_you_are_host">Sen sunucu sahibisin</string>
-    <string name="listen_together_you_are_guest">Sen misafirsin</string>
     <string name="mute">Sesi kapat</string>
     <string name="unmute">Sesi geri aç</string>
-    <string name="listen_together_users">%d kullanıcısı odada</string>
-    <string name="listen_together_join_requests">Katılma isteği</string>
-    <string name="listen_together_view_logs">Logları görüntüle</string>
-    <string name="listen_together_view_logs_desc">Bağlantı ve mesajların hatalarını ayıkla</string>
-    <string name="listen_together_logs">Bağlantı logları</string>
-    <string name="listen_together_no_logs">Log bulunmamakta</string>
-    <string name="listen_together_auto_approval">Katılım isteklerini otomatik olarak onayla</string>
-    <string name="listen_together_auto_approval_desc">Katılım isteklerini manuel olarak incelemek yerine otomatik olarak onaylayın</string>
-    <string name="listen_together_sync_volume">Sunucu sesini eşitle</string>
-    <string name="listen_together_sync_volume_desc">Misafirler sunucu sahibinin ses seviyesini takip eder</string>
-    <string name="listen_together_in_top_bar">Üst çubuktan Başkaları İle Dinle</string>
-    <string name="listen_together_in_top_bar_desc">Başkaları ile dinlemeyi navigasyon yerine üst çubukta göster</string>
-    <string name="listen_together_description">Gerçek zamanlı olarak arkadaşlarınızla müzik dinleyin. Sunucu sahibi olarak bir oda oluştur un veya oda kodu ile var olan bir odaya katılın.</string>
-    <string name="listen_together_background_disconnect_note">Not: Müzik çalmazken bir oda oluşturursanız ve başka bir uygulamaya geçerseniz bağlantınız kesilebilir.</string>
-    <string name="listen_together_not_configured">Başkaları ile dinleme ayarlanmadı. Lütfen sunucu URL\'sini Ayarlar → Entegrasyonlar → Başkalarıyla dinle konumuna giderek ayarlayın.</string>
-    <string name="listen_together_suggestion_received">%1$s, %2$s\'e talepte bulundu</string>
-    <string name="listen_together_suggestion_sent">Sunucu sahibine öneride bulun!</string>
-    <string name="listen_together_join_request_notification">%1$s sunucuya katılmak istiyor</string>
-    <string name="listen_together_notification_channel_name">Başkaları ile dinle</string>
-    <string name="listen_together_notification_channel_desc">Başkaları ile dinleme etkinliği için bildirimler</string>
-    <string name="listen_together_room_created">Oda oluşturuldu: %s</string>
-    <string name="listen_together_cannot_edit_username_in_room">Bir odadayken kullanıcı adı değiştirilemez</string>
     <string name="waiting_for_approval">Sunucu sahibi tarafından onay bekleniliyor</string>
     <string name="invalid_room_code">Geçersiz oda kodu</string>
     <string name="join_request_denied">Katılma isteği reddedildi</string>
@@ -584,7 +543,6 @@
     <string name="connected_users">Bağlanmış kullanıcılar</string>
     <string name="enter_username">Kullanıcı adını gir</string>
     <string name="enter_room_code">Oda kodu gir</string>
-    <string name="listen_together_settings_desc">Sunucuyu, kullanıcı adını, ve daha fazlasını ayarlayın</string>
     <string name="error_username_empty">Kullanıcı adı zorunludur.</string>
     <string name="resync">Yeniden eşitle</string>
     <string name="copy_code">Kodu kopyala</string>
@@ -594,9 +552,6 @@
     <string name="transfer_ownership">Sahipliği Aktar</string>
     <string name="transfer_ownership_desc">Bu kişiyi odanın sunucu sahibi yapın</string>
     <string name="manage_user">Kullanıcıyı Yönet</string>
-    <string name="listen_together_blocked_users">Engellenen Kullanıcılar</string>
-    <string name="listen_together_blocked_users_count">%d kullanıcı engellendi</string>
-    <string name="listen_together_no_blocked_users">Engellenen kullanıcı yok</string>
     <string name="unblock">Engellemeyi kaldır</string>
     <string name="user_blocked_by_host">Kullanıcı sunucu sahibi tarafından engellendi</string>
 

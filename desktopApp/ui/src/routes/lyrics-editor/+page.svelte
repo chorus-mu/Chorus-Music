@@ -62,7 +62,7 @@
 	import * as Popover from '$lib/components/ui/popover';
 	import DeckNotice from '$lib/components/DeckNotice.svelte';
 	import LyricTimeline from '$lib/components/LyricTimeline.svelte';
-	import LyricsView, { prefs as lyricsPrefs, toggle as toggleLyricsPref } from '$lib/components/LyricsView.svelte';
+	import SyncedLyricsView, { prefs as lyricsPrefs, toggle as toggleLyricsPref } from '$lib/components/SyncedLyricsView.svelte';
 	import SongMap from '$lib/components/SongMap.svelte';
 	import * as api from '$lib/api';
 	import { isLocalId } from '$lib/api';
@@ -240,7 +240,7 @@
 		} catch {
 			start = { lyrics: null, base_revision: null };
 		}
-		// A new start may carry a newer live revision: Limusic's old answer would undo it.
+		// A new start may carry a newer live revision: Chorus's old answer would undo it.
 		found = {};
 		load++;
 	}
@@ -809,7 +809,7 @@
 		'inline-flex h-[22px] min-w-[24px] items-center justify-center rounded-[6px] border border-b-[3px] bg-muted px-1.5 text-[11px] font-semibold text-foreground';
 	/** A key cap on the primary colour. */
 	const KEY_ON =
-		'inline-flex h-[22px] min-w-[24px] items-center justify-center rounded-[6px] border border-b-[3px] border-primary-foreground/50 bg-primary-foreground/20 px-1.5 text-[11px] font-semibold text-primary-foreground';
+		'inline-flex h-[22px] min-w-[24px] items-center justify-center rounded-[6px] border border-b-[3px] border-transparent-foreground/50 bg-primary-foreground/20 px-1.5 text-[11px] font-semibold text-primary-foreground';
 	const MENU_ITEM =
 		'flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-muted disabled:pointer-events-none disabled:opacity-40';
 	const GHOST = buttonVariants({ variant: 'ghost', size: 'sm' });
@@ -823,8 +823,8 @@
 				: state === 'go'
 					? 'bg-primary text-primary-foreground'
 					: state === 'on'
-						? 'border-2 border-foreground'
-						: 'border-2 border-border'}"
+						? 'border-2 border-transparent'
+						: 'border-2 border-transparent'}"
 		>
 			{#if state === 'done'}<HugeiconsIcon icon={Tick02Icon} class="size-3" />{:else}{n}{/if}
 		</span>
@@ -840,10 +840,10 @@
 			<HugeiconsIcon icon={Tick02Icon} class="size-[11px]" />
 		</span>
 	{:else if needsLineTime(l)}
-		<span class="size-4 shrink-0 rounded-full border-2 border-muted-foreground/50" title={t('lyrics_editor.line_no_time')}></span>
+		<span class="size-4 shrink-0 rounded-full border-2 border-transparent-foreground/50" title={t('lyrics_editor.line_no_time')}></span>
 	{:else}
 		<span
-			class="size-4 shrink-0 rounded-full border-2 border-muted-foreground bg-[linear-gradient(to_right,var(--muted-foreground)_50%,transparent_50%)]"
+			class="size-4 shrink-0 rounded-full border-2 border-transparent-foreground bg-[linear-gradient(to_right,var(--muted-foreground)_50%,transparent_50%)]"
 			title={t('lyrics_editor.line_todo')}
 		></span>
 	{/if}
@@ -977,7 +977,7 @@
 					{/each}
 				</div>
 
-				<div class="flex flex-wrap items-center gap-3.5 rounded-xl border bg-card p-4 {startLines.length ? 'border-primary/60' : ''}">
+				<div class="flex flex-wrap items-center gap-3.5 rounded-xl border bg-card p-4 {startLines.length ? 'border-transparent' : ''}">
 					<span
 						class="flex size-[42px] shrink-0 items-center justify-center rounded-[11px] {startLines.length
 							? 'bg-primary text-primary-foreground'
@@ -1107,7 +1107,7 @@
 			{t('lyrics_editor.preview_note')}
 		</p>
 		<div class="flex min-h-0 flex-1 flex-col overflow-hidden border-t pt-2">
-			<LyricsView expanded preview={previewShown ?? previewLyrics} />
+			<SyncedLyricsView expanded preview={previewShown ?? previewLyrics} />
 		</div>
 	{:else}
 		<div bind:this={body} class="flex min-h-0 flex-1 border-t {wide ? '' : 'flex-col overflow-y-auto'}">
@@ -1276,7 +1276,7 @@
 								<input
 									bind:this={fieldEl}
 									bind:value={field}
-									class="w-full border-0 border-b-2 border-primary bg-transparent pt-0.5 pb-1.5 font-heading leading-snug font-bold outline-none {wide ? 'text-3xl' : 'text-2xl'}"
+									class="w-full border-0 border-b-2 border-transparent bg-transparent pt-0.5 pb-1.5 font-heading leading-snug font-bold outline-none {wide ? 'text-3xl' : 'text-2xl'}"
 									placeholder={t('lyrics_editor.text_placeholder')}
 									aria-label={t('lyrics_editor.text')}
 									onfocus={() => (editing = true)}
@@ -1481,7 +1481,7 @@
 							<label class="flex items-center gap-2" title={t('lyrics_editor.tap_offset_hint')}>
 								{t('lyrics_editor.tap_offset')}
 								<input
-									class="w-12 border-b border-border bg-transparent px-0.5 py-0.5 text-right text-foreground tabular-nums outline-none focus:border-primary"
+									class="w-12 border-b border-transparent bg-transparent px-0.5 py-0.5 text-right text-foreground tabular-nums outline-none focus:border-transparent"
 									inputmode="numeric"
 									bind:value={offsetText}
 									onblur={commitOffset}
@@ -1541,8 +1541,8 @@
 				</div>
 				<div class="flex flex-wrap gap-x-3 gap-y-1 border-t px-3.5 py-2 text-[11.5px] text-muted-foreground">
 					<span class="flex items-center gap-1.5"><span class="size-3.5 rounded-full bg-foreground"></span>{t('lyrics_editor.line_timed')}</span>
-					<span class="flex items-center gap-1.5"><span class="size-3.5 rounded-full border-2 border-muted-foreground bg-[linear-gradient(to_right,var(--muted-foreground)_50%,transparent_50%)]"></span>{t('lyrics_editor.line_todo')}</span>
-					<span class="flex items-center gap-1.5"><span class="size-3.5 rounded-full border-2 border-muted-foreground/50"></span>{t('lyrics_editor.line_no_time')}</span>
+					<span class="flex items-center gap-1.5"><span class="size-3.5 rounded-full border-2 border-transparent-foreground bg-[linear-gradient(to_right,var(--muted-foreground)_50%,transparent_50%)]"></span>{t('lyrics_editor.line_todo')}</span>
+					<span class="flex items-center gap-1.5"><span class="size-3.5 rounded-full border-2 border-transparent-foreground/50"></span>{t('lyrics_editor.line_no_time')}</span>
 				</div>
 			</aside>
 		</div>

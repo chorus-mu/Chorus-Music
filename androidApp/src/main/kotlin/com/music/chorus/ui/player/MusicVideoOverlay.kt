@@ -40,8 +40,20 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ClosedCaption
+import androidx.compose.material.icons.rounded.ClosedCaptionOff
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
+import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.RepeatOne
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -292,15 +304,28 @@ internal fun FullscreenVideoPlayer(
     onOpenQuality: () -> Unit,
     modifier: Modifier = Modifier,
     manageOrientation: Boolean = true,
+    subtitleLines: List<VideoSubtitleLine> = emptyList(),
+    isLiked: Boolean = false,
+    onToggleLike: (() -> Unit)? = null,
+    onShare: (() -> Unit)? = null,
+    isShuffled: Boolean = false,
+    onToggleShuffle: (() -> Unit)? = null,
+    repeatMode: Int = 0,
+    onCycleRepeat: (() -> Unit)? = null,
+    onOpenQueue: (() -> Unit)? = null,
+    onOpenLyrics: (() -> Unit)? = null,
+    onSwitchToAudio: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val videoAspect by MusicVideoEngine.aspect.collectAsState()
+    val subtitlesEnabled by MusicVideoEngine.subtitlesEnabled.collectAsState()
     val sliderStyle by rememberEnumPreference(SliderStyleKey, SliderStyle.DEFAULT)
     val squigglySlider by rememberPreference(SquigglySliderKey, true)
 
     var controlsShown by remember { mutableStateOf(true) }
     var touches by remember { mutableIntStateOf(0) }
     var scrubbingPositionMs by remember { mutableStateOf<Long?>(null) }
+    var subtitleOffset by remember { mutableStateOf(IntOffset.Zero) }
 
     BackHandler(onBack = onExitFullscreen)
 
@@ -347,6 +372,21 @@ internal fun FullscreenVideoPlayer(
             priority = 2,
             modifier = Modifier.fillMaxSize(),
         )
+
+        if (subtitlesEnabled && subtitleLines.isNotEmpty()) {
+            val subtitleBottomPadding by animateDpAsState(
+                targetValue = if (controlsShown) 168.dp else 44.dp,
+                animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f),
+                label = "videoSubtitleBottomPadding",
+            )
+            VideoSubtitleOverlay(
+                lines = subtitleLines,
+                positionMs = scrubbingPositionMs ?: positionMs,
+                offset = subtitleOffset,
+                onOffsetChange = { subtitleOffset = it },
+                bottomPadding = subtitleBottomPadding,
+            )
+        }
 
         AnimatedVisibility(
             visible = controlsShown,
@@ -400,6 +440,93 @@ internal fun FullscreenVideoPlayer(
                         )
                     }
                     Spacer(Modifier.width(12.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (onToggleLike != null) {
+                            IconButton(onClick = onToggleLike, modifier = Modifier.size(36.dp)) {
+                                Icon(
+                                    imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                    contentDescription = null,
+                                    tint = if (isLiked) MaterialTheme.colorScheme.primary else Color.White,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                        if (onShare != null) {
+                            IconButton(onClick = onShare, modifier = Modifier.size(36.dp)) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Share,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                        if (onSwitchToAudio != null) {
+                            IconButton(onClick = onSwitchToAudio, modifier = Modifier.size(36.dp)) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MusicNote,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = { MusicVideoEngine.toggleSubtitles() },
+                            modifier = Modifier.size(36.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (subtitlesEnabled) Icons.Rounded.ClosedCaption else Icons.Rounded.ClosedCaptionOff,
+                                contentDescription = null,
+                                tint = if (subtitlesEnabled) MaterialTheme.colorScheme.primary else Color.White,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        if (onOpenLyrics != null) {
+                            IconButton(onClick = onOpenLyrics, modifier = Modifier.size(36.dp)) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Lyrics,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                        if (onOpenQueue != null) {
+                            IconButton(onClick = onOpenQueue, modifier = Modifier.size(36.dp)) {
+                                Icon(
+                                    imageVector = Icons.Rounded.QueueMusic,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                        if (onToggleShuffle != null) {
+                            IconButton(onClick = onToggleShuffle, modifier = Modifier.size(36.dp)) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Shuffle,
+                                    contentDescription = null,
+                                    tint = if (isShuffled) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.72f),
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                        if (onCycleRepeat != null) {
+                            IconButton(onClick = onCycleRepeat, modifier = Modifier.size(36.dp)) {
+                                Icon(
+                                    imageVector = if (repeatMode == 1) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                                    contentDescription = null,
+                                    tint = if (repeatMode != 0) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.72f),
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.width(8.dp))
                     VideoCornerControls(
                         fullscreen = true,
                         onToggleFullscreen = onExitFullscreen,

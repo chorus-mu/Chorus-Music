@@ -20,7 +20,7 @@
 	transition:fade={{ duration: reducedMotion.current ? 0 : 150 }}
 >
 	<button
-		class="pointer-events-auto flex cursor-pointer items-center gap-2 rounded-full border border-border/60 bg-card/90 px-3.5 py-1.5 text-xs font-semibold text-foreground shadow-2xl backdrop-blur-md transition-all duration-180 hover:scale-[1.04] active:scale-[0.96] hover:border-primary/40 hover:bg-card"
+		class="pointer-events-auto flex cursor-pointer items-center gap-2 rounded-full border border-transparent bg-card/90 px-3.5 py-1.5 text-xs font-semibold text-foreground shadow-2xl backdrop-blur-md transition-all duration-180 hover:scale-[1.04] active:scale-[0.96] hover:border-transparent hover:bg-card"
 		{onclick}
 	>
 		<!-- altIcon/showAlt: `icon` is frozen at mount. -->

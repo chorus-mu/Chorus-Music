@@ -12,10 +12,7 @@
     "clientName": "WEB",
     "clientVersion": "2.20261101.01.00",
     "clientId": "1",
-    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0",
-    "loginSupported": true,
-    "useSignatureTimestamp": true,
-    "useWebPoTokens": true
+    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0"
   },
   "WEB_CREATOR": {
     "clientName": "WEB_CREATOR",
@@ -45,6 +42,17 @@
     "deviceMake": "Apple",
     "deviceModel": "RealityDevice14,1",
     "friendlyName": "visionOS"
+  },
+  "VISIONOS_1_02": {
+    "clientName": "VISIONOS",
+    "clientVersion": "1.02",
+    "clientId": "101",
+    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
+    "osName": "visionOS",
+    "osVersion": "26.5.23O471",
+    "deviceMake": "Apple",
+    "deviceModel": "RealityDevice17,1",
+    "friendlyName": "visionOS 1.02"
   },
   "ANDROID_VR_1_43_32": {
     "clientName": "ANDROID_VR",

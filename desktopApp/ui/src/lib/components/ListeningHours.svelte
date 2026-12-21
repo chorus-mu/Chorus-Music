@@ -27,7 +27,7 @@
 	];
 </script>
 
-<div class="rounded-xl bg-foreground/3 border border-border/30 p-4 shadow-2xs" style="border-radius: calc(var(--radius) * 1.4);">
+<div class="rounded-xl bg-foreground/3 border border-transparent p-4 shadow-2xs" style="border-radius: calc(var(--radius) * 1.4);">
 	<div class="grid grid-cols-[auto_repeat(24,minmax(0,1fr))] items-center gap-1 xl:gap-1.5">
 		{#each ROWS as d (d)}
 			<span class="pr-2 text-xs text-muted-foreground">{shortDay.format(day(d))}</span>

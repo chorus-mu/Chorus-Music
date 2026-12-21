@@ -208,10 +208,10 @@
 	<button
 		type="button"
 		class="flex w-full cursor-pointer items-center gap-2 border px-3 py-2.5 text-left text-xs font-medium outline-none transition-all duration-180 hover:scale-[1.02] active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-50 {dashed
-			? 'border-dashed border-border/70 bg-transparent hover:border-foreground/30'
+			? 'border-dashed border-transparent bg-transparent hover:border-transparent'
 			: ''} {active
-			? 'border-primary bg-primary/14 text-foreground font-semibold shadow-xs'
-			: 'border-border/60 text-muted-foreground enabled:hover:border-border enabled:hover:text-foreground enabled:hover:bg-foreground/5'} {extraClass}"
+			? 'border-transparent bg-primary/14 text-foreground font-semibold shadow-xs'
+			: 'border-transparent text-muted-foreground enabled:hover:border-transparent enabled:hover:text-foreground enabled:hover:bg-foreground/5'} {extraClass}"
 		style="{active || dashed ? '' : 'background: color-mix(in srgb, var(--sidebar) 30%, transparent);'} border-radius: calc(var(--radius) * 1.4);"
 		aria-pressed={dashed ? undefined : active}
 		title={desc}
@@ -251,7 +251,7 @@
 			</button>
 		{/if}
 		<span
-			class="min-w-[4.5rem] rounded-full px-2.5 py-0.5 text-center text-xs font-bold shadow-2xs border border-border/50"
+			class="min-w-[4.5rem] rounded-full px-2.5 py-0.5 text-center text-xs font-bold shadow-2xs border border-transparent"
 			style="background: color-mix(in srgb, var(--sidebar) 85%, transparent);"
 		>
 			{value}
@@ -265,7 +265,7 @@
 			<!-- Header (Clean, unboxed) -->
 			<div class="flex items-start gap-3.5 px-3 pt-2 pb-1 pr-12 shrink-0">
 				<span
-					class="flex h-10 w-10 shrink-0 items-center justify-center border border-primary/20 bg-primary/12 text-primary shadow-xs"
+					class="flex h-10 w-10 shrink-0 items-center justify-center border border-transparent bg-primary/12 text-primary shadow-xs"
 					style="border-radius: calc(var(--radius) * 1.3);"
 				>
 					<HugeiconsIcon icon={PreferenceVerticalIcon} class="h-5 w-5" />
@@ -458,7 +458,7 @@
 									{#each ROOMS as room, i (room)}
 										<RadioGroup.Item
 											value={String(i + 1)}
-											class="group flex cursor-pointer items-center gap-2.5 rounded-xl border border-border/60 px-3 py-2 text-xs font-medium text-muted-foreground outline-none transition-all duration-180 hover:scale-[1.02] active:scale-[0.98] hover:border-foreground/25 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-checked:border-primary data-checked:bg-primary/14 data-checked:text-foreground data-checked:font-semibold data-checked:shadow-xs"
+											class="group flex cursor-pointer items-center gap-2.5 rounded-xl border border-transparent px-3 py-2 text-xs font-medium text-muted-foreground outline-none transition-all duration-180 hover:scale-[1.02] active:scale-[0.98] hover:border-transparent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-checked:border-transparent data-checked:bg-primary/14 data-checked:text-foreground data-checked:font-semibold data-checked:shadow-xs"
 											style="background: color-mix(in srgb, var(--sidebar) 30%, transparent);"
 										>
 											<span class="flex h-4 shrink-0 items-end gap-[2px]" aria-hidden="true">
@@ -505,7 +505,7 @@
 								</button>
 								{#if fineOpen}
 									<div
-										class="mt-3.5 grid gap-4 rounded-xl border border-border/40 p-3.5 shadow-xs"
+										class="mt-3.5 grid gap-4 rounded-xl border border-transparent p-3.5 shadow-xs"
 										style="background: color-mix(in srgb, var(--sidebar) 40%, transparent);"
 									>
 										{#each FINE as control (control.key)}

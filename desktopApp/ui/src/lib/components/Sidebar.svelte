@@ -1,15 +1,13 @@
 <script lang="ts">
-  import { navigating, page } from "$app/state";
-  import { goto } from "$app/navigation";
+  import { page } from "$app/state";
+  import { goto, preloadCode } from "$app/navigation";
+  import { onMount } from "svelte";
   import { fade } from "svelte/transition";
   import { flip } from "svelte/animate";
   import { ms, cubicOut, DURATION } from "$lib/motion";
-  import { HugeiconsIcon } from "@hugeicons/svelte";
+  import { HugeiconsIcon, Home01Icon, ExploreIcon, LibraryIcon, Settings01Icon } from "$lib/icons";
   import {
-    Home01Icon,
     Search01Icon,
-    LibraryIcon,
-    Settings01Icon,
     Add01Icon,
     PinIcon,
     ListRestartIcon,
@@ -50,19 +48,23 @@
 
   const nav = $derived([
     { href: "/", label: t("nav.home"), icon: Home01Icon },
-    { href: "/search", label: t("nav.search"), icon: Search01Icon },
+    { href: "/explore", label: "Explore", icon: ExploreIcon },
     { href: "/library", label: t("nav.library"), icon: LibraryIcon },
     { href: "/stats", label: t("nav.stats"), icon: Chart02Icon },
     { href: "/settings", label: t("nav.settings"), icon: Settings01Icon },
   ]);
-  let pendingPath = $state<string | null>(null);
-  $effect(() => {
-    page.url.pathname;
-    pendingPath = null;
+  const currentPath = $derived(page.url.pathname);
+  onMount(() => {
+    const warm = () => {
+      void preloadCode("/", "/explore", "/library", "/stats", "/settings");
+    };
+    if (typeof requestIdleCallback === "function") {
+      const id = requestIdleCallback(warm, { timeout: 1200 });
+      return () => cancelIdleCallback(id);
+    }
+    const timer = setTimeout(warm, 300);
+    return () => clearTimeout(timer);
   });
-  const currentPath = $derived(
-    pendingPath ?? navigating.to?.url.pathname ?? page.url.pathname,
-  );
   const isActive = (href: string) =>
     href === "/"
       ? currentPath === "/"
@@ -240,7 +242,6 @@
             return;
           }
           if (!isActive(n.href)) {
-            pendingPath = n.href;
             goto(n.href);
           }
         }}

@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="export_directory_unavailable">à¹„à¸¡à¹ˆà¸ªà¸²à¸¡à¸²à¸£à¸–à¹€à¸‚à¹‰à¸²à¸–à¸¶à¸‡à¹‚à¸Ÿà¸¥à¹€à¸”à¸­à¸£à¹Œà¸ªà¹ˆà¸‡à¸­à¸­à¸à¸šà¸™à¸­à¸¸à¸›à¸à¸£à¸“à¹Œà¸™à¸µà¹‰à¹„à¸”à¹‰ à¹‚à¸›à¸£à¸”à¸•à¸±à¹‰à¸‡à¸„à¹ˆà¸²à¸”à¹‰à¸§à¸¢à¸•à¸™à¹€à¸­à¸‡</string>
     <string name="home">à¸«à¸™à¹‰à¸²à¸«à¸¥à¸±à¸</string>
@@ -334,8 +334,6 @@
     <string name="bluetooth_headphones">à¸«à¸¹à¸Ÿà¸±à¸‡à¸šà¸¥à¸¹à¸—à¸¹à¸˜</string>
     <string name="license">GNU General Public License v3.0</string>
     <string name="standard_lyrics_blur">à¹€à¸šà¸¥à¸­à¹€à¸™à¸·à¹‰à¸­à¹€à¸žà¸¥à¸‡à¹à¸šà¸šà¸¡à¸²à¸•à¸£à¸à¸²à¸™</string>
-    <string name="listen_together_smart_resync">à¸‹à¸´à¸‡à¸„à¹Œà¹€à¸„à¸£à¸·à¸­à¸‚à¹ˆà¸²à¸¢à¸­à¸±à¸ˆà¸‰à¸£à¸´à¸¢à¸°</string>
-    <string name="listen_together_smart_resync_desc">à¸•à¸²à¸¡à¹ƒà¸«à¹‰à¸—à¸±à¸™à¹‚à¸®à¸ªà¸•à¹Œà¹‚à¸”à¸¢à¸­à¸±à¸•à¹‚à¸™à¸¡à¸±à¸•à¸´à¸«à¸¥à¸±à¸‡à¸à¸²à¸£à¹€à¸Šà¸·à¹ˆà¸­à¸¡à¸•à¹ˆà¸­à¸«à¸¥à¸¸à¸”</string>
     <string name="spotify_import_title">à¸™à¸³à¹€à¸‚à¹‰à¸²à¸ˆà¸²à¸ Spotify</string>
     <string name="spotify_import_desc">à¹€à¸Šà¸·à¹ˆà¸­à¸¡à¸•à¹ˆà¸­ Spotify à¹€à¸¥à¸·à¸­à¸à¹€à¸žà¸¥à¸¢à¹Œà¸¥à¸´à¸ªà¸•à¹Œ à¹à¸¥à¹‰à¸§à¸„à¸±à¸”à¸¥à¸­à¸à¸¡à¸²à¹€à¸›à¹‡à¸™à¹€à¸žà¸¥à¸¢à¹Œà¸¥à¸´à¸ªà¸•à¹Œà¹ƒà¸™ Chorus Music</string>
     <string name="spotify_connect">à¹€à¸Šà¸·à¹ˆà¸­à¸¡à¸•à¹ˆà¸­ Spotify</string>

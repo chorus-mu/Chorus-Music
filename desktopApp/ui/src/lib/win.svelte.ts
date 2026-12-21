@@ -1,10 +1,10 @@
 // Shared window-frame state: the resize borders hide when maximized, and the root container drops
 // its rounded corners. `chrome` says whether the compositor is drawing the frame instead of us.
 // One listener, initialized once by the root layout.
-import { getCurrentWindow } from '@tauri-apps/api/window';
+import { getCurrentWindow } from '$lib/ipc';
 import { getSettings, onUiVisible } from '$lib/api';
 import { setUiVisible } from '$lib/theme.svelte';
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from '$lib/ipc';
 import { ui } from '$lib/player.svelte';
 
 /** Who draws the window frame. `off` = our custom titlebar owns it (the default), `on` = the

@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="export_directory_unavailable">Ezin da gailu honetako esportazio-direktorio batera sartu. Ezarri bat eskuz.</string>
     <string name="home">Hasiera</string>
@@ -344,8 +344,6 @@
     <string name="bluetooth_headphones">Bluetooth entzungailuak</string>
     <string name="license">GNU Lizentzia Publiko Orokorra v3.0</string>
     <string name="standard_lyrics_blur">Letren lausotze estandarra</string>
-    <string name="listen_together_smart_resync">Sareko birsinkronizazio adimenduna</string>
-    <string name="listen_together_smart_resync_desc">Sinkronizatu automatikoki ostalariarekin konexioa eten ondoren</string>
     <string name="spotify_import_title">Inportatu Spotify-tik</string>
     <string name="spotify_import_desc">Konektatu Spotify, aukeratu erreprodukzio-zerrendak eta kopiatu Chorus Music-eko tokiko erreprodukzio-zerrendetara.</string>
     <string name="spotify_connect">Konektatu Spotify</string>

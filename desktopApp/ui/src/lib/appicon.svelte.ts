@@ -1,7 +1,7 @@
 // The app icon the user picked (#173). Rust owns the OS-facing surfaces (window, taskbar, tray);
 // this is only the copy the SPA draws in the titlebar, so the two never disagree.
 
-import { convertFileSrc } from '@tauri-apps/api/core';
+import { convertFileSrc } from '$lib/ipc';
 import { appIconPath, setAppIcon } from './api';
 import fallback from '$lib/assets/app-logo-64.png';
 

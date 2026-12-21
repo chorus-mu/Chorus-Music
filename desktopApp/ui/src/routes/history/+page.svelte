@@ -125,7 +125,7 @@
 	{:else}
 		<!-- The same rounded band the Library ▸ Songs tab wears, in a boxed hero card -->
 		<div
-			class="relative mb-6 overflow-hidden rounded-3xl border border-border/60 bg-card/40 shadow-sm"
+			class="relative mb-6 overflow-hidden rounded-3xl border border-transparent bg-card/40 shadow-sm"
 			style="border-radius: calc(var(--radius) * 2.33);"
 		>
 			<!-- The wash and its fade share one layer (`art-wash` on the wrapper): see HomeHero. -->

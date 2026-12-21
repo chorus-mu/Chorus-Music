@@ -47,7 +47,7 @@
   import { MediaQuery } from "svelte/reactivity";
   import { beforeNavigate, goto } from "$app/navigation";
   import { scale } from "svelte/transition";
-  import { getCurrentWindow } from "@tauri-apps/api/window";
+  import { getCurrentWindow } from "$lib/ipc";
   import { cubicOut, ms, reducedMotion } from "$lib/motion";
   import { win } from "$lib/win.svelte";
   import {
@@ -112,12 +112,15 @@
   import LiveBadge from "./LiveBadge.svelte";
   import { keyOf, typing } from "$lib/shortcuts";
   import ArtistLine from "./ArtistLine.svelte";
-  import LyricsView from "./LyricsView.svelte";
+  import SyncedLyricsView from "./SyncedLyricsView.svelte";
   import QueueList from "./QueueList.svelte";
   import SpeedPicker from "./SpeedPicker.svelte";
   import TrackMenu from "./TrackMenu.svelte";
   import VideoAmbient from "./VideoAmbient.svelte";
-  import Ambient from "./Ambient.svelte";
+  import VideoSubtitleOverlay from "./VideoSubtitleOverlay.svelte";
+  import PlayerBackdrop from "./PlayerBackdrop.svelte";
+  import CoverArt from "./CoverArt.svelte";
+  import PlayerSeekbar from "./PlayerSeekbar.svelte";
   import FullScreenClock from "./FullScreenClock.svelte";
   import WaveVisualizer from "./WaveVisualizer.svelte";
 
@@ -542,6 +545,18 @@
     ) {
       e.preventDefault();
       toggleCinema();
+    }
+    if (
+      keyOf(e) === "c" &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.altKey &&
+      !e.repeat &&
+      showVideo() &&
+      !typing(e.target)
+    ) {
+      e.preventDefault();
+      video.subtitles = !video.subtitles;
     }
   }
 
@@ -995,7 +1010,7 @@
   onpointerdown={poke}
   onwheel={poke}
   style="will-change:opacity;"
-  class="fixed inset-0 z-40 flex flex-col overflow-hidden text-foreground transition-opacity motion-reduce:transition-none {open
+  class="fixed inset-0 z-40 flex h-screen w-screen flex-col overflow-hidden text-foreground transition-opacity motion-reduce:transition-none {open
     ? 'duration-[260ms] ease-[cubic-bezier(0.22,1,0.36,1)] opacity-100 pointer-events-auto'
     : 'duration-[200ms] ease-out opacity-0 pointer-events-none'} inert:bg-background {video.hole
     ? ''
@@ -1006,10 +1021,15 @@
   <!-- Ambient Background -->
   {#if showVideo()}
     {#if prefs.ambient && picBox && !cinema && open}<VideoAmbient box={picBox} />{/if}
+    <VideoSubtitleOverlay
+      active={open && video.subtitles}
+      bottomPx={cinema ? (hide < 0.5 ? 168 : 48) : 140}
+    />
   {:else if appearance.artworkBackground}
-    <Ambient
+    <PlayerBackdrop
       coverUrl={thumb(playback.now?.thumbnail, 120)}
       motion={openSettled && appearance.ambientMotion}
+      overlayOpen={lyricsShown || queueShown}
     />
   {/if}
 
@@ -1252,13 +1272,24 @@
                   {/if}
 
                   {#if prefs.nativeVideo && showVideo()}
-                    <div
-                      class="aspect-video w-full overflow-hidden rounded-2xl bg-black shadow-2xl"
-                      {@attach holeFor}
-                    ></div>
+                    <div class="relative aspect-video w-full overflow-hidden rounded-2xl shadow-2xl">
+                      <div
+                        class="absolute inset-0 transition-opacity duration-200 {video.hole
+                          ? 'opacity-0 pointer-events-none'
+                          : 'opacity-100'}"
+                      >
+                        <CoverArt
+                          src={src && attempt < srcs.length ? src : undefined}
+                        />
+                      </div>
+                      <div
+                        class="relative h-full w-full"
+                        {@attach holeFor}
+                      ></div>
+                    </div>
                   {:else if showVideo()}
                     <div
-                      class="aspect-video w-full overflow-hidden rounded-2xl bg-black shadow-2xl"
+                      class="aspect-video w-full overflow-hidden rounded-2xl shadow-2xl transition-opacity duration-200"
                       {@attach (box: HTMLElement) => {
                         claimVideo(box);
                         return () => parkVideo(box);
@@ -1274,24 +1305,9 @@
                         }}
                         class="relative h-full w-full"
                       >
-                        {#if src && attempt < srcs.length}
-                          <img
-                            {src}
-                            alt=""
-                            onerror={() => attempt++}
-                            onload={(e) => isMissingThumb(e) && attempt++}
-                            style={srcs[2]
-                              ? `background-image:url(${srcs[2]})`
-                              : undefined}
-                            class="h-full w-full rounded-[calc(var(--radius)*2)] bg-cover object-cover shadow-2xl ring-1 ring-white/10"
-                          />
-                        {:else}
-                          <div
-                            class="flex h-full w-full items-center justify-center rounded-[calc(var(--radius)*2)] bg-muted text-muted-foreground/20"
-                          >
-                            <LogoMark class="size-3/4" />
-                          </div>
-                        {/if}
+                        <CoverArt
+                          src={src && attempt < srcs.length ? src : undefined}
+                        />
                       </div>
                     {/key}
                   {/if}
@@ -1299,27 +1315,19 @@
               </div>
             </div>
 
-            <!-- Centered Meta (Fullscreen symmetric 3-part row + text shadow + lift) -->
-            <div bind:this={metaFlipEl} class="w-full min-w-0 flex-none">
+            <!-- Centered Meta (Fullscreen symmetric 3-part row) -->
+            <div bind:this={metaFlipEl} class="mt-2 w-full min-w-0 flex-none">
               <div
                 bind:this={metaEl}
-                class="relative flex w-full min-w-0 flex-none flex-col items-center gap-1"
+                class="relative flex w-full min-w-0 flex-none flex-col items-center gap-0.5"
                 style="transform:translateY({showVideo()
                   ? 0
                   : coverMetrics.lift}px);"
               >
-                <div class="flex w-full min-w-0 items-center gap-2">
-                  <div
-                    class="flex flex-1 justify-end opacity-0 pointer-events-none"
-                    aria-hidden="true"
-                  >
-                    <span class="size-7"></span>
-                  </div>
+                <div class="grid w-full min-w-0 grid-cols-[1fr_auto_1fr] items-center gap-2">
+                  <div aria-hidden="true"></div>
                   <h1
-                    class="min-w-0 truncate text-center text-xl font-semibold tracking-tight text-foreground"
-                    style={appearance.artworkBackground
-                      ? "text-shadow: 0 0 1.5px var(--background), 0 0 4px var(--background), 0 0 10px var(--background);"
-                      : ""}
+                    class="min-w-0 truncate text-center text-xl font-bold tracking-tight text-foreground"
                     title={playback.now?.title}
                   >
                     {#if albumId}
@@ -1335,7 +1343,7 @@
                     {/if}
                   </h1>
                   <div
-                    class="flex flex-1 items-center gap-2"
+                    class="flex items-center justify-start gap-2"
                     style="opacity:{1 - hide};pointer-events:{shown
                       ? 'auto'
                       : 'none'};"
@@ -1406,7 +1414,7 @@
               : 'z-[1] opacity-0 pointer-events-none'}"
           >
             {#if everLyrics}
-              <LyricsView
+              <SyncedLyricsView
                 expanded
                 visible={open && lyricsShown}
                 calm={hide >= 0.5}
@@ -1479,7 +1487,7 @@
             variant="ghost"
             size="icon-sm"
             onclick={close}
-            class="cursor-pointer rounded-[calc(var(--radius)*1.33)] text-muted-foreground hover:border-border/40 hover:bg-secondary/80 hover:text-foreground dark:hover:bg-secondary/80"
+            class="cursor-pointer rounded-[calc(var(--radius)*1.33)] text-muted-foreground hover:border-transparent hover:bg-secondary/80 hover:text-foreground dark:hover:bg-secondary/80"
             title="{t('player.exit_full_screen')} (Esc)"
             aria-label={t("player.exit_full_screen")}
           >
@@ -1548,7 +1556,7 @@
         if (awake) overLeave = true;
       }}
       onpointerleave={() => (overLeave = false)}
-      class="absolute bottom-[35px] right-[29px] sm:right-[37px] z-20 {idle >
+      class="absolute bottom-[35px] right-[29px] sm:right-[37px] z-20 flex items-center gap-2 {idle >
       0.95
         ? 'pointer-events-none'
         : 'pointer-events-auto'}"
@@ -1556,11 +1564,26 @@
         2,
       )}px,0);"
     >
+      {#if showVideo()}
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          onclick={() => (video.subtitles = !video.subtitles)}
+          class="cursor-pointer rounded-[calc(var(--radius)*1.33)] text-xs font-bold {video.subtitles
+            ? 'bg-primary text-primary-foreground hover:bg-primary/90'
+            : 'text-foreground/85 hover:border-transparent hover:bg-secondary/80 hover:text-foreground dark:hover:bg-secondary/80'}"
+          title="Subtitles / CC (C)"
+          aria-label="Toggle subtitles"
+          aria-pressed={video.subtitles}
+        >
+          CC
+        </Button>
+      {/if}
       <Button
         variant="ghost"
         size="icon-sm"
         onclick={close}
-        class="cursor-pointer rounded-[calc(var(--radius)*1.33)] text-foreground/85 hover:border-border/40 hover:bg-secondary/80 hover:text-foreground dark:hover:bg-secondary/80"
+        class="cursor-pointer rounded-[calc(var(--radius)*1.33)] text-foreground/85 hover:border-transparent hover:bg-secondary/80 hover:text-foreground dark:hover:bg-secondary/80"
         title="{t('player.exit_full_screen')} (Esc)"
         aria-label={t("player.exit_full_screen")}
       >
@@ -1598,7 +1621,7 @@
 
 {#snippet pill()}
   <div
-    class="flex items-center gap-[2px] rounded-[calc(var(--radius)+2px)] border border-border/40 bg-secondary/80 p-1 shadow-sm"
+    class="flex items-center gap-[2px] rounded-[calc(var(--radius)+2px)] border border-transparent bg-secondary/80 p-1 shadow-sm"
   >
     {@render tabBtn(
       CdIcon,
@@ -1687,36 +1710,39 @@
       >
         {#if bubbleTime !== null && bubblePct !== null}
           <div
-            class="pointer-events-none absolute -top-7 -translate-x-1/2 rounded-md border border-border/60 bg-popover px-1.5 py-0.5 text-[10px] font-medium text-popover-foreground shadow-sm"
+            class="pointer-events-none absolute -top-7 -translate-x-1/2 rounded-md border border-transparent bg-popover px-1.5 py-0.5 text-[10px] font-medium text-popover-foreground shadow-sm"
             style="left:{bubblePct}%"
           >
             {formatClock(bubbleTime)}
           </div>
         {/if}
-        <input
-          type="range"
-          class="range fullscreen-range min-w-0 flex-1 {cinema ? 'on-art' : ''}"
-          style="--pct:{pct}%"
-          min="0"
-          max={shownDuration || 0}
+        <PlayerSeekbar
           value={shownPosition}
-          onpointerdown={() => (seeking = true)}
-          onpointerup={() => (seeking = false)}
-          oninput={(e) =>
-            (seekDrag = Number(e.currentTarget.value) * playback.speed)}
-          onchange={(e) => {
+          max={shownDuration || 0}
+          oninput={(val) => {
+            seeking = true;
+            seekDrag = val * playback.speed;
+          }}
+          onchange={(val) => {
             seeking = false;
-            const v = Number(e.currentTarget.value) * playback.speed;
+            const v = val * playback.speed;
             playback.position = v;
             seekDrag = null;
             api.seek(v);
           }}
-          aria-label={t("player.seek")}
+          ariaLabel={t("player.seek")}
         />
       </div>
       <span class="w-[3.4em] flex-none text-left whitespace-nowrap">
         {formatClock(shownDuration)}
       </span>
+      {#if appearance.showCodecOnPlayer && playback.now?.codec}
+        <span
+          class="ml-1 shrink-0 rounded border border-transparent bg-white/10 px-1.5 py-0.5 font-mono text-[10px] font-bold tracking-wider text-white/80 uppercase"
+        >
+          {playback.now.codec}
+        </span>
+      {/if}
     </div>
   {/if}
 {/snippet}
@@ -1871,11 +1897,11 @@
             <div
               onpointerenter={() => (overVolPanel = true)}
               onpointerleave={() => (overVolPanel = false)}
-              class="relative flex flex-col items-center rounded-[var(--radius)] border border-border bg-popover/90 px-2 py-2.5 shadow-lg"
+              class="relative flex flex-col items-center rounded-[var(--radius)] border border-transparent bg-popover/90 px-2 py-2.5 shadow-lg"
             >
               {#if overVolPanel || volHeld}
                 <div
-                  class="pointer-events-none absolute -top-6 rounded border border-border/60 bg-popover px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-popover-foreground shadow-xs"
+                  class="pointer-events-none absolute -top-6 rounded border border-transparent bg-popover px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-popover-foreground shadow-xs"
                 >
                   {Math.round(playback.volume)}%
                 </div>

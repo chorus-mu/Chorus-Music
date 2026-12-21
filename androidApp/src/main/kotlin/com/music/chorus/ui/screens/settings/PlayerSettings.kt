@@ -120,7 +120,7 @@ highlightKey: String? = null) {
     )
     val (enableMusicVideo, onEnableMusicVideoChange) = rememberPreference(
         key = pushkar.chorus.music.constants.EnableMusicVideoKey,
-        defaultValue = false
+        defaultValue = true
     )
 
     val (dataSaverEnabled, onDataSaverEnabledChange) = rememberPreference(

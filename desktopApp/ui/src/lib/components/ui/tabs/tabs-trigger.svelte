@@ -13,8 +13,8 @@
 	bind:ref
 	data-slot="tabs-trigger"
 	class={cn(
-		"gap-1.5 rounded-full border border-transparent px-3.5 py-1 text-sm font-medium focus-visible:border-ring focus-visible:ring-ring/50 text-foreground/70 hover:text-foreground relative inline-flex items-center justify-center whitespace-nowrap transition-[background-color,color,box-shadow] duration-200 disabled:pointer-events-none disabled:opacity-50",
-		"data-active:bg-primary data-active:text-primary-foreground data-active:shadow-xs",
+		"z-10 gap-1.5 rounded-full border border-transparent px-3.5 py-1 text-sm font-medium focus-visible:border-ring focus-visible:ring-ring/50 text-foreground/70 hover:text-foreground relative inline-flex items-center justify-center whitespace-nowrap transition-[color] duration-200 disabled:pointer-events-none disabled:opacity-50",
+		"data-active:text-primary-foreground data-[state=active]:text-primary-foreground",
 		className
 	)}
 	{...restProps}

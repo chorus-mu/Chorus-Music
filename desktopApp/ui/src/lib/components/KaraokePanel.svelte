@@ -100,7 +100,7 @@
 	<div class="flex items-center justify-between gap-3 px-3 py-2.5 shrink-0">
 		<div class="flex items-center gap-2.5 min-w-0">
 			<div
-				class="flex size-8 shrink-0 items-center justify-center bg-primary/14 text-primary shadow-xs ring-1 ring-primary/20"
+				class="flex size-8 shrink-0 items-center justify-center bg-primary/14 text-primary shadow-xs "
 				style="border-radius: calc(var(--radius) * 1.2);"
 			>
 				<HugeiconsIcon icon={MicVocalIcon} class="size-4" />
@@ -205,7 +205,7 @@
 
 				<!-- Up Next Queue Items -->
 				{#if upNext.length > 0}
-					<div class="pt-2.5 border-t border-border/40 space-y-1.5">
+					<div class="pt-2.5 border-t border-transparent space-y-1.5">
 						<p class="text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
 							{t('karaoke.panel.up_next')}
 						</p>
@@ -257,7 +257,7 @@
 					{#each KARAOKE_TIERS as tier (tier.id)}
 						<RadioGroup.Item
 							value={tier.id}
-							class="group flex cursor-pointer flex-col items-start gap-1.5 rounded-xl border border-border/60 p-2 text-left outline-none transition-all duration-180 hover:scale-[1.02] active:scale-[0.98] hover:border-foreground/25 focus-visible:ring-2 focus-visible:ring-ring data-checked:border-primary data-checked:bg-primary/14 data-checked:ring-1 data-checked:ring-primary/40 data-checked:shadow-xs"
+							class="group flex cursor-pointer flex-col items-start gap-1.5 rounded-xl border border-transparent p-2 text-left outline-none transition-all duration-180 hover:scale-[1.02] active:scale-[0.98] hover:border-transparent focus-visible:ring-2 focus-visible:ring-ring data-checked:border-transparent data-checked:bg-primary/14 data-checked:ring-1 data-checked:ring-primary/40 data-checked:shadow-xs"
 							style="background: color-mix(in srgb, var(--sidebar) 30%, transparent); border-radius: calc(var(--radius) * 1.5);"
 						>
 							<!-- Signal / Quality strength bars -->
@@ -283,7 +283,7 @@
 						</RadioGroup.Item>
 					{/each}
 				</RadioGroup.Root>
-				<p class="text-[11px] leading-relaxed text-muted-foreground rounded-xl bg-foreground/4 p-2.5 border border-border/20">
+				<p class="text-[11px] leading-relaxed text-muted-foreground rounded-xl bg-foreground/4 p-2.5 border border-transparent">
 					{t(`karaoke.settings.model_${selected.key}_desc`)}
 				</p>
 			</div>

@@ -210,7 +210,7 @@
   >
     <div class="flex items-center justify-between gap-2">
       <span class="truncate text-xs font-semibold text-muted-foreground tracking-tight">{label}</span>
-      <div class="flex size-7.5 shrink-0 items-center justify-center rounded-xl bg-primary/12 text-primary ring-1 ring-primary/20 shadow-2xs transition-transform duration-200 group-hover:scale-105">
+      <div class="flex size-7.5 shrink-0 items-center justify-center rounded-xl bg-primary/12 text-primary  shadow-2xs transition-transform duration-200 group-hover:scale-105">
         <HugeiconsIcon strokeWidth={STROKE} {icon} class="size-4" />
       </div>
     </div>
@@ -281,7 +281,7 @@
     <div class="flex flex-wrap items-center justify-between gap-4 px-6 pt-10">
       <div class="flex items-center gap-3">
         <div
-          class="flex size-10 shrink-0 items-center justify-center bg-primary/14 text-primary shadow-xs ring-1 ring-primary/20"
+          class="flex size-10 shrink-0 items-center justify-center bg-primary/14 text-primary shadow-xs "
           style="border-radius: calc(var(--radius) * 1.3);"
         >
           <HugeiconsIcon strokeWidth={STROKE} icon={Chart02Icon} class="size-5" />
@@ -297,7 +297,7 @@
       </div>
       {#if stats?.firstAt}
         <Tabs.Root value={range} onValueChange={(v) => (range = v as Range)}>
-          <Tabs.List class="rounded-full bg-card/80 border border-border/60 p-1 shadow-2xs">
+          <Tabs.List class="rounded-full bg-card/80 border border-transparent p-1 shadow-2xs">
             {#each RANGES as r (r)}
               <Tabs.Trigger
                 value={r}
@@ -325,15 +325,15 @@
           ></div>
           <div class="relative z-10 flex flex-col gap-3">
             <div class="flex items-center gap-2">
-              <span class="inline-flex items-center gap-1.5 rounded-full border border-primary/25 bg-primary/10 px-2.5 py-0.5 text-[11px] font-semibold text-primary shadow-2xs">
+              <span class="inline-flex items-center gap-1.5 rounded-full border border-transparent bg-primary/10 px-2.5 py-0.5 text-[11px] font-semibold text-primary shadow-2xs">
                 <HugeiconsIcon icon={Clock01Icon} class="size-3" />
                 {t("stats.title")}
               </span>
               {#if delta !== null && shown !== "all"}
                 <span
                   class="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold tabular-nums {delta >= 0
-                    ? 'border border-primary/30 bg-primary/14 text-primary shadow-2xs'
-                    : 'border border-border/40 bg-foreground/6 text-foreground/75'}"
+                    ? 'border border-transparent bg-primary/14 text-primary shadow-2xs'
+                    : 'border border-transparent bg-foreground/6 text-foreground/75'}"
                 >
                   <HugeiconsIcon
                     icon={ArrowUpRight01Icon}
@@ -439,9 +439,9 @@
         class="flex flex-col gap-4 p-5 sm:p-6 border shadow-xs"
         style="border-radius: calc(var(--radius) * 1.8);"
       >
-        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-border/40 pb-4">
+        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-transparent pb-4">
           <div class="flex items-center gap-2.5 min-w-0">
-            <div class="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary/12 text-primary ring-1 ring-primary/20 shadow-2xs">
+            <div class="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary/12 text-primary  shadow-2xs">
               <HugeiconsIcon strokeWidth={STROKE} icon={Chart02Icon} class="size-3.5" />
             </div>
             <h2 class="font-heading text-sm font-semibold text-foreground tracking-tight">
@@ -485,8 +485,8 @@
               class="flex flex-col gap-4 p-5 border shadow-xs"
               style="border-radius: calc(var(--radius) * 1.8);"
             >
-              <div class="flex items-center gap-2.5 border-b border-border/40 pb-3">
-                <div class="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary/12 text-primary ring-1 ring-primary/20 shadow-2xs">
+              <div class="flex items-center gap-2.5 border-b border-transparent pb-3">
+                <div class="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary/12 text-primary  shadow-2xs">
                   <HugeiconsIcon strokeWidth={STROKE} icon={UserStar01Icon} class="size-3.5" />
                 </div>
                 <h2 class="font-heading text-sm font-semibold text-foreground tracking-tight">
@@ -495,7 +495,7 @@
               </div>
               <!-- #1 Top Artist Banner -->
               <button
-                class="group flex w-full items-center gap-4 rounded-xl border border-primary/20 bg-primary/6 p-3.5 text-left shadow-2xs transition-all duration-150 hover:bg-primary/10 active:scale-[0.99] enabled:cursor-pointer"
+                class="group flex w-full items-center gap-4 rounded-xl border border-transparent bg-primary/6 p-3.5 text-left shadow-2xs transition-all duration-150 hover:bg-primary/10 active:scale-[0.99] enabled:cursor-pointer"
                 style="border-radius: calc(var(--radius) * 1.4);"
                 disabled={!top.id}
                 onclick={() => openArtist(top)}
@@ -522,7 +522,7 @@
               </button>
               <!-- Runners-up #2 to #5 -->
               <ol class="space-y-1">
-                {#each stats.topArtists.slice(1) as a, i (a.name)}
+                {#each (stats.topArtists ?? []).slice(1) as a, i (a.name)}
                   <li>
                     <button
                       class="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left transition-colors duration-150 hover:bg-foreground/5 enabled:cursor-pointer active:scale-[0.99]"
@@ -560,8 +560,8 @@
             class="flex flex-col gap-2 p-5 border shadow-xs"
             style="border-radius: calc(var(--radius) * 1.8);"
           >
-            <div class="flex items-center gap-2.5 border-b border-border/40 pb-3 mb-1">
-              <div class="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary/12 text-primary ring-1 ring-primary/20 shadow-2xs">
+            <div class="flex items-center gap-2.5 border-b border-transparent pb-3 mb-1">
+              <div class="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary/12 text-primary  shadow-2xs">
                 <HugeiconsIcon strokeWidth={STROKE} icon={MusicNote01Icon} class="size-3.5" />
               </div>
               <h2 class="font-heading text-sm font-semibold text-foreground tracking-tight">
@@ -590,8 +590,8 @@
             class="flex flex-col gap-4 p-5 sm:p-6 border shadow-xs"
             style="border-radius: calc(var(--radius) * 1.8);"
           >
-            <div class="flex items-center gap-2.5 border-b border-border/40 pb-3">
-              <div class="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary/12 text-primary ring-1 ring-primary/20 shadow-2xs">
+            <div class="flex items-center gap-2.5 border-b border-transparent pb-3">
+              <div class="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary/12 text-primary  shadow-2xs">
                 <HugeiconsIcon strokeWidth={STROKE} icon={Vynil03Icon} class="size-3.5" />
               </div>
               <h2 class="font-heading text-sm font-semibold text-foreground tracking-tight">
@@ -622,9 +622,9 @@
           class="flex flex-col gap-4 p-5 sm:p-6 border shadow-xs"
           style="border-radius: calc(var(--radius) * 1.8);"
         >
-          <div class="flex flex-wrap items-center justify-between gap-3 border-b border-border/40 pb-3">
+          <div class="flex flex-wrap items-center justify-between gap-3 border-b border-transparent pb-3">
             <div class="flex items-center gap-2.5 min-w-0">
-              <div class="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary/12 text-primary ring-1 ring-primary/20 shadow-2xs">
+              <div class="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary/12 text-primary  shadow-2xs">
                 <HugeiconsIcon strokeWidth={STROKE} icon={Clock01Icon} class="size-3.5" />
               </div>
               <h2 class="font-heading text-sm font-semibold text-foreground tracking-tight">

@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="home">í™ˆ</string>
     <string name="songs">ë…¸ëž˜</string>
@@ -327,8 +327,6 @@
     <string name="bluetooth_headphones">ë¸”ë£¨íˆ¬ìŠ¤ í—¤ë“œí°</string>
     <string name="license">GNU ì¼ë°˜ ê³µì¤‘ ì‚¬ìš© í—ˆê°€ì„œ v3.0</string>
     <string name="standard_lyrics_blur">í‘œì¤€ ê°€ì‚¬ íë¦¼ íš¨ê³¼</string>
-    <string name="listen_together_smart_resync">ìŠ¤ë§ˆíŠ¸ ë„¤íŠ¸ì›Œí¬ ìž¬ë™ê¸°í™”</string>
-    <string name="listen_together_smart_resync_desc">ì—°ê²°ì´ ëŠê¸´ í›„ í˜¸ìŠ¤íŠ¸ì˜ ìž¬ìƒ ìœ„ì¹˜ì— ìžë™ìœ¼ë¡œ ë§žì¶¥ë‹ˆë‹¤</string>
     <string name="spotify_import_title">Spotifyì—ì„œ ê°€ì ¸ì˜¤ê¸°</string>
     <string name="spotify_import_desc">Spotifyë¥¼ ì—°ê²°í•˜ê³  ìž¬ìƒëª©ë¡ì„ ì„ íƒí•˜ì—¬ ë¡œì»¬ Chorus Music ìž¬ìƒëª©ë¡ìœ¼ë¡œ ë™ê¸°í™”í•©ë‹ˆë‹¤.</string>
     <string name="spotify_connect">Spotify ì—°ê²°</string>

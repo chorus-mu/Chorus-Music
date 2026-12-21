@@ -52,7 +52,7 @@ get along, so we shut typescript up by casting `value` to `never`.
         aria-label={thumbLabel ??
           (restProps["aria-label"] as string | undefined)}
         style="will-change: left;"
-        class="border-primary ring-ring/50 size-4 rounded-full border bg-white shadow-sm transition-[box-shadow] duration-100 ease-out cursor-grab active:cursor-grabbing hover:ring-4 active:ring-4 focus-visible:ring-4 focus-visible:outline-hidden block shrink-0 select-none disabled:pointer-events-none disabled:opacity-50"
+        class="border-transparent ring-ring/50 size-4 rounded-full border bg-white shadow-sm transition-[box-shadow] duration-100 ease-out cursor-grab active:cursor-grabbing hover:ring-4 active:ring-4 focus-visible:ring-4 focus-visible:outline-hidden block shrink-0 select-none disabled:pointer-events-none disabled:opacity-50"
       />
     {/each}
   {/snippet}

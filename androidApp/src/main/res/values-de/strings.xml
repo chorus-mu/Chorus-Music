@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
     <string name="home">Startseite</string>
     <string name="songs">Songs</string>
@@ -337,8 +337,6 @@
     <string name="bluetooth_headphones">Bluetooth-KopfhÃ¶rer</string>
     <string name="license">GNU General Public License v3.0</string>
     <string name="standard_lyrics_blur">StandardunschÃ¤rfe fÃ¼r Songtexte</string>
-    <string name="listen_together_smart_resync">Intelligente Netzwerksynchronisierung</string>
-    <string name="listen_together_smart_resync_desc">Nach einem Verbindungsabbruch automatisch mit dem Host synchronisieren</string>
     <string name="spotify_import_title">Aus Spotify importieren</string>
     <string name="spotify_import_desc">Verbinde Spotify, wÃ¤hle Playlists aus und Ã¼bertrage sie in lokale Chorus-Music-Playlists.</string>
     <string name="spotify_connect">Spotify verbinden</string>

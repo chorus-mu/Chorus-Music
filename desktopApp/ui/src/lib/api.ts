@@ -1,14 +1,9 @@
-// The UI's only door to Rust. context/11 UI contract — commands in, events out. The UI never
-// touches service; everything here is a Tauri command or event payload.
-import { invoke } from '@tauri-apps/api/core';
-import { listen, type UnlistenFn } from '@tauri-apps/api/event';
+import { invoke } from '$lib/ipc';
+import { listen, type UnlistenFn } from '$lib/ipc';
 import { t } from './i18n.svelte';
 
-/** How the connected user rated a track (innertube `Rating`). The three states are mutually
- *  exclusive: liking a disliked track clears the dislike, and vice versa. */
 export type Rating = 'like' | 'dislike' | 'indifferent';
 
-/** One run of an artist line: its text, plus a channel id when that run links an artist. */
 export interface ArtistRun {
 	text: string;
 	id?: string;
@@ -18,54 +13,27 @@ export interface SongItem {
 	video_id: string;
 	title: string;
 	artists: string;
-	/** Primary artist's channel browseId (`UC…`), when linked — makes the artist name navigable. */
 	artist_id?: string;
-	/** The artist line run by run — a collab links each name to its own page. Empty/absent when
-	 * nothing is linked; render plain `artists` then. */
 	artist_runs?: ArtistRun[];
 	album?: string;
-	/** The album's browseId (`MPRE…`), when linked — makes the album navigable. */
 	album_id?: string;
 	duration?: string;
-	/** Play count as service abbreviates it ("53M"). Album, artist and search rows. */
 	play_count?: string;
 	thumbnail?: string;
-	/** Item id within a playlist — present only on playlist tracks; needed to remove them. */
 	set_video_id?: string;
-	/** Collaborative playlists only: who added this track, and one avatar per person (several on a
-	 * Taste Match row more than one member shares). */
 	added_by?: string;
 	added_by_avatars?: string[];
-	/** When the track went into the playlist (unix seconds). Playlists on this machine only:
-	 *  service sends no such date for its own. */
 	added_at?: number;
-	/** The connected user's rating (absent when the response didn't say — same as 'indifferent'). */
 	rating?: Rating;
-	/** "Add to library" off the row's own menu, with a token for each direction. Absent on rows
-	 *  service sent no menu for, and on the ones built here (local files, On Repeat, a Listen
-	 *  Together guest's queue) — the menu hides the action rather than offering a dead one.
-	 *  Library ▸ Songs is not Liked Music: this is a feedback write, not a rating. */
 	library?: { in_library: boolean; add_token?: string; remove_token?: string };
-	/** Listen Together: name of the guest who added this queue item (session adds only). */
 	queued_by?: string;
-	/** Queued to play next ("Play next", or a guest's session add) — the "Next in queue" block. */
 	queued?: boolean;
-	/** Appended by "Add to queue" — its own block at the tail of the queue. */
 	queued_end?: boolean;
-	/** The album/playlist either block was added from, for its heading in the queue panel. */
 	queued_from?: string;
-	/** Appended by autoplay radio continuation — drives the queue's "Autoplay" divider + badge. */
 	autoplay?: boolean;
-	/** service flags the track explicit. Browse/search rows only: `/next` carries no badge, so a
-	 *  radio- or autoplay-appended track arrives without it. */
 	explicit?: boolean;
-	/** This row links a music video rather than the audio track. */
 	is_video?: boolean;
-	/** The same song's other version (its music video, or back to the audio track), when service
-	 *  paired them. What the player view's Song/Video switch plays (#442). */
 	counterpart?: string;
-	/** One of the user's own streaming service uploads. Set by Rust and passed straight back on play:
-	 *  only an authenticated client can stream one, and the row is where that is known. */
 	is_upload?: boolean;
 }
 
@@ -74,20 +42,15 @@ export interface NowPlaying {
 	title: string;
 	artists: string;
 	artistId?: string;
-	/** The artist line run by run — links each artist of a collab separately. */
 	artistRuns?: ArtistRun[];
 	thumbnail?: string;
 	duration?: string;
 	album?: string | null;
 	streamClient: string;
-	/** The user's rating of the track (null if unknown). */
+	codec?: string | null;
 	rating?: Rating | null;
-	/** service's `musicVideoType` says this is a video upload, not the generated audio track.
-	 *  Gates the player view's music-video mode. */
 	isVideo?: boolean;
-	/** A podcast episode: the transport offers speed and 15-second skips (#500). */
 	isEpisode?: boolean;
-	/** A broadcast on air: no length and nothing to seek, so a Live badge stands in for the bar (#424). */
 	live?: boolean;
 }
 
@@ -98,17 +61,9 @@ export interface QueueState {
 	currentIndex: number;
 	shuffle?: boolean;
 	repeat?: RepeatMode;
-	/** What seeded the queue (playlist/album title, "<song> Radio") — the "Next from" header. */
 	sourceName?: string | null;
-	/** The playlist the queue was started from, when it was one. What "Remove from this playlist"
-	 *  in the player's track menu writes to; absent for radios, single songs and guest queues. */
 	sourceId?: string | null;
-	/** Title of the track a click replaced this queue mid-play, for the panel's "Back to …" line.
-	 *  Set only while `backToPrevious` would actually do something: at the head of the queue, with
-	 *  a kept one behind it. */
 	prevTrack?: string | null;
-	/** The playing device's Autoplay setting: this desktop's, or a linked phone's while the bar
-	 *  controls it. Absent from a phone that predates it. */
 	autoplay?: boolean | null;
 }
 
@@ -120,12 +75,10 @@ export interface Account {
 	thumbnail?: string | null;
 	channelId?: string | null;
 	canSwitch?: boolean;
-	/** The cookie authenticated, but a multi-channel login is not complete until one is chosen. */
 	selectionRequired?: boolean;
 }
 
 export interface AccountIdentity {
-	/** Opaque, process-local selector. Raw delegated/data-sync ids stay in Rust. */
 	selectionKey: string;
 	name: string;
 	handle?: string | null;
@@ -137,37 +90,27 @@ export interface AccountIdentity {
 
 export interface BrowseItem {
 	kind: 'song' | 'playlist' | 'album' | 'artist';
-	/** videoId (song) or browseId (playlist/album/artist). */
 	id: string;
 	title: string;
 	subtitle?: string;
 	thumbnail?: string;
-	/** "3:47" — song items from a list-style shelf only (card shelves don't carry one). */
 	duration?: string;
-	/** Song cards only: the track's album (`MPRE…`), what puts "Go to album" in its menus. */
 	albumId?: string;
-	/** Song cards only: the artist line run by run, so a card that gets played keeps its links. */
 	artistRuns?: ArtistRun[];
-	/** Play count as service abbreviates it ("2.5B") — search song rows only. */
 	playCount?: string;
-	/** service flags this track/album explicit. */
 	explicit?: boolean;
-	/** Song cards only: one of the user's own uploads. Carried into the SongItem `asSong` builds,
-	 *  because that flag is what picks the login-only client chain when it plays. */
 	isUpload?: boolean;
-	/** A broadcast on air (home's Live section): the card wears a Live badge. UI-only. */
 	live?: boolean;
 }
 
 export interface HomeSection {
 	title: string;
-	/** Which of home's known sections this is (`HOME_KINDS`), in any language. Absent otherwise. */
 	kind?: string;
 	items: BrowseItem[];
 	moreBrowseId?: string;
 	moreParams?: string;
 }
-/** A mood/genre filter chip above the home feed; `params` re-fetches home filtered to it. */
+
 export interface HomeChip {
 	title: string;
 	params: string;
@@ -178,51 +121,20 @@ export interface HomePage {
 	continuation?: string;
 }
 
-/**
- * The On Repeat auto-playlist's synthetic browseId (mirrors `ON_REPEAT_ID` in state.rs). It routes
- * like any other playlist; the only thing the UI does differently is draw an icon cover, because
- * a playlist built from local play counts has no artwork of its own.
- */
-export const ON_REPEAT_ID = 'LIMUSIC_ON_REPEAT';
-
-/**
- * Liked Music's browseId. service edits this one through the rating endpoint, not `edit_playlist`,
- * so it is never an add/remove/rename target: liking the song is the edit.
- */
+export const ON_REPEAT_ID = 'CHORUS_ON_REPEAT';
 export const LIKED_MUSIC_ID = 'VLLM';
 
-/**
- * streaming service's own Library ▸ Songs, despite the name: the songs saved to the account's library.
- * It browses like a playlist (no header, no sort menu), so `getPlaylist` reads it and the Library
- * page's Songs tab pages through it with `getPlaylistMore`.
- */
 export const LIBRARY_SONGS_ID = 'FEmusic_liked_videos';
 
-/**
- * The tracks the connected user uploaded to streaming service themselves. Browses like the songs grid
- * above, so the same tab component reads it; the rows come back with `is_upload` set, which is what
- * sends them down the login-only fallback chain when they play (issue #71).
- */
 export const LIBRARY_UPLOADS_ID = 'FEmusic_library_privately_owned_tracks';
 
-/**
- * Local music (Rust `local.rs`). A file on disk is a song whose `video_id` is `LOCAL:<path>`, and
- * an album of them is a browseId `LOCALALBUM:<key>` — so local items ride every existing surface
- * (cards, queue, Shortcuts, the album page) and play with no network.
- */
 export const LOCAL_SONG_PREFIX = 'LOCAL:';
 export const LOCAL_ALBUM_PREFIX = 'LOCALALBUM:';
-/** An artist on this disk. Renders through the album route: same page, no service channel. */
 export const LOCAL_ARTIST_PREFIX = 'LOCALARTIST:';
-/**
- * A playlist kept on this machine, no account needed (#251; mirrors `LOCAL_PLAYLIST_PREFIX` in
- * state.rs). The playlist commands answer it from SQLite, so it rides the same route and the same
- * calls as a service playlist, and can hold local files as well as service tracks.
- */
 export const LOCAL_PLAYLIST_PREFIX = 'LOCALPLAYLIST:';
 export const isLocalPlaylist = (id: string | undefined | null): boolean =>
 	!!id && id.startsWith(LOCAL_PLAYLIST_PREFIX);
-/** Anything with no service item behind it: nothing to share, no radio, no account to save it to. */
+
 export const isLocalId = (id: string | undefined | null): boolean =>
 	!!id &&
 	(id.startsWith(LOCAL_SONG_PREFIX) ||
@@ -231,30 +143,20 @@ export const isLocalId = (id: string | undefined | null): boolean =>
 		id.startsWith(LOCAL_PLAYLIST_PREFIX));
 
 export interface LocalLibrary {
-	/** Watched folders, as absolute paths. */
 	folders: string[];
 	albums: BrowseItem[];
 	artists: BrowseItem[];
 	songs: SongItem[];
-	/** Song/album/artist ids that were in the library but are gone from disk since the last scan. */
 	removed: string[];
 }
 
-/** The orders service itself can put a playlist in — everything in `SortKey` but our own `plays`. */
 export type ServerSort = 'default' | 'newest' | 'oldest' | 'title' | 'artist' | 'album' | 'top';
 
 export interface SortMenu {
-	/** The order service has this list in right now, when it is one we have a name for. */
 	selected?: ServerSort;
-	/**
-	 * The choice is a write, so storing it makes streaming service and every other client follow.
-	 * Playlists you own only: elsewhere the menu is view-only (Liked Music remembers the last order
-	 * asked for anyway, someone else's playlist does not).
-	 */
 	editable: boolean;
 }
 
-/** One day bucket of the play history: service's own heading plus that day's rows. */
 export interface HistoryGroup {
 	title: string;
 	items: SongItem[];
@@ -264,29 +166,20 @@ export interface PlaylistPage {
 	title?: string;
 	subtitle?: string;
 	thumbnail?: string;
-	/** The playlist's own blurb, which the edit dialog prefills its description with. */
 	description?: string;
-	/** `PUBLIC` / `PRIVATE` / `UNLISTED`. Only playlists you own report it. */
 	privacy?: string;
-	/** Custom artwork picked on this machine; falls back to `thumbnail` when unset. */
 	cover?: string;
 	items: SongItem[];
 	continuation?: string;
-	/** True only when the connected user owns this playlist (rename/delete allowed). */
 	owned: boolean;
-	/** Collaboration is on: others can add to it, and each person may remove only what they added. */
 	collaborative: boolean;
-	/** Absent on lists service will not reorder: albums, its own radio mixes, On Repeat. */
 	sortMenu?: SortMenu;
-	/** service's own suggestions shelf (`getPlaylistSuggestions`), on playlists you own under 100
-	 *  tracks. The rest get suggestions all the same, from the playlist's radio. */
 	suggestions?: string;
 }
 export interface PlaylistContinuation {
 	items: SongItem[];
 	continuation?: string;
 }
-/** One batch of suggestions; `refresh` swaps it for a fresh one. */
 export interface PlaylistSuggestions {
 	items: SongItem[];
 	refresh?: string;
@@ -306,9 +199,9 @@ export interface SearchResults {
 	playlists: BrowseItem[];
 }
 
-/** Typeahead under a search field: query completions, then a few matching rows. */
 export interface SearchSuggestions {
-	queries: { text: string; /** One of the account's own past searches. */ history: boolean }[];
+	queries: { text: string;
+	history: boolean }[];
 	items: BrowseItem[];
 }
 
@@ -316,7 +209,6 @@ export interface AlbumPage {
 	title?: string;
 	artist?: string;
 	artistId?: string;
-	/** The artist line run by run — links each artist of a collaborative album separately. */
 	artistRuns?: ArtistRun[];
 	artistThumbnail?: string;
 	subtitle?: string;
@@ -325,21 +217,15 @@ export interface AlbumPage {
 	thumbnail?: string;
 	items: SongItem[];
 	continuation?: string;
-	/** The album itself is flagged explicit (the header wears the badge, not just some tracks). */
 	explicit?: boolean;
-	/** The album's audio playlist id (`OLAK5uy_…`) — autoplay's radio seed, and the save target. */
 	playlistId?: string;
-	/** Already saved to the connected user's library. */
 	inLibrary: boolean;
-	/** Card shelves under the tracks: other versions, more from the artist, related releases. */
 	sections?: ArtistCarousel[];
 }
 
 export interface ArtistPage {
 	name?: string;
-	/** Wide hero/banner image from the page header. */
 	thumbnail?: string;
-	/** Round channel avatar. Only channels streaming service doesn't treat as artists have one. */
 	avatar?: string;
 	description?: string;
 	subscribers?: string;
@@ -347,63 +233,34 @@ export interface ArtistPage {
 	channelId: string;
 	subscribed: boolean;
 	topSongs: SongItem[];
-	/** `VL…` playlist of all the artist's top songs, behind the shelf's "See all". */
 	topSongsId?: string;
 	sections: ArtistCarousel[];
 }
 
-// --- commands (context/11) -----------------------------------------------------------------
-// `recordHistory` is true only for a query the user submitted: a connected search is written to the
-// account's service search history, so a typeahead preview must stay anonymous (#203).
 export const search = (query: string, recordHistory = false) =>
 	invoke<SongItem[]>('search', { query, recordHistory });
-/** Video uploads only: covers, live sets and remixes with no official release. Empty when the
- *  "hide music videos" setting is on. */
 export const searchVideos = (query: string) => invoke<SongItem[]>('search_videos', { query });
-/** One song or video by id, title and art included (a pasted service link). */
 export const song = (videoId: string) => invoke<SongItem>('song', { videoId });
-/** Unfiltered search → categorized sections. */
 export const searchAll = (query: string, recordHistory = false) =>
 	invoke<SearchResults>('search_all', { query, recordHistory });
-/** The typeahead. connected, yet never written to search history: it's the request YTM's own
- *  search box sends on every keystroke. */
 export const searchSuggestions = (query: string) =>
 	invoke<SearchSuggestions>('search_suggestions', { query });
-/** Filtered "Show more" card search for one category (albums / artists / playlists). */
 export const searchCards = (query: string, category: 'albums' | 'artists' | 'playlists') =>
 	invoke<BrowseItem[]>('search_cards', { query, category });
 export const play = (item: SongItem) => invoke<void>('play', { item });
-/** `start` (seconds) opens the track that far in, for a timecode link. */
 export const playIndex = (index: number, start?: number) =>
 	invoke<void>('play_index', { index, start });
-/** Play the current track's `counterpart` from the same position. Resolves once it plays. */
 export const switchVersion = () => invoke<void>('switch_version');
-/** Remove an upcoming track from the queue (host/local only — guests are add-only). */
 export const removeFromQueue = (index: number) => invoke<void>('remove_from_queue', { index });
-/** Drag-to-reorder: move the upcoming queue item at `from` to index `to` (both past the playing
- * track — the history and the playing row don't move). */
 export const moveInQueue = (from: number, to: number) =>
 	invoke<void>('move_in_queue', { from, to });
-/**
- * "Play next": insert tracks right behind the playing one, behind any earlier "Play next" adds.
- * `from` is the album/playlist they came from.
- */
 export const playNext = (items: SongItem[], from?: string) =>
 	invoke<void>('play_next', { items, from });
-/**
- * "Add to queue": the tracks go at the tail of the queue, behind the rest of the playing album or
- * playlist and anything added before, ahead of autoplay (#369). On a radio they go ahead of the
- * generated tracks instead. `continuation` is the source page's next-page token: the backend walks
- * the rest of a long playlist into the queue in the background.
- */
 export const addToQueue = (items: SongItem[], from?: string, continuation?: string) =>
 	invoke<void>('add_to_queue', { items, from, continuation });
-/** Clear every upcoming track added by hand, with Play next or Add to queue. */
 export const clearQueued = () => invoke<void>('clear_queued');
 export const nextTrack = () => invoke<void>('next_track');
 export const prevTrack = () => invoke<void>('prev_track');
-/** Put back the queue a click replaced, at the track and position it was left at. Previous does
- *  this too, but only from the top of a track. */
 export const backToPrevious = () => invoke<void>('back_to_previous');
 export const toggleShuffle = () => invoke<void>('toggle_shuffle');
 export const setRepeat = (mode: RepeatMode) => invoke<void>('set_repeat', { mode });
@@ -411,9 +268,7 @@ export const togglePause = () => invoke<void>('toggle_pause');
 export const seek = (position: number) => invoke<void>('seek', { position });
 export const setVolume = (volume: number) => invoke<void>('set_volume', { volume });
 export const setKaraoke = (enabled: boolean) => invoke<void>('set_karaoke', { enabled });
-/** Microsoft's permalink for the latest x64 VC++ runtime (karaoke's ONNX Runtime needs >= 14.44). */
 export const VC_REDIST_URL = 'https://aka.ms/vc14/vc_redist.x64.exe';
-/** The permanent invite: it hands out the User role, a member's own invite doesn't. */
 export const DISCORD_URL = 'https://discord.gg/jWWydPV3FF';
 export type KaraokeDevice = 'auto' | 'cpu' | 'gpu';
 export type KaraokeModelId = 'light' | 'balanced' | 'best';
@@ -437,13 +292,11 @@ export interface KaraokeEngineStatus {
 	enabled: boolean;
 	modelInstalled: boolean;
 	cacheBytes: number;
-	/** From the last attempt to turn karaoke on; nothing is probed just to answer. */
 	availability: 'ready' | 'needs-model' | 'unavailable';
 	reason?: KaraokeUnavailableReason;
 	processor?: 'gpu' | 'cpu';
 	device: KaraokeDevice;
 	gpuSupported: boolean;
-	/** Windows only: elsewhere Auto could only ever mean the processor. */
 	autoSupported: boolean;
 	model?: KaraokeModelId;
 }
@@ -495,42 +348,21 @@ export interface Reverb {
 	damping: number;
 	reflections: number;
 }
-// Lives with the presets, which a Node self-check imports without this module's Tauri imports.
 export { DEFAULT_REVERB } from './effect-presets';
-/** Session-only tempo, pitch, and independent reverb controls. */
 export const setPlaybackParams = (speed: number, semitones: number, reverb: Reverb) =>
 	invoke<void>('set_playback_params', { speed, semitones, reverb });
 export const onPlaybackParams = (cb: (p: { speed: number; semitones: number; reverb: Reverb }) => void) =>
 	listen<{ speed: number; semitones: number; reverb: Reverb }>('playback-params', (e) => cb(e.payload));
 export const getQueue = () => invoke<QueueState>('get_queue');
-/** A `limusicvideo://` URL for the track's music video, or null when there isn't one. `maxHeight`
- *  caps the picture at what the box on screen can actually show. The bytes are proxied through
- *  Rust; the webview never sees a googlevideo URL. */
 export const videoStream = (videoId: string, maxHeight: number) =>
 	invoke<string | null>('video_stream', { videoId, maxHeight });
-
-/** Drop the backend's memory of this track's video URL, after the element failed to load it. */
 export const forgetVideoStream = (videoId: string) =>
 	invoke<void>('forget_video_stream', { videoId });
-
-/** Linux and Windows: where the page's hole for the music video is (`[x, y, w, h]`, CSS pixels,
- *  relative to the viewport), or null when there is none. mpv draws the picture there, under the
- *  webview. Resolves whether the picture is up; `false` for a rect means it never will be (no
- *  surface), so fall back to the `<video>` element. `dpr` carries the page zoom to Windows. */
 export const nativeVideoRect = (rect: [number, number, number, number] | null) =>
 	invoke<boolean>('native_video_rect', { rect, dpr: devicePixelRatio, vw: innerWidth });
-
-/** Linux and Windows: the newest small frame of mpv's picture other than `after`, for the ambient
- *  light, as `[seq, w, h]` little-endian u32s and then RGBA rows bottom-up. Empty when there is no
- *  new one (Linux waits a quarter second for it). Asking is also what keeps Rust grabbing them
- *  (nativevideo.rs; on Windows each ask is one grab, nativevideo_windows.rs).
- *  An ArrayBuffer, except once Tauri has fallen back from its custom protocol to postMessage (it
- *  does for the rest of the page's life after any IPC fetch fails): raw bytes then arrive as a
- *  plain array of numbers. */
 export const ambientFrame = (after: number) =>
 	invoke<ArrayBuffer | number[]>('ambient_frame', { after });
 
-/** What the event stream already reported, for a webview that started after it did. */
 export interface PlaybackSnapshot {
 	speed: number;
 	semitones: number;
@@ -539,36 +371,26 @@ export interface PlaybackSnapshot {
 	paused: boolean;
 	position: number;
 	duration: number;
-	/** The level restored from last run (or the one another window already set). */
 	volume: number;
 }
 export const getPlayback = () => invoke<PlaybackSnapshot>('get_playback');
-
-/** Linux: whether the page covers the window's whole rectangle (no rounded corners, no video
- *  hole), so the shell can drop the webview's alpha channel. A no-op elsewhere. */
 export const setWebviewOpaque = (opaque: boolean) =>
 	invoke<void>('set_webview_opaque', { opaque });
 
-// --- settings (context/11) -----------------------------------------------------------------
 export const getSettings = () => invoke<Record<string, string>>('get_settings');
 export const setSetting = (key: string, value: string) =>
 	invoke<void>('set_setting', { key, value });
-/** Streamable client keys for the "disabled clients" setting. */
+
 export const getStreamClients = () => invoke<string[]>('get_stream_clients');
-/** Wipe both cache tiers (URL cache + mpv on-disk audio cache). */
+
 export const clearCaches = () => invoke<void>('clear_caches');
-/** Bytes on disk by kind, for Settings > Data & storage (#705). */
+
 export type StorageUsage = Record<'library' | 'audio' | 'karaoke' | 'models' | 'web' | 'other', number>;
 export const storageUsage = () => invoke<StorageUsage>('storage_usage');
-/** Set the app icon to a PNG the user picked, or restore the bundled one with `null` (#173). */
 export const setAppIcon = (path: string | null) => invoke<void>('set_app_icon', { path });
-/** Path to the custom app icon, granted to the asset protocol. `null` when the bundled one is in use. */
 export const appIconPath = () => invoke<string | null>('app_icon_path');
-
-/** Grant the webview a URL for one font file the user picked, so `@font-face` can load it. */
 export const allowFontFile = (path: string) => invoke<void>('allow_font_file', { path });
 
-// --- global hotkeys -------------------------------------------------------------------------
 export interface HotkeysConfig {
 	enabled: boolean;
 	bindings: Record<string, string>;
@@ -586,55 +408,33 @@ export const setGlobalHotkeys = (config: HotkeysConfig) =>
 	invoke<HotkeyRegisterResult>('set_global_hotkeys', { config });
 export const resetGlobalHotkeys = () => invoke<HotkeyRegisterResult>('reset_global_hotkeys');
 
-/** One published release: the GitHub release description, verbatim markdown. */
 export interface ReleaseNote {
 	version: string;
-	/** `YYYY-MM-DD` */
 	date: string;
 	body: string;
 }
-/** Changelog for Settings > About, from the GitHub releases API (cached in Rust per run). */
 export const releaseNotes = () => invoke<ReleaseNote[]>('release_notes');
-/** False on Linux builds that aren't the AppImage (.rpm, the AUR package): they update through the
- *  package manager, so the UI offers a download link instead of an install button. */
 export const canSelfUpdate = () => invoke<boolean>('can_self_update');
-/** The updater plugin's `check()` against the beta channel's manifest, as the metadata the
- *  plugin's `Update` class is built from. `null` when this build is what the channel offers. */
 export const checkBetaUpdate = () =>
-	invoke<ConstructorParameters<typeof import('@tauri-apps/plugin-updater').Update>[0] | null>(
+	invoke<ConstructorParameters<typeof import('$lib/ipc').Update>[0] | null>(
 		'check_beta_update'
 	);
-/** Open an http(s) link in the real browser, never in the webview itself. */
-export const openExternal = (url: string) => invoke<void>('open_external', { url });
-/** Real quit (not close-to-tray). Same path as the tray's Quit item. */
-export const quitApp = () => invoke<void>('quit_app');
 
-/** Environment + the redacted tail of `limusic.log`, for pasting into a bug report. */
+export const openExternal = (url: string) => invoke<void>('open_external', { url });
+export const quitApp = () => invoke<void>('quit_app');
 export const diagnostics = () => invoke<string>('diagnostics');
-/** Just the environment block, for prefilling the GitHub bug form. */
 export const diagnosticsSummary = () => invoke<string>('diagnostics_summary');
-/** The same text, written to a path the user picked in a save dialog. */
 export const saveDiagnostics = (path: string) => invoke<void>('save_diagnostics', { path });
 
-// --- session (context/15) ---------------------------------------------------------------------
 export const getAccount = () => invoke<Account>('get_account');
 
-// --- mini player (Rust mini.rs) ---------------------------------------------------------------
-/** Hide the app to the tray and open the floating widget (a second window running this same SPA). */
 export const openMini = () => invoke<void>('open_mini');
-/** Close the widget and bring the app back. */
 export const closeMini = () => invoke<void>('close_mini');
-/** Shrink the widget to its compact size, or back (#301). Remembered for the next open. */
 export const setMiniCompact = (compact: boolean) => invoke<void>('set_mini_compact', { compact });
-
-// --- browse / library (context/08) ---------------------------------------------------------
-/** `params` is a `HomeChip.params` token — omit for the unfiltered feed. */
 export const getHome = (params?: string) => invoke<HomePage>('get_home', { params });
-/** Home's Live section: broadcasts on air from official artist channels, most watched first (#424). */
 export const getLiveNow = () => invoke<BrowseItem[]>('get_live_now');
 export const getHomeMore = (token: string) => invoke<HomePage>('get_home_more', { token });
 
-/** A comment's author. `channel_id` and `avatar` are absent when service omitted them. */
 export interface CommentAuthor {
 	name: string;
 	channel_id?: string;
@@ -644,32 +444,22 @@ export interface CommentAuthor {
 	is_artist: boolean;
 }
 
-/** One comment. Counts and the time are service's own display strings ("2.4M", "6 years ago"),
- *  shown as they come: they are not numbers and not in the app's language. */
 export interface Comment {
 	id: string;
 	text: string;
 	author: CommentAuthor;
 	published?: string;
-	/** The count as it reads for the viewer's current vote. */
 	like_count?: string;
-	/** The count if the viewer has not liked it / has. Swap between these, never add to one. */
 	like_count_notliked?: string;
 	like_count_liked?: string;
-	/** The viewer's vote; absent when read anonymously. */
 	vote?: CommentVote;
-	/** What the viewer can do to this comment now; the vote buttons go by this alone. */
 	actions: CommentAction[];
 	reply_count?: string;
 	hearted: boolean;
 	pinned: boolean;
-	/** The viewer's own comment. */
 	own: boolean;
-	/** What the edit dialog pre-fills, when the response had it plainly; edit `text` otherwise. */
 	edit_text?: string;
-	/** What the viewer can write on it, as the response offered. Empty disconnected. */
 	writes: CommentWrite[];
-	/** The reply box's placeholder, if the response sent one. */
 	reply_placeholder?: string;
 }
 
@@ -680,35 +470,27 @@ export type CommentAction = 'like' | 'unlike' | 'dislike' | 'undislike';
 
 export interface CommentThread {
 	comment: Comment;
-	/** Loads this thread's replies (`getCommentReplies`); absent when there is nothing to fetch. */
 	replies_token?: string;
-	/** Replies that arrived with the thread, nested levels already flattened. */
 	replies: Comment[];
 }
 
 export interface CommentSort {
 	key: 'top' | 'newest';
 	selected: boolean;
-	/** Pass to `getCommentsMore` to reload the comments in this order. */
 	token: string;
 }
 
 export interface CommentsHeader {
-	/** The short count ("7.8K"). */
 	count_text?: string;
 	sorts: CommentSort[];
-	/** The comment box. Present only when the response carried a way to post (connected). */
 	composer?: { placeholder?: string };
 }
 
-/** `disabled` covers both "turned off" and "could not be read": either way, nothing to show. */
 export type CommentsState = 'ok' | 'empty' | 'disabled';
 
 export interface CommentsPage {
-	/** First page and sort switches only. */
 	header?: CommentsHeader;
 	threads: CommentThread[];
-	/** Next page of top-level comments; absent is the end of the list. */
 	continuation?: string;
 	state: CommentsState;
 }
@@ -718,63 +500,44 @@ export interface CommentReplies {
 	continuation?: string;
 }
 
-/** What a comment looks like after service accepted an action on it. */
 export interface CommentActionOutcome {
 	vote: CommentVote;
 	actions: CommentAction[];
 }
 
-/** Why a comments command failed: `CommentsError` in `src-tauri/src/commands.rs`. */
 const COMMENTS_ERROR_KINDS = ['account_changed', 'busy', 'rejected', 'gone', 'uncertain', 'failed'] as const;
 export type CommentsErrorKind = (typeof COMMENTS_ERROR_KINDS)[number];
 
-/** The kind out of whatever a comments command rejected with; anything unrecognised is `failed`. */
 export const commentsErrorKind = (e: unknown): CommentsErrorKind =>
 	typeof e === 'string' && (COMMENTS_ERROR_KINDS as readonly string[]).includes(e)
 		? (e as CommentsErrorKind)
 		: 'failed';
 
 export const getComments = (videoId: string) => invoke<CommentsPage>('get_comments', { videoId });
-/** The next page of comments, or the same comments in another order (a sort token). */
 export const getCommentsMore = (token: string) =>
 	invoke<CommentsPage>('get_comments_more', { token });
 export const getCommentReplies = (token: string) =>
 	invoke<CommentReplies>('get_comment_replies', { token });
-/** Like, unlike, dislike or undislike one comment; only an action in its `actions`. */
 export const commentAction = (commentId: string, action: CommentAction) =>
 	invoke<CommentActionOutcome>('comment_action', { commentId, action });
-/** Post a top-level comment on `videoId`, the track whose comments are shown (needs the header's
- *  `composer`; refused if it was read for another track). Resolves with the posted comment when
- *  service's answer carried it, otherwise `null`. */
 export const commentCreate = (videoId: string, text: string) =>
 	invoke<CommentThread | null>('comment_create', { videoId, text });
-/** Reply to a comment that offers `reply`. Resolves with the reply as for `commentCreate`. */
 export const commentReply = (commentId: string, text: string) =>
 	invoke<Comment | null>('comment_reply', { commentId, text });
-/** Replace the text of one of the viewer's own comments (one that offers `edit`). */
 export const commentEdit = (commentId: string, text: string) =>
 	invoke<void>('comment_edit', { commentId, text });
-/** Delete one of the viewer's own comments (one that offers `delete`). */
 export const commentDelete = (commentId: string) => invoke<void>('comment_delete', { commentId });
-/**
- * On Repeat is the app's own playlist (Rust builds it from this machine's play counts), so its
- * title and subtitle are our English rather than service's, and Rust cannot translate them: the
- * UI language lives in the webview's localStorage and never reaches it. Relabelled here, on the
- * way in, because every surface that draws the tile reads it from one of these two calls.
- */
 const relabelOnRepeat = (item: BrowseItem): BrowseItem =>
 	item.id !== ON_REPEAT_ID
 		? item
 		: {
 				...item,
 				title: t('library.on_repeat'),
-				// The count is Rust's leading number ("20 songs"); left alone if it ever isn't.
 				subtitle: Number.isNaN(parseInt(item.subtitle ?? '', 10))
 					? item.subtitle
 					: t('library.songs_count', { count: parseInt(item.subtitle!, 10) })
 			};
 
-/** Same reason as On Repeat: Rust's "12 songs" on a playlist kept on this machine. */
 const relabelLocal = (item: BrowseItem): BrowseItem => {
 	if (!isLocalPlaylist(item.id)) return relabelOnRepeat(item);
 	const count = parseInt(item.subtitle ?? '', 10);
@@ -788,26 +551,15 @@ const relabelLocal = (item: BrowseItem): BrowseItem => {
 	};
 };
 
-/** Every playlist in the library: On Repeat, the ones on this machine, then the account's. */
 export const getLibrary = () =>
 	invoke<BrowseItem[]>('get_library').then((items) => items.map(relabelLocal));
-/** Just the playlists on this machine. SQLite only, so it answers offline and disconnected. */
 export const getLocalPlaylists = () =>
 	invoke<BrowseItem[]>('local_playlists').then((items) => items.map(relabelLocal));
 export const getLibraryAlbums = () => invoke<BrowseItem[]>('get_library_albums');
 export const getLibraryArtists = () => invoke<BrowseItem[]>('get_library_artists');
-/** Library ▸ Artists ▸ Subscriptions: the channels the account subscribes to. */
 export const getLibrarySubscriptions = () => invoke<BrowseItem[]>('get_library_subscriptions');
 export const getUploadAlbums = () => invoke<BrowseItem[]>('get_upload_albums');
-/**
- * The account's streaming service play history, in service's own day buckets (Today, Yesterday, …).
- * Empty when disconnected.
- */
 export const getHistory = () => invoke<HistoryGroup[]>('get_history');
-/**
- * `sort` asks service to order the tracks; omit it to get whatever order the account already has
- * the list in, which is the one a fresh visit wants (it is what streaming service would show).
- */
 export const getPlaylist = (id: string, sort?: ServerSort, desc?: boolean) =>
 	invoke<PlaylistPage>('get_playlist', { id, sort, desc }).then((page) =>
 		id !== ON_REPEAT_ID
@@ -818,39 +570,17 @@ export const getPlaylist = (id: string, sort?: ServerSort, desc?: boolean) =>
 					subtitle: t('library.on_repeat_subtitle', { count: page.items.length })
 				}
 	);
-/**
- * Store a sort order on a playlist, so streaming service and every other client show it the same way.
- * Only for a list whose `sortMenu.editable` is true.
- */
+
 export const setPlaylistSort = (playlistId: string, sort: ServerSort) =>
 	invoke<void>('set_playlist_sort', { playlistId, sort });
-/** With `total` (the playlist's track count) it fetches several pages at once, for a walk that wants
- *  the whole list. Without it, one page. */
 export const getPlaylistMore = (token: string, total?: number) =>
 	invoke<PlaylistContinuation>('get_playlist_more', { token, total });
-/** `token` is `PlaylistPage.suggestions`, the last batch's `refresh`, or nothing at all. */
 export const getPlaylistSuggestions = (playlistId: string, token?: string) =>
 	invoke<PlaylistSuggestions>('get_playlist_suggestions', { playlistId, token });
-/**
- * videoId → the ids of the playlists you own that hold it. Read straight from local SQLite, so it
- * answers instantly and is empty until `syncPlaylistIndex` has filled it in at least once.
- */
 export const playlistIndex = () => invoke<Record<string, string[]>>('playlist_index');
-/**
- * Re-walk your own playlists and answer with the rebuilt map. Skips the crawl while the stored one
- * is still inside its window, so calling this on every launch is cheap.
- */
 export const syncPlaylistIndex = () => invoke<Record<string, string[]>>('sync_playlist_index');
-/** The library playlists the last `syncPlaylistIndex` crawl found you can't edit: saved ones that
- *  belong to someone else. Empty until that crawl has run. */
 export const readonlyPlaylists = () => invoke<string[]>('readonly_playlists');
-/**
- * videoId → times played, from the local listening history, over the trailing window On Repeat uses
- * (a month). A videoId that isn't in the map has not been played inside the window.
- */
 export const getPlayCounts = () => invoke<Record<string, number>>('play_counts');
-
-/** The stats page's lists (#396): times played and seconds heard, inside the window. */
 export interface TopSong {
 	song: SongItem;
 	plays: number;
@@ -858,9 +588,7 @@ export interface TopSong {
 }
 export interface TopArtist {
 	name: string;
-	/** Their channel (`UC…`) or a local artist (`LOCALARTIST:…`); null when the credit links none. */
 	id: string | null;
-	/** The cover of their most-heard song, for when there's no photo. */
 	thumbnail: string | null;
 	plays: number;
 	secs: number;
@@ -873,43 +601,28 @@ export interface TopAlbum {
 	plays: number;
 	secs: number;
 }
-/** Everything the stats page shows for one window, counted on this device. */
+
 export interface ListeningStats {
 	secs: number;
-	/** Seconds in the window of the same length just before this one; null for all time. */
 	prevSecs: number | null;
 	plays: number;
 	songs: number;
-	/** Songs played for the first time ever inside the window. */
 	newSongs: number;
 	artists: number;
-	/** Seconds per local day (`2026-10-17`), oldest first, days with nothing left out. */
 	days: [string, number][];
-	/** Seconds per local weekday (0 = Sunday) and hour: `hours[day * 24 + hour]`. */
 	hours: number[];
 	topSongs: TopSong[];
 	topArtists: TopArtist[];
 	topAlbums: TopAlbum[];
-	/** Unix secs of the oldest play on record; null when nothing has been counted yet. */
 	firstAt: number | null;
-	/** Days in a row with a play, up to today, and the longest run ever. Whole history. */
 	streak: number;
 	bestStreak: number;
 }
-/** `since`: unix secs where the window starts, 0 for all time. It always ends now. */
+
 export const listeningStats = (since: number) =>
 	invoke<ListeningStats>('listening_stats', { since });
-/** The `limit` most played artists of all time, on the stats page's counts. Home's Familiar Artists. */
 export const topArtists = (limit: number) => invoke<TopArtist[]>('top_artists', { limit });
-/** Forget every counted play. On Repeat empties with it. */
 export const clearListeningHistory = () => invoke<void>('clear_listening_history');
-/**
- * `start`: the clicked track index, or `null` for "just play it" (random opener under shuffle).
- * `sourceId`: the page's playlist/album playlist id — makes autoplay continue with that
- * context's radio (omit to fall back to song radio seeded from the queue's last track).
- * `sourceName`: the page title, for the queue panel's "Next from" header.
- * `shuffle`: turn shuffle on for this queue — pass items in their real order, Rust shuffles.
- */
 export const playPlaylist = (
 	items: SongItem[],
 	start: number | null,
@@ -918,15 +631,7 @@ export const playPlaylist = (
 	shuffle?: boolean,
 	continuation?: string
 ) => invoke<void>('play_playlist', { items, start, sourceId, sourceName, shuffle, continuation });
-/**
- * Start a radio: an endless service-generated queue seeded on this item. `id` is the videoId
- * (song) or browseId/playlistId (everything else) — Rust resolves it to a radio playlist, so the
- * UI never builds one. `name` titles the queue ("<name> Radio").
- *
- * A song radio on the track that's already playing splices in behind it (no re-buffer); every
- * other case replaces the queue. Rejects when service has no radio for the item.
- */
-/** `start` (seconds) only applies to a song radio: the seed song opens at that offset. */
+
 export const startRadio = (
 	kind: 'song' | 'artist' | 'album' | 'playlist',
 	id: string,
@@ -935,14 +640,11 @@ export const startRadio = (
 ) => invoke<void>('start_radio', { kind, id, name, start });
 export const getAlbum = (id: string) => invoke<AlbumPage>('get_album', { id });
 export const getArtist = (id: string) => invoke<ArtistPage>('get_artist', { id });
-/** Other artists' releases this one is featured on (#456). `songsId` is the page's `topSongsId`. */
 export const getArtistAppearsOn = (id: string, songsId: string) =>
 	invoke<BrowseItem[]>('get_artist_appears_on', { id, songsId });
-/** A Moods & Genres tile. `params` browses `MOODS_CATEGORY_ID` into that mood's playlists. */
 export interface Mood {
 	title: string;
 	params: string;
-	/** service's own colour for the tile, `#rrggbb`. */
 	color: string;
 }
 export interface MoodSection {
@@ -951,90 +653,57 @@ export interface MoodSection {
 }
 export const MOODS_CATEGORY_ID = 'FEmusic_moods_and_genres_category';
 export const getMoods = () => invoke<MoodSection[]>('get_moods');
-/** A cover per tile (the first playlist in its category), keyed by the tile's `params`. */
 export const getMoodArt = (params: string[]) =>
 	invoke<Record<string, string>>('get_mood_art', { params });
 export const getBrowseGrid = (id: string, params?: string) =>
 	invoke<BrowseItem[]>('get_browse_grid', { id, params });
-
-// --- local music (local.rs) ------------------------------------------------------------------
-/** Rescan the watched folders. Cheap when nothing changed (one stat per file). */
 export const getLocalLibrary = () => invoke<LocalLibrary>('get_local_library');
 export const addLocalFolder = (path: string) => invoke<LocalLibrary>('add_local_folder', { path });
 export const removeLocalFolder = (path: string) =>
 	invoke<LocalLibrary>('remove_local_folder', { path });
 
-// --- blocked artists (blocked.rs, plan 046) ---------------------------------------------------
-/** One entry in the block list. `id` is the channel browseId when the blocked row linked one. */
 export interface BlockedArtist {
 	id?: string;
 	name: string;
 }
 export const getBlockedArtists = () => invoke<BlockedArtist[]>('get_blocked_artists');
-/** Blocks the artist and returns the new list. Rust also drops them out of the live queue. */
 export const blockArtist = (id: string | undefined, name: string) =>
 	invoke<BlockedArtist[]>('block_artist', { id, name });
-/** `key` is the entry's channel id when it has one, else its name. */
 export const unblockArtist = (key: string) => invoke<BlockedArtist[]>('unblock_artist', { key });
-
-// --- write actions (context/01 ✎) ----------------------------------------------------------
-/** Like or unlike a track. */
 export const like = (videoId: string, liked: boolean, song?: SongItem) =>
 	invoke<void>('like', { videoId, liked, song });
-/** Like, dislike, or clear the rating. service's three states are mutually exclusive, so a dislike
- *  un-likes in the same call. */
 export const rate = (videoId: string, rating: Rating, song?: SongItem) =>
 	invoke<void>('rate', { videoId, rating, song });
-/** What `addToPlaylist` rejects with when the playlist belongs to someone else. */
 export const PLAYLIST_NOT_EDITABLE = 'not_editable';
-/** `false` = the playlist already had this track, so service added nothing. */
 export const addToPlaylist = (playlistId: string, videoId: string, allowDuplicates = false) =>
 	invoke<boolean>('add_to_playlist', { playlistId, videoId, allowDuplicates });
 export const removeFromPlaylist = (playlistId: string, videoId: string, setVideoId: string) =>
 	invoke<void>('remove_from_playlist', { playlistId, videoId, setVideoId });
-
-/** Bulk removal: one request, all or nothing. `tracks` is [videoId, setVideoId] per row. */
 export const removeManyFromPlaylist = (playlistId: string, tracks: [string, string][]) =>
 	invoke<void>('remove_many_from_playlist', { playlistId, tracks });
-/** Move a playlist row in front of another one (`beforeSetVideoId`), or to the end when null. */
 export const moveInPlaylist = (playlistId: string, setVideoId: string, beforeSetVideoId: string | null) =>
 	invoke<void>('move_in_playlist', { playlistId, setVideoId, beforeSetVideoId });
-/** `local` keeps it on this machine instead of the account, the only kind there is disconnected.
- *  Answers the new id: a `LOCALPLAYLIST:` browseId for a local one, service's playlist id else. */
 export const createPlaylist = (title: string, local = false) =>
 	invoke<string>('create_playlist', { title, local });
-/** Add whole songs to a playlist on this machine, in one write. Answers per song whether it went
- *  in: `false` means the playlist already had it. Local files are fine here. */
 export const addToLocalPlaylist = (playlistId: string, items: SongItem[]) =>
 	invoke<boolean[]>('add_to_local_playlist', { playlistId, items });
-/** Name / description / visibility, from the "Edit playlist" dialog. Leave a field out and
- *  service is never told about it, so an untouched one can't be overwritten. */
 export const editPlaylistDetails = (
 	playlistId: string,
 	changes: { name?: string; description?: string; public?: boolean }
 ) => invoke<void>('edit_playlist_details', { playlistId, ...changes });
-/** Custom playlist artwork. `path` is a file the user picked; `null` drops it. Answers where the
- *  local copy went, and on a removal the thumbnail service rebuilt from the tracks (that one is
- *  worth waiting for: service's own thumbnail is the cover being removed until it lands). */
+
 export const setPlaylistCover = (playlistId: string, path: string | null) =>
 	invoke<{ cover?: string; thumbnail?: string }>('set_playlist_cover', { playlistId, path });
 export const deletePlaylist = (playlistId: string) =>
 	invoke<void>('delete_playlist', { playlistId });
 export const subscribe = (channelId: string, subscribed: boolean) =>
 	invoke<void>('subscribe', { channelId, subscribed });
-/** Add a song to Library ▸ Songs, or take it out. `token` is `SongItem.library.add_token` /
- *  `.remove_token`; service mints them per row, so they come from the list the song was shown in. */
 export const setSongSaved = (token: string) => invoke<void>('set_song_saved', { token });
-/** Save an album to the library (or remove it). `playlistId` is `AlbumPage.playlistId`. */
 export const setAlbumSaved = (playlistId: string, saved: boolean) =>
 	invoke<void>('set_album_saved', { playlistId, saved });
 
-// --- Spotify import (spotify.rs, import.rs, #375) ----------------------------------------------
-// Rejections are short codes (`private`, `busy`, ...) worded by `importError` in import.svelte.ts.
-
 export type ImportTier = 'pending' | 'matched' | 'check' | 'missing';
 export type ImportPhase = 'matching' | 'review' | 'creating' | 'done' | 'failed' | 'cancelled';
-/** `liked` is Liked Songs, named in the user's language on this side. */
 export type ImportListKind = 'playlist' | 'album' | 'liked';
 
 export interface ImportListPreview {
@@ -1043,9 +712,7 @@ export interface ImportListPreview {
 	owner?: string | null;
 	cover?: string | null;
 	count: number;
-	/** Rows that aren't songs (podcast episodes), left out. */
 	skipped: number;
-	/** Spotify only let the first 100 tracks be read. */
 	truncated: boolean;
 }
 export interface ImportPreview {
@@ -1054,7 +721,6 @@ export interface ImportPreview {
 export interface ImportResult {
 	kind: ImportListKind;
 	name: string;
-	/** The browse id to open: `VL…`, or `LOCALPLAYLIST:<n>` on this device. */
 	id: string;
 	local: boolean;
 	added: number;
@@ -1062,16 +728,13 @@ export interface ImportResult {
 	removed: number;
 }
 export interface ImportSnapshot {
-	/** The job's generation: newer jobs, higher numbers. */
 	gen: number;
 	phase: ImportPhase;
-	/** Distinct tracks across every list being imported. */
 	total: number;
 	done: number;
 	matched: number;
 	check: number;
 	missing: number;
-	/** `linked`: read off a link, so it can be kept up to date with Spotify. */
 	lists: {
 		kind: ImportListKind;
 		name: string;
@@ -1079,17 +742,12 @@ export interface ImportSnapshot {
 		cover?: string | null;
 		linked: boolean;
 	}[];
-	/** The last few tracks matched, newest first. */
 	recent: { title: string; artists: string; tier: ImportTier; thumbnail?: string | null }[];
-	/** While creating: steps done, steps in all. */
 	step: [number, number];
-	/** Pausing to stay within the hourly search budget: the unix second it goes on. */
 	waitingUntil?: number | null;
 	message?: string | null;
 	results: ImportResult[];
-	/** Set when this is an "Update from Spotify" of that playlist rather than an import. */
 	update?: string | null;
-	/** An update the background check started, not the user. */
 	auto: boolean;
 }
 export interface ImportRow {
@@ -1111,27 +769,24 @@ export type ImportResolved =
 
 export const importReadLink = (link: string) => invoke<ImportPreview>('import_read', { link });
 export const importReadPath = (path: string) => invoke<ImportPreview>('import_read', { path });
-/** A dropped file: the bytes go over as the raw request body (a webview drop has no path). */
 export const importReadFile = async (file: File) =>
-	invoke<ImportPreview>('import_read_file', new Uint8Array(await file.arrayBuffer()), {
-		headers: { 'x-file-name': encodeURIComponent(file.name) }
+	invoke<ImportPreview>('import_read_file', {
+		name: file.name,
+		bytes: Array.from(new Uint8Array(await file.arrayBuffer()))
 	});
-/** `lists` are indices into the last preview. */
+
 export const importStart = (lists: number[]) => invoke<ImportSnapshot>('import_start', { lists });
 export const importStatus = () => invoke<ImportSnapshot | null>('import_status');
 export const importRows = (tier: ImportTier) => invoke<ImportRow[]>('import_rows', { tier });
-/** `null` leaves the track out. A song picked here is remembered for every later import. */
 export const importPick = (key: string, song: SongItem | null) =>
 	invoke<ImportSnapshot>('import_pick', { key, song });
 export const importCreate = (options: {
 	names?: Record<number, string>;
 	local?: boolean;
-	/** Keep the lists read off a link up to date with Spotify on their own. */
 	auto?: boolean;
 }) => invoke<void>('import_create', { options });
-/** Stops a running import, or puts away a finished one. */
+
 export const importCancel = () => invoke<void>('import_cancel');
-/** The Spotify link a playlist was imported from, and whether it updates by itself. */
 export const importSource = (playlistId: string) =>
 	invoke<{ url: string; auto: boolean } | null>('import_source', { playlistId });
 export const importSetAuto = (playlistId: string, on: boolean) =>
@@ -1139,29 +794,19 @@ export const importSetAuto = (playlistId: string, on: boolean) =>
 export const importUpdate = (playlistId: string) =>
 	invoke<ImportSnapshot>('import_update', { playlistId });
 export const importResolve = (link: string) => invoke<ImportResolved>('import_resolve', { link });
-
-// --- events (context/11). Each returns an unlisten fn; call it on component teardown. --------
 export const onNowPlaying = (cb: (n: NowPlaying) => void): Promise<UnlistenFn> =>
 	listen<NowPlaying>('now-playing', (e) => cb(e.payload));
-/**
- * The backend asked service what a track's rating really is and got a different answer than the
- * row we were handed (issue #93). Fires only on a change, at most once per track start.
- */
+
 export const onRating = (cb: (videoId: string, rating: Rating) => void): Promise<UnlistenFn> =>
 	listen<{ videoId: string; rating: Rating }>('rating', (e) =>
 		cb(e.payload.videoId, e.payload.rating)
 	);
-/** Linux and Windows: mpv has this track's music video (or will as soon as the track starts). */
+
 export const onVideoReady = (cb: (videoId: string) => void): Promise<UnlistenFn> =>
 	listen<string>('video-ready', (e) => cb(e.payload));
 export const onQueueChanged = (cb: (q: QueueState) => void): Promise<UnlistenFn> =>
 	listen<QueueState>('queue-changed', (e) => cb(e.payload));
-/**
- * The queue moved but its track list did not: only the play pointer and the flags changed.
- * Emitted instead of `queue-changed` on every advance and skip, because the full item list is
- * megabytes on a big playlist and a Tauri event delivers its payload as JavaScript *source*.
- * `current` carries the playing row so a metadata backfill (duration, artists) still lands.
- */
+
 export interface QueueIndex {
 	currentIndex: number;
 	shuffle?: boolean;
@@ -1175,12 +820,7 @@ export interface QueueIndex {
 
 export const onQueueIndex = (cb: (q: QueueIndex) => void): Promise<UnlistenFn> =>
 	listen<QueueIndex>('queue-index', (e) => cb(e.payload));
-/**
- * Autoplay topped the queue up at the tail. Carries only the new rows plus the resulting length, so
- * an endless radio session does not re-ship the whole list (which a Tauri event delivers as
- * JavaScript *source*) every twenty tracks. `len` is the resync guard: if the array we hold does
- * not reach that length once the rows are appended, an event was missed and the panel refetches.
- */
+
 export interface QueueAppended {
 	items: SongItem[];
 	len: number;
@@ -1189,19 +829,15 @@ export interface QueueAppended {
 
 export const onQueueAppended = (cb: (q: QueueAppended) => void): Promise<UnlistenFn> =>
 	listen<QueueAppended>('queue-appended', (e) => cb(e.payload));
-/** Main window shown/hidden (close-to-tray, the mini player). WebKitGTK never tells the page. */
 export const onUiVisible = (cb: (v: boolean) => void): Promise<UnlistenFn> =>
 	listen<boolean>('ui-visible', (e) => cb(e.payload));
-/** `limusic-app <link>` (#348): the arguments a cold launch was given, handed over once... */
 export const takeLaunchArgs = () => invoke<string[]>('take_launch_args');
-/** ...and those of a second launch while this one runs. */
 export const onOpenLink = (cb: (args: string[]) => void): Promise<UnlistenFn> =>
 	listen<string[]>('open-link', (e) => cb(e.payload));
 export const onPosition = (cb: (p: number) => void): Promise<UnlistenFn> =>
 	listen<{ position: number }>('position', (e) => cb(e.payload.position));
 export const onDuration = (cb: (d: number) => void): Promise<UnlistenFn> =>
 	listen<{ duration: number }>('duration', (e) => cb(e.payload.duration));
-/** Echo of every `set_volume`, so a second window's slider can't drift from what you hear. */
 export const onVolume = (cb: (v: number) => void): Promise<UnlistenFn> =>
 	listen<number>('volume', (e) => cb(e.payload));
 export const onKaraoke = (cb: (v: boolean) => void): Promise<UnlistenFn> =>
@@ -1210,7 +846,6 @@ export const onKaraokeStatus = (cb: (s: KaraokeStatusEvent) => void): Promise<Un
 	listen<KaraokeStatusEvent>('karaoke-status', (e) => cb(e.payload));
 export const onKaraokeQueue = (cb: (e: KaraokeQueueEvent) => void): Promise<UnlistenFn> =>
 	listen<KaraokeQueueEvent>('karaoke-queue', (e) => cb(e.payload));
-/** The track's instrumental is (or stopped being) what plays, while the rest is still made. */
 export const onKaraokeStreaming = (
 	cb: (e: { videoId: string; on: boolean }) => void
 ): Promise<UnlistenFn> =>
@@ -1223,8 +858,6 @@ export const onPlaybackError = (cb: (msg: string) => void): Promise<UnlistenFn> 
 	listen<{ message: string }>('playback-error', (e) => cb(e.payload.message));
 export const onPlaybackNotice = (cb: (msg: string) => void): Promise<UnlistenFn> =>
 	listen<{ message: string }>('playback-notice', (e) => cb(e.payload.message));
-/** Custom playlist artwork applied here but refused by streaming service (it syncs in the background,
- *  so the failure lands long after the picker closed). */
 export const onCoverError = (cb: (msg: string) => void): Promise<UnlistenFn> =>
 	listen<{ message: string }>('cover-error', (e) => cb(e.payload.message));
 export const onImportProgress = (cb: (s: ImportSnapshot) => void): Promise<UnlistenFn> =>
@@ -1233,10 +866,6 @@ export const onAuthChanged = (cb: (a: Account) => void): Promise<UnlistenFn> =>
 	listen<Account>('auth-changed', (e) => cb(e.payload));
 export const onAccountSelectionRequired = (cb: () => void): Promise<UnlistenFn> =>
 	listen('account-selection-required', () => cb());
-/**
- * Local music disappeared from disk. Fired when a play attempt finds nothing there, carrying the
- * song (and album, if that emptied it) so every view holding those ids can drop them at once.
- */
 export const onLocalChanged = (cb: (removed: string[]) => void): Promise<UnlistenFn> =>
 	listen<{ removed: string[] }>('local-changed', (e) => cb(e.payload.removed));
 export const onLoginError = (cb: (msg: string) => void): Promise<UnlistenFn> =>
@@ -1244,72 +873,52 @@ export const onLoginError = (cb: (msg: string) => void): Promise<UnlistenFn> =>
 export const onLoginDone = (cb: () => void): Promise<UnlistenFn> =>
 	listen('login-done', () => cb());
 
-// --- lyrics ---------------------------------------------------------------------------------
 export interface LyricWord {
 	text: string;
 	start_ms: number;
 	end_ms: number;
-	/** Background vocals, with timings of their own; drawn smaller, under the lead (`lyricvoices.ts`). */
 	bg?: boolean;
 }
 export interface LyricLine {
-	/** Start cue in milliseconds; present ⇔ the line is synced. */
 	time_ms?: number;
 	end_time_ms?: number;
 	text: string;
 	words?: LyricWord[];
 	translation?: string;
-	/** Latin-script reading of `text` (#202). Word-timed only when Apple Music wrote it. */
 	romanized?: string;
 	romanized_words?: LyricWord[];
-	/** Which singer: `v1`, `v2`, ... and `v1000` for everyone together. A second singer's lines
-	 *  sit on the opposite side (`lyricvoices.ts`). */
 	agent?: string;
 }
 export interface Lyrics {
-	/** Attribution for the panel footer ("LRCLIB", "Source: Musixmatch", …). */
 	source: string;
-	/** Id of the provider that answered (`LyricsProvider.id`). */
 	provider: string;
 	synced: boolean;
 	instrumental: boolean;
 	lines: LyricLine[];
-	/** The source was picked by hand for this song (or its timing nudged). */
 	pinned: boolean;
-	/** Timing nudge in ms, positive = lyrics later. */
 	offset_ms: number;
-	/** Limusic's revision of the lyric. Absent from every other source. */
 	revision?: number;
-	/** Who synced a community lyric on Limusic, oldest first. Absent everywhere else. */
 	authors?: string[];
-	/** The provider Limusic mirrored the lyric from ("Boidu"). Absent everywhere else. */
 	via?: string;
 }
-// A type, not an interface: `invoke` takes a record, and only a type alias is assignable to one.
+
 export type LyricsTrack = {
 	videoId: string;
 	title: string;
 	artists: string;
 	album?: string;
 	duration?: number;
-	/** Title and artist typed in the source picker, not the song's own. */
 	searched?: boolean;
 };
-/** Cached on the Rust side, down the user's provider order. `null` = none found. `source` asks that
- *  one provider alone and caches nothing (the source picker's preview); it rejects when the
- *  provider couldn't be reached, which is not the same as it having no lyrics. */
+
 export const getLyrics = (args: LyricsTrack & { source?: string }) =>
 	invoke<Lyrics | null>('get_lyrics', args);
-/** Keep `source`'s lyrics for this song, or (`null`) hand it back to the provider order. */
 export const chooseLyricsSource = (args: LyricsTrack & { source: string | null }) =>
 	invoke<Lyrics | null>('choose_lyrics_source', args);
 export const setLyricsOffset = (videoId: string, offsetMs: number) =>
 	invoke<void>('set_lyrics_offset', { videoId, offsetMs });
-/** Where the lyric editor starts: the song's lyrics as their provider sent them (no romanization
- *  this app worked out), or `null` when nothing has any. */
 export interface LyricsEditorStart {
 	lyrics: Lyrics | null;
-	/** The revision the service has live for the song: what a submission is based on. */
 	base_revision: number | null;
 }
 export const lyricsEditorStart = (t: LyricsTrack) =>
@@ -1320,8 +929,7 @@ export const lyricsEditorStart = (t: LyricsTrack) =>
 		album: t.album,
 		duration: t.duration
 	});
-/** One provider's lyrics for the editor to start from, as it sent them. `null`: it has none (an
- *  instrumental counts as none); rejects when it couldn't be reached. */
+
 export const lyricsEditorSource = (t: LyricsTrack, source: string) =>
 	invoke<Lyrics | null>('lyrics_editor_source', {
 		videoId: t.videoId,
@@ -1331,22 +939,14 @@ export const lyricsEditorSource = (t: LyricsTrack, source: string) =>
 		duration: t.duration,
 		source
 	});
-/** Each word's romanization, per line as the editor split it, `null` where a word needs none: the
- *  editor's hint under each word (#676), never submitted. */
+
 export const lyricsWordReadings = (lines: string[][]) =>
 	invoke<(string | null)[][]>('lyrics_word_readings', { lines });
-/** `lyrics` with the romanization the player would add, timed by the words where it can be: the
- *  lyric editor's preview. */
 export const lyricsRomanize = (lyrics: Lyrics) => invoke<Lyrics>('lyrics_romanize', { lyrics });
-/** A cached lyric was replaced behind the one on screen (a newer Limusic revision, or Limusic has
- *  the song now, or its lyric was taken down). The payload is the video id: ask again. */
 export const onLyricsUpdated = (cb: (videoId: string) => void): Promise<UnlistenFn> =>
 	listen<string>('lyrics-updated', (e) => cb(e.payload));
-/** A pasted or picked lyric file (TTML, eLRC, LRC) as lines, by the parsers the providers use.
- *  Empty for plain text. Rejects with `too_large` over 1 MB. */
 export const lyricsParse = (text: string) => invoke<LyricLine[]>('lyrics_parse', { text });
-/** A position read from the player this instant and the wall-clock time (Unix ms) of the read:
- *  what the lyric editor places a tap with (`stampTap`). `null` with nothing loaded. */
+
 export interface PlaybackClock {
 	position: number;
 	atMs: number;
@@ -1358,23 +958,20 @@ export interface LyricsProvider {
 	id: string;
 	name: string;
 	on: boolean;
+	kind?: 'words' | 'synced' | 'plain';
+	synced?: boolean;
 }
-/** Every provider in the user's order (setting `lyrics_providers`: ids, `-id` switched off). */
-export const lyricsProviders = () => invoke<LyricsProvider[]>('lyrics_providers');
 
-// --- Window ------------------------------------------------------------------------------------
-/** Full screen window toggle. Not `getCurrentWindow().setFullscreen` (#139): Windows needs the
- *  maximized state undone first and the frame recalculated after, in that order, on the main
- *  thread. Rust also puts the maximized state back when full screen closes. */
+export const lyricsProviders = () => invoke<LyricsProvider[]>('lyrics_providers');
 export const fullScreenToggle = (on: boolean) =>
 	invoke<void>('fullscreen_toggle', { on });
 
-// --- Listen Together (context/19) -----------------------------------------------------------
 export interface LtUser {
 	user_id: string;
 	username: string;
 	is_host: boolean;
 	is_connected: boolean;
+	avatar?: string | null;
 }
 export interface LtTrack {
 	id: string;
@@ -1382,12 +979,12 @@ export interface LtTrack {
 	artist: string;
 	thumbnail?: string | null;
 	duration_ms: number;
-	/** Name of the guest who added this track to the session queue. */
 	queued_by?: string | null;
 }
 export interface LtPendingJoin {
 	userId: string;
 	username: string;
+	avatar?: string | null;
 }
 export interface LtSuggestion {
 	id: string;
@@ -1398,14 +995,13 @@ export interface LtSuggestion {
 export interface LtState {
 	status: 'disconnected' | 'connecting' | 'connected';
 	role: 'none' | 'host' | 'guest';
-	/** Asked to create/join and awaiting the room (host approval) — show a waiting state. */
 	requesting: boolean;
+	error?: string | null;
 	roomCode: string | null;
 	myId: string | null;
-	/** Empty means the built-in default; the backend resolves it when it connects. */
 	serverUrl: string;
-	/** What that default is. Only ever rendered inside the "change server" panel. */
 	defaultServerUrl: string;
+	requireApproval: boolean;
 	users: LtUser[];
 	currentTrack: LtTrack | null;
 	queue: LtTrack[];
@@ -1415,9 +1011,13 @@ export interface LtState {
 
 export const ltGetState = () => invoke<LtState>('lt_get_state');
 export const ltSetServerUrl = (url: string) => invoke<void>('lt_set_server_url', { url });
-export const ltCreateRoom = (username: string) => invoke<void>('lt_create_room', { username });
-export const ltJoinRoom = (code: string, username: string) =>
-	invoke<void>('lt_join_room', { code, username });
+export const syncSetServerUrl = (url: string) => invoke<void>('sync_set_server_url', { url });
+export const ltCreateRoom = (username: string, avatar?: string | null, requireApproval = true) =>
+	invoke<void>('lt_create_room', { username, avatar, requireApproval });
+export const ltJoinRoom = (code: string, username: string, avatar?: string | null) =>
+	invoke<void>('lt_join_room', { code, username, avatar });
+export const ltSetRequireApproval = (requireApproval: boolean) =>
+	invoke<void>('lt_set_require_approval', { requireApproval });
 export const ltLeave = () => invoke<void>('lt_leave');
 export const ltApproveJoin = (userId: string) => invoke<void>('lt_approve_join', { userId });
 export const ltRejectJoin = (userId: string) => invoke<void>('lt_reject_join', { userId });
@@ -1432,7 +1032,6 @@ export const onLtState = (cb: (s: LtState) => void): Promise<UnlistenFn> =>
 export const onLtNotice = (cb: (msg: string) => void): Promise<UnlistenFn> =>
 	listen<string>('lt-notice', (e) => cb(e.payload));
 
-// Device link: the phone as a remote, and Continue here (src-tauri/src/devicelink.rs).
 export interface LinkDevice {
 	id: string;
 	name: string;
@@ -1440,32 +1039,26 @@ export interface LinkDevice {
 	playing: boolean;
 }
 export interface LinkState {
-	/** `off`: no link. `unsupported`: the server predates linking and never answered. */
 	status: 'off' | 'connecting' | 'connected' | 'unsupported';
 	error: string | null;
-	/** The server the link was made on; empty means the default. */
 	server: string;
-	/** This desktop's name as the other devices see it. */
 	selfName: string;
-	/** A live pairing code; `expiresAt` is unix ms on this machine's clock. */
 	pairing: { code: string; expiresAt: number } | null;
-	/** The other linked devices. */
 	devices: LinkDevice[];
-	/** Another device that is playing, or played last. */
 	player: { id: string; name: string; online: boolean } | null;
 	track: LtTrack | null;
 	isPlaying: boolean;
-	/** The player bar shows and controls the player's playback, not this desktop's. */
 	remote: boolean;
 }
 
 export const linkState = () => invoke<LinkState>('link_state');
 export const linkStartPairing = () => invoke<void>('link_start_pairing');
+export const linkClaimPairing = (code: string) => invoke<void>('link_claim_pairing', { code });
+export const linkSetName = (name: string) => invoke<void>('link_set_name', { name });
 export const linkCancelPairing = () => invoke<void>('link_cancel_pairing');
 export const linkUnlink = (deviceId: string) => invoke<void>('link_unlink', { deviceId });
 export const linkForget = () => invoke<void>('link_forget');
 export const linkContinueHere = () => invoke<void>('link_continue_here');
-/** The device picker: play on `deviceId`, or on this desktop when it is empty. */
 export const linkPlayOn = (deviceId: string) => invoke<void>('link_play_on', { deviceId });
 export const onLinkState = (cb: (s: LinkState) => void): Promise<UnlistenFn> =>
 	listen<LinkState>('link-state', (e) => cb(e.payload));
@@ -1501,5 +1094,85 @@ export const spotifyConnect = () => invoke<SpotifySession>('spotify_connect');
 export const spotifyRestoreSession = () => invoke<SpotifySession>('spotify_restore_session');
 export const spotifyLogout = () => invoke<void>('spotify_logout');
 export const spotifyListSources = () => invoke<SpotifySource[]>('spotify_list_sources');
+
+export interface ScrobbleStatus {
+	connected: boolean;
+	username?: string | null;
+}
+
+export interface ScrobbleProfile {
+	username: string;
+	playcount?: number;
+	avatar?: string | null;
+}
+
+export const lastfmConnect = () => invoke<void>('lastfm_connect');
+export const lastfmDisconnect = () => invoke<void>('lastfm_disconnect');
+export const lastfmStatus = () => invoke<ScrobbleStatus>('lastfm_status');
+export const lastfmProfile = () => invoke<ScrobbleProfile | null>('lastfm_profile');
+export const onLastfmState = (
+	cb: (s: { connected?: boolean; username?: string; error?: string }) => void
+): Promise<UnlistenFn> => listen('lastfm-state', (e) => cb(e.payload as any));
+
+export const listenbrainzConnect = (token: string, url?: string) =>
+	invoke<void>('listenbrainz_connect', { token, url: url || null });
+export const listenbrainzDisconnect = () => invoke<void>('listenbrainz_disconnect');
+export const listenbrainzStatus = () => invoke<ScrobbleStatus>('listenbrainz_status');
+export const listenbrainzProfile = () => invoke<ScrobbleProfile | null>('listenbrainz_profile');
+
+export interface ImportBackupStats {
+	songs: number;
+	playlists: number;
+	listens: number;
+	settings: number;
+}
+
+export const exportBackup = () => invoke<Record<string, unknown>>('export_backup');
+export const importBackup = (backup: Record<string, unknown>) =>
+	invoke<ImportBackupStats>('import_backup', { backup });
+export const exportLibrary = () => invoke<string>('export_library');
+export const importLibrary = (jsonContent: string) =>
+	invoke<void>('import_library', { jsonContent });
+export const saveTextFile = (path: string, content: string) =>
+	invoke<void>('save_text_file', { path, content });
+export const readTextFile = (path: string) => invoke<string>('read_text_file', { path });
+
+export interface ServiceStatusItem {
+	name: string;
+	category: string;
+	url: string;
+	online: boolean;
+	latency_ms?: number | null;
+}
+
+export interface CipherStatus {
+	last_updated_ms: number;
+	next_update_ms: number;
+}
+
+export const serviceUptime = () => invoke<ServiceStatusItem[]>('service_uptime');
+export const cipherStatus = () => invoke<CipherStatus>('cipher_status');
+export const cipherRefresh = () => invoke<CipherStatus>('cipher_refresh');
+
+export interface TranslationResult {
+	lines: (string | null)[];
+	source_lang: string;
+	same_language: boolean;
+}
+
+export const translateLyrics = (lines: string[], targetLang: string) =>
+	invoke<TranslationResult>('translate_lyrics', { lines, targetLang });
 export const importReadMany = (links: string[]) =>
 	invoke<ImportPreview>('import_read_many', { links });
+
+export interface NeuralAlignerStatus {
+	model_ready: boolean;
+	model_size_bytes: number;
+	downloading: boolean;
+}
+
+export const neuralAlignerStatus = () => invoke<NeuralAlignerStatus>('neural_aligner_status');
+export const neuralAlignerDownload = () => invoke<boolean>('neural_aligner_download');
+export const neuralAlignerDelete = () => invoke<void>('neural_aligner_delete');
+export const onNeuralAlignerProgress = (cb: (progress: number) => void) =>
+	listen<{ progress: number }>('neural-aligner-progress', (e) => cb(e.payload.progress));

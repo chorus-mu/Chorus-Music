@@ -274,8 +274,8 @@
 								     is for. No transition, like everything else on a row (UI-PERFORMANCE). -->
 								<button
 									class="ml-1 flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-xs font-medium {added
-										? 'border-primary bg-primary text-primary-foreground'
-										: 'hover:border-primary hover:bg-primary hover:text-primary-foreground'}"
+										? 'border-transparent bg-primary text-primary-foreground'
+										: 'hover:border-transparent hover:bg-primary hover:text-primary-foreground'}"
 									aria-label={t('library.suggestion_add', { title: song.title })}
 									aria-disabled={added}
 									onclick={(e) => {

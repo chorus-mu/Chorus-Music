@@ -12,7 +12,7 @@
 	import { browser } from '$app/environment';
 	import { afterNavigate } from '$app/navigation';
 	import { cancelRestore, restoreTo } from '$lib/scrollrestore';
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	if (browser) {
 		window.addEventListener('error', (e) => {
 			if (e.message?.includes('ResizeObserver loop')) {
@@ -21,7 +21,7 @@
 			}
 		});
 	}
-	import { getCurrentWindow } from '@tauri-apps/api/window';
+	import { getCurrentWindow } from '$lib/ipc';
 	import { fade, fly } from 'svelte/transition';
 	import { ms, cubicOut, DURATION } from '$lib/motion';
 	import {
@@ -52,6 +52,7 @@
 	import MiniPlayer from '$lib/components/MiniPlayer.svelte';
 	import NowPlaying from '$lib/components/NowPlaying.svelte';
 	import FullScreen from '$lib/components/FullScreen.svelte';
+	import PlayerBackdrop from '$lib/components/PlayerBackdrop.svelte';
 	import VideoSurface from '$lib/components/VideoSurface.svelte';
 	import { artRoom, prewarmWash } from '$lib/artroom.svelte';
 	import CommandPalette from '$lib/components/CommandPalette.svelte';
@@ -65,6 +66,7 @@
 	import { initZoom } from '$lib/zoom.svelte';
 	import { initShortcuts } from '$lib/shortcuts';
 	import { initErrorLog } from '$lib/errlog';
+	import { initCacheSync } from '$lib/pagecache';
 	import {
 		updateState,
 		availableMessage,
@@ -201,9 +203,16 @@
 		const teardownApp = initApp();
 		const teardownZoom = initZoom();
 		const teardownShortcuts = initShortcuts();
+		const teardownCacheSync = initCacheSync();
 		initImport();
+		tick().then(() => {
+			requestAnimationFrame(() => {
+				(window as unknown as { __dismissChorusSplash?: () => void }).__dismissChorusSplash?.();
+			});
+		});
 		return () => {
 			clearInterval(updateTimer);
+			teardownCacheSync();
 			teardownApp();
 			teardownWin();
 			teardownZoom();
@@ -245,7 +254,7 @@
 	<div
 		data-app-shell
 		data-video-hole={video.hole ? '' : undefined}
-		class="relative flex h-full max-h-screen flex-col overflow-hidden text-foreground {video.hole
+		class="relative flex h-[100dvh] max-h-[100dvh] w-full flex-col overflow-hidden text-foreground {video.hole
 			? ''
 			: 'bg-background'} {windowCorners()} {ui.fullScreenOpen && video.hole ? 'invisible' : ''}"
 	>
@@ -262,9 +271,18 @@
 			></div>
 		{/if}
 		<ResizeBorders />
+		{#if np.open && playback.now && appearance.artworkBackground && !video.hole}
+			<div class="pointer-events-none absolute inset-0 z-[15]" aria-hidden="true">
+				<PlayerBackdrop
+					coverUrl={thumb(playback.now?.thumbnail, 120)}
+					motion={appearance.ambientMotion}
+					overlayOpen={false}
+				/>
+			</div>
+		{/if}
 		<Titlebar />
 		<!-- relative: the queue and lyrics panels are absolute overlays inside it (see QueuePanel). -->
-		<div class="relative flex min-h-0 flex-1">
+		<div class="relative flex min-h-0 flex-1 overflow-hidden">
 			<Sidebar />
 			<!-- dragScroll: dragging a card up to home's Shortcuts grid has to be possible from anywhere in
 			     the feed, so aiming at the top edge scrolls this container while the drag is in flight. -->

@@ -85,15 +85,23 @@
 	const LINE1_OPTIONS = ['title', 'artist', 'album'];
 	const LINE2_OPTIONS = ['artist', 'artist_album', 'album', 'title', 'off'];
 	const LINE3_OPTIONS = ['album', 'artist', 'title', 'off'];
-	const BUTTON_OPTIONS = ['listen', 'album', 'artist', 'app', 'off'];
+	const BUTTON_OPTIONS = ['listen', 'album', 'artist', 'app', 'custom', 'off'];
 
 	const BUTTONS = $derived({
 		listen: t('settings.discord.button_listen'),
 		album: t('settings.discord.button_album'),
 		artist: t('settings.discord.button_artist'),
 		app: t('settings.discord.button_app'),
+		custom: t('settings.discord.button_custom'),
 		off: t('settings.discord.button_off')
 	} as Record<string, string>);
+
+	const ACTIVITY_TYPES = $derived([
+		{ id: 'listening', label: t('settings.discord.activity_type_listening') },
+		{ id: 'playing', label: t('settings.discord.activity_type_playing') },
+		{ id: 'watching', label: t('settings.discord.activity_type_watching') },
+		{ id: 'competing', label: t('settings.discord.activity_type_competing') }
+	]);
 
 	// The status dropdown picks a *slot*, so each option says what that slot currently holds —
 	// "Line 2 · Artist" moves with the Line 2 setting above it, and the preview confirms it.
@@ -208,6 +216,11 @@
 						control: statusPicker
 					})}
 					{@render row_({
+						title: t('settings.discord.activity_type'),
+						desc: t('settings.discord.activity_type_hint'),
+						control: activityTypePicker
+					})}
+					{@render row_({
 						title: t('settings.discord.app_name'),
 						desc: t('settings.discord.app_name_hint'),
 						control: appNameInput
@@ -244,6 +257,11 @@
 							desc: t('settings.discord.line3_hint'),
 							control: line3Picker
 						})}
+						{@render row_({
+							title: t('settings.discord.large_image_url'),
+							desc: t('settings.discord.large_image_url_hint'),
+							control: largeImageUrlInput
+						})}
 					{/if}
 					{@render row_({
 						title: t('settings.discord.timestamps'),
@@ -274,7 +292,19 @@
 				</p>
 				<div data-settings-card class={CARD}>
 					{@render row_({ title: t('settings.discord.button1'), control: button1Picker })}
+					{#if cfg.button1 !== 'off'}
+						{@render row_({ title: t('settings.discord.button1_label'), control: button1LabelInput })}
+						{#if cfg.button1 === 'custom'}
+							{@render row_({ title: t('settings.discord.button1_url'), control: button1UrlInput })}
+						{/if}
+					{/if}
 					{@render row_({ title: t('settings.discord.button2'), control: button2Picker })}
+					{#if cfg.button2 !== 'off'}
+						{@render row_({ title: t('settings.discord.button2_label'), control: button2LabelInput })}
+						{#if cfg.button2 === 'custom'}
+							{@render row_({ title: t('settings.discord.button2_url'), control: button2UrlInput })}
+						{/if}
+					{/if}
 				</div>
 			</section>
 		</div>
@@ -285,12 +315,12 @@
 		data-settings-card
 		class="flex shrink-0 flex-col overflow-hidden rounded-2xl border bg-card p-5 shadow-xs lg:sticky lg:top-4 lg:w-[22rem]"
 	>
-		<div class="mb-4 flex items-center justify-between gap-2 border-b border-border/50 pb-3">
+		<div class="mb-4 flex items-center justify-between gap-2 border-b border-transparent pb-3">
 			<div class="flex items-center gap-2">
 				<h3 class="text-[11px] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
 					{t('settings.discord.preview')}
 				</h3>
-				<span class="inline-flex items-center gap-1.5 rounded-full border border-primary/25 bg-primary/12 px-2 py-0.5 text-[10px] font-semibold text-primary">
+				<span class="inline-flex items-center gap-1.5 rounded-full border border-transparent bg-primary/12 px-2 py-0.5 text-[10px] font-semibold text-primary">
 					<span class="h-1.5 w-1.5 rounded-full bg-primary"></span>
 					{playback.now ? t('settings.discord.preview_live') : t('settings.discord.preview_sample')}
 				</span>
@@ -378,3 +408,77 @@
 {#snippet line3Picker()}{@render picker(cfg.line3, LINE3_OPTIONS, CONTENT, t('settings.discord.line3'), (v) => set({ line3: v }))}{/snippet}
 {#snippet button1Picker()}{@render picker(cfg.button1, BUTTON_OPTIONS, BUTTONS, t('settings.discord.button1'), (v) => set({ button1: v }))}{/snippet}
 {#snippet button2Picker()}{@render picker(cfg.button2, BUTTON_OPTIONS, BUTTONS, t('settings.discord.button2'), (v) => set({ button2: v }))}{/snippet}
+
+{#snippet activityTypePicker()}
+	<Select.Root
+		type="single"
+		value={cfg.activity_type}
+		onValueChange={(v) => set({ activity_type: v as DiscordConfig['activity_type'] })}
+	>
+		<Select.Trigger class="w-48 shrink-0 rounded-xl" aria-label={t('settings.discord.activity_type')}>
+			<span class="flex-1 truncate text-left">
+				{ACTIVITY_TYPES.find((x) => x.id === cfg.activity_type)?.label ?? t('settings.discord.activity_type_listening')}
+			</span>
+		</Select.Trigger>
+		<Select.Content class="rounded-xl">
+			{#each ACTIVITY_TYPES as o (o.id)}
+				<Select.Item value={o.id} label={o.label}>{o.label}</Select.Item>
+			{/each}
+		</Select.Content>
+	</Select.Root>
+{/snippet}
+
+{#snippet largeImageUrlInput()}
+	<Input
+		class="w-48 rounded-xl"
+		value={cfg.large_image_url}
+		oninput={(e) => set({ large_image_url: e.currentTarget.value })}
+		placeholder="https://..."
+		aria-label={t('settings.discord.large_image_url')}
+		spellcheck={false}
+	/>
+{/snippet}
+
+{#snippet button1LabelInput()}
+	<Input
+		class="w-48 rounded-xl"
+		value={cfg.button1_label}
+		oninput={(e) => set({ button1_label: e.currentTarget.value })}
+		placeholder="Default label"
+		aria-label={t('settings.discord.button1_label')}
+		spellcheck={false}
+	/>
+{/snippet}
+
+{#snippet button1UrlInput()}
+	<Input
+		class="w-48 rounded-xl"
+		value={cfg.button1_url}
+		oninput={(e) => set({ button1_url: e.currentTarget.value })}
+		placeholder="https://..."
+		aria-label={t('settings.discord.button1_url')}
+		spellcheck={false}
+	/>
+{/snippet}
+
+{#snippet button2LabelInput()}
+	<Input
+		class="w-48 rounded-xl"
+		value={cfg.button2_label}
+		oninput={(e) => set({ button2_label: e.currentTarget.value })}
+		placeholder="Default label"
+		aria-label={t('settings.discord.button2_label')}
+		spellcheck={false}
+	/>
+{/snippet}
+
+{#snippet button2UrlInput()}
+	<Input
+		class="w-48 rounded-xl"
+		value={cfg.button2_url}
+		oninput={(e) => set({ button2_url: e.currentTarget.value })}
+		placeholder="https://..."
+		aria-label={t('settings.discord.button2_url')}
+		spellcheck={false}
+	/>
+{/snippet}

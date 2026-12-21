@@ -247,7 +247,7 @@
 		<div class="relative flex flex-wrap items-center gap-5 p-5">
 			<div
 				style="background: linear-gradient(135deg, {uploads ? '#E65100' : '#D81B60'}, {uploads ? '#FFB300' : '#FF5252'});"
-				class="relative flex h-32 w-32 shrink-0 items-center justify-center overflow-hidden rounded-3xl border border-white/30 shadow-lg"
+				class="relative flex h-32 w-32 shrink-0 items-center justify-center overflow-hidden rounded-3xl border border-transparent shadow-lg"
 			>
 				<svg
 					aria-hidden="true"
@@ -266,7 +266,7 @@
 					/>
 				</svg>
 				<div
-					class="relative z-10 flex h-16 w-16 items-center justify-center rounded-2xl border border-white/35 bg-white/24 backdrop-blur-xs"
+					class="relative z-10 flex h-16 w-16 items-center justify-center rounded-2xl border border-transparent bg-white/24 backdrop-blur-xs"
 				>
 					<HugeiconsIcon
 						icon={uploads ? CloudUploadIcon : FavouriteIcon}

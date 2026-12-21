@@ -22,6 +22,8 @@
 	import type { ArtistPage, BrowseItem, PlaylistPage } from '$lib/api';
 	import {
 		addPick,
+		personal,
+		removePick,
 		blockArtist,
 		openShare,
 		isSaved,
@@ -33,7 +35,7 @@
 		noteLibrary,
 		toggleSaved
 	} from '$lib/player.svelte';
-	import { getCached, putCached } from '$lib/pagecache';
+	import { getCached, putCached, onCacheUpdated } from '$lib/pagecache';
 	import { anchorMenu, fitMenu, NO_ANCHOR } from '$lib/menu';
 	import { t } from '$lib/i18n.svelte';
 	import { appearance } from '$lib/theme.svelte';
@@ -91,7 +93,11 @@
 	}
 
 	$effect(() => {
-		if (id) load(id);
+		if (!id) return;
+		load(id);
+		return onCacheUpdated((key) => {
+			if (key === `artist:${id}`) load(id);
+		});
 	});
 
 	// ⋯ options menu, positioned `fixed` at the button so it isn't clipped (matches the album page).
@@ -155,7 +161,7 @@
 {:else if artist}
 	<!-- Hero in a boxed card -->
 	<div
-		class="content-in relative mx-6 my-4 flex min-h-[40vh] flex-col justify-end overflow-hidden rounded-3xl border border-border/60 bg-card/40 shadow-sm backdrop-blur-md"
+		class="content-in relative mx-6 my-4 flex min-h-[40vh] flex-col justify-end overflow-hidden rounded-3xl border border-transparent bg-card/40 shadow-sm backdrop-blur-md"
 		style="border-radius: calc(var(--radius) * 2.33);"
 	>
 		{#if artist.thumbnail || artist.avatar}
@@ -200,15 +206,15 @@
 				<!-- The deep counterpart to Shuffle above: that one is the finite top-songs playlist,
 				     this one asks service for the artist's own endless mix. -->
 				<button
-					class="flex cursor-pointer items-center gap-2 rounded-full border border-border/60 bg-card/60 px-5 py-2.5 text-sm font-semibold text-foreground shadow-xs backdrop-blur-md transition-all duration-150 hover:bg-card/90 hover:scale-[1.02] active:scale-[0.98]"
+					class="flex cursor-pointer items-center gap-2 rounded-full border border-transparent bg-card/60 px-5 py-2.5 text-sm font-semibold text-foreground shadow-xs backdrop-blur-md transition-all duration-150 hover:bg-card/90 hover:scale-[1.02] active:scale-[0.98]"
 					onclick={() => startRadio('artist', id, artist?.name)}
 				>
 					<HugeiconsIcon icon={Radio02Icon} class="h-4 w-4" /> {t('common.radio')}
 				</button>
 				<button
 					class="flex cursor-pointer items-center gap-2 rounded-full border px-5 py-2.5 text-sm font-semibold transition-all duration-150 hover:scale-[1.02] active:scale-[0.98] {savedHere
-						? 'border-primary/50 bg-primary/14 text-primary shadow-xs'
-						: 'border-border/60 bg-card/60 text-foreground shadow-xs backdrop-blur-md hover:bg-card/90'}"
+						? 'border-transparent bg-primary/14 text-primary shadow-xs'
+						: 'border-transparent bg-card/60 text-foreground shadow-xs backdrop-blur-md hover:bg-card/90'}"
 					onclick={() =>
 						toast.success(
 							toggleSaved(asItem()) ? t('library.in_library') : t('common.remove')
@@ -223,7 +229,7 @@
 					{savedHere ? t('library.in_library') : t('library.save_to_library')}
 				</button>
 				<button
-					class="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-border/60 bg-card/60 text-muted-foreground shadow-xs backdrop-blur-md transition-all duration-150 hover:bg-card/90 hover:text-foreground active:scale-95"
+					class="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-transparent bg-card/60 text-muted-foreground shadow-xs backdrop-blur-md transition-all duration-150 hover:bg-card/90 hover:text-foreground active:scale-95"
 					onclick={openMenu}
 					aria-label={t('common.more')}
 				>
@@ -239,7 +245,7 @@
 				<div class="mb-3 flex items-center justify-between gap-3">
 					<div class="flex items-center gap-2.5 min-w-0">
 						<div
-							class="flex size-7 shrink-0 items-center justify-center rounded-xl bg-primary/14 text-primary shadow-xs ring-1 ring-primary/20"
+							class="flex size-7 shrink-0 items-center justify-center rounded-xl bg-primary/14 text-primary shadow-xs "
 						>
 							<HugeiconsIcon icon={MusicNote01Icon} class="size-4" />
 						</div>
@@ -257,7 +263,7 @@
 					</div>
 					{#if artist.topSongsId}
 						<button
-							class="flex shrink-0 cursor-pointer items-center gap-1 rounded-full border border-border/40 bg-foreground/5 px-3 py-1 text-xs font-medium text-muted-foreground transition-all duration-150 hover:bg-foreground/10 hover:text-foreground active:scale-95"
+							class="flex shrink-0 cursor-pointer items-center gap-1 rounded-full border border-transparent bg-foreground/5 px-3 py-1 text-xs font-medium text-muted-foreground transition-all duration-150 hover:bg-foreground/10 hover:text-foreground active:scale-95"
 							onclick={() => goto(`/playlist/${artist!.topSongsId}`)}
 						>
 							<span>{t('common.see_all')}</span>
@@ -304,7 +310,7 @@
 		aria-label={t('common.close')}
 	></button>
 	<div
-		class="fixed z-50 min-w-52 animate-in rounded-2xl border border-border/60 bg-popover/95 p-1.5 text-popover-foreground shadow-2xl backdrop-blur-xl duration-150 fade-in-0 zoom-in-95"
+		class="fixed z-50 min-w-52 animate-in rounded-2xl border border-transparent bg-popover/95 p-1.5 text-popover-foreground shadow-2xl backdrop-blur-xl duration-150 fade-in-0 zoom-in-95"
 		style="border-radius: calc(var(--radius) * 1.4); {anchor.style}"
 		{@attach fitMenu(anchor)}
 	>
@@ -312,10 +318,11 @@
 			class="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-sm font-medium transition-colors hover:bg-accent/15"
 			onclick={() => {
 				menuOpen = false;
-				addPick(asItem());
+				const it = asItem();
+				personal.picks.some((p) => p.id === it.id) ? removePick(it.id) : addPick(it);
 			}}
 		>
-			<HugeiconsIcon icon={DashboardSquare02Icon} class="h-4 w-4 text-muted-foreground" /> {t('home.add_shortcut')}
+			<HugeiconsIcon icon={DashboardSquare02Icon} class="h-4 w-4 text-muted-foreground" /> {personal.picks.some((p) => p.id === asItem().id) ? 'Unpin from Speed dial' : 'Pin to Speed dial'}
 		</button>
 		<button
 			class="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-sm font-medium transition-colors hover:bg-accent/15"

@@ -55,7 +55,7 @@
   import type { BrowseItem, PlaylistPage, SongItem } from "$lib/api";
   import { dragScroll, PLAYLIST_ROW_MIME } from "$lib/dnd";
   import { canDropAt, reorder, successorId } from "$lib/reorder";
-  import { getCached, putCached, invalidateCachedPrefix } from "$lib/pagecache";
+  import { getCached, putCached, invalidateCachedPrefix, onCacheUpdated } from "$lib/pagecache";
   import { thumb } from "$lib/thumb";
   import { appearance } from "$lib/theme.svelte";
   import { anchorMenu, fitMenu, NO_ANCHOR } from "$lib/menu";
@@ -75,6 +75,8 @@
   } from "$lib/sort";
   import {
     addPick,
+    personal,
+    removePick,
     addToLibrary,
     library,
     ownedByUser,
@@ -643,7 +645,11 @@
   // again, forever, on any list not sitting on Default.
   $effect(() => {
     const pid = id;
-    if (pid) untrack(() => load(pid));
+    if (!pid) return;
+    untrack(() => load(pid));
+    return onCacheUpdated((key) => {
+      if (key === `playlist:${pid}`) untrack(() => load(pid));
+    });
   });
 
   // Songs added to THIS playlist via the picker (e.g. from the queue) appear immediately.
@@ -1269,7 +1275,7 @@
       {@attach (node) => dragScroll(node, PLAYLIST_ROW_MIME)}
     >
       <div
-        class="relative mx-6 my-4 flex min-h-[34vh] shrink-0 items-end gap-6 overflow-hidden rounded-3xl border border-border/60 bg-card/40 p-6 shadow-sm backdrop-blur-md"
+        class="relative mx-6 my-4 flex min-h-[34vh] shrink-0 items-end gap-6 overflow-hidden rounded-3xl border border-transparent bg-card/40 p-6 shadow-sm backdrop-blur-md"
         style="border-radius: calc(var(--radius) * 2.33);"
       >
         <!-- The backdrop and its fade share one layer (`art-wash` on the wrapper): see HomeHero. -->
@@ -1683,10 +1689,13 @@
     {/if}
     <button
       class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
-      onclick={() => run(() => addPick(asItem()))}
+      onclick={() => run(() => {
+        const it = asItem();
+        personal.picks.some((p) => p.id === it.id) ? removePick(it.id) : addPick(it);
+      })}
     >
       <HugeiconsIcon icon={DashboardSquare02Icon} class="h-4 w-4" />
-      {t("player.add_to_shortcuts")}
+      {personal.picks.some((p) => p.id === asItem().id) ? "Unpin from Speed dial" : "Pin to Speed dial"}
     </button>
     {#if !isOnRepeat && !isLocalList}
       <button

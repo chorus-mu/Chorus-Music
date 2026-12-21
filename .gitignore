@@ -1,4 +1,4 @@
-﻿*.apk
+*.apk
 *.aar
 *.ap_
 *.aab
@@ -156,3 +156,16 @@ graph.html
 *.zip
 gradlew.bat
 .planning/tools/
+
+# Desktop App (Tauri / Rust / Node)
+desktopApp/target/
+desktopApp/node_modules/
+desktopApp/ui/node_modules/
+desktopApp/src-tauri/libmpv-2.dll
+desktopApp/.libmpv/
+desktopApp/libmpv/
+desktopApp/src-tauri/vcruntime/*.dll
+desktopApp/.freebuff/
+rustypipe_cache.json
+rustypipe_reports/
+.mcp.json

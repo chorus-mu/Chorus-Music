@@ -18,6 +18,7 @@
 	import { MOD } from '$lib/shortcuts';
 	import { thumb } from '$lib/thumb';
 	import { t } from '$lib/i18n.svelte';
+	import { attachPrefetch, attachWarmTrack } from '$lib/ahead';
 
 	let {
 		value = $bindable(''),
@@ -157,7 +158,7 @@
 	     the field behind it is the target. -->
 	{#if !value}
 		<kbd
-			class="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 rounded border bg-muted px-1.5 py-0.5 font-mono text-[0.625rem] font-medium tracking-wide text-muted-foreground"
+			class="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 rounded bg-muted/80 px-1.5 py-0.5 font-mono text-[0.625rem] font-medium tracking-wide text-muted-foreground"
 		>
 			{MOD}K
 		</kbd>
@@ -167,7 +168,7 @@
 			id="search-suggest"
 			role="listbox"
 			aria-label={t('a11y.search_preview')}
-			class="absolute top-full z-50 mt-2 overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-xl animate-in fade-in-0 zoom-in-95 duration-150 {panelClass}"
+			class="absolute top-full z-50 mt-2 overflow-hidden rounded-2xl bg-popover text-popover-foreground shadow-xl animate-in fade-in-0 zoom-in-95 duration-150 {panelClass}"
 		>
 			{#if loading && !items.length && !queries.length}
 				{#each Array(4) as _, i (i)}
@@ -191,6 +192,10 @@
 						role="option"
 						tabindex="-1"
 						aria-selected={i === active}
+						use:attachPrefetch={item.kind === 'album' || item.kind === 'artist' || item.kind === 'playlist'
+							? { kind: item.kind, id: item.id }
+							: null}
+						use:attachWarmTrack={item.kind === 'song' ? item.id : null}
 						class="flex w-full cursor-pointer items-center gap-3 px-3 text-left transition-colors {i ===
 						active
 							? 'bg-accent/60'
@@ -248,7 +253,7 @@
 						class="flex w-full cursor-pointer items-center gap-3 px-3 py-2 text-left text-sm transition-colors {row ===
 						active
 							? 'bg-accent/60'
-							: 'hover:bg-accent/40'} {i === 0 && items.length ? 'border-t' : ''}"
+							: 'hover:bg-accent/40'}"
 						onmousedown={(e) => e.preventDefault()}
 						onmouseenter={() => (active = -1)}
 						onclick={() => search(q.text)}
@@ -269,7 +274,7 @@
 			     submit button removed from the DOM before the click completes never submits (#125). -->
 			<button
 				type="button"
-				class="flex w-full cursor-pointer items-center gap-2 border-t bg-muted/30 px-3 py-2 text-left text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+				class="flex w-full cursor-pointer items-center gap-2 bg-muted/30 px-3 py-2 text-left text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
 				onmousedown={(e) => e.preventDefault()}
 				onmouseenter={() => (active = -1)}
 				onclick={(e) => {

@@ -3,6 +3,7 @@
 import * as api from './api';
 import type { BrowseItem, SongItem, ArtistPage, PlaylistPage } from './api';
 import { getCached, putCached } from './pagecache';
+import { getDayEpoch, seededShuffle } from './homeFeed.svelte';
 
 export interface SeedTrack {
 	id: string;
@@ -89,11 +90,10 @@ export async function fetchDailyDiscover(
 
 		if (seeds.length === 0) return [];
 
-		// Shuffle and pick up to 10 distinct seeds
-		const selectedSeeds = seeds
-			.sort(() => 0.5 - Math.random())
-			.filter((v, i, a) => a.findIndex((t) => t.id === v.id) === i)
-			.slice(0, 10);
+		// Daily deterministic seed selection (matching Android HomeViewModel.getDailyDiscover)
+		const dayEpoch = getDayEpoch();
+		const uniqueSeeds = seeds.filter((v, i, a) => a.findIndex((t) => t.id === v.id) === i);
+		const selectedSeeds = seededShuffle(uniqueSeeds, dayEpoch).slice(0, 8);
 
 		const results: DailyDiscoverItem[] = [];
 		const seenResultIds = new Set<string>();
@@ -145,10 +145,11 @@ export async function fetchDailyDiscover(
 			})
 		);
 
-		if (results.length > 0) {
-			putCached(CACHE_DAILY, results);
+		const ordered = seededShuffle(results, dayEpoch);
+		if (ordered.length > 0) {
+			putCached(CACHE_DAILY, ordered);
 		}
-		return results;
+		return ordered;
 	} catch {
 		return [];
 	}

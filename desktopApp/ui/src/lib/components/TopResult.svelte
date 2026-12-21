@@ -8,6 +8,7 @@
 	import ChorusDeckLoader from './ChorusDeckLoader.svelte';
 	import type { BrowseItem } from '$lib/api';
 	import { asSong, openItem, playItem } from '$lib/browse';
+	import { attachPrefetch, attachWarmTrack } from '$lib/ahead';
 	import { openAddToPlaylist, playSong, playback, startRadio } from '$lib/player.svelte';
 	import { thumb } from '$lib/thumb';
 	import { t } from '$lib/i18n.svelte';
@@ -58,7 +59,7 @@
 </script>
 
 <div
-	class="relative overflow-hidden border border-border/60 bg-card/60 shadow-sm backdrop-blur-md"
+	class="relative overflow-hidden border border-transparent bg-card/60 shadow-sm backdrop-blur-md"
 	style="border-radius: calc(var(--radius) * 1.8);"
 	data-ctx
 >
@@ -80,6 +81,10 @@
 			role="button"
 			tabindex="0"
 			class="flex min-w-0 flex-1 cursor-pointer items-center gap-5"
+			use:attachPrefetch={item.kind === 'album' || item.kind === 'artist' || item.kind === 'playlist'
+				? { kind: item.kind, id: item.id }
+				: null}
+			use:attachWarmTrack={item.kind === 'song' ? item.id : null}
 			onclick={() => openItem(item)}
 			onkeydown={(e) => {
 				if (e.target !== e.currentTarget) return;
@@ -140,11 +145,11 @@
 		</button>
 		<ItemMenu
 			{item}
-			triggerClass="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full border border-border/50 bg-card/60 text-muted-foreground shadow-xs backdrop-blur-md transition-all duration-150 hover:bg-card/90 hover:text-foreground active:scale-95"
+			triggerClass="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full border border-transparent bg-card/60 text-muted-foreground shadow-xs backdrop-blur-md transition-all duration-150 hover:bg-card/90 hover:text-foreground active:scale-95"
 		/>
 	</div>
 	{#if rows.length}
-		<div class="relative z-10 border-t border-border/50 bg-background/20 px-2 py-1.5">
+		<div class="relative z-10 border-t border-transparent bg-background/20 px-2 py-1.5">
 			{#each rows as song, i (song.video_id + ':' + i)}
 				<TrackRow
 					{song}

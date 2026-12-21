@@ -1,4 +1,4 @@
-import { writeText } from '@tauri-apps/plugin-clipboard-manager';
+import { writeText } from '$lib/ipc';
 
 /**
  * Copy plain text to the system clipboard, from Rust.

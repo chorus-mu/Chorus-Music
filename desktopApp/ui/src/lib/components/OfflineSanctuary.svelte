@@ -25,7 +25,7 @@
 	);
 </script>
 
-<section class="flex flex-col gap-3 rounded-3xl border border-primary/20 bg-foreground/5 p-6">
+<section class="flex flex-col gap-3 rounded-3xl border border-transparent bg-foreground/5 p-6">
 	<div class="flex items-center justify-between">
 		<div class="flex items-center gap-3">
 			<div class="flex h-10 w-10 items-center justify-center rounded-2xl bg-primary/10 text-primary">
@@ -47,7 +47,7 @@
 					type="search"
 					bind:value={query}
 					placeholder="Search cached..."
-					class="h-8 w-full rounded-full border border-border/40 bg-background/50 pl-8 pr-3 text-xs text-foreground focus:border-primary focus:outline-hidden"
+					class="h-8 w-full rounded-full border border-transparent bg-background/50 pl-8 pr-3 text-xs text-foreground focus:border-transparent focus:outline-hidden"
 				/>
 			</div>
 		{/if}

@@ -225,7 +225,7 @@
 						{t('dialogs.share.start_at')}
 					</label>
 					<input
-						class="w-16 border-b border-border bg-transparent px-0.5 py-0.5 tabular-nums outline-none focus:border-primary aria-invalid:border-destructive {atTime
+						class="w-16 border-b border-transparent bg-transparent px-0.5 py-0.5 tabular-nums outline-none focus:border-transparent aria-invalid:border-destructive {atTime
 							? ''
 							: 'text-muted-foreground'}"
 						inputmode="numeric"

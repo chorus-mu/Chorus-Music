@@ -19,6 +19,7 @@
     VolumeMute02Icon,
   } from "@hugeicons/core-free-icons";
   import LogoMark from "./LogoMark.svelte";
+  import CoverArt from "./CoverArt.svelte";
   import * as Tabs from "$lib/components/ui/tabs";
   import * as api from "$lib/api";
   import {
@@ -47,18 +48,11 @@
   import { isMissingThumb, thumb } from "$lib/thumb";
   import ArtistLine from "./ArtistLine.svelte";
   import QueueList from "./QueueList.svelte";
-  import LyricsView from "./LyricsView.svelte";
+  import SyncedLyricsView from "./SyncedLyricsView.svelte";
   import TrackMenu from "./TrackMenu.svelte";
   import VideoAmbient from "./VideoAmbient.svelte";
   import CoverLyric from "./CoverLyric.svelte";
 
-  // Off in settings, this view drops its tabs and the queue/lyrics panels stay in charge of both
-  // (see +layout): they paint above this (z-30 over z-20), so all this needs is to hand back the
-  // width they take at lg+ instead of letting them cover a third of the artwork. Below lg they're
-  // a scrimmed overlay and there's nothing to shrink into. In tabbed mode both are always closed.
-  // `lyricsOpen` is the lyrics/comments slot: the comments panel takes the lyrics' place, so either
-  // one open counts as that one panel.
-  // `onLyrics` opens the lyrics panel, which +layout owns: the lyric line's click when untabbed.
   let {
     queueOpen,
     lyricsOpen,
@@ -75,18 +69,9 @@
   const panels = $derived(Number(queueOpen) + Number(lyricsOpen));
   const inset = $derived(["", "lg:right-80", "lg:right-[40rem]"][panels]);
 
-  // Going somewhere means the user wants that page, not this one: minimise. The player bar brings
-  // it back. beforeNavigate (not a pathname effect) so clicking the tab you're already on counts.
+
   beforeNavigate(() => (np.open = false));
 
-  // Clicking the empty space around the artwork closes the view (#302), the way a dialog's
-  // backdrop does. `data-np-keep` marks the regions that own their clicks: the picture (with its
-  // title, in the new layout), the Song/Video switch, and the queue/lyrics column. Anything added
-  // straight to the view outside those closes it.
-  // Same press-not-release rule as the player bar: dragging a queue row (or a lyrics scroll) and
-  // releasing over the backdrop retargets the click at the common ancestor, which is this. Both
-  // ends of the drag are checked, because the retarget happens whichever way it ran: a selection
-  // started on the backdrop and finished over the lyrics lands the click here too.
   const keeps = (t: EventTarget | null) =>
     !!(t as Element | null)?.closest?.("[data-np-keep]");
   let pressedKeep = false;
@@ -152,23 +137,12 @@
   const src = $derived(srcs[attempt]);
   const imgFailed = () => attempt++;
 
-  // New layout: the cover lights the room, a wash baked from it, a mesh off its colour, and a
-  // glow behind the picture. Shared with full screen mode (`artroom.svelte.ts`). Idle in the original
-  // layout, which blurs the 120px cover live instead.
+
   const room = artRoom(() => stage);
 
-  // New layout: the picture's side. A square spends whichever is smaller of the column's width and the
-  // height the title block leaves; a video spends that height at 16:9 instead, which a square's
-  // width would leave half empty. The caps stop a 720px cover being stretched across a 4K
-  // window, and a video drifting into an empty half.
-  // 9rem leaves ample vertical room under the picture for the lyric line, multi-line title,
-  // artist line and bottom player clearance.
   const ART_SIDE = "min(100cqw, 100cqh - 9rem, 32rem)";
   const VIDEO_SIDE = "min(100cqw, (100cqh - 9rem) * 16 / 9, 56rem)";
 
-  // Clicking the artwork toggles playback, and flashes the action just taken over it so the click
-  // visibly did something. Read `paused` before the toggle: the backend event that flips it is a
-  // round trip away, and the icon has to be right on the frame the user clicked.
   let flash: "play" | "pause" | null = $state(null);
   let flashTimer: ReturnType<typeof setTimeout>;
   function toggle() {
@@ -178,8 +152,6 @@
     api.togglePause();
   }
 
-  // Scrolling the artwork is the volume, same step as the slider. The level only draws while the
-  // gesture is live (plus a second to read it) so the artwork is otherwise untouched.
   let volFlash = $state(false);
   let volTimer: ReturnType<typeof setTimeout>;
   function onWheel(e: WheelEvent) {
@@ -189,9 +161,6 @@
     volTimer = setTimeout(() => (volFlash = false), 1000);
   }
 
-  // The queue row for what's playing: it carries the album link (the title's) and what the ⋮ menu
-  // needs, which the now-playing event does not. Matched on videoId so a mid-advance mismatch can't
-  // point either at the previous song.
   const currentSong = $derived.by(() => {
     const cur = playback.queue.items[playback.queue.currentIndex];
     return cur?.video_id === playback.now?.videoId ? cur : null;
@@ -206,17 +175,6 @@
     toggleNowPlayingLike();
   }
 
-  // Linux: the picture is drawn by mpv underneath the page, and the box below is a hole it shows
-  // through (src-tauri/src/nativevideo.rs). Not while the view flies in or out: the box moves every
-  // frame then, and the picture underneath cannot follow. The end of the fly is what settles it,
-  // never a timer: the fly starts only once the view's first frame is out, so after a slow one a
-  // 340 ms timer measured the box mid-flight, and a transform fires no observer to correct it
-  // (the picture sat 186 px low). Reopened mid-flight out, the view is the same component flying
-  // back in, and that fly's end settles it the same way.
-  // Closing pauses this component, and a paused component runs no effects or class updates until
-  // the fly is over, so the picture stayed up for all of it. The outro's start is an event, which
-  // still fires: it takes the hole away itself, and `inert:` (Svelte sets it on the view for the
-  // fly out) paints the view and the box over the picture meanwhile.
   let settled = $state(false);
   let view: HTMLElement;
   $effect(() => {
@@ -335,15 +293,22 @@
 		     so the wrapper generates no box of its own and the video's `w-full` still resolves
 		     against the button. -->
     {#if prefs.nativeVideo}
-      <!-- Transparent once the picture is up (+layout paints everything around it), black until
-			     then, and black again while the view flies out. -->
+      <!-- Transparent once the picture is up (+layout paints everything around it); keeps
+			     artwork visible underneath until mpv's hole is live so there is zero black flash. -->
       {#if showVideo()}
         <div
-          class="aspect-video w-full rounded-2xl inert:bg-black {video.hole
-            ? ''
-            : 'bg-black'}"
-          {@attach holeFor}
-        ></div>
+          class="relative aspect-video w-full overflow-hidden rounded-2xl"
+        >
+          {#if !video.hole}
+            <div class="absolute inset-0 transition-opacity duration-200">
+              {@render cover()}
+            </div>
+          {/if}
+          <div
+            class="relative h-full w-full"
+            {@attach holeFor}
+          ></div>
+        </div>
       {/if}
     {:else}
       <!-- Not while full screen mode is up: it borrows the picture, and this takes it back when
@@ -382,28 +347,10 @@
 {/snippet}
 
 {#snippet cover()}
-  {#if src && attempt < srcs.length}
-    <!-- The 120 underneath is the one the player bar already has for this track, so it paints on
-		     the frame the track changes. Without it an <img> keeps showing the *previous* track's
-		     picture for as long as this one's fetch takes (#77): 720 is a size nothing else in the
-		     app asks for, so it is always a cold request. -->
-    <img
-      {src}
-      alt=""
-      onerror={imgFailed}
-      onload={(e) => isMissingThumb(e) && imgFailed()}
-      style={srcs[2] ? `background-image:url(${srcs[2]})` : undefined}
-      class="aspect-square w-full rounded-2xl bg-cover object-cover {stage
-        ? ''
-        : 'shadow-2xl'}"
-    />
-  {:else}
-    <div
-      class="flex aspect-square w-full items-center justify-center rounded-2xl bg-muted text-muted-foreground/20"
-    >
-      <LogoMark class="size-3/4" />
-    </div>
-  {/if}
+  <CoverArt
+    src={src && attempt < srcs.length ? src : undefined}
+    imgClass={stage ? "" : "shadow-2xl"}
+  />
 {/snippet}
 
 <!-- Both layouts: queue and lyrics as tabs. The new layout makes the column a full-height side of
@@ -440,20 +387,20 @@
           style="border-radius: calc(var(--radius) * 1.6);"
         >
           <Tabs.Trigger
-            value="queue"
-            class="h-full flex-none gap-2 px-3.5 text-xs font-semibold transition-[background-color,color,box-shadow] duration-200"
-            style="border-radius: calc(var(--radius) * 1.2);"
-          >
-            <HugeiconsIcon icon={Queue01Icon} class="h-3.5 w-3.5" />
-            {t("player.queue")}
-          </Tabs.Trigger>
-          <Tabs.Trigger
             value="lyrics"
-            class="h-full flex-none gap-2 px-3.5 text-xs font-semibold transition-[background-color,color,box-shadow] duration-200"
+            class="h-full flex-none gap-2 px-3.5 text-xs font-semibold transition-[color] duration-200"
             style="border-radius: calc(var(--radius) * 1.2);"
           >
             <HugeiconsIcon icon={Mic01Icon} class="h-3.5 w-3.5" />
             {t("player.lyrics")}
+          </Tabs.Trigger>
+          <Tabs.Trigger
+            value="queue"
+            class="h-full flex-none gap-2 px-3.5 text-xs font-semibold transition-[color] duration-200"
+            style="border-radius: calc(var(--radius) * 1.2);"
+          >
+            <HugeiconsIcon icon={Queue01Icon} class="h-3.5 w-3.5" />
+            {t("player.queue")}
           </Tabs.Trigger>
         </Tabs.List>
         {#if np.tab === "lyrics"}
@@ -493,41 +440,31 @@
           value="lyrics"
           class="content-in flex min-h-0 flex-1 flex-col"
         >
-          <LyricsView expanded={big} />
+          <SyncedLyricsView expanded={big} />
         </Tabs.Content>
       {/if}
     </Tabs.Root>
   </div>
 {/snippet}
 
-<!-- Covers the page but not the sidebar (you navigate away to minimise) and not the player bar,
-     which stays in charge of transport and paints above this on the way in and out. So nothing
-     here plays, pauses or seeks: the bar right underneath already does.
-     z-20 matches the highest a page uses for its own chrome (home's sticky mood chips) and wins the
-     tie on DOM order, since <main> is static and its z-indexes land in the same stacking context.
-     The player bar and the queue/lyrics panels come later/higher, so they still paint above.
-     ponytail: left offsets mirror Sidebar's w-16/lg:w-60 (and its manual collapse), keep in sync
-     if those change. -->
-<!-- The player bar's chevron, E, Esc (and the new layout's collapse button) are the keyboard
-     equivalents of clicking the backdrop, so this stays a plain region rather than a control
-     wrapping the whole view. -->
-<!-- -bottom-px: at a fractional zoom (110%) the view rounded a pixel short of the player bar and
-     the page behind showed through as a line (#661). The bar paints over the extra pixel. -->
-<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div
   in:fly={{ y: "100%", duration: 300, easing: cubicOut }}
   out:fly={{ y: "100%", duration: 300, easing: cubicIn }}
   onoutrostart={() => ((settled = false), setHole(null))}
   onintroend={() => (settled = true)}
   bind:this={view}
+  role="presentation"
   onpointerdown={(e) => (
     (pressedKeep = keeps(e.target)), (releasedKeep = false)
   )}
   onpointerup={(e) => (releasedKeep = keeps(e.target))}
   onclick={onBackdropClick}
+  onkeydown={(e) => {
+    if (e.key === "Escape") np.open = false;
+  }}
   data-np-view
-  class="absolute inset-0 z-20 flex overflow-hidden text-foreground inert:bg-background {video.hole
-    ? ''
+  class="absolute inset-0 z-20 flex overflow-hidden text-foreground inert:bg-background {video.hole || (stage && appearance.artworkBackground && !showVideo())
+    ? 'bg-transparent'
     : 'bg-background'} {stage
     ? ''
     : 'justify-center px-4 py-4 sm:px-6 sm:py-6 lg:px-10'} {inset}"
@@ -539,50 +476,8 @@
   {/if}
 
   {#if stage}
-    <!-- === New layout ===
-		     The room, lit by the cover. Three layers, none of which repaint with the content over
-		     them: the wash (the cover pre-blurred into a small bitmap once per track and stretched, no
-		     live filter), a mesh of soft blobs off the cover's colour (painted fills), and a vignette
-		     back to the background so the title and the queue read over whatever the cover was.
-		     Chromium 4x, 1920x1080, lyrics playing, frames over 20 ms: 1/1/1% with them, 0/0/0%
-		     without, 1/0/1% for the original layout's live blur.
-		     Not while a video plays. The video fills the view on its own, and on Linux everything
-		     around mpv's picture is painted by +layout, so a layer here would cover the picture. -->
-    {#if appearance.artworkBackground && !showVideo()}
-      <div
-        class="pointer-events-none absolute inset-0 overflow-hidden art-wash"
-      >
-        {#if room.wash}
-          {#key room.wash}
-            <!-- Stretched to the view rather than cropped to it: at this blur nobody can see
-					     the square has been stretched, and `cover` would throw away a third of its
-					     colour. -->
-            <div
-              transition:fade={{ duration: 300 }}
-              style="background-image:url({room.wash});background-size:100% 100%;{room.washVars}"
-              class="pointer-events-none absolute inset-0 opacity-[min(0.4,var(--wash-light))] dark:opacity-[min(0.5,var(--wash-dark))] mix-blend-screen dark:mix-blend-lighten"
-            ></div>
-          {/key}
-        {/if}
-        <div
-          class="pointer-events-none absolute -inset-[15%]"
-          style="background-image:{room.mesh}"
-        ></div>
-        <div
-          class="pointer-events-none absolute inset-0"
-          style="background: radial-gradient(100% 95% at 35% 42%, transparent 25%, color-mix(in srgb, var(--background) calc(var(--window-opacity, 1) * 100%), transparent) 100%);"
-        ></div>
-        <!-- AMOLED deep dark ambient color gradient -->
-        <div
-          class="pointer-events-none absolute inset-0 hidden dark:[.pure-black_&]:block"
-          style="background: radial-gradient(ellipse 85% 70% at 50% 25%, color-mix(in srgb, var(--primary) 22%, transparent) 0%, color-mix(in srgb, var(--primary) 6%, color-mix(in srgb, var(--background) calc(var(--window-opacity, 1) * 100%), transparent)) 50%, color-mix(in srgb, var(--background) calc(var(--window-opacity, 1) * 100%), transparent) 90%);"
-        ></div>
-      </div>
-    {/if}
+    <!-- Full-height Android ArtworkMeshBackdrop is hoisted to +layout.svelte so it flows unbroken behind NowPlaying AND the compact PlayerBar dock. -->
 
-    <!-- The stage: the picture and what's playing. Untabbed there is no column beside it, so it
-		     is the whole view. `relative z-0` is a stacking context of its own, so the glow behind
-		     the picture (-z-10) stays above the room instead of sinking under it. -->
     <div
       class="relative z-10 flex h-full w-full min-w-0 flex-1 pt-3 pb-0 {ui.sidebarCollapsed
         ? 'pl-16'
@@ -696,6 +591,13 @@
                       marquee={true}
                       class="block text-sm sm:text-base font-medium text-foreground/80 hover:text-foreground"
                     />
+                    {#if appearance.showCodecOnPlayer && playback.now?.codec}
+                      <span
+                        class="shrink-0 rounded-md border border-transparent bg-foreground/8 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wide text-foreground/75"
+                      >
+                        {playback.now.codec}
+                      </span>
+                    {/if}
                   </div>
                 </div>
                 <!-- Like, and the same ⋮ menu as the player bar's (save to playlist, radio,
@@ -760,22 +662,6 @@
       {#if tabbed}{@render tabs()}{/if}
     </div>
   {:else}
-    <!-- === Original layout ===
-		     The artwork itself, blurred to a wash, is the background: same trick as HomeHero, and it
-		     needs no colour extraction (which a remote image would taint the canvas for anyway). The
-		     120px variant is the one the player bar has already loaded for this track, so this costs
-		     no request and nothing new to decode.
-		     Two opacities because the wash sits on opposite grounds: over white it has to stay pale
-		     enough for dark text, over near-black it can carry more colour before muted-foreground
-		     stops reading. Turn them up together if it's too subtle.
-
-		     Not while a video is playing. WebKitGTK re-runs this 40px blur for the damaged region on
-		     every video frame, and the damaged region is the video, so the cost grows with the window.
-		     Measured 2026-08-20 on a 1100px box, 720p30: with the wash 13 fps of video and 74ms UI
-		     frames, without it 30 fps and 17ms. Layer promotion does not help (will-change,
-		     translateZ(0) and contain:paint all measured as noise), and the cost tracks the blur
-		     radius rather than the image. A video fills the view on its own, so there is nothing to
-		     replace it with. -->
     {#if appearance.artworkBackground && !showVideo() && srcs[2] && !bgFailed}
       <img
         src={srcs[2]}
@@ -790,18 +676,6 @@
       />
     {/if}
 
-    <!-- Capped and centred, so a wide window doesn't park the artwork in the middle of an empty
-		     half with the tabs glued to the right edge. --art is the artwork's side: whichever is
-		     smaller of the column's width and the height left over once the titlebar, the player bar
-		     and this padding have had theirs, at 75% so the square doesn't dominate the view.
-		     ponytail: 11rem is those three measured, not computed. The 0.75 leaves it plenty of
-		     slack now, so only a much taller player bar would need it raised.
-
-		     A video gets its own budget, and a wider cap to spend it in. 16:9 in the square's width
-		     leaves half the height empty, so --vid is the width that spends the same leftover height
-		     instead: height * 16 / 9, capped by the column (max-width can only shrink `w-full`). The
-		     80rem cap exists to stop a square drifting into an empty half, which a video this wide
-		     never does. -->
     <div
       class="relative flex w-full gap-6 xl:gap-10 py-4 {ui.sidebarCollapsed
         ? 'pl-16'
@@ -809,9 +683,6 @@
       style="--art:calc(min(100%,100vh - 11rem) * 0.75); --vid:calc((100vh - 11rem) * 0.85 * 16 / 9)"
     >
       {#if !big}
-        <!-- Centred against the full height of the column on the right. Below md there isn't
-				     room for both columns, and the queue wins. Untabbed there is no second column, so
-				     the artwork is the whole view at every width. -->
         <div
           class="min-w-0 flex-1 items-center justify-center {tabbed
             ? 'hidden md:flex'
@@ -863,6 +734,18 @@
                 </button>
               {/if}
               {#if showVideo()}
+                <button
+                  type="button"
+                  onclick={() => (video.subtitles = !video.subtitles)}
+                  aria-label="Toggle subtitles"
+                  aria-pressed={video.subtitles}
+                  title="Subtitles / CC (C)"
+                  class="cursor-pointer rounded-md px-2 py-1 text-xs font-bold transition-colors {video.subtitles
+                    ? 'bg-primary text-primary-foreground'
+                    : 'bg-black/40 text-white/75 hover:text-white'}"
+                >
+                  CC
+                </button>
                 <!-- Opens full screen straight into cinema, like the new layout's button. -->
                 <button
                   type="button"

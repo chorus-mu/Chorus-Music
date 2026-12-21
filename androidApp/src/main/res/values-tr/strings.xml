@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <!-- Upstream InnerTune strings --><!-- Do not add new features here --><!-- Try to re-use strings here, but be careful on its usage e.g. verb vs noun --><!-- "InnerTune" is replaced with "chorusmusic" --><!-- Translators: Do not modify this file for translations, use InnerTune's Weblate instead. --><resources>
     <!-- Bottom navigation -->
     <string name="home">Ana Sayfa</string>
@@ -357,8 +357,6 @@
     <string name="bluetooth_headphones">Bluetooth kulaklÄ±k</string>
     <string name="license">GNU General Public License v3.0</string>
     <string name="standard_lyrics_blur">Standart ÅŸarkÄ± sÃ¶zÃ¼ bulanÄ±klÄ±ÄŸÄ±</string>
-    <string name="listen_together_smart_resync">AkÄ±llÄ± AÄŸ Yeniden Senkronizasyonu</string>
-    <string name="listen_together_smart_resync_desc">BaÄŸlantÄ± kesildikten sonra sunucuyu otomatik olarak yakala</string>
     <string name="spotify_import_title">Spotify\'dan Ä°Ã§e Aktar</string>
     <string name="spotify_import_desc">Spotify\'Ä± baÄŸlayÄ±n, Ã§alma listeleri seÃ§in ve bunlarÄ± yerel Chorus Music Ã§alma listelerine yansÄ±tÄ±n.</string>
     <string name="spotify_connect">Spotify\'Ä± BaÄŸla</string>

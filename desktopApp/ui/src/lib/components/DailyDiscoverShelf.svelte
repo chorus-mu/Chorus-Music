@@ -4,19 +4,18 @@
 	import {
 		ArrowLeft01Icon,
 		ArrowRight01Icon,
-		PlayIcon,
 		MusicNote01Icon,
 		SparklesIcon
 	} from '@hugeicons/core-free-icons';
 	import SectionHeading from './SectionHeading.svelte';
 	import ItemMenu from './ItemMenu.svelte';
-	import MediaCardSkeleton from './MediaCardSkeleton.svelte';
+	import { Skeleton } from '$lib/components/ui/skeleton';
 	import { thumb } from '$lib/thumb';
-	import { playSong, personal } from '$lib/player.svelte';
+	import { playSong } from '$lib/player.svelte';
+	import { attachWarmTrack } from '$lib/ahead';
 	import { t } from '$lib/i18n.svelte';
 	import { fetchDailyDiscover, type DailyDiscoverItem } from '$lib/recommendations';
 	import type { BrowseItem } from '$lib/api';
-	import type { CardSize } from '$lib/personal';
 
 	let { initialItems }: { initialItems?: DailyDiscoverItem[] } = $props();
 
@@ -26,13 +25,6 @@
 	let rail = $state<HTMLElement | null>(null);
 	let canLeft = $state(false);
 	let canRight = $state(false);
-
-	const WIDTH: Record<CardSize, number> = {
-		small: 9,
-		medium: 11,
-		large: 13
-	};
-	const cardWidth = $derived(`width:${WIDTH[personal.home.cards]}rem`);
 
 	function update() {
 		if (!rail) return;
@@ -75,138 +67,105 @@
 {#if loading && items.length === 0}
 	<section class="flex flex-col gap-3">
 		<SectionHeading title={t('home.daily_discover')} icon={SparklesIcon} />
-		<div class="flex gap-2 overflow-hidden pb-2">
-			{#each Array(6) as _, i (i)}
-				<div class="shrink-0" style={cardWidth}><MediaCardSkeleton /></div>
+		<div class="flex gap-3 overflow-hidden pb-2">
+			{#each Array(4) as _, i (i)}
+				<Skeleton class="h-72 w-56 shrink-0 rounded-[28px]" />
 			{/each}
 		</div>
 	</section>
 {:else if items.length > 0}
 	<section class="flex flex-col gap-3">
-		<SectionHeading title={t('home.daily_discover')} icon={SparklesIcon}>
-			<span class="text-xs text-muted-foreground hidden sm:inline">
-				{t('home.daily_discover_desc')}
-			</span>
-		</SectionHeading>
+		<SectionHeading title={t('home.daily_discover')} icon={SparklesIcon} />
 
 		<div class="group/shelf relative">
 			<div
-				class="rail flex snap-x overflow-x-auto pb-2 gap-2"
+				class="rail flex snap-x gap-3 overflow-x-auto pb-2"
 				bind:this={rail}
 				onscroll={update}
 			>
 				{#each items as item, index (item.song.video_id + ':' + index)}
 					{@const browseItem = toBrowseItem(item)}
-					<div class="min-w-0 shrink-0 snap-start" style={cardWidth}>
-						<div class="group relative flex w-full flex-col gap-2" data-ctx>
-							<!-- Clickable card body matching MediaCard -->
-							<div
-								class="flex flex-col text-left transition-colors hover:bg-accent/10 gap-2 rounded-xl p-2 cursor-pointer"
-								role="button"
-								tabindex="0"
-								onclick={() => playSong(item.song)}
-								onkeydown={(e) => {
-									if (e.target !== e.currentTarget) return;
-									if (e.key === 'Enter' || e.key === ' ') {
-										e.preventDefault();
-										playSong(item.song);
-									}
-								}}
-								title={`${item.song.title} — ${item.song.artists}`}
-							>
-								<!-- Artwork with hover shadow and play button -->
-								<div class="relative">
-									<div
-										class="pointer-events-none absolute inset-0 opacity-0 shadow-xl transition-opacity duration-300 group-hover:shown rounded-lg"
-									></div>
-									<div
-										class="relative aspect-square w-full overflow-hidden bg-muted rounded-lg shadow-xs"
-									>
-										{#if item.song.thumbnail}
-											<img
-												src={thumb(item.song.thumbnail, 400)}
-												alt=""
-												class="h-full w-full object-cover transition duration-300 group-hover:scale-105"
-												loading="lazy"
-											/>
-										{:else}
-											<div class="flex h-full w-full items-center justify-center text-muted-foreground/30">
-												<HugeiconsIcon icon={MusicNote01Icon} class="h-10 w-10" />
-											</div>
-										{/if}
+					<div
+						class="group relative h-72 w-56 shrink-0 snap-start cursor-pointer overflow-hidden rounded-[28px] bg-muted transition-transform active:scale-[0.98] sm:w-64"
+						data-ctx
+						role="button"
+						tabindex="0"
+						use:attachWarmTrack={item.song.video_id}
+						onclick={() => playSong(item.song)}
+						onkeydown={(e) => {
+							if (e.target !== e.currentTarget) return;
+							if (e.key === 'Enter' || e.key === ' ') {
+								e.preventDefault();
+								playSong(item.song);
+							}
+						}}
+						title={`${item.song.title} — ${item.song.artists}`}
+					>
+						{#if item.song.thumbnail}
+							<img
+								src={thumb(item.song.thumbnail, 800)}
+								alt=""
+								class="h-full w-full object-cover"
+								loading="lazy"
+								draggable="false"
+							/>
+						{:else}
+							<div class="flex h-full w-full items-center justify-center text-muted-foreground/30">
+								<HugeiconsIcon icon={MusicNote01Icon} class="h-12 w-12" />
+							</div>
+						{/if}
 
-										<!-- Hover Play Pill in bottom-right matching MediaCard -->
-										<div
-											class="pointer-events-none absolute bottom-2 right-2 flex h-10 w-10 items-center justify-center rounded-full bg-primary text-primary-foreground opacity-0 shadow-lg transition duration-200 group-hover:scale-100 group-hover:opacity-100 scale-90"
-										>
-											<HugeiconsIcon icon={PlayIcon} class="h-5 w-5 fill-current" />
-										</div>
-									</div>
+						<!-- Android DailyDiscoverCard vertical gradient -->
+						<div
+							class="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/30 via-transparent to-black/90"
+						></div>
+
+						<!-- Top-left title + artist, bottom-left reason (matching DailyDiscoverCard.kt) -->
+						<div class="pointer-events-none absolute inset-0 flex flex-col justify-between p-5">
+							<div class="pr-6">
+								<div class="line-clamp-2 text-base font-semibold leading-snug text-white">
+									{item.song.title}
 								</div>
-
-								<!-- Title, Artists, and Causal Attribution -->
-								<div class="flex flex-col min-w-0">
-									<span class="truncate text-sm font-medium leading-tight text-foreground group-hover:text-primary transition-colors">
-										{item.song.title}
-									</span>
-									<span class="truncate text-xs text-muted-foreground mt-0.5">
-										{item.song.artists}
-									</span>
-									<!-- Causal attribution pill -->
-									<div class="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground/80 truncate">
-										{#if item.seed.thumbnail}
-											<img
-												src={thumb(item.seed.thumbnail, 40)}
-												alt=""
-												class="h-3.5 w-3.5 shrink-0 rounded-full object-cover shadow-2xs"
-											/>
-										{/if}
-										<span class="truncate">
-											{t('home.because_you_liked')} <span class="font-medium text-foreground/80">{item.seed.title}</span>
-										</span>
-									</div>
+								<div class="mt-0.5 truncate text-sm text-white/70">
+									{item.song.artists}
 								</div>
 							</div>
 
-							<!-- ⋯ Menu in top-right matching MediaCard -->
-							<ItemMenu
-								item={browseItem}
-								triggerClass="absolute right-3 top-3 flex h-8 w-8 items-center justify-center rounded-full bg-background/90 text-foreground opacity-0 shadow-md transition hover:bg-background focus-visible:shown group-hover:shown cursor-pointer"
-							/>
+							{#if item.seed?.title}
+								<div class="truncate text-xs font-medium text-white/60">
+									Similar to {item.seed.title}{item.seed.artists ? ` • ${item.seed.artists}` : ''}
+								</div>
+							{/if}
 						</div>
+
+						<ItemMenu
+							item={browseItem}
+							triggerClass="absolute right-3 top-3 z-10 flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-black/50 text-white opacity-0 transition hover:bg-black/70 focus-visible:opacity-100 group-hover:opacity-100"
+						/>
 					</div>
 				{/each}
 			</div>
 
-			<!-- Edge fade overlays matching Shelf -->
-			<div
-				class="pointer-events-none absolute inset-y-0 left-0 w-16 bg-gradient-to-r from-background to-transparent {canLeft
-					? ''
-					: 'invisible'}"
-			></div>
-			<button
-				aria-label={t('a11y.scroll_left')}
-				onclick={() => page(-1)}
-				class="absolute left-1 top-1/2 flex h-9 w-9 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border bg-background text-foreground opacity-0 shadow-lg transition hover:scale-105 focus-visible:shown group-hover/shelf:shown {canLeft
-					? ''
-					: 'invisible'}"
-			>
-				<HugeiconsIcon icon={ArrowLeft01Icon} class="h-4 w-4" />
-			</button>
-			<div
-				class="pointer-events-none absolute inset-y-0 right-0 w-16 bg-gradient-to-l from-background to-transparent {canRight
-					? ''
-					: 'invisible'}"
-			></div>
-			<button
-				aria-label={t('a11y.scroll_right')}
-				onclick={() => page(1)}
-				class="absolute right-1 top-1/2 flex h-9 w-9 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border bg-background text-foreground opacity-0 shadow-lg transition hover:scale-105 focus-visible:shown group-hover/shelf:shown {canRight
-					? ''
-					: 'invisible'}"
-			>
-				<HugeiconsIcon icon={ArrowRight01Icon} class="h-4 w-4" />
-			</button>
+			{#if canLeft}
+				<button
+					type="button"
+					onclick={() => page(-1)}
+					aria-label={t('a11y.previous')}
+					class="absolute left-1 top-1/2 z-10 hidden h-9 w-9 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full bg-background/85 text-foreground shadow-md backdrop-blur-sm transition hover:bg-background group-hover/shelf:flex"
+				>
+					<HugeiconsIcon icon={ArrowLeft01Icon} class="h-4 w-4" />
+				</button>
+			{/if}
+			{#if canRight}
+				<button
+					type="button"
+					onclick={() => page(1)}
+					aria-label={t('a11y.next')}
+					class="absolute right-1 top-1/2 z-10 hidden h-9 w-9 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full bg-background/85 text-foreground shadow-md backdrop-blur-sm transition hover:bg-background group-hover/shelf:flex"
+				>
+					<HugeiconsIcon icon={ArrowRight01Icon} class="h-4 w-4" />
+				</button>
+			{/if}
 		</div>
 	</section>
 {/if}

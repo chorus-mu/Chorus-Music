@@ -176,10 +176,10 @@
 						class="absolute flex min-w-[3px] cursor-pointer items-center overflow-hidden rounded-[5px] border text-left {s.first
 							? ''
 							: 'rounded-l-none border-l-0'} {s.last ? '' : 'rounded-r-none border-r-0'} text-[11.5px] leading-none font-medium {s.i === cur
-							? 'border-primary bg-primary text-primary-foreground'
+							? 'border-transparent bg-primary text-primary-foreground'
 							: wordsTimed(l)
-								? 'border-primary/55 bg-primary/20 text-foreground hover:bg-primary/35'
-								: 'border-dashed border-primary/55 text-muted-foreground hover:bg-primary/15'}"
+								? 'border-transparent bg-primary/20 text-foreground hover:bg-primary/35'
+								: 'border-dashed border-transparent text-muted-foreground hover:bg-primary/15'}"
 						style="left:{s.x}%;width:{s.w}%;top:{s.row * rowH + 5 + laneOf(l) * laneH}px;height:{laneH - 2}px"
 						title="{s.i + 1}. {lineText(l)}"
 						onclick={() => onselect(s.i)}
@@ -193,7 +193,7 @@
 				<div
 					bind:this={headEl}
 					aria-hidden="true"
-					class="pointer-events-none absolute top-0 left-0 w-0 border-l-2 border-foreground"
+					class="pointer-events-none absolute top-0 left-0 w-0 border-l-2 border-transparent"
 					style="height:{rowH}px"
 				></div>
 			{/if}

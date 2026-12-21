@@ -1,7 +1,3 @@
-// Universal ChorusDeck Icon Suite
-// Designed with crisp 24x24 geometry, cohesive visual hierarchy, and distinct semantic profiles.
-// Preserved untouched: Play/Pause, Skip Forward/Backward, 15s skip controls per user instruction.
-
 export interface IconDefinition {
     viewBox: string;
     elements: Array<[string, Record<string, string>]>;
@@ -20,9 +16,13 @@ function createIcon(viewBox: string, elements: Array<[string, Record<string, str
 // 1. NAVIGATION & APP CORE
 // ==========================================
 
-// Sanctuary home base: Pitch roof apex with clean entrance portal
 export const Home01Icon: IconDefinition = createIcon("0 0 24 24", [
-    ["path", {"d": "M12 2.5a1 1 0 0 0-.64.23l-8 6.5A1 1 0 0 0 4 10.8V20a1 1 0 0 0 1 1h5a1 1 0 0 0 1-1v-4.5a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1V20a1 1 0 0 0 1 1h5a1 1 0 0 0 1-1v-9.2a1 1 0 0 0-.36-.77l-8-6.5A1 1 0 0 0 12 2.5z", "fill": "currentColor"}]
+    ["path", {"d": "M12,4.44l7,6.09V20h-4v-5v-1h-1h-4H9v1v5H5v-9.47L12,4.44M12,3.12l-8,6.96V21h6v-6h4v6h6V10.08L12,3.12L12,3.12z", "fill": "currentColor"}]
+]);
+
+export const ExploreIcon: IconDefinition = createIcon("0 0 24 24", [
+    ["path", {"d": "M9.8,9.8l-3.83,8.23l8.23,-3.83l3.83,-8.23L9.8,9.8zM13.08,12.77c-0.21,0.29 -0.51,0.48 -0.86,0.54c-0.07,0.01 -0.15,0.02 -0.22,0.02c-0.28,0 -0.54,-0.08 -0.77,-0.25c-0.29,-0.21 -0.48,-0.51 -0.54,-0.86c-0.06,-0.35 0.02,-0.71 0.23,-0.99c0.21,-0.29 0.51,-0.48 0.86,-0.54c0.35,-0.06 0.7,0.02 0.99,0.23c0.29,0.21 0.48,0.51 0.54,0.86C13.37,12.13 13.29,12.48 13.08,12.77z", "fill": "currentColor"}],
+    ["path", {"d": "M12,3c4.96,0 9,4.04 9,9s-4.04,9 -9,9s-9,-4.04 -9,-9S7.04,3 12,3M12,2C6.48,2 2,6.48 2,12s4.48,10 10,10s10,-4.48 10,-10S17.52,2 12,2L12,2z", "fill": "currentColor"}]
 ]);
 
 // Search lens: Optical ring with 45-degree precision ergonomic grip handle
@@ -34,9 +34,9 @@ export const SearchList01Icon: IconDefinition = createIcon("0 0 24 24", [
     ["path", {"d": "M4 5h7a1 1 0 0 1 0 2H4a1 1 0 1 1 0-2zm0 5h5a1 1 0 0 1 0 2H4a1 1 0 0 1 0-2zm0 5h4a1 1 0 0 1 0 2H4a1 1 0 0 1 0-2zm12-4.5a4.5 4.5 0 1 0-2.83 4.19l2.71 2.72a1 1 0 0 0 1.41-1.42l-2.71-2.71A4.48 4.48 0 0 0 16 10.5zm-2.5 0a2.5 2.5 0 1 1 5 0 2.5 2.5 0 0 1-5 0z", "fill": "currentColor"}]
 ]);
 
-// Library archive: 3 curated music binder folios on a shelf with audio tag
 export const LibraryIcon: IconDefinition = createIcon("0 0 24 24", [
-    ["path", {"d": "M4 3a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1V4a1 1 0 0 0-1-1H4zm1 2h3v14H5V5zm5 0h3v14h-3V5zm5 0h4v14h-4V5zm1 3v4.5a1.5 1.5 0 1 0 1 1.41V9.5h1V8h-2z", "fill": "currentColor"}]
+    ["path", {"d": "M16,6v2h-2v5c0,1.1 -0.9,2 -2,2s-2,-0.9 -2,-2s0.9,-2 2,-2c0.37,0 0.7,0.11 1,0.28V6H16z", "fill": "currentColor"}],
+    ["path", {"d": "M18,20H4V6H3v15h15V20zM21,3H6v15h15V3zM7,4h13v13H7V4z", "fill": "currentColor"}]
 ]);
 
 // Stats & Frequency spectrum: Ascending acoustic equalizer bars with trend pulse
@@ -45,17 +45,8 @@ export const Chart02Icon: IconDefinition = createIcon("0 0 24 24", [
 ]);
 
 // Settings & Preferences:
-// Settings01Icon: Precision 8-tooth mechanical cog with central circular aperture
 export const Settings01Icon: IconDefinition = createIcon("0 0 24 24", [
-    ["circle", {"cx": "12", "cy": "12", "r": "3", "fill": "none", "stroke": "currentColor", "stroke-width": "2"}],
-    ["path", {
-        "d": "M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z",
-        "fill": "none",
-        "stroke": "currentColor",
-        "stroke-width": "2",
-        "stroke-linecap": "round",
-        "stroke-linejoin": "round"
-    }]
+    ["path", {"d": "M19.43,12.98c0.04,-0.32 0.07,-0.64 0.07,-0.98 0,-0.34 -0.03,-0.66 -0.07,-0.98l2.11,-1.65c0.19,-0.15 0.24,-0.42 0.12,-0.64l-2,-3.46c-0.09,-0.16 -0.26,-0.25 -0.44,-0.25 -0.06,0 -0.12,0.01 -0.17,0.03l-2.49,1c-0.52,-0.4 -1.08,-0.73 -1.69,-0.98l-0.38,-2.65C14.46,2.18 14.25,2 14,2h-4c-0.25,0 -0.46,0.18 -0.49,0.42l-0.38,2.65c-0.61,0.25 -1.17,0.59 -1.69,0.98l-2.49,-1c-0.06,-0.02 -0.12,-0.03 -0.18,-0.03 -0.17,0 -0.34,0.09 -0.43,0.25l-2,3.46c-0.13,0.22 -0.07,0.49 0.12,0.64l2.11,1.65c-0.04,0.32 -0.07,0.65 -0.07,0.98 0,0.33 0.03,0.66 0.07,0.98l-2.11,1.65c-0.19,0.15 -0.24,0.42 -0.12,0.64l2,3.46c0.09,0.16 0.26,0.25 0.44,0.25 0.06,0 0.12,-0.01 0.17,-0.03l2.49,-1c0.52,0.4 1.08,0.73 1.69,0.98l0.38,2.65c0.03,0.24 0.24,0.42 0.49,0.42h4c0.25,0 0.46,-0.18 0.49,-0.42l0.38,-2.65c0.61,-0.25 1.17,-0.59 1.69,-0.98l2.49,1c0.06,0.02 0.12,0.03 0.18,0.03 0.17,0 0.34,-0.09 0.43,-0.25l2,-3.46c0.12,-0.22 0.07,-0.49 -0.12,-0.64l-2.11,-1.65zM17.45,11.27c0.04,0.31 0.05,0.52 0.05,0.73 0,0.21 -0.02,0.43 -0.05,0.73l-0.14,1.13 0.89,0.7 1.08,0.84 -0.7,1.21 -1.27,-0.51 -1.04,-0.42 -0.9,0.68c-0.43,0.32 -0.84,0.56 -1.25,0.73l-1.06,0.43 -0.16,1.13 -0.2,1.35h-1.4l-0.19,-1.35 -0.16,-1.13 -1.06,-0.43c-0.43,-0.18 -0.83,-0.41 -1.23,-0.71l-0.91,-0.7 -1.06,0.43 -1.27,0.51 -0.7,-1.21 1.08,-0.84 0.89,-0.7 -0.14,-1.13c-0.03,-0.31 -0.05,-0.54 -0.05,-0.74s0.02,-0.43 0.05,-0.73l0.14,-1.13 -0.89,-0.7 -1.08,-0.84 0.7,-1.21 1.27,0.51 1.04,0.42 0.9,-0.68c0.43,-0.32 0.84,-0.56 1.25,-0.73l1.06,-0.43 0.16,-1.13 0.2,-1.35h1.39l0.19,1.35 0.16,1.13 1.06,0.43c0.43,0.18 0.83,0.41 1.23,0.71l0.91,0.7 1.06,-0.43 1.27,-0.51 0.7,1.21 -1.07,0.85 -0.89,0.7 0.14,1.13zM12,8c-2.21,0 -4,1.79 -4,4s1.79,4 4,4 4,-1.79 4,-4 -1.79,-4 -4,-4zM12,14c-1.1,0 -2,-0.9 -2,-2s0.9,-2 2,-2 2,0.9 2,2 -0.9,2 -2,2z", "fill": "currentColor"}]
 ]);
 
 // Settings02Icon: Equalizer mixer console sliders (General settings tuning)

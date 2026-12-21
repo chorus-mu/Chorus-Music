@@ -1,9 +1,3 @@
-//! YouTube client identities (impersonation). context/02.
-//!
-//! Constants are copied verbatim from Metrolist's `YouTubeClient.kt` into the bundled
-//! `clients.json` (config, not hardcoded — see context/10 D-table). An optional override
-//! file in the app data dir can replace it without a recompile when versions rotate.
-
 use std::collections::HashMap;
 
 use serde::Deserialize;
@@ -112,54 +106,172 @@ impl Clients {
     }
 }
 
-/// The primary `/player` client (context/06). WEB_REMIX gives authenticated-quality streams but
-/// needs STS + PoToken + cipher/n-transform (all Phase 2). The orchestrator tries it first
-/// (`startIndex = -1`) and takes track metadata from its response even when a fallback client
-/// wins the actual stream.
 pub const MAIN_CLIENT: &str = "WEB_REMIX";
-
-/// Registry keys for the stream fallback order tried after MAIN_CLIENT (context/06
-/// §minimal-but-correct). Direct-URL clients — no cipher, no PoToken — so they always play even
-/// when the cipher/PoToken webviews are unavailable (graceful degradation).
-///
-/// IOS is deliberately absent. Its googlevideo URLs are served ONLY for bounded-Range requests:
-/// a plain GET, a HEAD, or `Range: bytes=0-` (exactly what mpv opens a stream with) all 403,
-/// while `Range: bytes=0-2047` returns 206. Measured on 21 of 22 sampled videos.
-///
-/// **ANDROID_VR 1.65 and 1.43 were removed 2026-09-22** (issue #292, KNOWN-ISSUES KI-11). Their
-/// URLs are now served only for ranges ending inside the first mebibyte: HEAD 403s, the tail of
-/// the file 403s, and so does the video stream. Both therefore lost every candidate to HEAD
-/// validation before reaching the user, at the cost of two `/player` round trips and two HEADs on
-/// every resolve that got this far. The client definitions stay in `clients.json`: if googlevideo
-/// serves them again (or we gain SABR), putting the keys back here is the whole change.
-///
-/// **TVHTML5_SIMPLY added 2026-09-22.** A second identity that still resolves signed out, on a
-/// different numeric client id (75), so a network or region where the bot check refuses the web
-/// identity has somewhere left to go: that is the whole of issue #292's failure, where every leg
-/// of the chain was refused at once and only signing in fixed it. It is a cipher + PoToken client
-/// like WEB_REMIX, so it sits behind VISIONOS, which needs neither and costs one round trip.
-/// Verified 2026-09-22: `/player` OK, deciphered URL 200 on HEAD and 206 on the last 256 bytes.
 pub const STREAM_FALLBACK_ORDER: [&str; 3] = ["WEB", "VISIONOS", "TVHTML5_SIMPLY"];
-
-/// The fallback order for one of the user's own uploads (issue #71). YouTube only streams a
-/// privately-owned track to an authenticated client, so every anonymous client in
-/// [`STREAM_FALLBACK_ORDER`] (and rustypipe behind it) is a guaranteed miss: each one costs a
-/// round trip and the user still gets a skip toast.
-///
-/// The effective chain is WEB_REMIX -> TVHTML5 -> WEB_CREATOR. WEB_REMIX is not listed here
-/// because the orchestrator has already fetched its response for metadata and tries it in the
-/// `idx == -1` slot; when it comes back LOGIN_REQUIRED/UNPLAYABLE that slot skips itself, which
-/// leaves Metrolist's own TVHTML5-first order (its `ContentAwareFallbackStrategy`, PR #3517).
-/// (A LOGIN_REQUIRED main response is also what promotes WEB_CREATOR into that first slot, so
-/// WEB_CREATOR at the tail here is a second attempt, not the only one.)
 pub const UPLOAD_FALLBACK_ORDER: [&str; 2] = ["TVHTML5", "WEB_CREATOR"];
-
-/// The metadata client for search/next (renderer shape only comes back as WEB_REMIX).
 pub const METADATA_CLIENT: &str = "WEB_REMIX";
 
-/// The client for *timed* lyrics browse: only mobile clients get the `timedLyricsData` model
-/// (WEB_REMIX degrades to plain text). See models::lyrics.
 pub const LYRICS_TIMED_CLIENT: &str = "IOS_MUSIC";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlayerClientProfile {
+    pub client_name: &'static str,
+    pub client_version: &'static str,
+    pub user_agent: &'static str,
+    pub origin: Option<&'static str>,
+}
+
+impl PlayerClientProfile {
+    const MUSIC_ORIGIN: &'static str = "https://music.youtube.com";
+    const YOUTUBE_ORIGIN: &'static str = "https://www.youtube.com";
+    const WEB_USER_AGENT: &'static str =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 \
+         (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36";
+
+    pub const IOS: Self = Self {
+        client_name: "IOS",
+        client_version: "21.26.4",
+        user_agent: "com.google.ios.youtube/21.26.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+        origin: None,
+    };
+
+    pub const IOS_RECENT: Self = Self {
+        client_name: "IOS",
+        client_version: "21.29.1",
+        user_agent: "com.google.ios.youtube/21.29.1 (iPhone16,2; U; CPU iOS 18_5 like Mac OS X;)",
+        origin: None,
+    };
+
+    pub const ANDROID: Self = Self {
+        client_name: "ANDROID",
+        client_version: "21.26.364",
+        user_agent: "com.google.android.youtube/21.26.364 \
+            (Linux; U; Android 15; en_US; Pixel 9 Pro; Build/AP4A.250205.002; Cronet/132.0.6834.79) gzip",
+        origin: None,
+    };
+
+    pub const ANDROID_MUSIC: Self = Self {
+        client_name: "ANDROID_MUSIC",
+        client_version: "8.39.42",
+        user_agent: "com.google.android.apps.youtube.music/8.39.42 \
+            (Linux; U; Android 15; en_US; Pixel 9 Pro; Build/AP4A.250205.002) gzip",
+        origin: None,
+    };
+
+    pub const ANDROID_VR: Self = Self {
+        client_name: "ANDROID_VR",
+        client_version: "1.65.10",
+        user_agent: "com.google.android.apps.youtube.vr.oculus/1.65.10 \
+            (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
+        origin: None,
+    };
+
+    pub const ANDROID_VR_LEGACY: Self = Self {
+        client_name: "ANDROID_VR",
+        client_version: "1.43.32",
+        user_agent: "com.google.android.apps.youtube.vr.oculus/1.43.32 \
+            (Linux; U; Android 12; en_US; Quest 3; Build/SQ3A.220605.009.A1; Cronet/107.0.5284.2)",
+        origin: None,
+    };
+
+    pub const WEB_REMIX: Self = Self {
+        client_name: "WEB_REMIX",
+        client_version: "1.20260707.12.00",
+        user_agent: Self::WEB_USER_AGENT,
+        origin: Some(Self::MUSIC_ORIGIN),
+    };
+
+    pub const WEB: Self = Self {
+        client_name: "WEB",
+        client_version: "2.20260708.00.00",
+        user_agent: Self::WEB_USER_AGENT,
+        origin: Some(Self::YOUTUBE_ORIGIN),
+    };
+
+    pub const TVHTML5: Self = Self {
+        client_name: "TVHTML5",
+        client_version: "7.20260707.07.00",
+        user_agent: "Mozilla/5.0(SMART-TV; Linux; Tizen 4.0.0.2) AppleWebkit/605.1.15 \
+            (KHTML, like Gecko) SamsungBrowser/9.2 TV Safari/605.1.15",
+        origin: Some(Self::YOUTUBE_ORIGIN),
+    };
+
+    pub const VISIONOS: Self = Self {
+        client_name: "VISIONOS",
+        client_version: "1.02",
+        user_agent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_0) AppleWebKit/605.1.15 \
+            (KHTML, like Gecko) Version/18.0 Safari/605.1.15",
+        origin: None,
+    };
+
+    /// Parse `c=` and `cver=` from a `googlevideo.com` URL and return the matching client profile.
+    pub fn for_stream_url(url: &str) -> Self {
+        let query = url.split('?').nth(1).unwrap_or("");
+        let mut c: Option<&str> = None;
+        let mut cver: Option<&str> = None;
+        for pair in query.split('&') {
+            if let Some(v) = pair.strip_prefix("c=") {
+                c = Some(v);
+            } else if let Some(v) = pair.strip_prefix("cver=") {
+                cver = Some(v);
+            }
+        }
+        let name = c.unwrap_or("").to_ascii_uppercase();
+        match name.as_str() {
+            n if n.starts_with("IOS") => {
+                if cver == Some(Self::IOS_RECENT.client_version) {
+                    Self::IOS_RECENT
+                } else {
+                    Self::IOS
+                }
+            }
+            "ANDROID_VR" => {
+                if cver == Some(Self::ANDROID_VR_LEGACY.client_version) {
+                    Self::ANDROID_VR_LEGACY
+                } else {
+                    Self::ANDROID_VR
+                }
+            }
+            "ANDROID_MUSIC" => Self::ANDROID_MUSIC,
+            n if n.starts_with("ANDROID") => Self::ANDROID,
+            n if n.starts_with("TVHTML5") => Self::TVHTML5,
+            "WEB_REMIX" => Self::WEB_REMIX,
+            n if n.starts_with("WEB") || n == "MWEB" => Self::WEB,
+            "VISIONOS" => Self::VISIONOS,
+            _ => Self::IOS,
+        }
+    }
+
+    /// Headers the media request must carry for a URL minted by this client.
+    pub fn media_headers(&self) -> HashMap<String, String> {
+        let mut map = HashMap::new();
+        map.insert("User-Agent".to_owned(), self.user_agent.to_owned());
+        if let Some(origin) = self.origin {
+            map.insert("Origin".to_owned(), origin.to_owned());
+            map.insert("Referer".to_owned(), format!("{origin}/"));
+        }
+        map
+    }
+
+    pub fn range_bytes_for(url: &str) -> u64 {
+        const RANGE_BYTES: u64 = 1024 * 1024;
+        const NARROW_RANGE_BYTES: u64 = 512 * 1024;
+        let query = url.split('?').nth(1).unwrap_or("");
+        let is_narrow = query.split('&').any(|pair| {
+            if let Some(v) = pair.strip_prefix("c=") {
+                let up = v.to_ascii_uppercase();
+                up == "ANDROID_VR" || up.starts_with("TVHTML5_SIMPLY")
+            } else {
+                false
+            }
+        });
+        if is_narrow {
+            NARROW_RANGE_BYTES
+        } else {
+            RANGE_BYTES
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -188,9 +300,6 @@ mod tests {
         assert_eq!(c.get("ANDROID_VR_1_65_10").unwrap().client_id, "28");
     }
 
-    /// Every flag TVHTML5_SIMPLY needs to answer at all. Without the signature timestamp or the
-    /// PoToken it returns UNPLAYABLE ("The page needs to be reloaded") for every video, which
-    /// looks exactly like a region block in the log. Measured 2026-09-22.
     #[test]
     fn tvhtml5_simply_asks_for_what_it_needs() {
         let c = Clients::bundled().0.remove("TVHTML5_SIMPLY").expect("TVHTML5_SIMPLY");
@@ -205,5 +314,39 @@ mod tests {
     #[test]
     fn ios_is_not_a_stream_client() {
         assert!(!STREAM_FALLBACK_ORDER.contains(&"IOS"));
+    }
+
+    #[test]
+    fn player_client_profile_matches_query_and_headers() {
+        let web_url = "https://rr1.googlevideo.com/videoplayback?c=WEB_REMIX&cver=1.20260707.12.00";
+        let web = PlayerClientProfile::for_stream_url(web_url);
+        assert_eq!(web.client_name, "WEB_REMIX");
+        let wh = web.media_headers();
+        assert_eq!(wh.get("Origin").map(String::as_str), Some("https://music.youtube.com"));
+        assert_eq!(wh.get("Referer").map(String::as_str), Some("https://music.youtube.com/"));
+
+        let ios_url = "https://rr1.googlevideo.com/videoplayback?c=IOS&cver=21.29.1";
+        let ios = PlayerClientProfile::for_stream_url(ios_url);
+        assert_eq!(ios.client_name, "IOS");
+        assert_eq!(ios.client_version, "21.29.1");
+        let ih = ios.media_headers();
+        assert!(!ih.contains_key("Origin"));
+        assert!(!ih.contains_key("Referer"));
+    }
+
+    #[test]
+    fn player_client_profile_range_bytes() {
+        assert_eq!(
+            PlayerClientProfile::range_bytes_for("https://rr1.googlevideo.com/videoplayback?c=ANDROID_VR"),
+            512 * 1024
+        );
+        assert_eq!(
+            PlayerClientProfile::range_bytes_for("https://rr1.googlevideo.com/videoplayback?c=TVHTML5_SIMPLY"),
+            512 * 1024
+        );
+        assert_eq!(
+            PlayerClientProfile::range_bytes_for("https://rr1.googlevideo.com/videoplayback?c=WEB_REMIX"),
+            1024 * 1024
+        );
     }
 }

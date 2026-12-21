@@ -178,7 +178,7 @@
 			<!-- Header (Clean, unboxed) -->
 			<div class="w-full flex items-start gap-3 px-3 pt-2 pb-1 shrink-0">
 				<span
-					class="flex size-9 shrink-0 items-center justify-center bg-primary/14 text-primary shadow-xs ring-1 ring-primary/20"
+					class="flex size-9 shrink-0 items-center justify-center bg-primary/14 text-primary shadow-xs "
 					style="border-radius: calc(var(--radius) * 1.3);"
 				>
 					<HugeiconsIcon icon={DashboardSquareEditIcon} class="size-4.5" />
@@ -223,7 +223,7 @@
 							{#each CARD_SIZES as size (size)}
 								<RadioGroup.Item
 									value={size}
-									class="group flex cursor-pointer flex-col items-center gap-2 border border-border/60 px-2 pb-2.5 pt-3 text-xs font-semibold text-muted-foreground outline-none transition-all duration-180 hover:scale-[1.02] active:scale-[0.98] hover:border-foreground/25 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-checked:border-primary data-checked:bg-primary/14 data-checked:text-primary data-checked:ring-1 data-checked:ring-primary/40 data-checked:shadow-xs"
+									class="group flex cursor-pointer flex-col items-center gap-2 border border-transparent px-2 pb-2.5 pt-3 text-xs font-semibold text-muted-foreground outline-none transition-all duration-180 hover:scale-[1.02] active:scale-[0.98] hover:border-transparent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-checked:border-transparent data-checked:bg-primary/14 data-checked:text-primary data-checked:ring-1 data-checked:ring-primary/40 data-checked:shadow-xs"
 									style="border-radius: calc(var(--radius) * 1.4); background: color-mix(in srgb, var(--sidebar) 30%, transparent);"
 								>
 									<span class="flex h-6 items-end gap-[3px]" aria-hidden="true">

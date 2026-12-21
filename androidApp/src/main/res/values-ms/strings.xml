@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="export_directory_unavailable">Tidak dapat mengakses direktori eksport pada peranti ini. Sila tetapkannya secara manual.</string>
     <string name="home">Laman utama</string>
@@ -334,8 +334,6 @@
     <string name="bluetooth_headphones">Fon kepala Bluetooth</string>
     <string name="license">Lesen Awam Am GNU v3.0</string>
     <string name="standard_lyrics_blur">Kabur lirik standard</string>
-    <string name="listen_together_smart_resync">Penyegerakan Semula Rangkaian Pintar</string>
-    <string name="listen_together_smart_resync_desc">Selaras semula dengan hos secara automatik selepas sambungan terputus</string>
     <string name="spotify_import_title">Import daripada Spotify</string>
     <string name="spotify_import_desc">Sambungkan Spotify, pilih senarai main dan salinnya ke senarai main Chorus Music setempat.</string>
     <string name="spotify_connect">Sambungkan Spotify</string>

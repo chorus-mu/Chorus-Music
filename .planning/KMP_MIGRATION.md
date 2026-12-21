@@ -8,7 +8,7 @@
 > early phases and are partly historical: work now happens on `main`, staged only, one step
 > at a time, with `jvm("desktop")` targets (not `jvm()`), and `:shared` holds moved app code.
 >
-> **Desktop App folder:** The desktop app lives in `desktopApp/` (renamed from `deck/`).
+> **Desktop App:** `desktopApp/` is the current Tauri + Svelte desktop app.
 
 
 ## The Strict Rules
@@ -237,7 +237,7 @@ Target layout, modeled on how Metrolist is organized (structure only, Rule 4):
 | D7 | Player | common player interface in `shared`; Media3 implementation stays in `app`; desktop implementation in `desktopMain` (mpv vs FFmpeg, decided once, reused by terminal) | Yes | 🔶 D7a–D7c committed (`85188c5`). **Staged (step-73):** `DesktopPlayerController` in `desktopMain`, registered in `DesktopModule` |
 | D8 | Navigation | multiplatform navigation-compose (closest to what `app` uses) | Yes | 🔶 D8a staged (step-37: shared `AppNavigator`, Android adapter over NavController); D8c library choice before D10 |
 | D9 | Screens | move one feature at a time; `android.*` calls go behind `expect`/`actual` | Yes | 🔶 Prerequisites + first components/screens (`Dimensions`, shimmer, `NavigationTitle`, `TopBarHazeOverlay`, `AppTopBarTitle`, `TopBarIconButton`, `Menu`, `BottomSheetMenu`, `AppLocals`) committed (`d6e4830`). **Staged (steps 55–63):** `MoodAndGenresScreen`, `NewReleaseScreen`, `GridItem`, `ListItem`, `ItemIcons`, `PlayingIndicator`, `OverlayButtons`, `EmptyPlaceholder`. Full detail: PROGRESS.md → "RESUME HERE" |
-| D10 | Desktop renders the shared UI | `desktopApp` calls the shared root composable | No | 🔶 **Staged (step-72):** `DesktopNavigator` + `Main.kt` `NavHost` rendering `MoodAndGenresScreen`, `NewReleaseScreen`, `YouTubeBrowseScreen` with Koin ViewModels |
+| D10 | Desktop renders the shared UI | `desktopApp/` (Tauri + Svelte) is the current desktop app | No | ✅ `desktopApp/` (Tauri + Svelte) |
 
 Rules for every step (full checklist: PROGRESS.md → "RESUME HERE" → "How every step is
 done"): pre-check, move by `git mv` or script, run `shared-backlinks-check.ps1` and

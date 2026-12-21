@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="export_directory_unavailable">Uf dischem GerÃ¤t cha uf kei Exportverzeichnis zuegriffe wÃ¤rde. Leg bitte manuell eis fescht.</string>
     <string name="home">Hei</string>
@@ -343,8 +343,6 @@
     <string name="bluetooth_headphones">Bluetooth-ChopfhÃ¶rer</string>
     <string name="license">GNU General Public License v3.0</string>
     <string name="standard_lyrics_blur">Standard-UnschÃ¤rfi vom Liedtext</string>
-    <string name="listen_together_smart_resync">Intelligenti Netzwerk-NÃ¶isynchronisierig</string>
-    <string name="listen_together_smart_resync_desc">Nach eme Verbindigsabbruch automatisch zum Host ufschliesse</string>
     <string name="spotify_import_title">Us Spotify importiere</string>
     <string name="spotify_import_desc">Spotify verbinde, Abspiellischte uswÃ¤hle und als lokali Chorus-Music-Abspiellischte spiegle.</string>
     <string name="spotify_connect">Spotify verbinde</string>

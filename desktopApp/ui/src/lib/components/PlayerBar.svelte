@@ -25,6 +25,7 @@
   } from "@hugeicons/core-free-icons";
   import LogoMark from "./LogoMark.svelte";
   import CookiePlayButton from "./CookiePlayButton.svelte";
+  import PlayerSeekbar from "./PlayerSeekbar.svelte";
   import { fade } from "svelte/transition";
   import { goto } from "$app/navigation";
   import { Button } from "$lib/components/ui/button";
@@ -175,7 +176,7 @@
   data-playing={playback.paused ? "false" : "true"}
   onpointerdown={(e) => (pressedControl = isControl(e.target))}
   onclick={onBarClick}
-  class="flex items-center gap-2 bg-card px-2 py-3.5 sm:gap-4 sm:px-4 sm:py-3.5"
+  class="flex items-center gap-2 bg-card px-2 py-1.5 sm:gap-3 sm:px-3.5 sm:py-2"
 >
   <!-- Now playing. data-ctx: right-clicking the cover or the title opens the ⋮ menu for the track
 	     that's playing (not the buttons beside them — those keep their own meaning). -->
@@ -187,14 +188,14 @@
           src={thumb(playback.now.thumbnail, 120)}
           alt=""
           style="max-width:none"
-          class="h-12 w-12 shrink-0 rounded-lg object-cover"
+          class="h-10 w-10 shrink-0 rounded-lg object-cover"
           class:invisible={ui.coverAway}
           in:fade={{ duration: ms(DURATION.normal) }}
         />
       {:else}
         <div
           data-player-art
-          class="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground/20"
+          class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground/20"
           class:invisible={ui.coverAway}
         >
           <LogoMark class="size-3/4" />
@@ -234,12 +235,21 @@
           </span>
         {/if}
       </div>
-      <ArtistLine
-        runs={playback.now?.artistRuns}
-        text={playback.now?.artists ?? ""}
-        marquee
-        class="block max-w-full text-xs text-muted-foreground"
-      />
+      <div class="flex min-w-0 items-center gap-1.5">
+        <ArtistLine
+          runs={playback.now?.artistRuns}
+          text={playback.now?.artists ?? ""}
+          marquee
+          class="block min-w-0 flex-1 text-xs text-muted-foreground"
+        />
+        {#if appearance.showCodecOnPlayer && playback.now?.codec}
+          <span
+            class="shrink-0 rounded border border-transparent bg-foreground/6 px-1 py-px font-mono text-[9px] font-semibold uppercase tracking-wide text-muted-foreground"
+          >
+            {playback.now.codec}
+          </span>
+        {/if}
+      </div>
     </div>
     {#if playback.now}
       <div class="flex items-center">
@@ -340,10 +350,10 @@
         type="button"
         onclick={() => api.prevTrack()}
         aria-label={t("player.previous")}
-        class="inline-flex size-9 shrink-0 cursor-pointer items-center justify-center !rounded-full text-foreground/90 hover:bg-foreground/10 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+        class="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center !rounded-full text-foreground/90 hover:bg-foreground/10 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         style="border-radius: 9999px !important;"
       >
-        <HugeiconsIcon icon={PreviousIcon} class="size-[25px] shrink-0" />
+        <HugeiconsIcon icon={PreviousIcon} class="size-[20px] shrink-0" />
       </button>
       {#if episode}
         <button
@@ -360,7 +370,7 @@
         </button>
       {/if}
       <CookiePlayButton
-        size="md"
+        size="sm"
         playing={!playback.paused}
         onclick={() => {
           playback.paused = !playback.paused;
@@ -387,10 +397,10 @@
         type="button"
         onclick={() => api.nextTrack()}
         aria-label={t("player.next")}
-        class="inline-flex size-9 shrink-0 cursor-pointer items-center justify-center !rounded-full text-foreground/90 hover:bg-foreground/10 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+        class="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center !rounded-full text-foreground/90 hover:bg-foreground/10 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         style="border-radius: 9999px !important;"
       >
-        <HugeiconsIcon icon={NextIcon} class="size-[25px] shrink-0" />
+        <HugeiconsIcon icon={NextIcon} class="size-[20px] shrink-0" />
       </button>
       <Button
         variant="ghost"
@@ -432,20 +442,22 @@
         <span class="min-w-[5ch] text-right tabular-nums"
           >{formatClock(shownPosition)}</span
         >
-        <div
-          class="m3-seek relative flex flex-1 items-center"
-          style="--pct:{seekPct * 100}%"
-        >
-          <input
-            type="range"
-            class="range w-full flex-1"
-            style="--pct:{seekPct * 100}%"
-            min="0"
-            max={shownDuration || 0}
+        <div class="relative flex flex-1 items-center">
+          <PlayerSeekbar
             value={shownPosition}
-            oninput={onSeekInput}
-            onchange={onSeekCommit}
-            aria-label={t("player.seek")}
+            max={shownDuration || 0}
+            oninput={(val) => {
+              const target = val * playback.speed;
+              seekDrag = target;
+              if (playback.now?.live) playback.position = target;
+            }}
+            onchange={(val) => {
+              const v = val * playback.speed;
+              playback.position = v;
+              seekDrag = null;
+              api.seek(v);
+            }}
+            ariaLabel={t("player.seek")}
           />
         </div>
         <span class="min-w-[5ch] tabular-nums">{formatClock(shownDuration)}</span>

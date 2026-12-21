@@ -352,7 +352,7 @@
 				)}
 		>
 			<HugeiconsIcon icon={DashboardSquare02Icon} class="h-4 w-4" />
-			{isPick ? t('home.remove_shortcut') : t('home.add_shortcut')}
+			{isPick ? 'Unpin from Speed dial' : 'Pin to Speed dial'}
 		</button>
 		{#if !isLocal}
 			<button

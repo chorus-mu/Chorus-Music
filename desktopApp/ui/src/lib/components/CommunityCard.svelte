@@ -223,7 +223,7 @@
   >
     <!-- Nested Squircle Cover with Subtle Border and Hover Accent -->
     <div
-      class="relative mx-auto aspect-square w-full max-w-44 overflow-hidden rounded-2xl bg-muted/40 shadow-xs border border-white/10 dark:border-white/5 transition-transform duration-300 group-hover:scale-[1.02]"
+      class="relative mx-auto aspect-square w-full max-w-44 overflow-hidden rounded-2xl bg-muted/40 shadow-xs border border-transparent dark:border-transparent transition-transform duration-300 group-hover:scale-[1.02]"
     >
       {#if mosaic.length === 4}
         <div
@@ -289,7 +289,7 @@
             <img
               src={thumb(t.thumbnail, 100)}
               alt=""
-              class="h-8 w-8 shrink-0 rounded-lg bg-muted object-cover shadow-2xs border border-white/10 dark:border-white/5"
+              class="h-8 w-8 shrink-0 rounded-lg bg-muted object-cover shadow-2xs border border-transparent dark:border-transparent"
               loading="lazy"
             />
           {:else}
@@ -355,7 +355,7 @@
         : 'var(--accent)'}; --btn-hover-border: {cardAccent
         ? `color-mix(in srgb, ${cardAccent} 35%, transparent)`
         : 'var(--border)'};"
-      class="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-border/50 bg-foreground/5 text-foreground transition-all duration-200 hover:scale-108 hover:bg-[var(--btn-hover-bg)] hover:border-[var(--btn-hover-border)] active:scale-95 shadow-xs disabled:opacity-50"
+      class="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-transparent bg-foreground/5 text-foreground transition-all duration-200 hover:scale-108 hover:bg-[var(--btn-hover-bg)] hover:border-[var(--btn-hover-border)] active:scale-95 shadow-xs disabled:opacity-50"
       onclick={() => act((p) => openAddManyToPlaylist(p.items))}
     >
       <HugeiconsIcon icon={PlayListAddIcon} class="h-4 w-4" />

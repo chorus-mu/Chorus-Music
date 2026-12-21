@@ -51,7 +51,7 @@
 		<div class="gap-x-10 sm:columns-2">
 			{#each GROUPS as group (group.title)}
 				<section
-					class="mb-6 break-inside-avoid rounded-2xl border border-border/50 bg-card/40 p-4 shadow-xs"
+					class="mb-6 break-inside-avoid rounded-2xl border border-transparent bg-card/40 p-4 shadow-xs"
 					style="border-radius: calc(var(--radius) * 1.6);"
 				>
 					<h3 class="mb-2 text-base font-semibold">{group.title}</h3>

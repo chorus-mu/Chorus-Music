@@ -206,7 +206,7 @@
       <!-- Center Label -->
       <div
         data-circle
-        class="size-4 relative z-10 border border-white/30 flex items-center justify-center overflow-hidden shadow-inner"
+        class="size-4 relative z-10 border border-transparent flex items-center justify-center overflow-hidden shadow-inner"
         style="border-radius: 50% !important;"
       >
         <img
@@ -252,7 +252,7 @@
     <button
       type="button"
       onclick={() => scroll("left")}
-      class="absolute left-1 top-1/2 z-20 flex size-8 -translate-y-1/2 items-center justify-center rounded-full border border-border/80 bg-background/90 text-foreground shadow-md backdrop-blur-md transition hover:scale-105 active:scale-95"
+      class="absolute left-1 top-1/2 z-20 flex size-8 -translate-y-1/2 items-center justify-center rounded-full border border-transparent bg-background/90 text-foreground shadow-md backdrop-blur-md transition hover:scale-105 active:scale-95"
       aria-label="Scroll left"
     >
       <HugeiconsIcon icon={ArrowLeft01Icon} size={16} strokeWidth={2.4} />
@@ -264,7 +264,7 @@
     <button
       type="button"
       onclick={() => scroll("right")}
-      class="absolute right-1 top-1/2 z-20 flex size-8 -translate-y-1/2 items-center justify-center rounded-full border border-border/80 bg-background/90 text-foreground shadow-md backdrop-blur-md transition hover:scale-105 active:scale-95"
+      class="absolute right-1 top-1/2 z-20 flex size-8 -translate-y-1/2 items-center justify-center rounded-full border border-transparent bg-background/90 text-foreground shadow-md backdrop-blur-md transition hover:scale-105 active:scale-95"
       aria-label="Scroll right"
     >
       <HugeiconsIcon icon={ArrowRight01Icon} size={16} strokeWidth={2.4} />
@@ -283,15 +283,15 @@
         type="button"
         onclick={(e) => onSelectMode("system", e)}
         class="group relative h-[116px] w-[184px] overflow-hidden rounded-2xl border transition-[transform,border-color,box-shadow] duration-200 active:scale-[0.98] cursor-pointer {isSystemActive
-          ? 'border-white/90 ring-2 ring-white/90 shadow-lg scale-[1.02]'
-          : 'border-border/60 hover:border-border hover:shadow-md'}"
+          ? 'border-transparent ring-2 ring-white/90 shadow-lg scale-[1.02]'
+          : 'border-transparent hover:border-transparent hover:shadow-md'}"
         aria-label="System Theme"
       >
         <!-- Split Body: Left 50% Dark, Right 50% Light -->
         <div class="absolute inset-0 flex">
           <!-- Dark Half -->
           <div
-            class="relative w-1/2 h-full p-1.5 flex flex-col justify-between overflow-hidden border-r border-white/10"
+            class="relative w-1/2 h-full p-1.5 flex flex-col justify-between overflow-hidden border-r border-transparent"
             style="background: {darkBg};"
           >
             {#if !pureBlack}
@@ -457,8 +457,8 @@
         type="button"
         onclick={(e) => onSelectMode("dark", e)}
         class="group relative h-[116px] w-[184px] overflow-hidden rounded-2xl border transition-[transform,border-color,box-shadow] duration-200 active:scale-[0.98] cursor-pointer {isDarkActive
-          ? 'border-white/90 ring-2 ring-white/90 shadow-lg scale-[1.02]'
-          : 'border-border/60 hover:border-border hover:shadow-md'}"
+          ? 'border-transparent ring-2 ring-white/90 shadow-lg scale-[1.02]'
+          : 'border-transparent hover:border-transparent hover:shadow-md'}"
         style="background: {darkBg};"
         aria-label="Dark Theme"
       >
@@ -573,8 +573,8 @@
         type="button"
         onclick={(e) => onSelectMode("light", e)}
         class="group relative h-[116px] w-[184px] overflow-hidden rounded-2xl border transition-[transform,border-color,box-shadow] duration-200 active:scale-[0.98] cursor-pointer {isLightActive
-          ? 'border-foreground ring-2 ring-foreground shadow-lg scale-[1.02]'
-          : 'border-border/60 hover:border-border hover:shadow-md'}"
+          ? 'border-transparent ring-2 ring-foreground shadow-lg scale-[1.02]'
+          : 'border-transparent hover:border-transparent hover:shadow-md'}"
         style="background: #fbf7ee;"
         aria-label="Light Theme"
       >
@@ -704,10 +704,10 @@
             onSelectTheme(pal.id);
           }}
           class="group relative h-[116px] w-[184px] overflow-hidden rounded-2xl border transition-all duration-200 {artworkAccent
-            ? 'cursor-not-allowed border-border/40'
+            ? 'cursor-not-allowed border-transparent'
             : isPalActive
-              ? 'border-primary ring-2 ring-primary shadow-lg scale-[1.02] cursor-pointer'
-              : 'border-border/60 hover:border-border hover:shadow-md cursor-pointer'}"
+              ? 'border-transparent ring-2 ring-primary shadow-lg scale-[1.02] cursor-pointer'
+              : 'border-transparent hover:border-transparent hover:shadow-md cursor-pointer'}"
           style="background: {palBg};"
           aria-label={t(pal.nameKey)}
         >
@@ -868,10 +868,10 @@
           onOpenCustomPicker();
         }}
         class="group relative h-[116px] w-[184px] overflow-hidden rounded-2xl border transition-all duration-200 {artworkAccent
-          ? 'cursor-not-allowed border-border/40'
+          ? 'cursor-not-allowed border-transparent'
           : isCustomCardActive
-            ? 'border-primary ring-2 ring-primary shadow-lg scale-[1.02] cursor-pointer'
-            : 'border-border/60 hover:border-border hover:shadow-md cursor-pointer'}"
+            ? 'border-transparent ring-2 ring-primary shadow-lg scale-[1.02] cursor-pointer'
+            : 'border-transparent hover:border-transparent hover:shadow-md cursor-pointer'}"
         style="background: {customBg};"
         aria-label={t("settings.themes.palette_custom")}
       >

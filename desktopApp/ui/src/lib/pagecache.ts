@@ -1,3 +1,5 @@
+import { listen } from './ipc';
+
 // Keyed in-memory cache for browse pages: show instantly on revisit, revalidate in background.
 // Data is copied into each page's own $state, so no reactivity is needed here.
 const TTL_MS = 5 * 60_000; // service browse data is stable on this horizon
@@ -5,6 +7,7 @@ const TTL_MS = 5 * 60_000; // service browse data is stable on this horizon
 const MAX_ENTRIES = 80;
 
 const store = new Map<string, { data: unknown; at: number }>();
+const listeners = new Set<(key: string) => void>();
 
 export function getCached<T>(key: string): T | null {
 	const e = store.get(key);
@@ -45,4 +48,30 @@ export function invalidateCachedPrefix(prefix: string): void {
 /** Drop everything — browse data is per-account, so connect/out makes all of it stale. */
 export function clearCached(): void {
 	store.clear();
+}
+
+/** Register a callback invoked when a backend SWR refresh updates a cached key. */
+export function onCacheUpdated(cb: (key: string) => void): () => void {
+	listeners.add(cb);
+	return () => listeners.delete(cb);
+}
+
+/** Subscribe to backend SWR `cache-updated` events so stale in-memory entries are invalidated
+ *  and active views can silently refresh in place. */
+export function initCacheSync(): () => void {
+	let unlisten: (() => void) | null = null;
+	let disposed = false;
+	listen<{ key?: string }>('cache-updated', (ev) => {
+		const key = ev?.payload?.key;
+		if (!key) return;
+		invalidateCachedPrefix(key);
+		for (const cb of listeners) cb(key);
+	}).then((fn) => {
+		if (disposed) fn();
+		else unlisten = fn;
+	});
+	return () => {
+		disposed = true;
+		unlisten?.();
+	};
 }

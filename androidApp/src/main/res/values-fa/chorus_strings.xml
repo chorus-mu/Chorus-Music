@@ -589,49 +589,8 @@
 
     <!-- Listen Together -->
     <string name="together">Ù‡Ù…â€ŒÙ¾Ø®Ø´</string>
-    <string name="listen_together">Ù¾Ø®Ø´ Ù‡Ù…Ø²Ù…Ø§Ù† Ø¨Ø§ Ø¯ÙˆØ³ØªØ§Ù†</string>
-    <string name="listen_together_desc">Ú¯ÙˆØ´ Ø¯Ø§Ø¯Ù† Ø¨Ù‡ Ù…ÙˆØ³ÛŒÙ‚ÛŒ Ø¨Ù‡ Ù‡Ù…Ø±Ø§Ù‡ Ø¯ÙˆØ³ØªØ§Ù† Ø¨Ù‡ ØµÙˆØ±Øª Ø¢Ù†ÛŒ (Real-time)</string>
-    <string name="listen_together_server_url">Ø¢Ø¯Ø±Ø³ Ø³Ø±ÙˆØ± (URL)</string>
-    <string name="listen_together_choose_server">Ø§Ù†ØªØ®Ø§Ø¨ Ø³Ø±ÙˆØ±</string>
-    <string name="listen_together_custom_server">Ø³Ø±ÙˆØ± Ø³ÙØ§Ø±Ø´ÛŒ</string>
-    <string name="listen_together_use_custom_server">Ø§Ø³ØªÙØ§Ø¯Ù‡ Ø§Ø² Ø³Ø±ÙˆØ± Ø³ÙØ§Ø±Ø´ÛŒ</string>
-    <string name="listen_together_username">Ù†Ø§Ù… Ú©Ø§Ø±Ø¨Ø±ÛŒ</string>
-    <string name="listen_together_connected">Ù…ØªØµÙ„ Ø´Ø¯</string>
-    <string name="listen_together_reconnecting">Ø¯Ø± Ø­Ø§Ù„ Ø§ØªØµØ§Ù„ Ù…Ø¬Ø¯Ø¯â€¦</string>
-    <string name="listen_together_disconnected">Ù‚Ø·Ø¹ Ø§ØªØµØ§Ù„</string>
-    <string name="listen_together_connecting">Ø¯Ø± Ø­Ø§Ù„ Ø§ØªØµØ§Ù„â€¦</string>
-    <string name="listen_together_error">Ø®Ø·Ø§ Ø¯Ø± Ø§ØªØµØ§Ù„</string>
-    <string name="listen_together_create_room">Ø§ÛŒØ¬Ø§Ø¯ Ø§ØªØ§Ù‚</string>
-    <string name="listen_together_create_room_desc">ÛŒÚ© Ø§ØªØ§Ù‚ Ø¨Ø³Ø§Ø²ÛŒØ¯ Ùˆ Ú©Ø¯ Ø¢Ù† Ø±Ø§ Ø¨Ø§ Ø¯ÙˆØ³ØªØ§Ù† Ø®ÙˆØ¯ Ø¨Ù‡ Ø§Ø´ØªØ±Ø§Ú© Ø¨Ú¯Ø°Ø§Ø±ÛŒØ¯</string>
-    <string name="listen_together_join_room">ÙˆØ±ÙˆØ¯ Ø¨Ù‡ Ø§ØªØ§Ù‚</string>
-    <string name="listen_together_room_code">Ú©Ø¯ Ø§ØªØ§Ù‚</string>
-    <string name="listen_together_leave_room">Ø®Ø±ÙˆØ¬ Ø§Ø² Ø§ØªØ§Ù‚</string>
-    <string name="listen_together_you_are_host">Ø´Ù…Ø§ Ù…ÛŒØ²Ø¨Ø§Ù† Ù‡Ø³ØªÛŒØ¯</string>
-    <string name="listen_together_you_are_guest">Ø´Ù…Ø§ Ù…Ù‡Ù…Ø§Ù† Ù‡Ø³ØªÛŒØ¯</string>
     <string name="mute">Ø¨ÛŒâ€ŒØµØ¯Ø§</string>
     <string name="unmute">Ø¨Ø§â€ŒØµØ¯Ø§</string>
-    <string name="listen_together_users">%d Ú©Ø§Ø±Ø¨Ø± Ø¯Ø± Ø§ØªØ§Ù‚</string>
-    <string name="listen_together_join_requests">Ø¯Ø±Ø®ÙˆØ§Ø³Øªâ€ŒÙ‡Ø§ÛŒ ÙˆØ±ÙˆØ¯</string>
-    <string name="listen_together_view_logs">Ù…Ø´Ø§Ù‡Ø¯Ù‡ Ù„Ø§Ú¯â€ŒÙ‡Ø§</string>
-    <string name="listen_together_view_logs_desc">Ø¹ÛŒØ¨â€ŒÛŒØ§Ø¨ÛŒ Ø§ØªØµØ§Ù„ Ùˆ Ù¾ÛŒØ§Ù…â€ŒÙ‡Ø§</string>
-    <string name="listen_together_logs">Ù„Ø§Ú¯â€ŒÙ‡Ø§ÛŒ Ø§ØªØµØ§Ù„</string>
-    <string name="listen_together_no_logs">Ù‡Ù†ÙˆØ² Ù„Ø§Ú¯ÛŒ Ø«Ø¨Øª Ù†Ø´Ø¯Ù‡ Ø§Ø³Øª</string>
-    <string name="listen_together_auto_approval">ØªØ£ÛŒÛŒØ¯ Ø®ÙˆØ¯Ú©Ø§Ø± Ø¯Ø±Ø®ÙˆØ§Ø³Øªâ€ŒÙ‡Ø§ÛŒ ÙˆØ±ÙˆØ¯</string>
-    <string name="listen_together_auto_approval_desc">Ù‚Ø¨ÙˆÙ„ Ú©Ø±Ø¯Ù† Ø®ÙˆØ¯Ú©Ø§Ø± Ø¯Ø±Ø®ÙˆØ§Ø³Øªâ€ŒÙ‡Ø§ÛŒ ÙˆØ±ÙˆØ¯ Ø¨Ù‡ Ø¬Ø§ÛŒ Ø¨Ø±Ø±Ø³ÛŒ Ø¯Ø³ØªÛŒ Ø¢Ù†â€ŒÙ‡Ø§</string>
-    <string name="listen_together_sync_volume">Ù‡Ù…Ú¯Ø§Ù…â€ŒØ³Ø§Ø²ÛŒ ØµØ¯Ø§ÛŒ Ù…ÛŒØ²Ø¨Ø§Ù†</string>
-    <string name="listen_together_sync_volume_desc">Ù…ÛŒØ²Ø§Ù† ØµØ¯Ø§ÛŒ Ù…Ù‡Ù…Ø§Ù†â€ŒÙ‡Ø§ Ø§Ø² ØµØ¯Ø§ÛŒ Ø¯Ø³ØªÚ¯Ø§Ù‡ Ù…ÛŒØ²Ø¨Ø§Ù† Ù¾ÛŒØ±ÙˆÛŒ Ú©Ù†Ø¯</string>
-    <string name="listen_together_in_top_bar">Ù†Ù…Ø§ÛŒØ´ Ù‡Ù…â€ŒÙ¾Ø®Ø´ Ø¯Ø± Ù†ÙˆØ§Ø± Ø¨Ø§Ù„Ø§ÛŒÛŒ</string>
-    <string name="listen_together_in_top_bar_desc">Ù†Ù…Ø§ÛŒØ´ Ø¢ÛŒÚ©ÙˆÙ† Ù¾Ø®Ø´ Ù‡Ù…Ø²Ù…Ø§Ù† Ø¯Ø± Ù†ÙˆØ§Ø± Ø§Ø¨Ø²Ø§Ø± Ø¨Ø§Ù„Ø§ÛŒÛŒ Ø¨Ù‡ Ø¬Ø§ÛŒ Ù†ÙˆØ§Ø± Ù†Ø§ÙˆØ¨Ø±ÛŒ Ù¾Ø§ÛŒÛŒÙ†</string>
-    <string name="listen_together_description">Ø¨Ù‡ ØµÙˆØ±Øª Ø¢Ù†ÛŒ Ùˆ Ù‡Ù…Ø²Ù…Ø§Ù† Ø¨Ø§ Ø¯ÙˆØ³ØªØ§Ù† Ø®ÙˆØ¯ Ø¨Ù‡ Ù…ÙˆØ³ÛŒÙ‚ÛŒ Ú¯ÙˆØ´ Ø¯Ù‡ÛŒØ¯. ÛŒÚ© Ø§ØªØ§Ù‚ Ø¨Ø³Ø§Ø²ÛŒØ¯ ØªØ§ Ù…ÛŒØ²Ø¨Ø§Ù† Ø´ÙˆÛŒØ¯ ÛŒØ§ Ø¨Ø§ ÛŒÚ© Ú©Ø¯ Ø¨Ù‡ Ø§ØªØ§Ù‚ Ù…ÙˆØ¬ÙˆØ¯ Ø¨Ù¾ÛŒÙˆÙ†Ø¯ÛŒØ¯.</string>
-    <string name="listen_together_background_disconnect_note">ØªÙˆØ¬Ù‡: Ø§Ú¯Ø± Ø§ØªØ§Ù‚ÛŒ Ø¨Ø³Ø§Ø²ÛŒØ¯ Ø¯Ø± Ø­Ø§Ù„ÛŒ Ú©Ù‡ Ù…ÙˆØ³ÛŒÙ‚ÛŒ Ù¾Ø®Ø´ Ù†Ù…ÛŒâ€ŒØ´ÙˆØ¯ Ùˆ Ø¨Ù‡ Ø¨Ø±Ù†Ø§Ù…Ù‡ Ø¯ÛŒÚ¯Ø±ÛŒ Ø¨Ø±ÙˆÛŒØ¯ØŒ Ù…Ù…Ú©Ù† Ø§Ø³Øª Ø§ØªØµØ§Ù„ Ø´Ù…Ø§ Ù‚Ø·Ø¹ Ø´ÙˆØ¯.</string>
-    <string name="listen_together_not_configured">Ù¾Ø®Ø´ Ù‡Ù…Ø²Ù…Ø§Ù† Ù¾ÛŒÚ©Ø±Ø¨Ù†Ø¯ÛŒ Ù†Ø´Ø¯Ù‡ Ø§Ø³Øª. Ù„Ø·ÙØ§Ù‹ Ø¢Ø¯Ø±Ø³ Ø³Ø±ÙˆØ± Ø±Ø§ Ø¯Ø± ØªÙ†Ø¸ÛŒÙ…Ø§Øª â† Ø§ØªØµØ§Ù„â€ŒÙ‡Ø§ â† Ù¾Ø®Ø´ Ù‡Ù…Ø²Ù…Ø§Ù†ØŒ ØªÙ†Ø¸ÛŒÙ… Ú©Ù†ÛŒØ¯.</string>
-    <string name="listen_together_suggestion_received">%1$s Ø¢Ù‡Ù†Ú¯ %2$s Ø±Ø§ Ø¯Ø±Ø®ÙˆØ§Ø³Øª Ú©Ø±Ø¯</string>
-    <string name="listen_together_suggestion_sent">Ù¾ÛŒØ´Ù†Ù‡Ø§Ø¯ Ø¨Ù‡ Ù…ÛŒØ²Ø¨Ø§Ù† Ø§Ø±Ø³Ø§Ù„ Ø´Ø¯!</string>
-    <string name="listen_together_join_request_notification">%1$s Ù…ÛŒâ€ŒØ®ÙˆØ§Ù‡Ø¯ Ø¨Ù‡ Ø§ØªØ§Ù‚ Ø¨Ù¾ÛŒÙˆÙ†Ø¯Ø¯</string>
-    <string name="listen_together_notification_channel_name">Ù¾Ø®Ø´ Ù‡Ù…Ø²Ù…Ø§Ù† (Listen Together)</string>
-    <string name="listen_together_notification_channel_desc">Ø§Ø¹Ù„Ø§Ù†â€ŒÙ‡Ø§ÛŒ Ù…Ø±Ø¨ÙˆØ· Ø¨Ù‡ Ø±ÙˆÛŒØ¯Ø§Ø¯Ù‡Ø§ÛŒ Ù¾Ø®Ø´ Ù‡Ù…Ø²Ù…Ø§Ù†</string>
-    <string name="listen_together_room_created">Ø§ØªØ§Ù‚ Ø§ÛŒØ¬Ø§Ø¯ Ø´Ø¯: %s</string>
-    <string name="listen_together_cannot_edit_username_in_room">Ù‡Ù†Ú¯Ø§Ù… Ø­Ø¶ÙˆØ± Ø¯Ø± Ø§ØªØ§Ù‚ØŒ Ø§Ù…Ú©Ø§Ù† ÙˆÛŒØ±Ø§ÛŒØ´ Ù†Ø§Ù… Ú©Ø§Ø±Ø¨Ø±ÛŒ ÙˆØ¬ÙˆØ¯ Ù†Ø¯Ø§Ø±Ø¯</string>
     <string name="waiting_for_approval">Ø¯Ø± Ø§Ù†ØªØ¸Ø§Ø± ØªØ£ÛŒÛŒØ¯ Ø§Ø² Ø·Ø±Ù Ù…ÛŒØ²Ø¨Ø§Ù†</string>
     <string name="invalid_room_code">Ú©Ø¯ Ø§ØªØ§Ù‚ Ù†Ø§Ù…Ø¹Ø¨Ø± Ø§Ø³Øª</string>
     <string name="join_request_denied">Ø¯Ø±Ø®ÙˆØ§Ø³Øª ÙˆØ±ÙˆØ¯ Ø±Ø¯ Ø´Ø¯</string>
@@ -666,7 +625,6 @@
     <string name="connected_users">Ú©Ø§Ø±Ø¨Ø±Ø§Ù† Ù…ØªØµÙ„</string>
     <string name="enter_username">Ù†Ø§Ù… Ú©Ø§Ø±Ø¨Ø±ÛŒ Ø±Ø§ ÙˆØ§Ø±Ø¯ Ú©Ù†ÛŒØ¯</string>
     <string name="enter_room_code">Ú©Ø¯ Ø§ØªØ§Ù‚ Ø±Ø§ ÙˆØ§Ø±Ø¯ Ú©Ù†ÛŒØ¯</string>
-    <string name="listen_together_settings_desc">ØªÙ†Ø¸ÛŒÙ…Ø§Øª Ø³Ø±ÙˆØ±ØŒ Ù†Ø§Ù… Ú©Ø§Ø±Ø¨Ø±ÛŒ Ùˆ Ù…ÙˆØ§Ø±Ø¯ Ø¯ÛŒÚ¯Ø±</string>
     <string name="error_username_empty">ÙˆØ§Ø±Ø¯ Ú©Ø±Ø¯Ù† Ù†Ø§Ù… Ú©Ø§Ø±Ø¨Ø±ÛŒ Ø§Ù„Ø²Ø§Ù…ÛŒ Ø§Ø³Øª.</string>
     <string name="resync">Ù‡Ù…Ú¯Ø§Ù…â€ŒØ³Ø§Ø²ÛŒ Ù…Ø¬Ø¯Ø¯</string>
     <string name="copy_code">Ú©Ù¾ÛŒ Ú©Ø¯</string>
@@ -676,9 +634,6 @@
     <string name="transfer_ownership">Ø§Ù†ØªÙ‚Ø§Ù„ Ù…Ø§Ù„Ú©ÛŒØª Ø§ØªØ§Ù‚</string>
     <string name="transfer_ownership_desc">ØªØ¨Ø¯ÛŒÙ„ Ø§ÛŒÙ† Ø´Ø®Øµ Ø¨Ù‡ Ù…ÛŒØ²Ø¨Ø§Ù† Ø§ØµÙ„ÛŒ Ø§ØªØ§Ù‚</string>
     <string name="manage_user">Ù…Ø¯ÛŒØ±ÛŒØª Ú©Ø§Ø±Ø¨Ø±</string>
-    <string name="listen_together_blocked_users">Ú©Ø§Ø±Ø¨Ø±Ø§Ù† Ù…Ø³Ø¯ÙˆØ¯ Ø´Ø¯Ù‡</string>
-    <string name="listen_together_blocked_users_count">%d Ú©Ø§Ø±Ø¨Ø± Ù…Ø³Ø¯ÙˆØ¯ Ø´Ø¯Ù‡</string>
-    <string name="listen_together_no_blocked_users">Ù‡ÛŒÚ† Ú©Ø§Ø±Ø¨Ø± Ù…Ø³Ø¯ÙˆØ¯ÛŒ ÙˆØ¬ÙˆØ¯ Ù†Ø¯Ø§Ø±Ø¯</string>
     <string name="unblock">Ø±ÙØ¹ Ù…Ø³Ø¯ÙˆØ¯ÛŒØª</string>
     <string name="user_blocked_by_host">Ú©Ø§Ø±Ø¨Ø± ØªÙˆØ³Ø· Ù…ÛŒØ²Ø¨Ø§Ù† Ù…Ø³Ø¯ÙˆØ¯ Ø´Ø¯</string>
 

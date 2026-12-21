@@ -1,10 +1,9 @@
-//! Shared wire types for Limusic "Listen Together". JSON over WebSocket, used by both the sync
-//! server (`crates/sync-server`) and the Tauri client (`src-tauri/src/listentogether`).
+//! Shared wire types for Chorus "Listen Together" and "Device Link". JSON over WebSocket, used by
+//! the Cloudflare sync server (`sync-server/`), Desktop (`crates/desktop`), Android, and shared KMP
+//! clients (`:shared`).
 //!
-//! The design is copied from Metrolist's `metroserver` (see `context/19-listen-together.md`):
-//! host-authoritative, push-based sync, server-extrapolated playback position. The differences:
-//! JSON instead of protobuf, and the server hands the host role off 20s after a disconnect instead
-//! of freezing the room for 15 minutes (context/19 §4.7 "host-gone dead zone").
+//! Host-authoritative, push-based sync, server-extrapolated playback position, with a 20s host
+//! disconnect handoff and zero login required.
 
 use serde::{Deserialize, Serialize};
 
@@ -34,10 +33,22 @@ pub struct User {
     pub username: String,
     pub is_host: bool,
     pub is_connected: bool,
+    /// Optional avatar URL (e.g. YouTube Music PFP when signed in). Clients render a local
+    /// initials/color badge when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar: Option<String>,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn is_true(b: &bool) -> bool {
+    *b
 }
 
 /// The authoritative shared state the server owns and syncs to everyone.
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RoomState {
     pub room_code: String,
     pub host_id: String,
@@ -46,10 +57,30 @@ pub struct RoomState {
     pub is_playing: bool,
     pub position_ms: i64,
     /// Server wall-clock ms when `position_ms` was last set. Lets clients extrapolate the live
-    /// position (context/19 §6.2).
+    /// position.
     pub last_update_ms: i64,
     pub volume: f64,
     pub queue: Vec<Track>,
+    /// When `true` (default), guests wait for host approval before entering.
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    pub require_approval: bool,
+}
+
+impl Default for RoomState {
+    fn default() -> Self {
+        Self {
+            room_code: String::new(),
+            host_id: String::new(),
+            users: Vec::new(),
+            current_track: None,
+            is_playing: false,
+            position_ms: 0,
+            last_update_ms: 0,
+            volume: 0.0,
+            queue: Vec::new(),
+            require_approval: true,
+        }
+    }
 }
 
 impl RoomState {
@@ -257,11 +288,21 @@ pub enum ClientMessage {
     /// Create a room and become host.
     CreateRoom {
         username: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        avatar: Option<String>,
+        #[serde(default = "default_true", skip_serializing_if = "is_true")]
+        require_approval: bool,
     },
-    /// Request to join an existing room (host must approve).
+    /// Request to join an existing room (host approves when `require_approval` is true).
     JoinRoom {
         room_code: String,
         username: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        avatar: Option<String>,
+    },
+    /// Host: toggle whether new joiners require approval.
+    SetRequireApproval {
+        require_approval: bool,
     },
     /// Re-attach after a dropped socket, using the token from create/join.
     Reconnect {
@@ -341,6 +382,8 @@ pub enum ServerMessage {
     JoinRequest {
         user_id: String,
         username: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        avatar: Option<String>,
     },
     JoinApproved {
         user_id: String,
@@ -530,6 +573,7 @@ mod tests {
                         username: "fedora".into(),
                         is_host: false,
                         is_connected: true,
+                        avatar: None,
                     }],
                     volume: 1.0,
                     ..Default::default()

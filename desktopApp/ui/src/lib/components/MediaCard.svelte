@@ -8,6 +8,7 @@
 	import { thumb } from '$lib/thumb';
 	import { setDragItem } from '$lib/dnd';
 	import { openItem, playItem } from '$lib/browse';
+	import { attachPrefetch, attachWarmTrack } from '$lib/ahead';
 	import ItemMenu from './ItemMenu.svelte';
 	import ExplicitIcon from './ExplicitIcon.svelte';
 	import LiveBadge from './LiveBadge.svelte';
@@ -67,6 +68,10 @@
 		role="button"
 		tabindex="0"
 		draggable="true"
+		use:attachPrefetch={item.kind === 'album' || item.kind === 'artist' || item.kind === 'playlist'
+			? { kind: item.kind, id: item.id }
+			: null}
+		use:attachWarmTrack={item.kind === 'song' ? item.id : null}
 		ondragstart={(e) => setDragItem(e, item)}
 		onclick={() => openItem(item)}
 		onkeydown={(e) => {

@@ -106,7 +106,7 @@
 		onlostpointercapture={() => onchange(text)}
 	>
 		<div
-			class="pointer-events-none absolute size-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow-[0_0_0_1px_rgba(0,0,0,0.5)]"
+			class="pointer-events-none absolute size-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-transparent shadow-[0_0_0_1px_rgba(0,0,0,0.5)]"
 			style="left:{hsv.s * 100}%; top:{(1 - hsv.v) * 100}%"
 		></div>
 	</div>

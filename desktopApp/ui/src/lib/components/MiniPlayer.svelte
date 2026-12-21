@@ -31,6 +31,9 @@
 	} from '@hugeicons/core-free-icons';
 	import LogoMark from './LogoMark.svelte';
 	import CookiePlayButton from './CookiePlayButton.svelte';
+	import PlayerSeekbar from './PlayerSeekbar.svelte';
+	import PlayerBackdrop from './PlayerBackdrop.svelte';
+	import { appearance } from '$lib/theme.svelte';
 	import { fade } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
 	import * as api from '$lib/api';
@@ -46,7 +49,7 @@
 		wheelVolume
 	} from '$lib/player.svelte';
 	import { thumb } from '$lib/thumb';
-	import LyricsView from './LyricsView.svelte';
+	import SyncedLyricsView from './SyncedLyricsView.svelte';
 	import Marquee from './Marquee.svelte';
 	import { t } from '$lib/i18n.svelte';
 	import LiveBadge from './LiveBadge.svelte';
@@ -91,9 +94,9 @@
 
 	// Every plain icon button. Fixed circular pills with subtle surface + border, matching the rest of the UI.
 	const artBtn =
-		'flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-full border border-white/15 bg-black/35 text-white/85 backdrop-blur-md hover:bg-white/20 hover:text-white';
+		'flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-full border border-transparent bg-black/35 text-white/85 backdrop-blur-md hover:bg-white/20 hover:text-white';
 	const panelBtn =
-		'flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-full border border-border/40 bg-foreground/6 hover:border-border/70 hover:bg-foreground/12';
+		'flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-full border border-transparent bg-foreground/6 hover:border-transparent hover:bg-foreground/12';
 
 	// Volume: the slider is revealed by hovering the control, and stays out for as long as it is
 	// being dragged. Hover alone can't say the second part — the strip is 24px tall, so a pointer
@@ -139,28 +142,50 @@
 	class="group relative flex h-screen w-screen select-none overflow-hidden rounded-2xl text-foreground transition-[background-color,border-color] duration-200"
 	style="border-radius: calc(var(--radius) * 2.33);"
 >
-	<!-- Subtle ambient primary glow matching main app cards -->
-	<div
-		class="pointer-events-none absolute -left-10 -top-10 h-44 w-44 rounded-full opacity-20 blur-3xl"
-		style="background-color: var(--primary);"
-		aria-hidden="true"
-	></div>
+	<!-- MiniPlayer background layer (`appearance.miniPlayerStyle`) -->
+	{#if appearance.miniPlayerStyle === 'live_mesh' || appearance.miniPlayerStyle === 'glow_animated'}
+		<PlayerBackdrop
+			coverUrl={thumb(now?.thumbnail, 120)}
+			motion={appearance.miniPlayerStyle === 'glow_animated' || appearance.ambientMotion}
+		/>
+	{:else if appearance.miniPlayerStyle === 'blur' && now?.thumbnail}
+		{#key now.videoId}
+			<img
+				src={thumb(now.thumbnail, 120)}
+				alt=""
+				in:fade={{ duration: appearance.reduceBackdropMotion ? 0 : Math.min(400, appearance.backdropCrossfadeMs) }}
+				class="pointer-events-none absolute inset-0 h-full w-full scale-125 object-cover opacity-35 blur-2xl"
+			/>
+		{/key}
+	{:else if appearance.miniPlayerStyle === 'gradient'}
+		<div
+			class="pointer-events-none absolute inset-0 opacity-35"
+			style="background: linear-gradient(135deg, var(--primary) 0%, transparent 75%);"
+			aria-hidden="true"
+		></div>
+	{:else}
+		<div
+			class="pointer-events-none absolute -left-10 -top-10 h-44 w-44 rounded-full opacity-20 blur-3xl"
+			style="background-color: var(--primary);"
+			aria-hidden="true"
+		></div>
+	{/if}
 	{#if compact}
 		<!-- Compact: clean framed artwork with soft ambient wash, modern pill controls, and inset rounded progress track. -->
-		{#key now?.videoId}
-			{#if now?.thumbnail}
+		{#if appearance.miniPlayerStyle === 'default' && now?.thumbnail}
+			{#key now.videoId}
 				<img
 					src={thumb(now.thumbnail, 480)}
 					alt=""
-					in:fade={{ duration: 300 }}
+					in:fade={{ duration: appearance.reduceBackdropMotion ? 0 : 300 }}
 					class="pointer-events-none absolute inset-0 h-full w-full scale-125 object-cover opacity-18 blur-2xl"
 				/>
-			{/if}
-		{/key}
+			{/key}
+		{/if}
 
 		<button
 			data-circle
-			class="absolute right-2 top-2 z-10 flex size-6 cursor-pointer items-center justify-center rounded-full border border-border/40 bg-foreground/6 text-muted-foreground hover:bg-foreground/12 hover:text-foreground"
+			class="absolute right-2 top-2 z-10 flex size-6 cursor-pointer items-center justify-center rounded-full border border-transparent bg-foreground/6 text-muted-foreground hover:bg-foreground/12 hover:text-foreground"
 			onpointerdown={(e) => {
 				if (e.button === 0) {
 					e.preventDefault();
@@ -181,7 +206,7 @@
 			class="relative flex min-w-0 flex-1 items-center gap-3 px-3 pb-2.5 pt-2"
 		>
 			<!-- Framed album artwork -->
-			<div class="relative size-14 shrink-0 overflow-hidden rounded-xl border border-border/50 bg-muted shadow-md">
+			<div class="relative size-14 shrink-0 overflow-hidden rounded-xl border border-transparent bg-muted shadow-md">
 				{#key now?.videoId}
 					{#if now?.thumbnail}
 						<img
@@ -256,17 +281,19 @@
 	{:else}
 		<!-- Cover art under the left half, masked so it dissolves into the card instead of ending on a
 		     seam. Keyed so a track change cross-fades. -->
-		{#key now?.videoId}
-			{#if now?.thumbnail}
-				<img
-					src={thumb(now.thumbnail, 480)}
-					alt=""
-					in:fade={{ duration: 300 }}
-					class="pointer-events-none absolute inset-y-0 left-0 h-full w-[56%] object-cover"
-					style="mask-image:linear-gradient(to right,#000 0,#000 70%,transparent 100%);-webkit-mask-image:linear-gradient(to right,#000 0,#000 70%,transparent 100%)"
-				/>
-			{/if}
-		{/key}
+		{#if appearance.miniPlayerStyle === 'default'}
+			{#key now?.videoId}
+				{#if now?.thumbnail}
+					<img
+						src={thumb(now.thumbnail, 480)}
+						alt=""
+						in:fade={{ duration: appearance.reduceBackdropMotion ? 0 : 300 }}
+						class="pointer-events-none absolute inset-y-0 left-0 h-full w-[56%] object-cover"
+						style="mask-image:linear-gradient(to right,#000 0,#000 70%,transparent 100%);-webkit-mask-image:linear-gradient(to right,#000 0,#000 70%,transparent 100%)"
+					/>
+				{/if}
+			{/key}
+		{/if}
 		<!-- Enough shade to keep white text readable over a bright cover, following the same fade so it
 		     never draws an edge of its own. The art stays plainly visible under it. -->
 		<div
@@ -279,7 +306,7 @@
 		     window, so its reply lands nowhere — the rejection is swallowed rather than left dangling.
 		     Compact has no shade over its cover, so the button brings its own. -->
 		<button
-			class="absolute left-2.5 top-2.5 z-10 flex size-7 cursor-pointer items-center justify-center rounded-full border border-white/10 bg-black/35 text-white/75 opacity-0 backdrop-blur-md hover:bg-white/20 hover:text-white focus-visible:shown group-hover:shown"
+			class="absolute left-2.5 top-2.5 z-10 flex size-7 cursor-pointer items-center justify-center rounded-full border border-transparent bg-black/35 text-white/75 opacity-0 backdrop-blur-md hover:bg-white/20 hover:text-white focus-visible:shown group-hover:shown"
 			onpointerdown={(e) => {
 				if (e.button === 0) {
 					e.preventDefault();
@@ -388,7 +415,14 @@
 					text={now?.title ?? t('player.not_playing')}
 					class="font-heading text-[0.95rem] font-semibold leading-tight text-white"
 				/>
-				<Marquee text={now?.artists ?? ''} class="text-xs leading-snug text-white/75" />
+				<div class="flex min-w-0 items-center gap-1.5">
+					<Marquee text={now?.artists ?? ''} class="min-w-0 flex-1 text-xs leading-snug text-white/75" />
+					{#if appearance.showCodecOnPlayer && now?.codec}
+						<span class="shrink-0 rounded border border-transparent bg-white/10 px-1 py-px font-mono text-[9px] font-bold uppercase text-white/80">
+							{now.codec}
+						</span>
+					{/if}
+				</div>
 			</div>
 
 			<div class="flex items-center gap-2">
@@ -400,20 +434,23 @@
 						<LiveBadge onArt />
 					</div>
 				{:else}
-					<div
-						class="m3-seek on-art relative flex min-w-0 flex-1 items-center"
-						style="--pct:{shownDuration ? (shownPosition / shownDuration) * 100 : 0}%"
-					>
-						<input
-							type="range"
-							class="range on-art min-w-0 flex-1"
-							style="--pct:{shownDuration ? (shownPosition / shownDuration) * 100 : 0}%"
-							min="0"
-							max={shownDuration || 0}
+					<div class="relative flex min-w-0 flex-1 items-center">
+						<PlayerSeekbar
+							compact
 							value={shownPosition}
-							oninput={onSeekInput}
-							onchange={onSeekCommit}
-							aria-label={t('a11y.seek')}
+							max={shownDuration || 0}
+							oninput={(val) => {
+								const target = val * playback.speed;
+								seekDrag = target;
+								if (now?.live) playback.position = target;
+							}}
+							onchange={(val) => {
+								const v = val * playback.speed;
+								playback.position = v;
+								seekDrag = null;
+								api.seek(v);
+							}}
+							ariaLabel={t('a11y.seek')}
 						/>
 					</div>
 				{/if}
@@ -435,7 +472,7 @@
 					class="flex min-h-0 flex-1 flex-col overflow-hidden pl-2"
 					style="mask-image:linear-gradient(to bottom,transparent 0,#000 20%,#000 80%,transparent 100%);-webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 20%,#000 80%,transparent 100%)"
 				>
-					<LyricsView compact />
+					<SyncedLyricsView compact />
 				</div>
 			{:else}
 			<div
@@ -444,7 +481,7 @@
 			>
 				{#each upcoming as { item, index } (item.video_id + index)}
 					<button
-						class="flex shrink-0 cursor-pointer items-center gap-2 rounded-xl border border-border/50 bg-foreground/[0.04] px-2 py-1 text-left hover:border-border/80 hover:bg-foreground/[0.09]"
+						class="flex shrink-0 cursor-pointer items-center gap-2 rounded-xl border border-transparent bg-foreground/[0.04] px-2 py-1 text-left hover:border-transparent hover:bg-foreground/[0.09]"
 						onclick={() => api.playIndex(index)}
 						title={item.title}
 					>
@@ -486,7 +523,7 @@
 				{:else}
 					<button
 						data-circle
-						class="{panelBtn} {shuffleOn ? 'border-primary/30 bg-primary/15 text-primary ring-1 ring-primary/25' : 'text-muted-foreground'}"
+						class="{panelBtn} {shuffleOn ? 'border-transparent bg-primary/15 text-primary ' : 'text-muted-foreground'}"
 						onclick={() => {
 							playback.queue.shuffle = !shuffleOn;
 							api.toggleShuffle().catch(() => {});
@@ -519,7 +556,7 @@
 				{:else}
 					<button
 						data-circle
-						class="{panelBtn} {repeat !== 'off' ? 'border-primary/30 bg-primary/15 text-primary ring-1 ring-primary/25' : 'text-muted-foreground'}"
+						class="{panelBtn} {repeat !== 'off' ? 'border-transparent bg-primary/15 text-primary ' : 'text-muted-foreground'}"
 						onclick={cycleRepeat}
 						aria-label={t('player.repeat_state', {
 							state: repeat === 'off' ? t('player.repeat_off') : repeat === 'one' ? t('player.repeat_one') : t('player.repeat_all')
@@ -537,7 +574,7 @@
 				<button
 					data-circle
 					class="{panelBtn} absolute right-0 {tab === 'lyrics'
-						? 'border-primary/30 bg-primary/15 text-primary ring-1 ring-primary/25'
+						? 'border-transparent bg-primary/15 text-primary '
 						: 'text-muted-foreground'}"
 					onclick={() => (tab = tab === 'lyrics' ? 'queue' : 'lyrics')}
 					aria-label={tab === 'lyrics' ? t('player.queue') : t('player.lyrics')}

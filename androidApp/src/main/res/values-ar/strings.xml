@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="artists">Ø§Ù„ÙÙ†Ø§Ù†ÙˆÙ†</string>
     <string name="albums">Ø§Ù„Ø£Ù„Ø¨ÙˆÙ…Ø§Øª</string>
@@ -377,8 +377,6 @@
     <string name="bluetooth_headphones">Ø³Ù…Ø§Ø¹Ø§Øª Ø±Ø£Ø³ Bluetooth</string>
     <string name="license">Ø±Ø®ØµØ© GNU Ø§Ù„Ø¹Ù…ÙˆÙ…ÙŠØ©ØŒ Ø§Ù„Ø¥ØµØ¯Ø§Ø± 3.0</string>
     <string name="standard_lyrics_blur">ØªÙ…ÙˆÙŠÙ‡ Ù‚ÙŠØ§Ø³ÙŠ Ù„ÙƒÙ„Ù…Ø§Øª Ø§Ù„Ø£ØºÙ†ÙŠØ©</string>
-    <string name="listen_together_smart_resync">Ø¥Ø¹Ø§Ø¯Ø© Ù…Ø²Ø§Ù…Ù†Ø© Ø§Ù„Ø´Ø¨ÙƒØ© Ø§Ù„Ø°ÙƒÙŠØ©</string>
-    <string name="listen_together_smart_resync_desc">Ù…Ø²Ø§Ù…Ù†Ø© Ø§Ù„ØªØ´ØºÙŠÙ„ ØªÙ„Ù‚Ø§Ø¦ÙŠÙ‹Ø§ Ù…Ø¹ Ø§Ù„Ù…Ø¶ÙŠÙ Ø¨Ø¹Ø¯ Ø§Ù†Ù‚Ø·Ø§Ø¹ Ø§Ù„Ø§ØªØµØ§Ù„</string>
     <string name="spotify_import_title">Ø§Ù„Ø§Ø³ØªÙŠØ±Ø§Ø¯ Ù…Ù† Spotify</string>
     <string name="spotify_import_desc">Ø§Ø±Ø¨Ø· Spotify ÙˆØ§Ø®ØªØ± Ù‚ÙˆØ§Ø¦Ù… Ø§Ù„ØªØ´ØºÙŠÙ„ØŒ Ø«Ù… Ø§Ù†Ø³Ø®Ù‡Ø§ Ø¥Ù„Ù‰ Ù‚ÙˆØ§Ø¦Ù… ØªØ´ØºÙŠÙ„ Chorus Music Ø§Ù„Ù…Ø­Ù„ÙŠØ©.</string>
     <string name="spotify_connect">Ø±Ø¨Ø· Spotify</string>

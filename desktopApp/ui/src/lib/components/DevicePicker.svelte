@@ -1,6 +1,6 @@
 <script lang="ts">
 	// Where the music plays, Spotify Connect style: this desktop or a linked device. Picking one
-	// moves what plays there, where it is (src-tauri/src/devicelink.rs).
+	// moves what plays there, where it is (crates/desktop/src/sync.rs).
 	import { goto } from '$app/navigation';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import {

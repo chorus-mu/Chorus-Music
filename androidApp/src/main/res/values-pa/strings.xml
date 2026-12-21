@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
     <string name="home">à¨˜à¨°</string>
     <string name="songs">à¨—à©€à¨¤</string>
@@ -287,8 +287,6 @@
     <string name="bluetooth_headphones">à¨¬à¨²à©‚à¨Ÿà©à©±à¨¥ à¨¹à©ˆà©±à¨¡à¨«à©‹à¨¨</string>
     <string name="license">GNU à¨œà¨¨à¨°à¨² à¨ªà¨¬à¨²à¨¿à¨• à¨²à¨¾à¨‡à¨¸à©°à¨¸ v3.0</string>
     <string name="standard_lyrics_blur">à¨®à¨¿à¨†à¨°à©€ à¨¬à©‹à¨² à¨§à©à©°à¨¦à¨²à¨¾à¨ªà¨£</string>
-    <string name="listen_together_smart_resync">à¨¸à¨®à¨¾à¨°à¨Ÿ à¨¨à©ˆà©±à¨Ÿà¨µà¨°à¨• à¨°à©€à¨¸à¨¿à©°à¨•</string>
-    <string name="listen_together_smart_resync_desc">à¨•à¨¨à©ˆà¨•à¨¸à¨¼à¨¨ à¨¡à¨¿à©±à¨—à¨£ à¨¤à©‹à¨‚ à¨¬à¨¾à¨…à¨¦ à¨†à¨ªà¨£à©‡ à¨†à¨ª à¨¹à©‹à¨¸à¨Ÿ à¨¨à¨¾à¨² à¨®à©‡à¨² à¨•à¨°à©‹</string>
     <string name="spotify_import_title">Spotify à¨¤à©‹à¨‚ à¨…à¨¯à¨¾à¨¤ à¨•à¨°à©‹</string>
     <string name="spotify_import_desc">Spotify à¨¨à¨¾à¨² à¨•à¨¨à©ˆà¨•à¨Ÿ à¨•à¨°à©‹, à¨ªà¨²à©‡à¨²à¨¿à¨¸à¨Ÿà¨¾à¨‚ à¨šà©à¨£à©‹, à¨…à¨¤à©‡ à¨‰à¨¹à¨¨à¨¾à¨‚ à¨¨à©‚à©° à¨¸à¨¥à¨¾à¨¨à¨• Chorus Music à¨ªà¨²à©‡à¨²à¨¿à¨¸à¨Ÿà¨¾à¨‚ à¨µà¨¿à©±à¨š à¨¸à¨¼à©€à¨¸à¨¼à¨¾ à¨¬à¨£à¨¾à¨“à¥¤</string>
     <string name="spotify_connect">Spotify à¨•à¨¨à©ˆà¨•à¨Ÿ à¨•à¨°à©‹</string>

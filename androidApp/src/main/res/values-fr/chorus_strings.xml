@@ -517,49 +517,8 @@ est irréversible.
 
     <!-- Listen Together -->
     <string name="together">Ensemble</string>
-    <string name="listen_together">Écouter ensemble</string>
-    <string name="listen_together_desc">Écoutez de la musique avec vos amis en temps réel.</string>
-    <string name="listen_together_server_url">URL du serveur</string>
-    <string name="listen_together_choose_server">Choisissez un serveur</string>
-    <string name="listen_together_custom_server">Serveur personnalisé</string>
-    <string name="listen_together_use_custom_server">Utiliser un serveur personnalisé</string>
-    <string name="listen_together_username">Nom d\'utilisateur</string>
-    <string name="listen_together_connected">Connecté</string>
-    <string name="listen_together_reconnecting">Reconnection…</string>
-    <string name="listen_together_disconnected">Déconnecté</string>
-    <string name="listen_together_connecting">Connexion en cours…</string>
-    <string name="listen_together_error">Erreur de connexion</string>
-    <string name="listen_together_create_room">Créer une salle</string>
-    <string name="listen_together_create_room_desc">Créez une salle et partagez le code avec vos amis.</string>
-    <string name="listen_together_join_room">Rejoindre la salle</string>
-    <string name="listen_together_room_code">Code de la salle</string>
-    <string name="listen_together_leave_room">Quitter la salle</string>
-    <string name="listen_together_you_are_host">Vous êtes l\'hôte</string>
-    <string name="listen_together_you_are_guest">Vous êtes un invité</string>
     <string name="mute">Désactiver le son</string>
     <string name="unmute">Réactiver le son</string>
-    <string name="listen_together_users">%d utilisateurs dans la salle</string>
-    <string name="listen_together_join_requests">Demandes d\'adhésion</string>
-    <string name="listen_together_view_logs">Afficher les journaux</string>
-    <string name="listen_together_view_logs_desc">Connexion et messages de débogage</string>
-    <string name="listen_together_logs">Journaux de connexion</string>
-    <string name="listen_together_no_logs">Aucun journal d\'activité pour le moment</string>
-    <string name="listen_together_auto_approval">Approuver automatiquement les demandes d\'adhésion</string>
-    <string name="listen_together_auto_approval_desc">Approuver automatiquement les demandes d\'adhésion au lieu de les examiner manuellement</string>
-    <string name="listen_together_sync_volume">Synchroniser le volume hôte</string>
-    <string name="listen_together_sync_volume_desc">Les invités suivent le volume de l\'hôte</string>
-    <string name="listen_together_in_top_bar">« Écouter ensemble » dans la barre supérieure</string>
-    <string name="listen_together_in_top_bar_desc">Affichez « Écouter ensemble » dans la barre d\'application supérieure plutôt que dans la barre de navigation</string>
-    <string name="listen_together_description">Écoutez de la musique avec vos amis en temps réel. Créez une salle pour en devenir l\'hôte ou rejoignez une salle existante à l\'aide d\'un code.</string>
-    <string name="listen_together_background_disconnect_note">Remarque : Vous risquez d\'être déconnecté si vous créez une salle alors qu\'aucune musique n\'est diffusée, puis que vous passez à une autre application.</string>
-    <string name="listen_together_not_configured">« Écouter ensemble » n\'est pas configuré. Veuillez configurer l\'URL du serveur dans Paramètres → Intégrations → Écouter ensemble.</string>
-    <string name="listen_together_suggestion_received">%1$s a demandé %2$s</string>
-    <string name="listen_together_suggestion_sent">Suggestion envoyée à l\'animateur !</string>
-    <string name="listen_together_join_request_notification">%1$s souhaite rejoindre la salle</string>
-    <string name="listen_together_notification_channel_name">Écouter ensemble</string>
-    <string name="listen_together_notification_channel_desc">Notifications concernant les événements « Écouter ensemble »</string>
-    <string name="listen_together_room_created">Salle créée : %s</string>
-    <string name="listen_together_cannot_edit_username_in_room">Impossible de modifier le nom d\'utilisateur lorsqu\'on se trouve dans une salle</string>
     <string name="waiting_for_approval">En attente de l\'accord de l\'hôte</string>
     <string name="invalid_room_code">Code de salle invalide</string>
     <string name="join_request_denied">Demande d\'adhésion refusée</string>
@@ -594,7 +553,6 @@ est irréversible.
     <string name="connected_users">Utilisateurs connectés</string>
     <string name="enter_username">Entrez votre nom d\'utilisateur</string>
     <string name="enter_room_code">Entrez le code de la salle</string>
-    <string name="listen_together_settings_desc">Configurez le serveur, le nom d\'utilisateur et plus encore</string>
     <string name="error_username_empty">Un nom d\'utilisateur est obligatoire.</string>
     <string name="resync">Resynchroniser</string>
     <string name="copy_code">Copier le code</string>
@@ -604,9 +562,6 @@ est irréversible.
     <string name="transfer_ownership">Transfert de propriété</string>
     <string name="transfer_ownership_desc">Désignez cette personne comme animateur de la salle.</string>
     <string name="manage_user">Gérer les utilisateurs</string>
-    <string name="listen_together_blocked_users">Utilisateurs bloqués</string>
-    <string name="listen_together_blocked_users_count">%d utilisateur(s) bloqué(s)</string>
-    <string name="listen_together_no_blocked_users">Aucun utilisateur bloqué</string>
     <string name="unblock">Débloquer</string>
     <string name="user_blocked_by_host">Utilisateur bloqué par l\'hôte</string>
 

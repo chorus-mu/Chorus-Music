@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="export_directory_unavailable">Det gÃ¥r inte att komma Ã¥t en exportkatalog pÃ¥ den hÃ¤r enheten. Ange en manuellt.</string>
     <string name="home">Hem</string>
@@ -344,8 +344,6 @@
     <string name="bluetooth_headphones">Bluetooth-hÃ¶rlurar</string>
     <string name="license">GNU General Public License v3.0</string>
     <string name="standard_lyrics_blur">StandardoskÃ¤rpa fÃ¶r sÃ¥ngtexter</string>
-    <string name="listen_together_smart_resync">Smart nÃ¤tverkssynkronisering</string>
-    <string name="listen_together_smart_resync_desc">Synkronisera automatiskt med vÃ¤rden efter ett anslutningsavbrott</string>
     <string name="spotify_import_title">Importera frÃ¥n Spotify</string>
     <string name="spotify_import_desc">Anslut Spotify, vÃ¤lj spellistor och spegla dem till lokala spellistor i Chorus Music.</string>
     <string name="spotify_connect">Anslut Spotify</string>

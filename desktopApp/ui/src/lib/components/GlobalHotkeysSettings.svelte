@@ -156,7 +156,7 @@
 			<div class="flex shrink-0 flex-wrap items-center gap-2 sm:justify-end">
 				{#if isRecording}
 					<div
-						class="flex animate-pulse items-center gap-1.5 rounded-lg border border-primary/50 bg-primary/10 px-3 py-1.5 text-xs font-medium text-primary shadow-xs"
+						class="flex animate-pulse items-center gap-1.5 rounded-lg border border-transparent bg-primary/10 px-3 py-1.5 text-xs font-medium text-primary shadow-xs"
 					>
 						<HugeiconsIcon icon={KeyboardIcon} class="h-3.5 w-3.5 shrink-0" />
 						<span class="text-xs">{t('settings.hotkeys.recording')}</span>

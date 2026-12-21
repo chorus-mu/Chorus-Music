@@ -17,6 +17,7 @@
     anySaved,
     isLiked,
     openAddManyToPlaylist,
+    playback,
     savedPlaylists,
     toast,
     toggleLike,
@@ -38,6 +39,7 @@
   import { currentLocale, t } from "$lib/i18n.svelte";
   import { keyOf } from "$lib/shortcuts";
   import { formatClock } from "$lib/timecode";
+  import { attachWarmTrack } from "$lib/ahead";
   import type { TrackSelection } from "$lib/selection.svelte";
   import { Checkbox } from "./ui/checkbox";
 
@@ -63,74 +65,45 @@
     trailing,
   }: {
     song: SongItem;
-    /** Position badge when set (playlist/queue); omitted for flat search results. */
+
     index?: number;
     active?: boolean;
-    /** Hide the leading thumbnail (album track lists show a number, not a cover). */
+
     hideThumb?: boolean;
-    /**
-     * Grid variant (home's Forgotten favourites): the duration joins the artist line instead of
-     * claiming its own column, and a like heart sits next to the ⋯ — narrow columns have no room
-     * for a separate duration column, and hearting is the whole point of that shelf.
-     */
+
     compact?: boolean;
-    /**
-     * Opt-in, because `play_count` rides along on the song object wherever it goes after an album
-     * page (queue, previously played) and a narrow panel has no width to spare for it.
-     */
+
     showPlayCount?: boolean;
-    /**
-     * The list's chosen columns (`TrackColumns.svelte`), on a playlist or album page under its
-     * column header. Set, the row takes the header's layout (`trackcolumns.ts`): it decides the
-     * plays, the duration and the added-by avatars too, and the explicit mark moves in front of
-     * the artist, as the header has no column for it.
-     */
+
     columns?: TrackColumn[];
-    /**
-     * The narrow queue-panel variant: drops the inline heart and the explicit mark.
-     */
+
     hideLike?: boolean;
     onplay: () => void;
-    /** The row lives in Library ▸ Songs: passed through so its menu drops "Save to library". */
+
     inLibraryList?: boolean;
-    /** Adds an "Add to playlist" menu item. */
+
     onAdd?: () => void;
-    /** Adds a remove menu item (label via `removeLabel`). */
+
     onRemove?: () => void;
     removeLabel?: string;
-    /** The playlist this row is playing from — adds "Remove from this playlist" to its menu. */
+
     playlistId?: string | null;
-    /** This row's index in the backend queue, where it is one (the queue panel). */
+
     queueIndex?: number;
-    /** Optional list-owned selection; the key identifies this occurrence, not the song. */
+
     selection?: TrackSelection;
     selectionKey?: string;
-    /**
-     * For a list that mounts every row it has and grows without bound (Library ▸ Songs, Local
-     * music, History, all three paginated by an IntersectionObserver): lets the browser skip the
-     * rows that are off screen. Off by default because it is not free — see the comment on the
-     * row below.
-     */
+
     lazy?: boolean;
-    /** Last in the row, after the ⋯ (the suggestions shelf's Add). Stop the click's propagation:
-     *  the row itself is a play button. */
+
     trailing?: Snippet;
   } = $props();
   const selectionDescriptionId = $props.id();
-
-  // In a session as guest, clicking a song adds it to the shared queue instead of playing it —
-  // reflect that in the hover icon + label so the row doesn't lie.
   const guestAdd = $derived(lt.role === "guest");
-  // Only in select mode: at rest the row is a plain click-to-play row, with no checkbox and no
-  // Space/click rebinding.
   const selectable = $derived(
     !!selection?.active && selectionKey !== undefined,
   );
   const selected = $derived(selection?.has(selectionKey) ?? false);
-
-  // In select mode the row's menu acts on the whole selection when this row is in it; otherwise it
-  // keeps adding just this row. While pages are still being fetched the floating bar disables its
-  // button, so this says why instead of quietly adding the one row.
   const rowAdd = $derived(
     onAdd
       ? () => {
@@ -161,31 +134,20 @@
     onplay();
   }
 
-  // Digits and colons, nothing else. A queue saved before the parser stopped reading a name with a
-  // colon in it ("Cast of EPIC: The Musical") as a length still holds those strings, and printing
-  // one here squeezes the title and artists down to nothing.
   const duration = $derived(
     song.duration && /^[\d:]+$/.test(String(song.duration))
       ? String(song.duration)
       : typeof song.duration === "number"
         ? formatClock(song.duration)
-        : undefined,
+        : active && playback.duration > 0
+          ? formatClock(playback.duration)
+          : undefined,
   );
 
-  // A local file has no service identity, so there is nothing to rate (the same guard the ⋯ menu
-  // applies to its like item). The compact variant has no room: it keeps its single heart.
   const showLike = $derived(
     !compact && !hideLike && !api.isLocalId(song.video_id),
   );
 
-  // Your own playlists holding this song, for the "saved" mark. Gated on `showLike` because it
-  // answers the same three questions: a local file is in no YTM playlist, and the compact and
-  // queue variants have no width left for another mark.
-  const inPlaylists = $derived(showLike ? savedPlaylists(song.video_id) : []);
-
-  // The whole row is a play target (role="button"), so mirror native button keyboard activation.
-  // Only when the key lands on the row itself — keydowns bubble up from nested interactive
-  // elements (⋯ menu, artist link), and hijacking those would play the row instead.
   function onKey(e: KeyboardEvent) {
     if (e.target !== e.currentTarget) {
       if (e.key === " ") e.stopPropagation();
@@ -213,31 +175,15 @@
       onplay();
     }
   }
+
+  const inPlaylists = $derived(showLike ? savedPlaylists(song.video_id) : []);
 </script>
 
-<!-- content-visibility, and only where `lazy` asks for it: a liked-songs list runs to thousands of
-     rows and the browser keeps every one in style, layout and paint. 3.5rem is a row (8px padding,
-     40px thumbnail, 8px); `auto` swaps in the measured size after first paint.
-
-     It is not the free win it looks like, which is why it is opt-in now (issue #311). A row locking
-     or unlocking changes the paint artifact, so on a list where rows cross the boundary on every
-     frame the browser re-composites the whole region rather than sliding a layer. Measured in
-     Chromium at 6x CPU throttling (`ui/perf/scroll.mjs`), frames over 20 ms across a wheel gesture:
-     the queue panel pays 28% for it and 7% without, while Library ▸ Songs at 400 rows pays 8% with
-     it and 29% without. The queue and the playlist page window their rows themselves
-     (`rows.svelte.ts`), so they have nothing left for it to skip; the three paginated lists do.
-
-     No `transition-colors`, and the hover-only controls below hide with `invisible`, not `opacity-0`
-     (issue #311). Scrolling drags the whole list under a stationary pointer, so every row that goes
-     past takes :hover and drops it again — with a transition that is a 150 ms repaint per row with
-     several always in flight, and `opacity` below 1 puts an effect node in the paint property tree
-     for every row, which Chromium re-walks on every frame it composites. Measured in Chromium at 4x
-     CPU throttling (`ui/perf/scroll.mjs`), frames over 20 ms across a wheel gesture: queue panel
-     50% -> 6%, Library > Songs 14% -> 1%. Hover still lands, it just lands at once. -->
 <div
   role="button"
   tabindex="0"
   data-ctx
+  use:attachWarmTrack={song.video_id}
   onclick={clickRow}
   onkeydown={onKey}
   data-selection-key={selectionKey}
@@ -250,11 +196,11 @@
     : guestAdd
       ? `Add ${song.title} to the session queue`
       : `Play ${song.title}`}
-  class="group flex w-full cursor-pointer items-center gap-3 rounded-2xl border p-2 {selected
-    ? 'border-primary/30 bg-primary/15 ring-1 ring-primary/30'
+  class="group flex w-full cursor-pointer items-center gap-3 rounded-2xl p-2 {selected
+    ? 'bg-primary/15'
     : active
-      ? 'border-primary/25 bg-primary/12 shadow-xs ring-1 ring-primary/25'
-      : 'border-border/60 bg-card/40 shadow-2xs hover:border-border/80 hover:bg-foreground/6'} {lazy && !compact
+      ? 'bg-primary/12'
+      : 'bg-card/50 hover:bg-foreground/6'} {lazy && !compact
     ? '[content-visibility:auto] [contain-intrinsic-size:auto_3.5rem]'
     : ''}"
 >
@@ -299,7 +245,6 @@
             ? 'text-primary'
             : 'text-muted-foreground'}"
         >
-          <!-- Kept in flow on the playing row too, invisible: it is what sizes the column. -->
           <span
             class={active
               ? "invisible"
@@ -310,8 +255,6 @@
             {index + 1}
           </span>
           {#if active}
-            <!-- The playing row's mark in place of its number. Still, on purpose: anything that
-						     loops keeps the compositor from ever idling while a track plays. -->
             <HugeiconsIcon
               icon={VolumeHighIcon}
               class="absolute inset-0 m-auto h-3.5 w-3.5 {selectable
@@ -332,12 +275,11 @@
           <img
             src={thumb(song.thumbnail, 96)}
             alt=""
-            class="h-10 w-10 shrink-0 rounded-xl object-cover shadow-xs ring-1 ring-border/20"
+            class="h-10 w-10 shrink-0 rounded-xl object-cover shadow-xs"
             loading="lazy"
           />
         {:else}
-          <!-- An untagged file has no artwork of its own. The logo keeps the row aligned with
-					     its neighbours. -->
+
           <div
             class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-muted text-muted-foreground/20 ring-1 ring-border/20"
           >
@@ -371,9 +313,6 @@
         {/if}
         <ArtistLine runs={song.artist_runs} text={song.artists} />
         {#if compact && duration}
-          <!-- No leading dot with nothing before it: a search row can come back artist-less
-					     (service drops the name when the query is the artist), leaving the length alone
-					     on the line. -->
           <span class="shrink-0"
             >{song.artists.trim() ? "· " : ""}{duration}</span
           >
@@ -382,9 +321,6 @@
     </div>
   </div>
 
-  <!-- Album rows only. Wide rows are mostly empty between the title and the duration, so it takes a
-	     centred column of its own there; narrow ones sit it next to the duration at its natural width
-	     rather than dropping it, since it never needs more than "1,234 plays" worth of room. -->
   {#if song.play_count && showPlayCount && !compact && !columns}
     <div
       class="flex shrink-0 items-center justify-center text-xs text-muted-foreground w-28 text-center"
@@ -414,8 +350,6 @@
   {/snippet}
 
   {#if columns}
-    <!-- One cell per column, drawn on every row whether it has a value or not, so none can pull
-		     its neighbours out from under their labels. Widths and breakpoints: `CELL`. -->
     {#each columns as c (c)}
       {#if c === "album"}
         <span class="truncate text-xs text-muted-foreground {CELL.album}">
@@ -455,8 +389,6 @@
           {song.play_count ?? ""}
         </span>
       {:else if c === "mine"}
-        <!-- Blank, not 0: on a list you're still getting to know, the few you have played
-				     should stand out. -->
         <span
           class="truncate text-xs tabular-nums text-muted-foreground {CELL.mine}"
         >
@@ -473,19 +405,11 @@
         ? 'w-44 justify-end'
         : ''}"
   >
-    <!-- Collaborative playlists only: who put this track in the list. Every row on such a page
-		     carries one, so it can't leave a hole on its neighbours. A Taste Match row that several
-		     members share overlaps their avatars, growing leftward so the marks stay in column.
-		     Under a column header it is a column of its own (Added by) instead. -->
+
     {#if song.added_by_avatars?.length && !compact && !columns}
       {@render avatars()}
     {/if}
-    <!-- Both marks are always on, unlike the heart beside them: they are properties of the song,
-		     not actions, so hiding either until the pointer arrives would hide half of what it's for.
-		     Each also keeps its slot when it has nothing to show, or a track without an explicit tag
-		     would pull its checkmark into the tag's place and the column would zig-zag down the list.
-		     The checkmark's slot only exists once something is indexed: disconnected, or before the
-		     first crawl, reserving it would be a hole on every row that can never fill. -->
+
     {#snippet saved()}
       {#if showLike && anySaved()}
         <span class="flex h-7 w-7 shrink-0 items-center justify-center">
@@ -504,11 +428,6 @@
       </span>
     {/if}
     {#if showLike}
-      <!-- Hover-revealed, except on a row that carries a like: at rest that filled heart is the
-			     only place the state shows at all. Hidden rather than removed, so the duration and the ⋯
-			     don't shift sideways when the pointer arrives. `group-focus-within`, not the button's own
-			     `focus-within`: a hidden element can't take focus, so the row (which is focusable) is
-			     what has to reveal it before Tab can reach it. -->
       <button
         class="cursor-pointer rounded-md p-1.5 text-muted-foreground hover:bg-accent/20 hover:text-foreground {!isLiked(
           song,
@@ -530,20 +449,16 @@
         />
       </button>
     {/if}
-    <!-- Under a column header the checkmark sits by the duration, the heart that only shows on
-		     hover to its left: at rest the row ends "✓ 3:06" instead of a mark, a gap, then the length. -->
+
     {#if columns}{@render saved()}{/if}
-    {#if !compact && (columns ? columns.includes("duration") : true)}
-      <!-- A fixed slot, or every mark to its left moves with the digits (#463). `tabular-nums`
-			     alone isn't enough: DM Sans has no tabular figures, and 10:00 is wider in any font.
-			     5ch holds up to 59:59; an hour-long track still widens its own row. -->
+    {#if !compact && duration && (columns ? columns.includes("duration") : true)}
       <span
         class="min-w-[5ch] shrink-0 text-right text-xs tabular-nums text-muted-foreground"
-        >{duration ?? (showPlayCount ? "—" : "")}</span
+        >{duration}</span
       >
     {/if}
     {#if compact}
-      <!-- Persistent, not hover-only: a filled heart is state the row has to keep showing. -->
+
       <button
         class="cursor-pointer rounded-md p-1.5 text-muted-foreground hover:bg-accent/20 hover:text-foreground"
         aria-label={isLiked(song)

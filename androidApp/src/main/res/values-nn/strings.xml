@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="export_directory_unavailable">FÃ¥r ikkje tilgang til ei eksportmappe pÃ¥ denne eininga. Vel ei mappe manuelt.</string>
     <string name="home">Heim</string>
@@ -344,8 +344,6 @@
     <string name="bluetooth_headphones">Bluetooth-hovudtelefonar</string>
     <string name="license">GNU General Public License v3.0</string>
     <string name="standard_lyrics_blur">Standard slÃ¸ring av songtekst</string>
-    <string name="listen_together_smart_resync">Smart nettverkssynkronisering</string>
-    <string name="listen_together_smart_resync_desc">Ta automatisk igjen verten etter at tilkoplinga fell ut</string>
     <string name="spotify_import_title">Importer frÃ¥ Spotify</string>
     <string name="spotify_import_desc">Kople til Spotify, vel spelelister og spegl dei til lokale Chorus Music-spelelister.</string>
     <string name="spotify_connect">Kople til Spotify</string>

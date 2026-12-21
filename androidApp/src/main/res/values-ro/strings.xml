@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="home">AcasÄƒ</string>
     <string name="songs">Melodii</string>
@@ -348,8 +348,6 @@
     <string name="bluetooth_headphones">CÄƒÈ™ti Bluetooth</string>
     <string name="license">LicenÈ›a PublicÄƒ GeneralÄƒ GNU v3.0</string>
     <string name="standard_lyrics_blur">Estomparea standard a versurilor</string>
-    <string name="listen_together_smart_resync">Resincronizare inteligentÄƒ a reÈ›elei</string>
-    <string name="listen_together_smart_resync_desc">Prinde din urmÄƒ automat gazda dupÄƒ o cÄƒdere a conexiunii</string>
     <string name="spotify_import_title">ImportÄƒ din Spotify</string>
     <string name="spotify_import_desc">ConecteazÄƒ Spotify, alege playlisturile È™i oglindeÈ™te-le Ã®n playlisturi locale Chorus Music.</string>
     <string name="spotify_connect">ConecteazÄƒ Spotify</string>

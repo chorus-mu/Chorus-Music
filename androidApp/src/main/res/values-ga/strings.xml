@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="home">Baile</string>
     <string name="music">Ceol</string>
@@ -372,8 +372,6 @@
     <string name="bluetooth_headphones">CluasÃ¡in Bluetooth</string>
     <string name="license">GNU General Public License v3.0</string>
     <string name="standard_lyrics_blur">DoilÃ©iriÃº caighdeÃ¡nach liricÃ­</string>
-    <string name="listen_together_smart_resync">AthshioncrÃ³nÃº cliste lÃ­onra</string>
-    <string name="listen_together_smart_resync_desc">DÃ©an suas go huathoibrÃ­och leis an Ã³stach tar Ã©is titim naisc</string>
     <string name="spotify_import_title">IompÃ³rtÃ¡il Ã³ Spotify</string>
     <string name="spotify_import_desc">Ceangail Spotify, roghnaigh seinnliostaÃ­ agus cÃ³ipeÃ¡il iad chuig seinnliostaÃ­ Ã¡itiÃºla Chorus Music.</string>
     <string name="spotify_connect">Ceangail Spotify</string>

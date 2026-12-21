@@ -1348,9 +1348,32 @@ internal fun DefaultLyricPreviewStrip(
         effectiveRomanization -> romanizedMap[targetLineIndex]?.takeIf { it.isNotBlank() } ?: rawFallbackText
         else -> rawFallbackText
     }
+    val showNoteIcon = instrumental || !isSynced || parsedLines.isEmpty()
+    val stripRtl = remember(fallbackText) {
+        var rtl = 0
+        var ltr = 0
+        for (ch in fallbackText) {
+            if (ch.code in 0xFB1D..0xFB4F) {
+                rtl = 1; ltr = 0; break
+            }
+            when (Character.getDirectionality(ch)) {
+                Character.DIRECTIONALITY_RIGHT_TO_LEFT,
+                Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC -> rtl++
+                Character.DIRECTIONALITY_LEFT_TO_RIGHT -> ltr++
+            }
+        }
+        rtl > ltr
+    }
+    val unsyncedLabel = if (!isSynced && parsedLines.isNotEmpty()) "Open lyrics" else fallbackText
 
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.ui.platform.LocalLayoutDirection provides
+            if (stripRtl) androidx.compose.ui.unit.LayoutDirection.Rtl
+            else androidx.compose.ui.unit.LayoutDirection.Ltr
+    ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = if (stripRtl) Arrangement.End else Arrangement.Start,
         modifier = modifier
             .fillMaxWidth()
             .height(32.dp)
@@ -1358,11 +1381,11 @@ internal fun DefaultLyricPreviewStrip(
             .additiveChrome(LocalDefaultChrome.current)
             .clickable(onClick = onClick)
     ) {
-        if (instrumental) {
+        if (showNoteIcon) {
             Icon(
                 imageVector = Icons.Rounded.MusicNote,
                 contentDescription = null,
-                tint = textColor,
+                tint = textColor.copy(alpha = 0.85f),
                 modifier = Modifier.size(16.dp),
             )
             Spacer(Modifier.width(6.dp))
@@ -1371,27 +1394,31 @@ internal fun DefaultLyricPreviewStrip(
             targetState = previewIndex,
             contentAlignment = Alignment.CenterStart,
             transitionSpec = {
-                val duration = 300
-                (fadeIn(animationSpec = tween(180, easing = FastOutSlowInEasing)) +
-                    slideInVertically(
-                        animationSpec = tween(duration, easing = FastOutSlowInEasing)
-                    ) { height -> (height * 0.45f).toInt() })
+                val duration = 340
+                slideInVertically(
+                    animationSpec = tween(duration, easing = FastOutSlowInEasing)
+                ) { height -> (height * 0.35f).toInt() }
                     .togetherWith(
-                        fadeOut(animationSpec = tween(220, easing = FastOutSlowInEasing)) +
+                        fadeOut(animationSpec = tween(240, easing = FastOutSlowInEasing)) +
                             slideOutVertically(
                                 animationSpec = tween(duration, easing = FastOutSlowInEasing)
-                            ) { height -> -(height * 0.45f).toInt() }
+                            ) { height -> -(height * 0.35f).toInt() }
                     )
-                    .using(SizeTransform(clip = false))
+                    .using(
+                        SizeTransform(
+                            clip = false,
+                            sizeAnimationSpec = { _, _ -> tween(duration, easing = FastOutSlowInEasing) }
+                        )
+                    )
             },
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f, fill = false),
             label = "DefaultLyricPreviewStrip"
         ) { itemIndex ->
             val lineItem = parsedLines.getOrNull(itemIndex)
             val itemInstrumental = isSynced && (lineItem == null || lineItem.isGap)
             val lineText = when {
                 parsedLines.isEmpty() -> fallbackText
-                !isSynced -> fallbackText
+                !isSynced -> unsyncedLabel
                 itemInstrumental -> "Instrumental"
                 translationActive -> translatedMap[itemIndex]?.takeIf { it.isNotBlank() } ?: lineItem?.text ?: fallbackText
                 effectiveRomanization -> romanizedMap[itemIndex]?.takeIf { it.isNotBlank() } ?: lineItem?.text ?: fallbackText
@@ -1435,6 +1462,11 @@ internal fun DefaultLyricPreviewStrip(
             val stripStyle = MaterialTheme.typography.bodyMedium.copy(
                 fontFamily = pushkar.chorus.music.ui.theme.SFProDisplay,
                 fontWeight = FontWeight.SemiBold,
+                lineHeight = 22.sp,
+                lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
+                    alignment = androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center,
+                    trim = androidx.compose.ui.text.style.LineHeightStyle.Trim.None,
+                ),
             )
             if (swept != null) {
                 SweptLyricLine(
@@ -1464,12 +1496,13 @@ internal fun DefaultLyricPreviewStrip(
                 )
             }
         }
-        Spacer(Modifier.width(4.dp))
+        Spacer(Modifier.width(6.dp))
         Icon(
             imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
             contentDescription = null,
             tint = textColor.copy(alpha = 0.5f),
             modifier = Modifier.size(16.dp)
         )
+    }
     }
 }

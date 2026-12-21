@@ -52,8 +52,7 @@
   >
     <SwitchPrimitive.Thumb
       data-slot="switch-thumb"
-      style="border-radius: max(0px, calc(var(--radius) * 2.67 - 2px)); will-change: transform;"
-      class="bg-background dark:data-unchecked:bg-foreground dark:data-checked:bg-primary-foreground shadow-xs group-data-[size=default]/switch:size-4 group-data-[size=sm]/switch:size-3 group-data-[size=default]/switch:data-checked:translate-x-4 group-data-[size=sm]/switch:data-checked:translate-x-3 group-data-[size=default]/switch:data-unchecked:translate-x-0 group-data-[size=sm]/switch:data-unchecked:translate-x-0 pointer-events-none block ring-0 transition-transform duration-100 ease-out rtl:data-checked:-translate-x-4"
+      class="bg-background dark:data-unchecked:bg-foreground dark:data-checked:bg-primary-foreground shadow-xs rounded-full group-data-[size=default]/switch:size-4 group-data-[size=sm]/switch:size-3 group-data-[size=default]/switch:data-checked:translate-x-4 group-data-[size=sm]/switch:data-checked:translate-x-3 group-data-[size=default]/switch:data-unchecked:translate-x-0 group-data-[size=sm]/switch:data-unchecked:translate-x-0 pointer-events-none block ring-0 transition-transform duration-100 ease-out rtl:data-checked:-translate-x-4"
     />
   </SwitchPrimitive.Root>
 </span>

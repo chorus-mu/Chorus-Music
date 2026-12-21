@@ -12,6 +12,7 @@
 	import { thumb } from '$lib/thumb';
 	import { setDragItem } from '$lib/dnd';
 	import { openItem } from '$lib/browse';
+	import { attachPrefetch } from '$lib/ahead';
 	import PlaylistMenu from './PlaylistMenu.svelte';
 
 	let { item }: { item: BrowseItem } = $props();
@@ -33,6 +34,9 @@
 		role="button"
 		tabindex="0"
 		draggable="true"
+		use:attachPrefetch={item.kind === 'artist' || item.kind === 'album' || item.kind === 'playlist'
+			? { kind: item.kind, id: item.id }
+			: null}
 		ondragstart={(e) => setDragItem(e, item)}
 		onclick={() => openItem(item)}
 		onkeydown={(e) => {

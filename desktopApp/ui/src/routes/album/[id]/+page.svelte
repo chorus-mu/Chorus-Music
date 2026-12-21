@@ -31,6 +31,8 @@
   import type { AlbumPage, BrowseItem } from "$lib/api";
   import {
     addPick,
+    personal,
+    removePick,
     openShare,
     enqueue,
     isSaved,
@@ -42,7 +44,7 @@
     noteLibrary,
     toggleSaved,
   } from "$lib/player.svelte";
-  import { getCached, putCached } from "$lib/pagecache";
+  import { getCached, putCached, onCacheUpdated } from "$lib/pagecache";
   import { thumb } from "$lib/thumb";
   import { appearance } from "$lib/theme.svelte";
   import { anchorMenu, fitMenu, NO_ANCHOR, toBody } from "$lib/menu";
@@ -103,7 +105,11 @@
   }
 
   $effect(() => {
-    if (id) load(id);
+    if (!id) return;
+    load(id);
+    return onCacheUpdated((key) => {
+      if (key === `album:${id}`) load(id);
+    });
   });
 
   // A local track deleted off disk vanishes from the open page too, header count included: the
@@ -209,7 +215,7 @@
 {:else if album}
   <!-- Header with the album cover as a hero backdrop in a modern card -->
   <div
-    class="content-in relative mx-6 my-4 flex min-h-[34vh] shrink-0 items-end gap-6 overflow-hidden rounded-3xl border border-border/60 bg-card/40 p-6 shadow-sm backdrop-blur-md"
+    class="content-in relative mx-6 my-4 flex min-h-[34vh] shrink-0 items-end gap-6 overflow-hidden rounded-3xl border border-transparent bg-card/40 p-6 shadow-sm backdrop-blur-md"
     style="border-radius: calc(var(--radius) * 2.33);"
   >
     <!-- The wash and its fade share one layer (`art-wash` on the wrapper) -->
@@ -321,7 +327,7 @@
           {t("player.play")}
         </button>
         <button
-          class="flex cursor-pointer items-center gap-2 rounded-full border border-border/60 bg-card/60 px-5 py-2.5 text-sm font-semibold text-foreground shadow-xs backdrop-blur-md transition-all duration-150 hover:bg-card/90 hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50"
+          class="flex cursor-pointer items-center gap-2 rounded-full border border-transparent bg-card/60 px-5 py-2.5 text-sm font-semibold text-foreground shadow-xs backdrop-blur-md transition-all duration-150 hover:bg-card/90 hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50"
           onclick={shuffle}
           disabled={!album.items.length}
         >
@@ -331,8 +337,8 @@
         {#if !isLocal}
           <button
             class="flex cursor-pointer items-center gap-2 rounded-full border px-5 py-2.5 text-sm font-semibold transition-all duration-150 hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 {inLibrary
-              ? 'border-primary/50 bg-primary/14 text-primary shadow-xs'
-              : 'border-border/60 bg-card/60 text-foreground shadow-xs backdrop-blur-md hover:bg-card/90'}"
+              ? 'border-transparent bg-primary/14 text-primary shadow-xs'
+              : 'border-transparent bg-card/60 text-foreground shadow-xs backdrop-blur-md hover:bg-card/90'}"
             onclick={toggleLibrary}
             disabled={savingLibrary}
           >
@@ -347,10 +353,10 @@
         {/if}
         <TrackSelectButton
           {selection}
-          class="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-border/60 bg-card/60 text-muted-foreground shadow-xs backdrop-blur-md transition-all duration-150 hover:bg-card/90 hover:text-foreground active:scale-95"
+          class="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-transparent bg-card/60 text-muted-foreground shadow-xs backdrop-blur-md transition-all duration-150 hover:bg-card/90 hover:text-foreground active:scale-95"
         />
         <button
-          class="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-border/60 bg-card/60 text-muted-foreground shadow-xs backdrop-blur-md transition-all duration-150 hover:bg-card/90 hover:text-foreground active:scale-95"
+          class="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-transparent bg-card/60 text-muted-foreground shadow-xs backdrop-blur-md transition-all duration-150 hover:bg-card/90 hover:text-foreground active:scale-95"
           onclick={openMenu}
           aria-label={t("a11y.more_options")}
         >
@@ -369,7 +375,7 @@
             {@attach toBody}
           ></button>
           <div
-            class="fixed z-50 min-w-48 animate-in rounded-2xl border border-border/60 bg-popover/95 p-1.5 text-popover-foreground shadow-2xl backdrop-blur-xl duration-150 fade-in-0 zoom-in-95"
+            class="fixed z-50 min-w-48 animate-in rounded-2xl border border-transparent bg-popover/95 p-1.5 text-popover-foreground shadow-2xl backdrop-blur-xl duration-150 fade-in-0 zoom-in-95"
             style="border-radius: calc(var(--radius) * 1.4); {anchor.style}"
             {@attach toBody}
             {@attach fitMenu(anchor)}
@@ -420,14 +426,15 @@
               class="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-sm font-medium transition-colors hover:bg-accent/15"
               onclick={() => {
                 menuOpen = false;
-                addPick(asItem());
+                const it = asItem();
+                personal.picks.some((p) => p.id === it.id) ? removePick(it.id) : addPick(it);
               }}
             >
               <HugeiconsIcon
                 icon={DashboardSquare02Icon}
                 class="h-4 w-4 text-muted-foreground"
               />
-              {t("home.add_shortcut")}
+              {personal.picks.some((p) => p.id === asItem().id) ? "Unpin from Speed dial" : "Pin to Speed dial"}
             </button>
             {#if !isLocal}
               <button

@@ -12,7 +12,6 @@
   import TrackRow from "$lib/components/TrackRow.svelte";
   import NowPlayingPill from "$lib/components/NowPlayingPill.svelte";
   import { Button } from "$lib/components/ui/button";
-  import { Switch } from "$lib/components/ui/switch";
   import * as api from "$lib/api";
   import {
     followPlaying,
@@ -28,7 +27,6 @@
   import {
     playback,
     prefs,
-    setAutoplay,
     openAddToPlaylist,
   } from "$lib/player.svelte";
   import { lt } from "$lib/lt.svelte";
@@ -334,20 +332,49 @@
             class="pointer-events-none absolute inset-x-2 bottom-0 z-10 h-0.5 rounded-full bg-primary"
           ></div>
         {/if}
-        <TrackRow
-          song={item}
-          index={i}
-          active={i === playback.queue.currentIndex}
-          hideLike
-          onplay={() => play(i)}
-          onAdd={() => openAddToPlaylist(item)}
-          onRemove={canEdit && i !== playback.queue.currentIndex
-            ? () => api.removeFromQueue(i)
-            : undefined}
-          removeLabel={t("player.remove_from_queue")}
-          playlistId={playback.queue.sourceId}
-          queueIndex={i}
-        />
+        <div
+          class="group/qrow relative flex items-center rounded-xl transition-colors duration-150 {i ===
+          playback.queue.currentIndex
+            ? 'bg-primary/14 ring-1 ring-inset ring-primary/25'
+            : 'hover:bg-foreground/[0.04]'}"
+        >
+          <div class="min-w-0 flex-1">
+            <TrackRow
+              song={item}
+              index={i}
+              active={i === playback.queue.currentIndex}
+              hideLike
+              onplay={() => play(i)}
+              onAdd={() => openAddToPlaylist(item)}
+              onRemove={canEdit && i !== playback.queue.currentIndex
+                ? () => api.removeFromQueue(i)
+                : undefined}
+              removeLabel={t("player.remove_from_queue")}
+              playlistId={playback.queue.sourceId}
+              queueIndex={i}
+            />
+          </div>
+          {#if canDrag(i)}
+            <span
+              aria-hidden="true"
+              class="mr-2 flex shrink-0 cursor-grab select-none flex-col gap-[3px] rounded-md px-1 py-1.5 text-muted-foreground/45 transition-colors group-hover/qrow:text-muted-foreground/85 active:cursor-grabbing"
+              title="Drag to reorder"
+            >
+              <span class="flex gap-[3px]">
+                <span class="size-[3px] rounded-full bg-current"></span>
+                <span class="size-[3px] rounded-full bg-current"></span>
+              </span>
+              <span class="flex gap-[3px]">
+                <span class="size-[3px] rounded-full bg-current"></span>
+                <span class="size-[3px] rounded-full bg-current"></span>
+              </span>
+              <span class="flex gap-[3px]">
+                <span class="size-[3px] rounded-full bg-current"></span>
+                <span class="size-[3px] rounded-full bg-current"></span>
+              </span>
+            </span>
+          {/if}
+        </div>
       </div>
     {/each}
   </div>
@@ -365,6 +392,7 @@
 <!-- The list on its own, so the side panel, the now-playing view's Queue tab and full screen mode
      render the same one instead of drifting apart. -->
 {#if view.rows.length}
+  {#if playback.queue.sourceName || leftLabel}
   <div
     class="mx-2 mt-1 mb-2 flex items-center justify-between gap-3 rounded-2xl px-3.5 py-2 {inFullScreen
       ? ''
@@ -390,23 +418,8 @@
         </p>
       {/if}
     </div>
-    {#if canEdit}
-      <!-- Right where its tracks are drawn, rather than three levels into Settings. -->
-      <label
-        class="flex shrink-0 cursor-pointer items-center gap-2 rounded-full border border-border/30 bg-foreground/6 px-3 py-1.5 text-xs font-medium text-foreground transition-all duration-150 hover:bg-foreground/10"
-        title={t("settings.playback.autoplay_hint")}
-      >
-        <span class="text-xs font-semibold text-muted-foreground"
-          >{t("player.autoplay")}</span
-        >
-        <Switch
-          size="sm"
-          checked={playback.queue.autoplay ?? prefs.autoplay}
-          onCheckedChange={setAutoplay}
-        />
-      </label>
-    {/if}
   </div>
+  {/if}
   {#if playback.queue.prevTrack || (canEdit && view.queued)}
     <div class="flex shrink-0 items-center gap-2 px-2 pb-1.5">
       <!-- Clicking a song throws the queue away, so the tracks that were actually just played

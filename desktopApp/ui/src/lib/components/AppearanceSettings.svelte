@@ -10,7 +10,7 @@
   // lets go (`onValueCommit`, ColorPicker's `onchange`). A click on a swatch or a palette is one
   // write too.
   import { untrack, type Snippet } from "svelte";
-  import { open } from "@tauri-apps/plugin-dialog";
+  import { open } from "$lib/ipc";
   import { mode, setMode, userPrefersMode } from "mode-watcher";
   import { HugeiconsIcon } from "@hugeicons/svelte";
   import {
@@ -47,7 +47,10 @@
     applyTheme,
     setCustom,
     syncWindowEffects,
+    syncMatugen,
     resetCustom,
+    type DefaultOpenTab,
+    type DefaultLibraryTab,
     selectBrandTheme,
     resetAllAppearance,
     toggleThemeWithCircularRipple,
@@ -237,14 +240,33 @@
       fullScreenClock: false,
       fullScreenClockSide: "right",
       fullScreenClockFormat: "auto",
-      enhancedLyrics: false,
-      enhancedLyricsLineSync: false,
-      lyricsAnim: "bounce",
-      lyricsStyle: "feather",
-      lyricsAnimStrength: 100,
       blurWindow: true,
       blurUi: true,
       smoothScroll: true,
+      backdropStyle: "mesh",
+      meshIntensity: 1.0,
+      backdropCrossfadeMs: 900,
+      lyricsQueueBlur: true,
+      reduceBackdropMotion: false,
+      coverArtStyle: "card",
+      vinylTonearm: true,
+      sliderStyle: "default",
+      showCodecOnPlayer: false,
+      miniPlayerStyle: "default",
+      lyricsConvertedSyllable: false,
+      lyricsConvertedSynced: false,
+      neuralVocalAlignment: true,
+      romanizationEnabled: true,
+      romanizeAsMain: false,
+      defaultOpenTab: "/",
+      defaultLibraryTab: "all",
+      libraryQuickCards: {
+        liked: true,
+        downloaded: true,
+        exported: true,
+        top: true,
+        cached: true,
+      },
     });
     setZoom(1);
     setMode("system");
@@ -373,6 +395,11 @@
         control: artworkAccentSwitch,
       })}
       {@render row({
+        title: t("settings.themes.matugen"),
+        desc: t("settings.themes.matugen_hint"),
+        control: matugenSwitch,
+      })}
+      {@render row({
         title: t("settings.themes.pure_black"),
         desc: t("settings.themes.pure_black_hint"),
         control: pureBlackSwitch,
@@ -383,12 +410,6 @@
   <section class={GROUP}>
     <h3 class={LABEL}>{t("settings.sections.interface")}</h3>
     <div data-settings-card class={CARD}>
-      {@render row({
-        title: t("settings.themes.roundness"),
-        desc: t("settings.themes.roundness_hint"),
-        control: radiusValue,
-        below: radiusSlider,
-      })}
       {@render row({
         title: t("settings.themes.zoom"),
         desc: t("settings.themes.zoom_hint"),
@@ -414,6 +435,42 @@
         desc: t("settings.themes.smooth_scroll_hint"),
         control: smoothScrollSwitch,
       })}
+      {@render row({
+        title: t("settings.themes.default_open_tab"),
+        desc: t("settings.themes.default_open_tab_hint"),
+        control: defaultOpenTabSelect,
+      })}
+      {@render row({
+        title: t("settings.themes.default_library_tab"),
+        desc: t("settings.themes.default_library_tab_hint"),
+        control: defaultLibraryTabSelect,
+      })}
+    </div>
+  </section>
+
+  <section class={GROUP}>
+    <h3 class={LABEL}>{t("settings.sections.library")}</h3>
+    <div data-settings-card class={CARD}>
+      {@render row({
+        title: t("settings.themes.lib_card_liked"),
+        control: libCardLikedSwitch,
+      })}
+      {@render row({
+        title: t("settings.themes.lib_card_downloaded"),
+        control: libCardDownloadedSwitch,
+      })}
+      {@render row({
+        title: t("settings.themes.lib_card_exported"),
+        control: libCardExportedSwitch,
+      })}
+      {@render row({
+        title: t("settings.themes.lib_card_top"),
+        control: libCardTopSwitch,
+      })}
+      {@render row({
+        title: t("settings.themes.lib_card_cached"),
+        control: libCardCachedSwitch,
+      })}
     </div>
   </section>
 
@@ -426,7 +483,13 @@
     </h3>
     <div data-settings-card class={CARD}>
       {@render row({
+        title: t("settings.themes.blur_window"),
+        desc: t("settings.themes.blur_window_hint"),
+        control: blurWindowSwitch,
+      })}
+      {@render row({
         title: t("settings.themes.blur_ui"),
+        desc: t("settings.themes.blur_ui_hint"),
         control: blurUiSwitch,
       })}
     </div>
@@ -435,11 +498,6 @@
   <section class={GROUP}>
     <h3 class={LABEL}>{t("settings.sections.text")}</h3>
     <div data-settings-card class={CARD}>
-      {@render row({
-        title: t("settings.themes.font"),
-        control: fontSelect,
-        below: isCustomFont ? fontInput : undefined,
-      })}
       {@render row({
         title: t("settings.themes.font_size"),
         control: fontSizeStepper,
@@ -488,8 +546,113 @@
 {#snippet blurWindowSwitch()}
   <Switch
     checked={appearance.blurWindow}
+    onCheckedChange={(checked) => {
+      setAppearance({ blurWindow: checked });
+      syncWindowEffects(checked);
+    }}
+  />
+{/snippet}
+
+{#snippet matugenSwitch()}
+  <Switch
+    checked={appearance.matugen}
+    onCheckedChange={(checked) => {
+      smoothThemeTransition(() => setAppearance({ matugen: checked }));
+      syncMatugen();
+    }}
+  />
+{/snippet}
+
+{#snippet defaultOpenTabSelect()}
+  <Select.Root
+    type="single"
+    value={appearance.defaultOpenTab}
+    onValueChange={(v) => setAppearance({ defaultOpenTab: v as DefaultOpenTab })}
+  >
+    <Select.Trigger class="h-8 w-40 text-xs">
+      {appearance.defaultOpenTab === "/search"
+        ? t("settings.themes.default_open_tab_search")
+        : appearance.defaultOpenTab === "/library"
+          ? t("settings.themes.default_open_tab_library")
+          : t("settings.themes.default_open_tab_home")}
+    </Select.Trigger>
+    <Select.Content>
+      <Select.Item value="/">{t("settings.themes.default_open_tab_home")}</Select.Item>
+      <Select.Item value="/search">{t("settings.themes.default_open_tab_search")}</Select.Item>
+      <Select.Item value="/library">{t("settings.themes.default_open_tab_library")}</Select.Item>
+    </Select.Content>
+  </Select.Root>
+{/snippet}
+
+{#snippet defaultLibraryTabSelect()}
+  {@const labels: Record<DefaultLibraryTab, string> = {
+    all: "All",
+    playlists: "Playlists",
+    albums: "Albums",
+    artists: "Artists",
+    songs: "Songs",
+    local: "Local",
+    uploads: "Uploads",
+  }}
+  <Select.Root
+    type="single"
+    value={appearance.defaultLibraryTab}
+    onValueChange={(v) => setAppearance({ defaultLibraryTab: v as DefaultLibraryTab })}
+  >
+    <Select.Trigger class="h-8 w-40 text-xs">
+      {labels[appearance.defaultLibraryTab] ?? "All"}
+    </Select.Trigger>
+    <Select.Content>
+      {#each Object.entries(labels) as [val, label] (val)}
+        <Select.Item value={val}>{label}</Select.Item>
+      {/each}
+    </Select.Content>
+  </Select.Root>
+{/snippet}
+
+{#snippet libCardLikedSwitch()}
+  <Switch
+    checked={appearance.libraryQuickCards.liked}
     onCheckedChange={(checked) =>
-      smoothThemeTransition(() => setAppearance({ blurWindow: checked }))}
+      setAppearance({
+        libraryQuickCards: { ...appearance.libraryQuickCards, liked: checked },
+      })}
+  />
+{/snippet}
+{#snippet libCardDownloadedSwitch()}
+  <Switch
+    checked={appearance.libraryQuickCards.downloaded}
+    onCheckedChange={(checked) =>
+      setAppearance({
+        libraryQuickCards: { ...appearance.libraryQuickCards, downloaded: checked },
+      })}
+  />
+{/snippet}
+{#snippet libCardExportedSwitch()}
+  <Switch
+    checked={appearance.libraryQuickCards.exported}
+    onCheckedChange={(checked) =>
+      setAppearance({
+        libraryQuickCards: { ...appearance.libraryQuickCards, exported: checked },
+      })}
+  />
+{/snippet}
+{#snippet libCardTopSwitch()}
+  <Switch
+    checked={appearance.libraryQuickCards.top}
+    onCheckedChange={(checked) =>
+      setAppearance({
+        libraryQuickCards: { ...appearance.libraryQuickCards, top: checked },
+      })}
+  />
+{/snippet}
+{#snippet libCardCachedSwitch()}
+  <Switch
+    checked={appearance.libraryQuickCards.cached}
+    onCheckedChange={(checked) =>
+      setAppearance({
+        libraryQuickCards: { ...appearance.libraryQuickCards, cached: checked },
+      })}
   />
 {/snippet}
 

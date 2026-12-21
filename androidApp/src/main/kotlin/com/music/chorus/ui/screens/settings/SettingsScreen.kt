@@ -190,6 +190,15 @@ highlightKey: String? = null) {
                     )
                 )
             }
+            if ("devices & listen together".contains(searchLower) || "device link".contains(searchLower) || "sync".contains(searchLower)) {
+                add(
+                    Material3SettingsItem(
+                        icon = painterResource(R.drawable.cast),
+                        title = { Text("Devices & Listen Together") },
+                        onClick = { navController.navigate("settings/devices") }
+                    )
+                )
+            }
 
             if (appearanceText.lowercase().contains(searchLower)) {
                 add(

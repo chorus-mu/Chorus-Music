@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="playlist_synced">Playlista je sinkronizirana</string>
     <string name="undo">PoniÅ¡ti</string>
@@ -348,8 +348,6 @@
     <string name="bluetooth_headphones">Bluetooth sluÅ¡alice</string>
     <string name="license">GNU OpÄ‡a javna licenca v3.0</string>
     <string name="standard_lyrics_blur">Standardno zamuÄ‡enje teksta</string>
-    <string name="listen_together_smart_resync">Pametna mreÅ¾na ponovna sinkronizacija</string>
-    <string name="listen_together_smart_resync_desc">Automatski se uskladite s domaÄ‡inom nakon prekida veze</string>
     <string name="spotify_import_title">Uvezi sa Spotifyja</string>
     <string name="spotify_import_desc">PoveÅ¾ite Spotify, odaberite playliste i preslikajte ih u lokalne Chorus Music playliste.</string>
     <string name="spotify_connect">PoveÅ¾i Spotify</string>

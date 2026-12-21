@@ -1,0 +1,2115 @@
+use std::sync::Mutex;
+
+use rusqlite::Connection;
+
+const CLEAR_LYRICS: &str =
+    "DELETE FROM lyrics_cache WHERE lyrics IS NULL OR json_extract(lyrics, '$.pinned') IS NOT 1";
+
+pub struct Db(pub(crate) Mutex<Connection>);
+
+
+pub fn now_secs() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+pub struct ImportMatch {
+    pub video_id: Option<String>,
+    pub song_json: Option<String>,
+    pub tier: String,
+    pub candidates_json: Option<String>,
+    pub manual: bool,
+    pub updated_at: i64,
+}
+
+
+pub struct CachedStream {
+    pub url: String,
+    pub itag: i64,
+    pub expires_at: i64,
+    pub loudness_db: Option<f64>,
+
+    pub is_video: Option<bool>,
+    pub is_episode: Option<bool>,
+
+    pub ping_url: Option<String>,
+    pub ping_client: Option<String>,
+    pub client: Option<String>,
+}
+
+impl Db {
+    pub fn open_or_quarantine(
+        path: &std::path::Path,
+    ) -> rusqlite::Result<(Self, Option<std::path::PathBuf>)> {
+        use rusqlite::ErrorCode::{DatabaseCorrupt, NotADatabase};
+        match Self::open(path) {
+            Ok(db) => Ok((db, None)),
+            Err(first)
+                if !matches!(first.sqlite_error_code(), Some(NotADatabase | DatabaseCorrupt)) =>
+            {
+                Err(first)
+            }
+            Err(first) => {
+                let stamp = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_secs())
+                    .unwrap_or(0);
+                let aside = path.with_extension(format!("corrupt-{stamp}.sqlite"));
+                tracing::error!(
+                    "cannot open {}: {first}. Moving it to {}",
+                    path.display(),
+                    aside.display()
+                );
+
+                for suffix in ["", "-wal", "-shm"] {
+                    let with = |p: &std::path::Path| {
+                        let mut s = p.as_os_str().to_owned();
+                        s.push(suffix);
+                        std::path::PathBuf::from(s)
+                    };
+                    let _ = std::fs::rename(with(path), with(&aside));
+                }
+                Self::open(path).map(|db| (db, Some(aside)))
+            }
+        }
+    }
+
+    pub fn open(path: &std::path::Path) -> rusqlite::Result<Self> {
+        let mut conn = Connection::open(path)?;
+        let _ = conn.query_row("PRAGMA journal_mode=WAL", [], |r| r.get::<_, String>(0));
+        let _ = conn.pragma_update(None, "synchronous", "NORMAL");
+        conn.execute_batch(
+            r#"
+            CREATE TABLE IF NOT EXISTS settings (
+                key   TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS stream_url_cache (
+                video_id    TEXT PRIMARY KEY,
+                url         TEXT NOT NULL,
+                itag        INTEGER NOT NULL,
+                expires_at  INTEGER NOT NULL,
+                loudness_db REAL,
+                is_video    INTEGER,
+                ping_url    TEXT,
+                ping_client TEXT
+            );
+            CREATE TABLE IF NOT EXISTS lyrics_cache (
+                video_id   TEXT PRIMARY KEY,
+                lyrics     TEXT,
+                fetched_at INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS lyrics_translation_cache (
+                cache_key    TEXT PRIMARY KEY,
+                source_lang  TEXT NOT NULL,
+                translations TEXT NOT NULL,
+                accessed_at  INTEGER NOT NULL
+            );
+            -- Listening history (#396): one row per play, kept for good. Like `local_playlists`
+            -- this is the user's own data, not a cache. `secs` is how long the song was actually
+            -- heard (pauses and seeks don't count), and it keeps growing while the song plays on
+            -- (see `AppState::hear`). The song itself lives once in `listen_songs`, as the latest
+            -- `SongItem` it was played as. Stats and On Repeat are both built from these two.
+            CREATE TABLE IF NOT EXISTS listens (
+                id        INTEGER PRIMARY KEY,
+                video_id  TEXT NOT NULL,
+                played_at INTEGER NOT NULL,
+                secs      INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS listens_played_at ON listens(played_at);
+            CREATE TABLE IF NOT EXISTS listen_songs (
+                video_id  TEXT PRIMARY KEY,
+                song_json TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS local_tracks (
+                path          TEXT PRIMARY KEY,
+                title         TEXT NOT NULL,
+                artist        TEXT NOT NULL,
+                album         TEXT NOT NULL,
+                album_key     TEXT NOT NULL,
+                album_artist  TEXT,
+                track_no      INTEGER NOT NULL,
+                duration_secs INTEGER NOT NULL,
+                cover         TEXT,
+                mtime         INTEGER NOT NULL,
+                disc_no       INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE INDEX IF NOT EXISTS local_tracks_album ON local_tracks(album_key);
+            CREATE TABLE IF NOT EXISTS playlist_track (
+                playlist_id TEXT NOT NULL,
+                video_id    TEXT NOT NULL,
+                PRIMARY KEY (playlist_id, video_id)
+            ) WITHOUT ROWID;
+            CREATE INDEX IF NOT EXISTS playlist_track_video ON playlist_track(video_id);
+            -- Playlists kept on this machine (ChorusDeck local-first). Unlike caches,
+            -- this is the user's own data and not a cache: nothing
+            -- rebuilds it. AUTOINCREMENT on both so an id is never handed out twice: a shortcut,
+            -- a pin or an open page left pointing at a deleted playlist (or a removed row) must
+            -- not quietly land on whatever took its number.
+            CREATE TABLE IF NOT EXISTS local_playlists (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                title       TEXT NOT NULL,
+                description TEXT NOT NULL DEFAULT '',
+                created_at  INTEGER NOT NULL,
+                updated_at  INTEGER NOT NULL
+            );
+            -- One row per track, in the order added (`id`). The row id is the track's
+            -- `set_video_id`, the same handle a YouTube playlist row carries for its removal.
+            -- `song_json` is the whole `SongItem`, so the playlist opens with no network at all.
+            CREATE TABLE IF NOT EXISTS local_playlist_tracks (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                playlist_id INTEGER NOT NULL,
+                video_id    TEXT NOT NULL,
+                song_json   TEXT NOT NULL,
+                added_at    INTEGER NOT NULL,
+                UNIQUE (playlist_id, video_id)
+            );
+            CREATE INDEX IF NOT EXISTS local_playlist_tracks_video
+                ON local_playlist_tracks(video_id);
+            CREATE TABLE IF NOT EXISTS local_likes (
+                video_id   TEXT PRIMARY KEY,
+                song_json  TEXT,
+                updated_at INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS local_likes_updated ON local_likes(updated_at DESC);
+            DROP TABLE IF EXISTS local_ratings;
+            -- Spotify import (#375): what each Spotify track turned out to be on YouTube Music,
+            -- keyed by Spotify's track id. A cache, apart from the `manual` rows: those are the
+            -- user's own picks, which every later import and "Update from Spotify" reuses.
+            -- `candidates_json` is kept only for rows that still need a look.
+            CREATE TABLE IF NOT EXISTS import_matches (
+                key             TEXT PRIMARY KEY,
+                video_id        TEXT,
+                song_json       TEXT,
+                tier            TEXT NOT NULL,
+                candidates_json TEXT,
+                manual          INTEGER NOT NULL DEFAULT 0,
+                updated_at      INTEGER NOT NULL
+            );
+            "#,
+        )?;
+        let _ = conn.execute("ALTER TABLE stream_url_cache ADD COLUMN loudness_db REAL", []);
+        let _ = conn.execute("ALTER TABLE local_tracks ADD COLUMN album_artist TEXT", []);
+        let _ = conn.execute("ALTER TABLE local_playlist_tracks ADD COLUMN pos INTEGER", []);
+        let _ = conn.execute("UPDATE local_playlist_tracks SET pos = id WHERE pos IS NULL", []);
+        let _ = conn
+            .execute("ALTER TABLE local_tracks ADD COLUMN disc_no INTEGER NOT NULL DEFAULT 0", []);
+
+        if conn.execute("ALTER TABLE stream_url_cache ADD COLUMN is_video INTEGER", []).is_ok() {
+            let _ = conn.execute("DELETE FROM stream_url_cache", []);
+        }
+
+        let _ = conn.execute("ALTER TABLE stream_url_cache ADD COLUMN ping_url TEXT", []);
+        let _ = conn.execute("ALTER TABLE stream_url_cache ADD COLUMN ping_client TEXT", []);
+        if conn.execute("ALTER TABLE stream_url_cache ADD COLUMN client TEXT", []).is_ok() {
+            let _ = conn.execute("DELETE FROM stream_url_cache", []);
+        }
+
+        let _ = conn.execute("ALTER TABLE stream_url_cache ADD COLUMN is_episode INTEGER", []);
+        let _ = conn.execute("DELETE FROM stream_url_cache WHERE expires_at <= ?1", [now_secs()]);
+        let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap_or(0);
+        if version < 1 {
+            let _ = conn.execute(
+                "DELETE FROM lyrics_cache WHERE json_extract(lyrics, '$.source')
+                    IN ('Netease Cloud Music', 'QQ Music', 'Kugou')",
+                [],
+            );
+            let _ = conn.execute_batch("PRAGMA user_version = 1");
+        }
+
+        if version < 2 {
+            let _ = conn.execute(
+                "INSERT OR IGNORE INTO settings(key, value) SELECT 'lyrics_providers', '-boidu'
+                    FROM settings WHERE key = 'lyrics_boidu' AND value = 'false'",
+                [],
+            );
+            let _ = conn.execute("DELETE FROM settings WHERE key = 'lyrics_boidu'", []);
+            let _ = conn.execute("DELETE FROM lyrics_cache", []);
+            let _ = conn.execute_batch("PRAGMA user_version = 2");
+        }
+
+        if version < 3 {
+            let _ = conn.execute(
+                "DELETE FROM lyrics_cache WHERE json_extract(lyrics, '$.source')
+                    IN ('Boidu', 'LyricsPlus', 'Unison') AND json_extract(lyrics, '$.pinned') IS NOT 1",
+                [],
+            );
+            let _ = conn.execute_batch("PRAGMA user_version = 3");
+        }
+
+        if version < 4 {
+            let _ = conn.execute(
+                "UPDATE lyrics_cache SET lyrics = json_set(lyrics, '$.source', 'Chorus', '$.via',
+                    substr(json_extract(lyrics, '$.source'), 9,
+                        length(json_extract(lyrics, '$.source')) - 9))
+                 WHERE json_extract(lyrics, '$.source') LIKE 'Chorus (%)'",
+                [],
+            );
+            let _ = conn.execute_batch("PRAGMA user_version = 4");
+        }
+        if version < 5 {
+            let _ = conn.execute(
+                "DELETE FROM lyrics_cache WHERE json_extract(lyrics, '$.source') = 'Netease Cloud Music'",
+                [],
+            );
+            let _ = conn.execute_batch("PRAGMA user_version = 5");
+        }
+
+        if let Err(e) = migrate_plays(&mut conn) {
+            tracing::warn!(error = %e, "moving plays into listens failed, will retry");
+        }
+        Ok(Db(Mutex::new(conn)))
+    }
+
+    pub fn get_setting(&self, key: &str) -> Option<String> {
+        let conn = self.0.lock().unwrap();
+        conn.query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| r.get(0)).ok()
+    }
+
+    pub fn set_setting(&self, key: &str, value: &str) {
+        let conn = self.0.lock().unwrap();
+        let _ = conn.execute(
+            "INSERT INTO settings(key, value) VALUES(?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            [key, value],
+        );
+    }
+
+    pub fn settings_with_prefix(&self, prefix: &str) -> Vec<(String, String)> {
+        let conn = self.0.lock().unwrap();
+        let Ok(mut stmt) =
+            conn.prepare("SELECT key, value FROM settings WHERE substr(key, 1, length(?1)) = ?1")
+        else {
+            return Vec::new();
+        };
+        stmt.query_map([prefix], |r| Ok((r.get(0)?, r.get(1)?)))
+            .map(|rows| rows.flatten().collect())
+            .unwrap_or_default()
+    }
+
+    pub fn delete_setting(&self, key: &str) {
+        let conn = self.0.lock().unwrap();
+        let _ = conn.execute("DELETE FROM settings WHERE key = ?1", [key]);
+    }
+
+    pub fn export_library_json(&self) -> rusqlite::Result<String> {
+        let conn = self.0.lock().unwrap();
+
+        let mut playlists = Vec::new();
+        let mut p_stmt = conn.prepare("SELECT id, title, description, created_at, updated_at FROM local_playlists ORDER BY id")?;
+        let p_rows = p_stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, i64>(3)?,
+                r.get::<_, i64>(4)?,
+            ))
+        })?;
+
+        for p in p_rows.flatten() {
+            let pid = p.0;
+            let mut tracks = Vec::new();
+            if let Ok(mut t_stmt) = conn.prepare("SELECT video_id, song_json, added_at, pos FROM local_playlist_tracks WHERE playlist_id = ?1 ORDER BY pos, id") {
+                if let Ok(t_rows) = t_stmt.query_map([pid], |tr| {
+                    Ok(serde_json::json!({
+                        "video_id": tr.get::<_, String>(0)?,
+                        "song_json": tr.get::<_, String>(1)?,
+                        "added_at": tr.get::<_, i64>(2)?,
+                        "pos": tr.get::<_, Option<i64>>(3)?,
+                    }))
+                }) {
+                    tracks.extend(t_rows.flatten());
+                }
+            }
+            playlists.push(serde_json::json!({
+                "title": p.1,
+                "description": p.2,
+                "created_at": p.3,
+                "updated_at": p.4,
+                "tracks": tracks,
+            }));
+        }
+
+        let mut listens = Vec::new();
+        if let Ok(mut l_stmt) = conn.prepare("SELECT video_id, played_at, secs FROM listens ORDER BY played_at") {
+            if let Ok(l_rows) = l_stmt.query_map([], |r| {
+                Ok(serde_json::json!({
+                    "video_id": r.get::<_, String>(0)?,
+                    "played_at": r.get::<_, i64>(1)?,
+                    "secs": r.get::<_, i64>(2)?,
+                }))
+            }) {
+                listens.extend(l_rows.flatten());
+            }
+        }
+
+        let mut listen_songs = Vec::new();
+        if let Ok(mut s_stmt) = conn.prepare("SELECT video_id, song_json FROM listen_songs") {
+            if let Ok(s_rows) = s_stmt.query_map([], |r| {
+                Ok(serde_json::json!({
+                    "video_id": r.get::<_, String>(0)?,
+                    "song_json": r.get::<_, String>(1)?,
+                }))
+            }) {
+                listen_songs.extend(s_rows.flatten());
+            }
+        }
+
+        let export_payload = serde_json::json!({
+            "version": 1,
+            "application": "ChorusDeck",
+            "exported_at": now_secs(),
+            "playlists": playlists,
+            "listens": listens,
+            "listen_songs": listen_songs,
+        });
+
+        Ok(export_payload.to_string())
+    }
+
+    pub fn import_library_json(&self, json_str: &str) -> Result<(), String> {
+        let val: serde_json::Value = serde_json::from_str(json_str)
+            .map_err(|e| format!("Invalid JSON format: {e}"))?;
+
+        let playlists = val.get("playlists").and_then(|p| p.as_array());
+        let listens = val.get("listens").and_then(|l| l.as_array());
+        let listen_songs = val.get("listen_songs").and_then(|s| s.as_array());
+
+        let mut conn = self.0.lock().unwrap();
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+
+        if let Some(songs) = listen_songs {
+            for song in songs {
+                if let (Some(vid), Some(json_str)) = (
+                    song.get("video_id").and_then(|v| v.as_str()),
+                    song.get("song_json").and_then(|v| v.as_str()),
+                ) {
+                    let _ = tx.execute(
+                        "INSERT OR REPLACE INTO listen_songs(video_id, song_json) VALUES(?1, ?2)",
+                        rusqlite::params![vid, json_str],
+                    );
+                }
+            }
+        }
+
+        if let Some(listens_list) = listens {
+            for item in listens_list {
+                if let (Some(vid), Some(played_at), Some(secs)) = (
+                    item.get("video_id").and_then(|v| v.as_str()),
+                    item.get("played_at").and_then(|v| v.as_i64()),
+                    item.get("secs").and_then(|v| v.as_i64()),
+                ) {
+                    let _ = tx.execute(
+                        "INSERT INTO listens(video_id, played_at, secs) VALUES(?1, ?2, ?3)",
+                        rusqlite::params![vid, played_at, secs],
+                    );
+                }
+            }
+        }
+
+        if let Some(pl_list) = playlists {
+            for pl in pl_list {
+                let title = pl.get("title").and_then(|v| v.as_str()).unwrap_or("Imported Playlist");
+                let desc = pl.get("description").and_then(|v| v.as_str()).unwrap_or("");
+                let created_at = pl.get("created_at").and_then(|v| v.as_i64()).unwrap_or_else(now_secs);
+                let updated_at = pl.get("updated_at").and_then(|v| v.as_i64()).unwrap_or_else(now_secs);
+
+                let _ = tx.execute(
+                    "INSERT INTO local_playlists(title, description, created_at, updated_at) VALUES(?1, ?2, ?3, ?4)",
+                    rusqlite::params![title, desc, created_at, updated_at],
+                );
+                let pl_id = tx.last_insert_rowid();
+
+                if let Some(tracks) = pl.get("tracks").and_then(|t| t.as_array()) {
+                    for (idx, track) in tracks.iter().enumerate() {
+                        if let (Some(vid), Some(song_json)) = (
+                            track.get("video_id").and_then(|v| v.as_str()),
+                            track.get("song_json").and_then(|v| v.as_str()),
+                        ) {
+                            let added_at = track.get("added_at").and_then(|v| v.as_i64()).unwrap_or_else(now_secs);
+                            let pos = track.get("pos").and_then(|v| v.as_i64()).unwrap_or(idx as i64);
+                            let _ = tx.execute(
+                                "INSERT OR IGNORE INTO local_playlist_tracks(playlist_id, video_id, song_json, added_at, pos) VALUES(?1, ?2, ?3, ?4, ?5)",
+                                rusqlite::params![pl_id, vid, song_json, added_at, pos],
+                            );
+                        }
+                    }
+                }
+            }
+        }
+
+        tx.commit().map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn all_settings(&self) -> Vec<(String, String)> {
+        let conn = self.0.lock().unwrap();
+        let mut out = Vec::new();
+        if let Ok(mut stmt) = conn.prepare("SELECT key, value FROM settings") {
+            if let Ok(rows) = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?))) {
+                out.extend(rows.flatten());
+            }
+        }
+        out
+    }
+
+    pub fn get_stream(&self, video_id: &str, now: i64) -> Option<CachedStream> {
+        let conn = self.0.lock().unwrap();
+        conn.query_row(
+            "SELECT url, itag, expires_at, loudness_db, is_video, ping_url, ping_client, client, is_episode FROM stream_url_cache WHERE video_id = ?1 AND expires_at > ?2",
+            rusqlite::params![video_id, now],
+            |r| {
+                Ok(CachedStream {
+                    url: r.get(0)?,
+                    itag: r.get(1)?,
+                    expires_at: r.get(2)?,
+                    loudness_db: r.get(3)?,
+                    is_video: r.get(4)?,
+                    ping_url: r.get(5)?,
+                    ping_client: r.get(6)?,
+                    client: r.get(7)?,
+                    is_episode: r.get(8)?,
+                })
+            },
+        )
+        .ok()
+    }
+
+    pub fn evict_stream(&self, video_id: &str) {
+        let conn = self.0.lock().unwrap();
+        let _ = conn.execute("DELETE FROM stream_url_cache WHERE video_id = ?1", [video_id]);
+    }
+
+    pub fn put_stream(&self, video_id: &str, row: &CachedStream, now: i64) {
+        let conn = self.0.lock().unwrap();
+        let _ = conn.execute(
+            "INSERT INTO stream_url_cache(video_id, url, itag, expires_at, loudness_db, is_video, ping_url, ping_client, client, is_episode) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+             ON CONFLICT(video_id) DO UPDATE SET url = excluded.url, itag = excluded.itag, expires_at = excluded.expires_at, loudness_db = excluded.loudness_db, is_video = excluded.is_video, ping_url = excluded.ping_url, ping_client = excluded.ping_client, client = excluded.client, is_episode = excluded.is_episode",
+            rusqlite::params![
+                video_id,
+                row.url,
+                row.itag,
+                row.expires_at,
+                row.loudness_db,
+                row.is_video,
+                row.ping_url,
+                row.ping_client,
+                row.client,
+                row.is_episode
+            ],
+        );
+        let _ = conn.execute("DELETE FROM stream_url_cache WHERE expires_at <= ?1", [now]);
+    }
+
+    pub fn clear_stream_cache(&self) {
+        let conn = self.0.lock().unwrap();
+        let _ = conn.execute("DELETE FROM stream_url_cache", []);
+        let _ = conn.execute(CLEAR_LYRICS, []);
+        let _ = conn.execute("DELETE FROM import_matches WHERE manual = 0", []);
+    }
+
+    pub fn get_import_match(&self, key: &str) -> Option<ImportMatch> {
+        let conn = self.0.lock().unwrap();
+        conn.query_row(
+            "SELECT video_id, song_json, tier, candidates_json, manual, updated_at
+             FROM import_matches WHERE key = ?1",
+            [key],
+            |r| {
+                Ok(ImportMatch {
+                    video_id: r.get(0)?,
+                    song_json: r.get(1)?,
+                    tier: r.get(2)?,
+                    candidates_json: r.get(3)?,
+                    manual: r.get::<_, i64>(4)? != 0,
+                    updated_at: r.get(5)?,
+                })
+            },
+        )
+        .ok()
+    }
+
+    pub fn put_import_match(&self, key: &str, m: &ImportMatch) {
+        let conn = self.0.lock().unwrap();
+        let _ = conn.execute(
+            "INSERT INTO import_matches(key, video_id, song_json, tier, candidates_json, manual,
+                updated_at) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             ON CONFLICT(key) DO UPDATE SET video_id = excluded.video_id,
+                song_json = excluded.song_json, tier = excluded.tier,
+                candidates_json = excluded.candidates_json, manual = excluded.manual,
+                updated_at = excluded.updated_at",
+            rusqlite::params![
+                key,
+                m.video_id,
+                m.song_json,
+                m.tier,
+                m.candidates_json,
+                m.manual as i64,
+                m.updated_at
+            ],
+        );
+    }
+
+    pub fn clear_lyrics_cache(&self) {
+        let conn = self.0.lock().unwrap();
+        let _ = conn.execute(CLEAR_LYRICS, []);
+    }
+
+    pub fn delete_lyrics(&self, video_id: &str) {
+        let conn = self.0.lock().unwrap();
+        let _ = conn.execute("DELETE FROM lyrics_cache WHERE video_id = ?1", [video_id]);
+    }
+
+    pub fn get_translation_cache(&self, key: &str) -> Option<(String, Vec<Option<String>>)> {
+        let conn = self.0.lock().unwrap();
+        let row: Option<(String, String)> = conn
+            .query_row(
+                "SELECT source_lang, translations FROM lyrics_translation_cache WHERE cache_key = ?1",
+                [key],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .ok();
+        let (source_lang, json) = row?;
+        let lines: Vec<Option<String>> = serde_json::from_str(&json).ok()?;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs() as i64;
+        let _ = conn.execute(
+            "UPDATE lyrics_translation_cache SET accessed_at = ?1 WHERE cache_key = ?2",
+            rusqlite::params![now, key],
+        );
+        Some((source_lang, lines))
+    }
+
+    pub fn set_translation_cache(&self, key: &str, source_lang: &str, lines: &[Option<String>]) {
+        let Ok(json) = serde_json::to_string(lines) else {
+            return;
+        };
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs() as i64;
+        let conn = self.0.lock().unwrap();
+        let _ = conn.execute(
+            "INSERT OR REPLACE INTO lyrics_translation_cache (cache_key, source_lang, translations, accessed_at) VALUES (?1, ?2, ?3, ?4)",
+            rusqlite::params![key, source_lang, json, now],
+        );
+
+        let _ = conn.execute(
+            "DELETE FROM lyrics_translation_cache WHERE cache_key NOT IN (SELECT cache_key FROM lyrics_translation_cache ORDER BY accessed_at DESC LIMIT 200)",
+            [],
+        );
+    }
+
+    pub fn get_lyrics(&self, video_id: &str, now: i64, miss_ttl: i64) -> Option<Option<String>> {
+        self.get_lyrics_row(video_id, now, miss_ttl).map(|(lyrics, _)| lyrics)
+    }
+
+    pub fn get_lyrics_row(
+        &self,
+        video_id: &str,
+        now: i64,
+        miss_ttl: i64,
+    ) -> Option<(Option<String>, i64)> {
+        let conn = self.0.lock().unwrap();
+        let (lyrics, fetched_at): (Option<String>, i64) = conn
+            .query_row(
+                "SELECT lyrics, fetched_at FROM lyrics_cache WHERE video_id = ?1",
+                [video_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .ok()?;
+        if lyrics.is_none() && now - fetched_at > miss_ttl {
+            return None;
+        }
+        Some((lyrics, fetched_at))
+    }
+
+    pub fn touch_lyrics(&self, video_id: &str, at: i64) {
+        let conn = self.0.lock().unwrap();
+        let _ = conn.execute(
+            "UPDATE lyrics_cache SET fetched_at = ?2 WHERE video_id = ?1 AND lyrics IS NOT NULL",
+            rusqlite::params![video_id, at],
+        );
+    }
+
+    pub fn put_lyrics(&self, video_id: &str, lyrics: Option<&str>, now: i64) {
+        let conn = self.0.lock().unwrap();
+        let _ = conn.execute(
+            "INSERT INTO lyrics_cache(video_id, lyrics, fetched_at) VALUES(?1, ?2, ?3)
+             ON CONFLICT(video_id) DO UPDATE SET lyrics = excluded.lyrics, fetched_at = excluded.fetched_at",
+            rusqlite::params![video_id, lyrics, now],
+        );
+    }
+
+
+    pub fn record_listen(
+        &self,
+        video_id: &str,
+        song_json: &str,
+        now: i64,
+        secs: i64,
+    ) -> Option<i64> {
+        let conn = self.0.lock().unwrap();
+        let _ = conn.execute(
+            "INSERT INTO listen_songs(video_id, song_json) VALUES(?1, ?2)
+             ON CONFLICT(video_id) DO UPDATE SET song_json = excluded.song_json",
+            [video_id, song_json],
+        );
+        conn.execute(
+            "INSERT INTO listens(video_id, played_at, secs) VALUES(?1, ?2, ?3)",
+            rusqlite::params![video_id, now, secs],
+        )
+        .ok()
+        .map(|_| conn.last_insert_rowid())
+    }
+
+    pub fn set_listen_secs(&self, id: i64, secs: i64) {
+        let conn = self.0.lock().unwrap();
+        let _ = conn.execute("UPDATE listens SET secs = ?2 WHERE id = ?1", [id, secs]);
+    }
+
+    pub fn clear_listens(&self) {
+        let conn = self.0.lock().unwrap();
+        let _ = conn.execute_batch("DELETE FROM listens; DELETE FROM listen_songs;");
+    }
+
+
+    pub fn top_plays(&self, since: i64, limit: usize) -> Vec<(String, i64)> {
+        let conn = self.0.lock().unwrap();
+        let mut out = Vec::new();
+        if let Ok(mut stmt) = conn.prepare(
+            "SELECT s.song_json, COUNT(*) AS plays, MAX(l.played_at) AS last
+             FROM listens l JOIN listen_songs s ON s.video_id = l.video_id
+             WHERE l.played_at >= ?1 AND l.video_id NOT LIKE 'LOCAL:%'
+             GROUP BY l.video_id
+             ORDER BY plays DESC, last DESC
+             LIMIT ?2",
+        ) {
+            if let Ok(rows) = stmt
+                .query_map(rusqlite::params![since, limit as i64], |r| Ok((r.get(0)?, r.get(1)?)))
+            {
+                out.extend(rows.flatten());
+            }
+        }
+        out
+    }
+
+    pub fn play_counts(&self, since: i64) -> Vec<(String, i64)> {
+        let conn = self.0.lock().unwrap();
+        let mut out = Vec::new();
+        if let Ok(mut stmt) = conn.prepare(
+            "SELECT video_id, COUNT(*) FROM listens WHERE played_at >= ?1 GROUP BY video_id",
+        ) {
+            if let Ok(rows) = stmt.query_map([since], |r| Ok((r.get(0)?, r.get(1)?))) {
+                out.extend(rows.flatten());
+            }
+        }
+        out
+    }
+
+    pub fn last_played(&self, since: i64) -> Vec<(String, i64)> {
+        all(
+            &self.0.lock().unwrap(),
+            "SELECT video_id, MAX(played_at) FROM listens WHERE played_at >= ?1 GROUP BY video_id",
+            [since],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+    }
+
+    pub fn listening(&self, since: i64, now: i64) -> Listening {
+        let conn = self.0.lock().unwrap();
+        let sum = |sql: &str, a: i64, b: i64| -> i64 {
+            conn.query_row(sql, [a, b], |r| r.get::<_, Option<i64>>(0)).ok().flatten().unwrap_or(0)
+        };
+        Listening {
+            since,
+            songs: songs(&conn, since, now),
+            days: all(
+                &conn,
+                "SELECT date(played_at, 'unixepoch', 'localtime') AS d, SUM(secs)
+                 FROM listens WHERE played_at >= ?1 AND played_at < ?2 GROUP BY d ORDER BY d",
+                [since, now],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            ),
+            hours: all(
+                &conn,
+                "SELECT CAST(strftime('%w', played_at, 'unixepoch', 'localtime') AS INTEGER) AS w,
+                        CAST(strftime('%H', played_at, 'unixepoch', 'localtime') AS INTEGER) AS h,
+                        SUM(secs)
+                 FROM listens WHERE played_at >= ?1 AND played_at < ?2 GROUP BY w, h",
+                [since, now],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            ),
+            prev_secs: sum(
+                "SELECT SUM(secs) FROM listens WHERE played_at >= ?1 AND played_at < ?2",
+                since - (now - since),
+                since,
+            ),
+            first_at: conn
+                .query_row("SELECT MIN(played_at) FROM listens", [], |r| r.get(0))
+                .ok()
+                .flatten(),
+
+            day_numbers: all(
+                &conn,
+                "SELECT DISTINCT CAST(julianday(played_at, 'unixepoch', 'localtime') + 0.5 AS INTEGER)
+                 AS n FROM listens ORDER BY n",
+                [],
+                |r| r.get(0),
+            ),
+            today: conn
+                .query_row(
+                    "SELECT CAST(julianday(?1, 'unixepoch', 'localtime') + 0.5 AS INTEGER)",
+                    [now],
+                    |r| r.get(0),
+                )
+                .unwrap_or(0),
+        }
+    }
+
+    pub fn listened_songs(&self, since: i64, now: i64) -> Vec<(String, i64, i64, i64)> {
+        songs(&self.0.lock().unwrap(), since, now)
+    }
+
+    pub fn set_playlist_tracks(&self, playlist_id: &str, video_ids: &[String]) {
+        let mut conn = self.0.lock().unwrap();
+        let Ok(tx) = conn.transaction() else { return };
+        let _ = tx.execute("DELETE FROM playlist_track WHERE playlist_id = ?1", [playlist_id]);
+        for video_id in video_ids {
+            let _ = tx.execute(
+                "INSERT OR IGNORE INTO playlist_track(playlist_id, video_id) VALUES(?1, ?2)",
+                [playlist_id, video_id.as_str()],
+            );
+        }
+        let _ = tx.commit();
+    }
+
+    pub fn add_playlist_track(&self, playlist_id: &str, video_id: &str) {
+        let conn = self.0.lock().unwrap();
+        let _ = conn.execute(
+            "INSERT OR IGNORE INTO playlist_track(playlist_id, video_id) VALUES(?1, ?2)",
+            [playlist_id, video_id],
+        );
+    }
+
+    pub fn remove_playlist_track(&self, playlist_id: &str, video_id: &str) {
+        let conn = self.0.lock().unwrap();
+        let _ = conn.execute(
+            "DELETE FROM playlist_track WHERE playlist_id = ?1 AND video_id = ?2",
+            [playlist_id, video_id],
+        );
+    }
+
+    pub fn forget_playlist(&self, playlist_id: &str) {
+        let conn = self.0.lock().unwrap();
+        let _ = conn.execute("DELETE FROM playlist_track WHERE playlist_id = ?1", [playlist_id]);
+    }
+
+    pub fn retain_playlists(&self, keep: &[String]) {
+        let conn = self.0.lock().unwrap();
+        if keep.is_empty() {
+            let _ = conn.execute("DELETE FROM playlist_track", []);
+            return;
+        }
+        let holes = vec!["?"; keep.len()].join(",");
+        let params = rusqlite::params_from_iter(keep.iter());
+        let _ = conn.execute(
+            &format!("DELETE FROM playlist_track WHERE playlist_id NOT IN ({holes})"),
+            params,
+        );
+    }
+
+    pub fn playlist_memberships(&self) -> std::collections::HashMap<String, Vec<String>> {
+        let conn = self.0.lock().unwrap();
+        let mut out: std::collections::HashMap<String, Vec<String>> =
+            std::collections::HashMap::new();
+        let sql = format!(
+            "SELECT video_id, playlist_id FROM playlist_track UNION ALL \
+             SELECT video_id, '{}' || playlist_id FROM local_playlist_tracks UNION ALL \
+             SELECT video_id, 'VLLM' FROM local_likes",
+            crate::common::LOCAL_PLAYLIST_PREFIX
+        );
+        if let Ok(mut stmt) = conn.prepare(&sql) {
+            if let Ok(rows) =
+                stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+            {
+                for (video_id, playlist_id) in rows.flatten() {
+                    out.entry(video_id).or_default().push(playlist_id);
+                }
+            }
+        }
+        out
+    }
+
+    pub fn clear_playlist_index(&self) {
+        let conn = self.0.lock().unwrap();
+        let _ = conn.execute("DELETE FROM playlist_track", []);
+    }
+
+    pub fn set_local_like(
+        &self,
+        video_id: &str,
+        liked: bool,
+        song_json: Option<&str>,
+        now: i64,
+    ) -> rusqlite::Result<()> {
+        let conn = self.0.lock().unwrap();
+        if !liked {
+            conn.execute("DELETE FROM local_likes WHERE video_id = ?1", [video_id])?;
+        } else {
+            conn.execute(
+                "INSERT INTO local_likes (video_id, song_json, updated_at) VALUES (?1, ?2, ?3) \
+                 ON CONFLICT(video_id) DO UPDATE SET song_json = COALESCE(excluded.song_json, local_likes.song_json), updated_at = excluded.updated_at",
+                rusqlite::params![video_id, song_json, now],
+            )?;
+        }
+        Ok(())
+    }
+
+    pub fn is_local_liked(&self, video_id: &str) -> bool {
+        let conn = self.0.lock().unwrap();
+        conn.query_row(
+            "SELECT 1 FROM local_likes WHERE video_id = ?1",
+            [video_id],
+            |_| Ok(()),
+        )
+        .is_ok()
+    }
+
+    pub fn local_liked_songs(&self) -> Vec<String> {
+        let conn = self.0.lock().unwrap();
+        let mut out = Vec::new();
+        if let Ok(mut stmt) = conn.prepare(
+            "SELECT song_json FROM local_likes WHERE song_json IS NOT NULL ORDER BY updated_at DESC",
+        ) {
+            if let Ok(rows) = stmt.query_map([], |r| r.get::<_, String>(0)) {
+                out.extend(rows.flatten());
+            }
+        }
+        out
+    }
+
+    pub fn get_listen_song(&self, video_id: &str) -> Option<String> {
+        let conn = self.0.lock().unwrap();
+        conn.query_row(
+            "SELECT song_json FROM listen_songs WHERE video_id = ?1",
+            [video_id],
+            |r| r.get(0),
+        )
+        .ok()
+    }
+
+    pub fn recent_listens_raw(&self, limit: usize) -> Vec<(String, i64)> {
+        let conn = self.0.lock().unwrap();
+        let mut out = Vec::new();
+        if let Ok(mut stmt) = conn.prepare(
+            "SELECT s.song_json, l.played_at \
+             FROM listens l JOIN listen_songs s ON s.video_id = l.video_id \
+             ORDER BY l.played_at DESC LIMIT ?1",
+        ) {
+            if let Ok(rows) = stmt.query_map([limit as i64], |r| Ok((r.get(0)?, r.get(1)?))) {
+                out.extend(rows.flatten());
+            }
+        }
+        out
+    }
+
+    pub fn create_local_playlist(&self, title: &str, now: i64) -> rusqlite::Result<i64> {
+        let conn = self.0.lock().unwrap();
+        conn.execute(
+            "INSERT INTO local_playlists(title, created_at, updated_at) VALUES(?1, ?2, ?2)",
+            rusqlite::params![title, now],
+        )?;
+        Ok(conn.last_insert_rowid())
+    }
+
+    pub fn local_playlists(&self) -> Vec<LocalPlaylist> {
+        self.query_local_playlists(None)
+    }
+
+    pub fn local_playlist(&self, id: i64) -> Option<LocalPlaylist> {
+        self.query_local_playlists(Some(id)).pop()
+    }
+
+    fn query_local_playlists(&self, id: Option<i64>) -> Vec<LocalPlaylist> {
+        let conn = self.0.lock().unwrap();
+        let sql = format!(
+            "SELECT p.id, p.title, p.description,
+                    (SELECT COUNT(*) FROM local_playlist_tracks t WHERE t.playlist_id = p.id),
+                    (SELECT song_json FROM local_playlist_tracks t WHERE t.playlist_id = p.id
+                     ORDER BY t.pos, t.id LIMIT 1)
+             FROM local_playlists p {}
+             ORDER BY p.updated_at DESC, p.id DESC",
+            if id.is_some() { "WHERE p.id = ?1" } else { "" }
+        );
+        let row = |r: &rusqlite::Row| {
+            Ok(LocalPlaylist {
+                id: r.get(0)?,
+                title: r.get(1)?,
+                description: r.get(2)?,
+                count: r.get(3)?,
+                first_song: r.get(4)?,
+            })
+        };
+        let mut out = Vec::new();
+        if let Ok(mut stmt) = conn.prepare(&sql) {
+            let rows = match id {
+                Some(id) => stmt.query_map([id], row),
+                None => stmt.query_map([], row),
+            };
+            if let Ok(rows) = rows {
+                out.extend(rows.flatten());
+            }
+        }
+        out
+    }
+
+    pub fn local_playlist_tracks(&self, id: i64) -> Vec<(i64, String, i64)> {
+        let conn = self.0.lock().unwrap();
+        let mut out = Vec::new();
+        if let Ok(mut stmt) = conn.prepare(
+            "SELECT id, song_json, added_at FROM local_playlist_tracks WHERE playlist_id = ?1 \
+             ORDER BY pos, id",
+        ) {
+            if let Ok(rows) = stmt.query_map([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))) {
+                out.extend(rows.flatten());
+            }
+        }
+        out
+    }
+
+    pub fn add_local_playlist_tracks(
+        &self,
+        id: i64,
+        songs: &[(String, String)],
+        now: i64,
+    ) -> rusqlite::Result<Vec<bool>> {
+        let mut conn = self.0.lock().unwrap();
+        let tx = conn.transaction()?;
+        let exists: bool =
+            tx.query_row("SELECT COUNT(*) FROM local_playlists WHERE id = ?1", [id], |r| {
+                r.get::<_, i64>(0).map(|n| n > 0)
+            })?;
+        if !exists {
+            return Err(rusqlite::Error::QueryReturnedNoRows);
+        }
+        let mut added = Vec::with_capacity(songs.len());
+        for (video_id, json) in songs {
+            let n = tx.execute(
+                "INSERT OR IGNORE INTO local_playlist_tracks(playlist_id, video_id, song_json, \
+                 added_at, pos) VALUES(?1, ?2, ?3, ?4, \
+                 (SELECT COALESCE(MAX(pos), 0) + 1 FROM local_playlist_tracks WHERE playlist_id = ?1))",
+                rusqlite::params![id, video_id, json, now],
+            )?;
+            added.push(n > 0);
+        }
+        if added.contains(&true) {
+            tx.execute("UPDATE local_playlists SET updated_at = ?1 WHERE id = ?2", [now, id])?;
+        }
+        tx.commit()?;
+        Ok(added)
+    }
+
+    pub fn move_local_playlist_track(
+        &self,
+        id: i64,
+        row: i64,
+        before: Option<i64>,
+        now: i64,
+    ) -> rusqlite::Result<()> {
+        let mut conn = self.0.lock().unwrap();
+        let tx = conn.transaction()?;
+        let mut ids = {
+            let mut stmt = tx.prepare(
+                "SELECT id FROM local_playlist_tracks WHERE playlist_id = ?1 ORDER BY pos, id",
+            )?;
+            let rows = stmt.query_map([id], |r| r.get(0))?;
+            rows.collect::<rusqlite::Result<Vec<i64>>>()?
+        };
+
+        let idx = match ids.iter().position(|&x| x == row) {
+            Some(i) => i,
+            None => return Err(rusqlite::Error::QueryReturnedNoRows),
+        };
+        ids.remove(idx);
+
+        match before {
+            Some(b) => {
+                let target_idx = match ids.iter().position(|&x| x == b) {
+                    Some(i) => i,
+                    None => return Err(rusqlite::Error::QueryReturnedNoRows),
+                };
+                ids.insert(target_idx, row);
+            }
+            None => {
+                ids.push(row);
+            }
+        }
+
+        for (pos, track_id) in ids.iter().enumerate() {
+            tx.execute(
+                "UPDATE local_playlist_tracks SET pos = ?1 WHERE id = ?2",
+                rusqlite::params![pos as i64, track_id],
+            )?;
+        }
+
+        tx.execute(
+            "UPDATE local_playlists SET updated_at = ?1 WHERE id = ?2",
+            rusqlite::params![now, id],
+        )?;
+
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn order_local_playlist(&self, id: i64, rows: &[i64], now: i64) -> rusqlite::Result<()> {
+        let mut conn = self.0.lock().unwrap();
+        let tx = conn.transaction()?;
+        for (pos, row) in rows.iter().enumerate() {
+            tx.execute(
+                "UPDATE local_playlist_tracks SET pos = ?1 WHERE playlist_id = ?2 AND id = ?3",
+                [pos as i64, id, *row],
+            )?;
+        }
+        tx.execute("UPDATE local_playlists SET updated_at = ?1 WHERE id = ?2", [now, id])?;
+        tx.commit()
+    }
+
+    pub fn remove_local_playlist_tracks(
+        &self,
+        id: i64,
+        rows: &[i64],
+        now: i64,
+    ) -> rusqlite::Result<()> {
+        let mut conn = self.0.lock().unwrap();
+        let tx = conn.transaction()?;
+        for row in rows {
+            tx.execute(
+                "DELETE FROM local_playlist_tracks WHERE playlist_id = ?1 AND id = ?2",
+                [id, *row],
+            )?;
+        }
+        tx.execute("UPDATE local_playlists SET updated_at = ?1 WHERE id = ?2", [now, id])?;
+        tx.commit()
+    }
+
+    pub fn edit_local_playlist(
+        &self,
+        id: i64,
+        title: Option<&str>,
+        description: Option<&str>,
+        now: i64,
+    ) -> rusqlite::Result<()> {
+        let conn = self.0.lock().unwrap();
+        let n = conn.execute(
+            "UPDATE local_playlists SET title = COALESCE(?1, title),
+                 description = COALESCE(?2, description), updated_at = ?3 WHERE id = ?4",
+            rusqlite::params![title, description, now, id],
+        )?;
+        if n == 0 {
+            return Err(rusqlite::Error::QueryReturnedNoRows);
+        }
+        Ok(())
+    }
+
+    pub fn delete_local_playlist(&self, id: i64) -> rusqlite::Result<()> {
+        let mut conn = self.0.lock().unwrap();
+        let tx = conn.transaction()?;
+        tx.execute("DELETE FROM local_playlist_tracks WHERE playlist_id = ?1", [id])?;
+        tx.execute("DELETE FROM local_playlists WHERE id = ?1", [id])?;
+        tx.commit()
+    }
+
+    pub fn local_mtimes(&self) -> std::collections::HashMap<String, i64> {
+        let conn = self.0.lock().unwrap();
+        let mut out = std::collections::HashMap::new();
+        if let Ok(mut stmt) = conn.prepare("SELECT path, mtime FROM local_tracks") {
+            if let Ok(rows) = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?))) {
+                out.extend(rows.flatten());
+            }
+        }
+        out
+    }
+
+    pub fn put_local_tracks(&self, tracks: &[LocalTrack]) {
+        if tracks.is_empty() {
+            return;
+        }
+        let mut conn = self.0.lock().unwrap();
+        let Ok(tx) = conn.transaction() else { return };
+        for t in tracks {
+            let _ = tx.execute(
+                LOCAL_TRACK_UPSERT,
+                rusqlite::params![
+                    t.path,
+                    t.title,
+                    t.artist,
+                    t.album,
+                    t.album_key,
+                    t.album_artist,
+                    t.track_no,
+                    t.duration_secs,
+                    t.cover,
+                    t.mtime,
+                    t.disc_no
+                ],
+            );
+        }
+        let _ = tx.commit();
+    }
+
+    pub fn delete_local_tracks(&self, paths: &[String]) {
+        if paths.is_empty() {
+            return;
+        }
+        let mut conn = self.0.lock().unwrap();
+        let Ok(tx) = conn.transaction() else { return };
+        for p in paths {
+            let _ = tx.execute("DELETE FROM local_tracks WHERE path = ?1", [p]);
+        }
+        let _ = tx.commit();
+    }
+
+    pub fn local_tracks(&self, album_key: Option<&str>) -> Vec<LocalTrack> {
+        let conn = self.0.lock().unwrap();
+        let sql =
+            "SELECT path, title, artist, album, album_key, album_artist, track_no, duration_secs, cover, mtime, disc_no
+                   FROM local_tracks {WHERE}";
+        let sql =
+            sql.replace("{WHERE}", if album_key.is_some() { "WHERE album_key = ?1" } else { "" });
+        let mut out = Vec::new();
+        let row = |r: &rusqlite::Row| {
+            Ok(LocalTrack {
+                path: r.get(0)?,
+                title: r.get(1)?,
+                artist: r.get(2)?,
+                album: r.get(3)?,
+                album_key: r.get(4)?,
+                album_artist: r.get(5)?,
+                track_no: r.get(6)?,
+                duration_secs: r.get(7)?,
+                cover: r.get(8)?,
+                mtime: r.get(9)?,
+                disc_no: r.get(10)?,
+            })
+        };
+        if let Ok(mut stmt) = conn.prepare(&sql) {
+            let rows = match album_key {
+                Some(k) => stmt.query_map([k], row),
+                None => stmt.query_map([], row),
+            };
+            if let Ok(rows) = rows {
+                out.extend(rows.flatten());
+            }
+        }
+
+        fn order(
+            t: &LocalTrack,
+        ) -> (&str, &str, Option<&std::path::Path>, i64, Option<&std::path::Path>, i64, &str)
+        {
+            let dir = std::path::Path::new(&t.path).parent();
+            let (key, key_dir) = match t.album_artist {
+                Some(_) => (t.album_key.as_str(), None),
+                None => ("", dir),
+            };
+            (&t.album, key, key_dir, t.disc_no, dir, t.track_no, &t.title)
+        }
+        out.sort_by(|a, b| order(a).cmp(&order(b)));
+        out
+    }
+}
+
+fn songs(conn: &Connection, since: i64, now: i64) -> Vec<(String, i64, i64, i64)> {
+    all(
+        conn,
+        "WITH firsts AS (SELECT video_id, MIN(played_at) AS first FROM listens GROUP BY video_id)
+         SELECT s.song_json, COUNT(*), SUM(l.secs), f.first
+         FROM listens l
+         JOIN listen_songs s ON s.video_id = l.video_id
+         JOIN firsts f ON f.video_id = l.video_id
+         WHERE l.played_at >= ?1 AND l.played_at < ?2
+         GROUP BY l.video_id",
+        [since, now],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+    )
+}
+
+fn all<T>(
+    conn: &Connection,
+    sql: &str,
+    args: impl rusqlite::Params,
+    map: impl FnMut(&rusqlite::Row) -> rusqlite::Result<T>,
+) -> Vec<T> {
+    let Ok(mut stmt) = conn.prepare(sql) else { return Vec::new() };
+    let out = stmt.query_map(args, map).map(|rows| rows.flatten().collect()).unwrap_or_default();
+    out
+}
+
+fn migrate_plays(conn: &mut Connection) -> rusqlite::Result<()> {
+    let had: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'plays')",
+        [],
+        |r| r.get(0),
+    )?;
+    if had {
+        let tx = conn.transaction()?;
+        let rows: Vec<(String, i64, String)> = {
+            let mut stmt =
+                tx.prepare("SELECT video_id, played_at, song_json FROM plays ORDER BY played_at")?;
+            let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        for (video_id, played_at, json) in rows {
+            let duration = serde_json::from_str::<serde_json::Value>(&json)
+                .ok()
+                .and_then(|v| v.get("duration")?.as_str().map(str::to_owned));
+            let secs = crate::common::parse_duration_ms(duration.as_deref()) / 1000;
+            tx.execute(
+                "INSERT INTO listen_songs(video_id, song_json) VALUES(?1, ?2)
+                 ON CONFLICT(video_id) DO UPDATE SET song_json = excluded.song_json",
+                [&video_id, &json],
+            )?;
+            tx.execute(
+                "INSERT INTO listens(video_id, played_at, secs) VALUES(?1, ?2, ?3)",
+                rusqlite::params![video_id, played_at, secs],
+            )?;
+        }
+        tx.execute_batch("DROP TABLE plays")?;
+        tx.commit()?;
+    }
+    Ok(())
+}
+
+#[derive(Debug, Default)]
+pub struct Listening {
+    pub since: i64,
+    pub songs: Vec<(String, i64, i64, i64)>,
+    pub days: Vec<(String, i64)>,
+    pub hours: Vec<(i64, i64, i64)>,
+    pub prev_secs: i64,
+    pub first_at: Option<i64>,
+    pub day_numbers: Vec<i64>,
+    pub today: i64,
+}
+
+const LOCAL_TRACK_UPSERT: &str =
+    "INSERT INTO local_tracks(path, title, artist, album, album_key, album_artist, track_no, duration_secs, cover, mtime, disc_no)
+     VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+     ON CONFLICT(path) DO UPDATE SET title = excluded.title, artist = excluded.artist,
+        album = excluded.album, album_key = excluded.album_key,
+        album_artist = excluded.album_artist, track_no = excluded.track_no,
+        duration_secs = excluded.duration_secs, cover = excluded.cover, mtime = excluded.mtime,
+        disc_no = excluded.disc_no";
+
+#[derive(Debug, Clone)]
+pub struct LocalTrack {
+    pub path: String,
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub album_key: String,
+    pub album_artist: Option<String>,
+    pub track_no: i64,
+    pub disc_no: i64,
+    pub duration_secs: i64,
+    pub cover: Option<String>,
+    pub mtime: i64,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct LocalPlaylist {
+    pub id: i64,
+    pub title: String,
+    pub description: String,
+    pub count: i64,
+    pub first_song: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn db() -> Db {
+        Db::open(std::path::Path::new(":memory:")).unwrap()
+    }
+
+    #[test]
+    fn top_plays_ranks_by_count_then_recency_and_carries_the_latest_metadata() {
+        let d = db();
+        for (id, json, at) in [
+            ("old", "{\"old\":1}", 100),
+            ("a", "{\"a\":1}", 1_000),
+            ("a", "{\"a\":2}", 1_100),
+            ("b", "{\"b\":1}", 1_000),
+            ("b", "{\"b\":2}", 1_050),
+            ("b", "{\"b\":3}", 1_060),
+            ("c", "{\"c\":1}", 2_000),
+        ] {
+            d.record_listen(id, json, at, 0);
+        }
+
+        let top = d.top_plays(900, 20);
+        assert_eq!(
+            top,
+            vec![
+                ("{\"b\":3}".into(), 3),
+                ("{\"a\":2}".into(), 2),
+                ("{\"c\":1}".into(), 1),
+            ],
+            "'old' is outside the window and must not appear"
+        );
+        assert_eq!(d.top_plays(900, 2).len(), 2, "limit applies");
+
+        let mut counts = d.play_counts(900);
+        counts.sort();
+        assert_eq!(counts, vec![("a".into(), 2), ("b".into(), 3), ("c".into(), 1)]);
+        assert!(
+            d.play_counts(1_500) == vec![("c".into(), 1)],
+            "`since` cuts the same way it does for top_plays"
+        );
+
+        let mut last = d.last_played(900);
+        last.sort();
+        assert_eq!(last, vec![("a".into(), 1_100), ("b".into(), 1_060), ("c".into(), 2_000)]);
+    }
+
+    #[test]
+    fn playlist_index_replaces_patches_and_prunes() {
+        let d = db();
+        d.set_playlist_tracks("VL1", &["a".into(), "b".into()]);
+        d.set_playlist_tracks("VL2", &["b".into()]);
+
+        let m = d.playlist_memberships();
+        assert_eq!(m["a"], vec!["VL1"]);
+        let mut b = m["b"].clone();
+        b.sort();
+        assert_eq!(b, vec!["VL1", "VL2"], "one track can sit in several playlists");
+
+        d.set_playlist_tracks("VL1", &["a".into()]);
+        assert_eq!(d.playlist_memberships()["b"], vec!["VL2"]);
+
+        d.add_playlist_track("VL2", "a");
+        d.add_playlist_track("VL2", "a");
+        let mut a = d.playlist_memberships()["a"].clone();
+        a.sort();
+        assert_eq!(a, vec!["VL1", "VL2"]);
+        d.remove_playlist_track("VL2", "a");
+        assert_eq!(d.playlist_memberships()["a"], vec!["VL1"]);
+
+        d.forget_playlist("VL2");
+        assert!(!d.playlist_memberships().contains_key("b"), "VL2 held b alone");
+
+        d.set_playlist_tracks("VL3", &["c".into()]);
+        d.retain_playlists(&["VL3".into()]);
+        assert_eq!(d.playlist_memberships().keys().collect::<Vec<_>>(), vec!["c"]);
+        d.retain_playlists(&[]);
+        assert!(d.playlist_memberships().is_empty());
+    }
+
+    #[test]
+    fn local_playlists_hold_tracks_in_order_and_outlive_the_account_index() {
+        let d = db();
+        let song = |v: &str| (v.to_string(), format!(r#"{{"video_id":"{v}"}}"#));
+        let a = d.create_local_playlist("Road trip", 10).unwrap();
+        let b = d.create_local_playlist("Empty", 11).unwrap();
+        assert_ne!(a, b);
+
+        let added = d.add_local_playlist_tracks(a, &[song("x"), song("y"), song("x")], 20).unwrap();
+        assert_eq!(added, [true, true, false]);
+        assert!(d.add_local_playlist_tracks(999, &[song("z")], 20).is_err(), "no such playlist");
+
+        let all = d.local_playlists();
+        assert_eq!(all.iter().map(|p| p.id).collect::<Vec<_>>(), [a, b]);
+        assert_eq!((all[0].count, all[1].count), (2, 0));
+        assert_eq!(all[0].first_song.as_deref(), Some(r#"{"video_id":"x"}"#));
+        assert_eq!(all[1].first_song, None);
+        let rows = d.local_playlist_tracks(a);
+        assert_eq!(rows.iter().map(|r| r.1.contains('x')).collect::<Vec<_>>(), [true, false]);
+
+        let key = format!("{}{a}", crate::common::LOCAL_PLAYLIST_PREFIX);
+        d.set_playlist_tracks("VL1", &["x".into()]);
+        d.clear_playlist_index();
+        d.retain_playlists(&[]);
+        assert_eq!(d.playlist_memberships()["x"], vec![key.clone()]);
+
+        d.remove_local_playlist_tracks(b, &[rows[0].0], 30).unwrap();
+        assert_eq!(d.local_playlist_tracks(a).len(), 2);
+        d.remove_local_playlist_tracks(a, &[rows[0].0], 30).unwrap();
+        assert_eq!(d.local_playlist(a).unwrap().first_song.as_deref(), Some(r#"{"video_id":"y"}"#));
+        assert!(!d.playlist_memberships().contains_key("x"));
+
+        d.edit_local_playlist(a, Some("Renamed"), None, 40).unwrap();
+        d.edit_local_playlist(a, None, Some("notes"), 41).unwrap();
+        let p = d.local_playlist(a).unwrap();
+        assert_eq!((p.title.as_str(), p.description.as_str()), ("Renamed", "notes"));
+        assert!(d.edit_local_playlist(999, Some("x"), None, 42).is_err());
+
+        d.delete_local_playlist(a).unwrap();
+        assert!(d.local_playlist(a).is_none());
+        assert!(d.local_playlist_tracks(a).is_empty(), "its rows go with it");
+        d.delete_local_playlist(b).unwrap();
+        assert!(d.create_local_playlist("New", 50).unwrap() > b);
+    }
+
+    #[test]
+    fn local_playlist_track_reordering() {
+        let d = db();
+        let song = |v: &str| (v.to_string(), format!(r#"{{"video_id":"{v}"}}"#));
+        let a = d.create_local_playlist("Mix", 10).unwrap();
+        d.add_local_playlist_tracks(a, &[song("t1"), song("t2"), song("t3")], 20).unwrap();
+
+        let rows = d.local_playlist_tracks(a);
+        assert_eq!(rows.len(), 3);
+        let id1 = rows[0].0;
+        let _id2 = rows[1].0;
+        let id3 = rows[2].0;
+        assert_eq!(
+            rows.iter().map(|r| r.1.clone()).collect::<Vec<_>>(),
+            vec![song("t1").1, song("t2").1, song("t3").1]
+        );
+
+        d.move_local_playlist_track(a, id3, Some(id1), 21).unwrap();
+        let rows = d.local_playlist_tracks(a);
+        assert_eq!(
+            rows.iter().map(|r| r.1.clone()).collect::<Vec<_>>(),
+            vec![song("t3").1, song("t1").1, song("t2").1]
+        );
+        assert!(d.local_playlists()[0].first_song.as_deref().unwrap().contains("t3"));
+
+        d.move_local_playlist_track(a, id3, None, 22).unwrap();
+        let rows = d.local_playlist_tracks(a);
+        assert_eq!(
+            rows.iter().map(|r| r.1.clone()).collect::<Vec<_>>(),
+            vec![song("t1").1, song("t2").1, song("t3").1]
+        );
+    }
+
+    #[test]
+    fn on_repeat_leaves_local_files_out_and_the_file_is_wal() {
+        let path = std::env::temp_dir().join("chorus-plays-purge-test.sqlite");
+        std::fs::remove_file(&path).ok();
+        let d = Db::open(&path).unwrap();
+        let mode: String =
+            d.0.lock().unwrap().query_row("PRAGMA journal_mode", [], |r| r.get(0)).unwrap();
+        assert_eq!(mode, "wal");
+        d.record_listen("LOCAL:/music/a.mp3", "{\"local\":1}", 1_000, 0);
+        d.record_listen("dQw4w9WgXcQ", "{\"yt\":1}", 1_000, 0);
+        assert_eq!(d.top_plays(0, 20), vec![("{\"yt\":1}".to_string(), 1)]);
+        assert_eq!(d.play_counts(0).len(), 2, "both count toward a playlist's sort");
+        drop(d);
+        std::fs::remove_file(&path).ok();
+    }
+
+    #[test]
+    fn opening_the_db_migrates_the_boidu_switch_and_pins_survive_clears() {
+        let path = std::env::temp_dir().join("chorus-lyrics-providers-test.sqlite");
+        std::fs::remove_file(&path).ok();
+        {
+            let d = Db::open(&path).unwrap();
+            let conn = d.0.lock().unwrap();
+            conn.execute_batch("PRAGMA user_version = 1").unwrap();
+            conn.execute("INSERT INTO settings(key, value) VALUES('lyrics_boidu', 'false')", [])
+                .unwrap();
+            conn.execute(
+                "INSERT INTO lyrics_cache VALUES('old', '{\"source\":\"LRCLIB\"}', 1)",
+                [],
+            )
+            .unwrap();
+        }
+        let d = Db::open(&path).unwrap();
+        assert_eq!(d.get_setting("lyrics_providers").as_deref(), Some("-boidu"));
+        assert_eq!(d.get_setting("lyrics_boidu"), None);
+        assert_eq!(d.get_lyrics("old", 2, 10), None, "purged once");
+
+        d.put_lyrics("auto", Some("{\"source\":\"LRCLIB\"}"), 2);
+        d.put_lyrics("picked", Some("{\"source\":\"Kugou\",\"pinned\":true}"), 2);
+        d.put_lyrics("miss", None, 2);
+        d.clear_lyrics_cache();
+        assert_eq!(d.get_lyrics("auto", 2, 10), None);
+        assert_eq!(d.get_lyrics("miss", 2, 10), None);
+        assert!(d.get_lyrics("picked", 2, 10).is_some(), "a hand-picked source is not a cache");
+        drop(d);
+        std::fs::remove_file(&path).ok();
+    }
+
+    #[test]
+    fn opening_the_db_moves_a_mirrored_source_to_via() {
+        let path = std::env::temp_dir().join("chorus-lyrics-via-test.sqlite");
+        std::fs::remove_file(&path).ok();
+        {
+            let d = Db::open(&path).unwrap();
+            let conn = d.0.lock().unwrap();
+            conn.execute_batch("PRAGMA user_version = 3").unwrap();
+            conn.execute(
+                "INSERT INTO lyrics_cache VALUES('m', '{\"source\":\"Chorus (Boidu)\",\"pinned\":true}', 1)",
+                [],
+            )
+            .unwrap();
+        }
+        let d = Db::open(&path).unwrap();
+        let row: serde_json::Value =
+            serde_json::from_str(&d.get_lyrics("m", 2, 10).unwrap().unwrap()).unwrap();
+        assert_eq!(row["source"], "Chorus");
+        assert_eq!(row["via"], "Boidu");
+        assert_eq!(row["pinned"], true);
+        drop(d);
+        std::fs::remove_file(&path).ok();
+    }
+
+    fn row(url: &str, expires_at: i64) -> CachedStream {
+        CachedStream {
+            url: url.to_owned(),
+            itag: 251,
+            expires_at,
+            loudness_db: None,
+            is_video: None,
+            is_episode: None,
+            ping_url: None,
+            ping_client: None,
+            client: None,
+        }
+    }
+
+    #[test]
+    fn put_stream_drops_entries_that_have_already_expired() {
+        let d = db();
+        d.put_stream("stale", &row("https://x/1", 1_000), 900);
+        d.put_stream("live", &row("https://x/2", 9_000), 900);
+        assert!(d.get_stream("stale", 900).is_some(), "not expired yet at t=900");
+
+        d.put_stream("fresh", &row("https://x/3", 8_000), 2_000);
+        assert!(d.get_stream("stale", 2_000).is_none());
+        assert!(d.get_stream("live", 2_000).is_some(), "unexpired rows survive the sweep");
+        assert!(d.get_stream("fresh", 2_000).is_some(), "the row just written survives it");
+    }
+
+    #[test]
+    fn put_stream_round_trips_the_music_video_verdict() {
+        let d = db();
+        d.put_stream(
+            "mv",
+            &CachedStream { is_video: Some(true), ..row("https://x/1", 9_000) },
+            900,
+        );
+        d.put_stream(
+            "song",
+            &CachedStream { is_video: Some(false), ..row("https://x/2", 9_000) },
+            900,
+        );
+        d.put_stream("unknown", &row("https://x/3", 9_000), 900);
+        assert_eq!(d.get_stream("mv", 900).unwrap().is_video, Some(true));
+        assert_eq!(d.get_stream("song", 900).unwrap().is_video, Some(false));
+        assert_eq!(d.get_stream("unknown", 900).unwrap().is_video, None);
+    }
+
+    #[test]
+    fn put_stream_round_trips_the_watch_history_ping() {
+        let d = db();
+        d.put_stream(
+            "pinged",
+            &CachedStream {
+                ping_url: Some("https://s.youtube.com/api/stats/playback?docid=x".to_owned()),
+                ping_client: Some("ANDROID_VR_1_65_10".to_owned()),
+                ..row("https://x/1", 9_000)
+            },
+            900,
+        );
+        d.put_stream("unpinged", &row("https://x/2", 9_000), 900);
+
+        let hit = d.get_stream("pinged", 900).unwrap();
+        assert_eq!(
+            hit.ping_url.as_deref(),
+            Some("https://s.youtube.com/api/stats/playback?docid=x")
+        );
+        assert_eq!(hit.ping_client.as_deref(), Some("ANDROID_VR_1_65_10"));
+
+        let none = d.get_stream("unpinged", 900).unwrap();
+        assert!(none.ping_url.is_none() && none.ping_client.is_none());
+    }
+
+    #[test]
+    fn a_cached_stream_round_trips_its_client() {
+        let d = db();
+        d.put_stream(
+            "v",
+            &CachedStream { client: Some("VISIONOS".into()), ..row("https://x/1", 9_000) },
+            900,
+        );
+        assert_eq!(d.get_stream("v", 900).unwrap().client.as_deref(), Some("VISIONOS"));
+    }
+
+    #[test]
+    fn a_listen_grows_and_clears() {
+        let d = db();
+        let row = d.record_listen("a", "{\"a\":1}", 1_000, 30).unwrap();
+        d.set_listen_secs(row, 200);
+        let l = d.listening(0, 2_000);
+        assert_eq!(l.songs, vec![("{\"a\":1}".to_string(), 1, 200, 1_000)]);
+        assert_eq!(l.first_at, Some(1_000));
+        d.clear_listens();
+        let l = d.listening(0, 2_000);
+        assert!(l.songs.is_empty() && l.first_at.is_none() && l.day_numbers.is_empty());
+    }
+
+    #[test]
+    fn listening_splits_the_window_from_the_one_before() {
+        let d = db();
+        let day = 86_400;
+        let t0 = 1_760_000_000;
+        d.record_listen("old", "{}", t0 - 2 * day + 5, 100);
+        d.record_listen("a", "{}", t0 - day, 60);
+        d.record_listen("a", "{}", t0 + 10, 40);
+        d.record_listen("b", "{}", t0 + day, 50);
+        let l = d.listening(t0, t0 + 2 * day);
+        assert_eq!(l.songs.len(), 2);
+        assert_eq!(l.prev_secs, 160, "the two days before `since`");
+        let firsts: Vec<i64> = l.songs.iter().map(|s| s.3).collect();
+        assert!(firsts.contains(&(t0 - day)), "\"a\" carries its first play, before the window");
+        assert_eq!(l.days.iter().map(|(_, s)| s).sum::<i64>(), 90);
+        assert_eq!(l.hours.iter().map(|(_, _, s)| s).sum::<i64>(), 90);
+        assert_eq!(l.day_numbers.len(), 4, "the whole history, not the window");
+        assert_eq!(l.today, *l.day_numbers.last().unwrap() + 1);
+    }
+
+    #[test]
+    fn opening_the_db_moves_plays_into_listens() {
+        let dir = qtest_dir("plays-to-listens");
+        let path = dir.join("chorus.sqlite");
+        {
+            let conn = rusqlite::Connection::open(&path).unwrap();
+            conn.execute_batch(SCHEMA_V0_8_1).unwrap();
+            for (id, at, json) in [
+                ("a", 100, r#"{"video_id":"a","title":"A","artists":"X","duration":"3:05"}"#),
+                ("a", 200, r#"{"video_id":"a","title":"A2","artists":"X","duration":"3:05"}"#),
+                ("b", 150, r#"{"video_id":"b","title":"B","artists":"Y"}"#),
+            ] {
+                conn.execute(
+                    "INSERT INTO plays(video_id, played_at, song_json) VALUES(?1, ?2, ?3)",
+                    rusqlite::params![id, at, json],
+                )
+                .unwrap();
+            }
+        }
+        let d = Db::open(&path).unwrap();
+        let mut songs = d.listening(0, 1_000).songs;
+        songs.sort_by_key(|s| s.2);
+        assert_eq!(songs.len(), 2);
+        assert_eq!((songs[0].1, songs[0].2), (1, 0), "no length, no time");
+        assert_eq!((songs[1].1, songs[1].2), (2, 370), "3:05 twice");
+        assert!(songs[1].0.contains("A2"), "the latest metadata wins");
+        let gone: bool = d
+            .0
+            .lock()
+            .unwrap()
+            .query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name = 'plays')", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert!(!gone, "the old table is dropped");
+        drop(d);
+        assert_eq!(Db::open(&path).unwrap().listening(0, 1_000).songs.len(), 2, "runs once");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn library_export_and_import_roundtrip() {
+        let d = db();
+        let pid = d.create_local_playlist("My Chill Mix", 1700000000).unwrap();
+        d.add_local_playlist_tracks(
+            pid,
+            &[
+                ("song1".into(), r#"{"title":"Song 1"}"#.into()),
+                ("song2".into(), r#"{"title":"Song 2"}"#.into()),
+            ],
+            1700000000,
+        )
+        .unwrap();
+        d.record_listen("song1", r#"{"title":"Song 1"}"#, 180, 1700000000);
+
+        let exported = d.export_library_json().unwrap();
+        assert!(exported.contains("My Chill Mix"));
+        assert!(exported.contains("song1"));
+        assert!(exported.contains("song2"));
+
+        let d2 = db();
+        d2.import_library_json(&exported).unwrap();
+        let playlists = d2.local_playlists();
+        assert_eq!(playlists.len(), 1);
+        assert_eq!(playlists[0].title, "My Chill Mix");
+        let tracks = d2.local_playlist_tracks(playlists[0].id);
+        assert_eq!(tracks.len(), 2);
+    }
+
+    fn qtest_dir(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("chorus-qtest-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn open_or_quarantine_moves_a_corrupt_file_aside() {
+        let dir = qtest_dir("corrupt");
+        let path = dir.join("chorus.sqlite");
+        std::fs::write(&path, b"this is not a sqlite file").unwrap();
+        {
+            let (d, aside) = Db::open_or_quarantine(&path).unwrap();
+            let aside = aside.expect("a corrupt file is moved aside");
+            assert_eq!(std::fs::read(&aside).unwrap(), b"this is not a sqlite file");
+            d.set_setting("k", "v");
+        }
+        let d = Db::open(&path).unwrap();
+        assert_eq!(d.get_setting("k").as_deref(), Some("v"), "the fresh file is a working db");
+        drop(d);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn open_or_quarantine_leaves_a_healthy_file_alone() {
+        let dir = qtest_dir("healthy");
+        let path = dir.join("chorus.sqlite");
+        Db::open(&path).unwrap().set_setting("k", "v");
+        let (d, aside) = Db::open_or_quarantine(&path).unwrap();
+        assert_eq!(aside, None);
+        assert_eq!(d.get_setting("k").as_deref(), Some("v"));
+        let moved = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .any(|e| e.file_name().to_string_lossy().contains("corrupt"));
+        assert!(!moved, "nothing was moved aside");
+        drop(d);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn open_or_quarantine_leaves_an_unopenable_path_alone() {
+        let dir = qtest_dir("unopenable");
+        let path = dir.join("chorus.sqlite");
+        std::fs::create_dir(&path).unwrap();
+        assert!(Db::open_or_quarantine(&path).is_err());
+        assert!(path.is_dir(), "nothing was moved aside");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn open_or_quarantine_drops_the_stale_wal_sidecars() {
+        let dir = qtest_dir("sidecars");
+        let path = dir.join("chorus.sqlite");
+        std::fs::write(&path, b"this is not a sqlite file").unwrap();
+        std::fs::write(dir.join("chorus.sqlite-wal"), b"stale wal").unwrap();
+        std::fs::write(dir.join("chorus.sqlite-shm"), b"stale shm").unwrap();
+        let (d, aside) = Db::open_or_quarantine(&path).unwrap();
+        assert!(aside.is_some_and(|a| a.exists()), "the corrupt file is moved aside");
+        for suffix in ["-wal", "-shm"] {
+            let now =
+                std::fs::read(dir.join(format!("chorus.sqlite{suffix}"))).unwrap_or_default();
+            assert!(!now.starts_with(b"stale"), "the fresh db inherited the old {suffix}");
+        }
+        drop(d);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    const SCHEMA_V0_4_11: &str = r#"
+            CREATE TABLE IF NOT EXISTS settings (
+                key   TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS stream_url_cache (
+                video_id    TEXT PRIMARY KEY,
+                url         TEXT NOT NULL,
+                itag        INTEGER NOT NULL,
+                expires_at  INTEGER NOT NULL,
+                loudness_db REAL
+            );
+            CREATE TABLE IF NOT EXISTS lyrics_cache (
+                video_id   TEXT PRIMARY KEY,
+                lyrics     TEXT,
+                fetched_at INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS lyrics_translation_cache (
+                cache_key    TEXT PRIMARY KEY,
+                source_lang  TEXT NOT NULL,
+                translations TEXT NOT NULL,
+                accessed_at  INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS plays (
+                id        INTEGER PRIMARY KEY,
+                video_id  TEXT NOT NULL,
+                played_at INTEGER NOT NULL,
+                song_json TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS plays_played_at ON plays(played_at);
+            CREATE TABLE IF NOT EXISTS local_tracks (
+                path          TEXT PRIMARY KEY,
+                title         TEXT NOT NULL,
+                artist        TEXT NOT NULL,
+                album         TEXT NOT NULL,
+                album_key     TEXT NOT NULL,
+                track_no      INTEGER NOT NULL,
+                duration_secs INTEGER NOT NULL,
+                cover         TEXT,
+                mtime         INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS local_tracks_album ON local_tracks(album_key);
+            CREATE TABLE IF NOT EXISTS playlist_track (
+                playlist_id TEXT NOT NULL,
+                video_id    TEXT NOT NULL,
+                PRIMARY KEY (playlist_id, video_id)
+            ) WITHOUT ROWID;
+            CREATE INDEX IF NOT EXISTS playlist_track_video ON playlist_track(video_id);
+            "#;
+
+    const SCHEMA_V0_5_12: &str = r#"
+            CREATE TABLE IF NOT EXISTS settings (
+                key   TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS stream_url_cache (
+                video_id    TEXT PRIMARY KEY,
+                url         TEXT NOT NULL,
+                itag        INTEGER NOT NULL,
+                expires_at  INTEGER NOT NULL,
+                loudness_db REAL,
+                is_video    INTEGER,
+                ping_url    TEXT,
+                ping_client TEXT
+            );
+            CREATE TABLE IF NOT EXISTS lyrics_cache (
+                video_id   TEXT PRIMARY KEY,
+                lyrics     TEXT,
+                fetched_at INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS lyrics_translation_cache (
+                cache_key    TEXT PRIMARY KEY,
+                source_lang  TEXT NOT NULL,
+                translations TEXT NOT NULL,
+                accessed_at  INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS plays (
+                id        INTEGER PRIMARY KEY,
+                video_id  TEXT NOT NULL,
+                played_at INTEGER NOT NULL,
+                song_json TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS plays_played_at ON plays(played_at);
+            CREATE TABLE IF NOT EXISTS local_tracks (
+                path          TEXT PRIMARY KEY,
+                title         TEXT NOT NULL,
+                artist        TEXT NOT NULL,
+                album         TEXT NOT NULL,
+                album_key     TEXT NOT NULL,
+                album_artist  TEXT,
+                track_no      INTEGER NOT NULL,
+                duration_secs INTEGER NOT NULL,
+                cover         TEXT,
+                mtime         INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS local_tracks_album ON local_tracks(album_key);
+            CREATE TABLE IF NOT EXISTS playlist_track (
+                playlist_id TEXT NOT NULL,
+                video_id    TEXT NOT NULL,
+                PRIMARY KEY (playlist_id, video_id)
+            ) WITHOUT ROWID;
+            CREATE INDEX IF NOT EXISTS playlist_track_video ON playlist_track(video_id);
+            "#;
+
+    const SCHEMA_V0_8_1: &str = r#"
+            CREATE TABLE IF NOT EXISTS settings (
+                key   TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS stream_url_cache (
+                video_id    TEXT PRIMARY KEY,
+                url         TEXT NOT NULL,
+                itag        INTEGER NOT NULL,
+                expires_at  INTEGER NOT NULL,
+                loudness_db REAL,
+                is_video    INTEGER,
+                ping_url    TEXT,
+                ping_client TEXT
+            );
+            CREATE TABLE IF NOT EXISTS lyrics_cache (
+                video_id   TEXT PRIMARY KEY,
+                lyrics     TEXT,
+                fetched_at INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS lyrics_translation_cache (
+                cache_key    TEXT PRIMARY KEY,
+                source_lang  TEXT NOT NULL,
+                translations TEXT NOT NULL,
+                accessed_at  INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS plays (
+                id        INTEGER PRIMARY KEY,
+                video_id  TEXT NOT NULL,
+                played_at INTEGER NOT NULL,
+                song_json TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS plays_played_at ON plays(played_at);
+            CREATE TABLE IF NOT EXISTS local_tracks (
+                path          TEXT PRIMARY KEY,
+                title         TEXT NOT NULL,
+                artist        TEXT NOT NULL,
+                album         TEXT NOT NULL,
+                album_key     TEXT NOT NULL,
+                album_artist  TEXT,
+                track_no      INTEGER NOT NULL,
+                duration_secs INTEGER NOT NULL,
+                cover         TEXT,
+                mtime         INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS local_tracks_album ON local_tracks(album_key);
+            CREATE TABLE IF NOT EXISTS playlist_track (
+                playlist_id TEXT NOT NULL,
+                video_id    TEXT NOT NULL,
+                PRIMARY KEY (playlist_id, video_id)
+            ) WITHOUT ROWID;
+            CREATE INDEX IF NOT EXISTS playlist_track_video ON playlist_track(video_id);
+            CREATE TABLE IF NOT EXISTS accounts (
+                id                     TEXT PRIMARY KEY,
+                session_cookie         TEXT NOT NULL,
+                data_sync_id           TEXT,
+                selected_identity_json TEXT,
+                account_json           TEXT,
+                visitor_data           TEXT,
+                added_at               INTEGER NOT NULL
+            );
+            "#;
+
+    const LEGACY_COOKIE: &str = "SAPISID=legacy-sapisid; SID=legacy-sid";
+
+    fn assert_upgrades_cleanly(tag: &str, schema: &str) {
+        let dir = qtest_dir(&format!("upgrade-{tag}"));
+        let path = dir.join("chorus.sqlite");
+        let now = now_secs();
+        let later = now + 6 * 3600;
+        {
+            let conn = rusqlite::Connection::open(&path).unwrap();
+            conn.execute_batch(schema).unwrap();
+            for (key, value) in [
+                ("volume", "0.42"),
+                ("session_cookie", LEGACY_COOKIE),
+                ("data_sync_id", "channel-legacy"),
+                ("selected_identity_json", r#"{"data_sync_id":"channel-legacy"}"#),
+                ("account_json", r#"{"name":"Legacy"}"#),
+                ("visitor_data", "vd-legacy"),
+            ] {
+                conn.execute("INSERT INTO settings(key, value) VALUES(?1, ?2)", [key, value])
+                    .unwrap();
+            }
+
+            conn.execute(
+                "INSERT INTO stream_url_cache(video_id, url, itag, expires_at, loudness_db) \
+                 VALUES('old-row', 'https://x/old', 251, ?1, -3.5)",
+                [later],
+            )
+            .unwrap();
+            for (video_id, song_json) in
+                [("dQw4w9WgXcQ", r#"{"yt":1}"#), ("LOCAL:/music/a.mp3", r#"{"local":1}"#)]
+            {
+                conn.execute(
+                    "INSERT INTO plays(video_id, played_at, song_json) VALUES(?1, 1000, ?2)",
+                    [video_id, song_json],
+                )
+                .unwrap();
+            }
+            conn.execute(
+                "INSERT INTO local_tracks(path, title, artist, album, album_key, track_no, \
+                 duration_secs, cover, mtime) \
+                 VALUES('/music/a.mp3', 'A', 'Artist', 'Album', 'artist--album', 1, 200, NULL, 5)",
+                [],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO playlist_track(playlist_id, video_id) VALUES('VL1', 'dQw4w9WgXcQ')",
+                [],
+            )
+            .unwrap();
+        }
+
+        let (d, aside) = Db::open_or_quarantine(&path).unwrap();
+        assert_eq!(aside, None, "{tag}: an old but healthy database was quarantined");
+        let fresh = CachedStream {
+            url: "https://x/fresh".into(),
+            itag: 251,
+            expires_at: later,
+            loudness_db: Some(-2.0),
+            is_video: Some(true),
+            is_episode: Some(true),
+            ping_url: Some("https://s.youtube.com/api/stats/playback".into()),
+            ping_client: Some("WEB_REMIX".into()),
+            client: Some("VISIONOS".into()),
+        };
+        d.put_stream("fresh", &fresh, now);
+        let got = d.get_stream("fresh", now).unwrap_or_else(|| {
+            panic!("{tag}: the current cache query does not work on the upgraded file")
+        });
+        assert_eq!(
+            (got.url.as_str(), got.loudness_db, got.is_video, got.client.as_deref()),
+            ("https://x/fresh", Some(-2.0), Some(true), Some("VISIONOS")),
+            "{tag}"
+        );
+        assert_eq!(got.ping_client.as_deref(), Some("WEB_REMIX"), "{tag}");
+        assert_eq!(got.is_episode, Some(true), "{tag}");
+        assert!(d.get_stream("old-row", now).is_none(), "{tag}: the stale cache row survived");
+        assert_eq!(d.get_setting("volume").as_deref(), Some("0.42"), "{tag}");
+        assert_eq!(d.top_plays(0, 20), vec![(r#"{"yt":1}"#.to_string(), 1)], "{tag}");
+        let tracks = d.local_tracks(None);
+        assert_eq!(tracks.len(), 1, "{tag}");
+        assert_eq!((tracks[0].path.as_str(), tracks[0].title.as_str()), ("/music/a.mp3", "A"));
+        assert_eq!(tracks[0].album_artist, None, "{tag}: a new column reads as unknown");
+        assert_eq!(d.playlist_memberships()["dQw4w9WgXcQ"], vec!["VL1"], "{tag}");
+
+        let mine = d.create_local_playlist("Mine", now).unwrap();
+        assert_eq!(
+            d.add_local_playlist_tracks(mine, &[("v".into(), "{}".into())], now).unwrap(),
+            [true]
+        );
+        drop(d);
+
+        let d = Db::open(&path).unwrap();
+        assert!(d.get_stream("fresh", now).is_some(), "{tag}: the cache was wiped again");
+        drop(d);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_v0_4_11_database_upgrades_cleanly() {
+        assert_upgrades_cleanly("v0.4.11", SCHEMA_V0_4_11);
+    }
+
+    #[test]
+    fn a_v0_5_12_database_upgrades_cleanly() {
+        assert_upgrades_cleanly("v0.5.12", SCHEMA_V0_5_12);
+    }
+
+    #[test]
+    fn a_v0_8_1_database_upgrades_cleanly() {
+        assert_upgrades_cleanly("v0.8.1", SCHEMA_V0_8_1);
+    }
+
+    #[test]
+    fn local_likes_roundtrip_and_membership() {
+        let d = db();
+        assert!(!d.is_local_liked("song1"));
+        assert!(d.local_liked_songs().is_empty());
+
+        let song_json = r#"{"video_id":"song1","title":"Song 1","artists":"Artist 1"}"#;
+        d.set_local_like("song1", true, Some(song_json), 100).unwrap();
+        assert!(d.is_local_liked("song1"));
+        assert_eq!(d.local_liked_songs(), vec![song_json.to_string()]);
+
+        let memberships = d.playlist_memberships();
+        assert_eq!(memberships.get("song1"), Some(&vec!["VLLM".to_string()]));
+
+        d.set_local_like("song1", false, None, 200).unwrap();
+        assert!(!d.is_local_liked("song1"));
+        assert!(d.local_liked_songs().is_empty());
+        let memberships = d.playlist_memberships();
+        assert_eq!(memberships.get("song1"), None);
+    }
+}

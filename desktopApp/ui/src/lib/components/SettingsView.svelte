@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick, untrack, onDestroy, onMount, type Snippet } from "svelte";
-  import { save } from "@tauri-apps/plugin-dialog";
+  import { save, open } from "$lib/ipc";
   import { HugeiconsIcon } from "@hugeicons/svelte";
   import {
     Settings02Icon,
@@ -37,6 +37,8 @@
   import { HELP_COMBO, IS_MAC } from "$lib/shortcuts";
   import { copyText } from "$lib/clipboard";
   import * as api from "$lib/api";
+  import { invoke } from "$lib/ipc";
+  import { clearCached } from "$lib/pagecache";
   import {
     blocked,
     karaokeAvailability,
@@ -56,6 +58,7 @@
     applyKaraokeStatus,
     chooseKaraokeModel,
     refreshKaraokeModels,
+    clearSearches,
   } from "$lib/player.svelte";
   import { win } from "$lib/win.svelte";
   import { lt } from "$lib/lt.svelte";
@@ -73,7 +76,7 @@
     openDownloadPage,
     recheckForUpdates,
   } from "$lib/updater.svelte";
-  import { getVersion } from "@tauri-apps/api/app";
+  import { getVersion } from "$lib/ipc";
   import {
     t,
     tEn,
@@ -92,7 +95,7 @@
   import { HOTKEY_ACTIONS } from "$lib/hotkeys.svelte";
   import GlobalHotkeysSettings from "$lib/components/GlobalHotkeysSettings.svelte";
   import LyricsSourcesSettings from "$lib/components/LyricsSourcesSettings.svelte";
-  import EnhancedLyricsSettings from "$lib/components/EnhancedLyricsSettings.svelte";
+  import LyricsSettings from "$lib/components/LyricsSettings.svelte";
   import LanguagePicker from "$lib/components/LanguagePicker.svelte";
 
   type TabId = SettingsTab;
@@ -161,7 +164,7 @@
   const LABEL =
     "mb-2 px-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground";
   const CARD =
-    "divide-y divide-border/50 overflow-hidden rounded-2xl border bg-card shadow-xs";
+    "divide-y divide-border/50 overflow-hidden rounded-2xl bg-card shadow-xs";
 
   let tab = $state<TabId>("general");
   let everGeneral = $state(true);
@@ -305,6 +308,185 @@
   let diagError = $state("");
   let draftCrossfade = $state<number | undefined>(undefined);
 
+  // Phase 2 & 3 state
+  let clearHistoryConfirm = $state(false);
+  let lastfmStatus = $state<api.ScrobbleStatus>({ connected: false });
+  let lbStatus = $state<api.ScrobbleStatus>({ connected: false });
+  let lbTokenInput = $state("");
+  let lbUrlInput = $state("");
+  let lbBusy = $state(false);
+  let uptimeItems = $state<api.ServiceStatusItem[]>([]);
+  let uptimeLoading = $state(false);
+  let cipherInfo = $state<api.CipherStatus>({ last_updated_ms: 0, next_update_ms: 0 });
+  let cipherBusy = $state(false);
+
+  const EQ_FREQS = ["31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k"];
+  const eqEnabled = $derived(settings.eq_enabled === "true");
+  const eqBands = $derived.by(() => {
+    try {
+      const arr = JSON.parse(settings.eq_bands || "[]");
+      if (Array.isArray(arr) && arr.length === 10) return arr.map(Number);
+    } catch {}
+    return [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+  });
+  const skipSilenceOn = $derived(settings.skip_silence === "true");
+  const scrobbleCfg = $derived.by(() => {
+    try {
+      return { enabled: true, now_playing: true, ...JSON.parse(settings.lastfm_config || "{}") };
+    } catch {
+      return { enabled: true, now_playing: true };
+    }
+  });
+
+  async function setBoolSetting(key: string, on: boolean) {
+    const val = on ? "true" : "false";
+    settings[key] = val;
+    await api.setSetting(key, val);
+  }
+
+  async function setStringSetting(key: string, val: string) {
+    settings[key] = val;
+    await api.setSetting(key, val);
+  }
+
+  async function setEqBand(idx: number, val: number) {
+    const next = [...eqBands];
+    next[idx] = val;
+    await setStringSetting("eq_bands", JSON.stringify(next));
+  }
+
+  async function updateScrobbleCfg(patch: Record<string, unknown>) {
+    const next = { ...scrobbleCfg, ...patch };
+    await setStringSetting("lastfm_config", JSON.stringify(next));
+  }
+
+  async function refreshScrobbleStatuses() {
+    try {
+      const [lf, lb] = await Promise.all([api.lastfmStatus(), api.listenbrainzStatus()]);
+      lastfmStatus = lf;
+      lbStatus = lb;
+    } catch {}
+  }
+
+  async function connectListenBrainz() {
+    if (!lbTokenInput.trim()) return;
+    lbBusy = true;
+    try {
+      await api.listenbrainzConnect(lbTokenInput.trim(), lbUrlInput.trim() || undefined);
+      lbTokenInput = "";
+      await refreshScrobbleStatuses();
+      toast.success("ListenBrainz connected");
+    } catch (e) {
+      toast.error(String(e));
+    } finally {
+      lbBusy = false;
+    }
+  }
+
+  async function doClearListenHistory() {
+    if (!clearHistoryConfirm) {
+      clearHistoryConfirm = true;
+      setTimeout(() => (clearHistoryConfirm = false), 3000);
+      return;
+    }
+    clearHistoryConfirm = false;
+    await api.clearListeningHistory();
+    toast.success("Listen history cleared");
+  }
+
+  function doClearSearchHistory() {
+    clearSearches();
+    toast.success("Search history cleared");
+  }
+
+  async function doExportBackup() {
+    try {
+      const path = await save({
+        defaultPath: `chorus-backup-${new Date().toISOString().slice(0, 10)}.json`,
+        filters: [{ name: "JSON Backup", extensions: ["json"] }],
+      });
+      if (!path) return;
+      const data = await api.exportBackup();
+      await api.saveTextFile(path, JSON.stringify(data, null, 2));
+      toast.success("Backup exported");
+    } catch (e) {
+      toast.error(String(e));
+    }
+  }
+
+  async function doImportBackup() {
+    try {
+      const path = await open({
+        multiple: false,
+        filters: [{ name: "JSON Backup", extensions: ["json"] }],
+      });
+      if (!path || typeof path !== "string") return;
+      const raw = await api.readTextFile(path);
+      const stats = await api.importBackup(JSON.parse(raw));
+      toast.success(`Restored ${stats.playlists} playlists, ${stats.songs} songs`);
+    } catch (e) {
+      toast.error(String(e));
+    }
+  }
+
+  async function doExportLibrary() {
+    try {
+      const path = await save({
+        defaultPath: `chorus-library-${new Date().toISOString().slice(0, 10)}.json`,
+        filters: [{ name: "JSON", extensions: ["json"] }],
+      });
+      if (!path) return;
+      const json = await api.exportLibrary();
+      await api.saveTextFile(path, json);
+      toast.success("Library exported");
+    } catch (e) {
+      toast.error(String(e));
+    }
+  }
+
+  async function doImportLibrary() {
+    try {
+      const path = await open({
+        multiple: false,
+        filters: [{ name: "JSON", extensions: ["json"] }],
+      });
+      if (!path || typeof path !== "string") return;
+      const raw = await api.readTextFile(path);
+      await api.importLibrary(raw);
+      toast.success("Library imported");
+    } catch (e) {
+      toast.error(String(e));
+    }
+  }
+
+  async function checkServiceUptime() {
+    uptimeLoading = true;
+    try {
+      uptimeItems = await api.serviceUptime();
+    } catch (e) {
+      toast.error(String(e));
+    } finally {
+      uptimeLoading = false;
+    }
+  }
+
+  async function doCipherRefresh() {
+    cipherBusy = true;
+    try {
+      cipherInfo = await api.cipherRefresh();
+      toast.success("Extractor mappings updated");
+    } catch (e) {
+      toast.error(String(e));
+    } finally {
+      cipherBusy = false;
+    }
+  }
+
+  onMount(() => {
+    void refreshScrobbleStatuses();
+    void api.cipherStatus().then((c) => (cipherInfo = c)).catch(() => {});
+  });
+
   function flash(kind: "copied" | "saved") {
     diagState = kind;
     setTimeout(() => (diagState = "idle"), 2500);
@@ -351,7 +533,7 @@
         system,
       });
       await api.openExternal(
-        `https://github.com/ChorusDeck/chorusdeck/issues/new?${q}`,
+        `https://github.com/chorus-mu/Chorus-Music/issues/new?${q}`,
       );
     } catch (e) {
       diagError = String(e);
@@ -411,11 +593,38 @@
     usage ? Object.values(usage).reduce((a, b) => a + b, 0) : 0,
   );
 
+  let vaultStats = $state<{ count: number; bytes: number; maxBytes: number } | null>(null);
+
   async function loadStorage() {
     try {
-      usage = await api.storageUsage();
+      const [u, vs] = await Promise.all([
+        api.storageUsage(),
+        invoke<{ count: number; bytes: number; maxBytes: number }>("vault_stats").catch(() => null),
+      ]);
+      usage = u;
+      vaultStats = vs;
     } catch (e) {
       console.warn(e);
+    }
+  }
+
+  async function clearAudioVault() {
+    try {
+      await invoke("clear_audio_vault");
+      vaultStats = await invoke<{ count: number; bytes: number; maxBytes: number }>("vault_stats").catch(() => null);
+      toast.success("Audio vault cleared");
+    } catch (e) {
+      toast.error(String(e));
+    }
+  }
+
+  async function clearPageCacheNow() {
+    try {
+      await invoke("clear_page_cache");
+      clearCached();
+      toast.success("Page cache cleared");
+    } catch (e) {
+      toast.error(String(e));
     }
   }
 
@@ -597,9 +806,11 @@
   });
   const hideVideosOn = $derived(settings.hide_videos === "true");
   const preferWordsOn = $derived(settings.lyrics_prefer_words === "true");
-  // Off until the setting is turned on: still experimental, so nobody gets video they didn't ask
-  // for. Same test in `player.svelte.ts`, which hydrates `prefs` at launch.
-  const musicVideosOn = $derived(settings.music_videos === "true");
+  // On by default: video items play as video immediately unless explicitly opted out.
+  // Same test in `player.svelte.ts`, which hydrates `prefs` at launch.
+  const musicVideosOn = $derived(settings.music_videos !== "false");
+  // Single-clock native mpv video output (drawn beneath WebView2 on Windows / GL on Linux).
+  const nativeVideoOn = $derived(settings.native_video === "true");
   // On by default, and only offered with music videos on: album songs that have a video start as
   // it, with the song on the Song/Video switch (#442, #464). Rust reads it in `get_album`.
   const videosFirstOn = $derived(settings.videos_first !== "false");
@@ -800,6 +1011,12 @@
   async function setVideosFirst(on: boolean) {
     settings.videos_first = on ? "true" : "false";
     await api.setSetting("videos_first", settings.videos_first);
+  }
+
+  async function setNativeVideo(on: boolean) {
+    settings.native_video = on ? "true" : "false";
+    prefs.nativeVideo = on;
+    await api.setSetting("native_video", settings.native_video);
   }
 
   // `prefs` after the write: on Linux the write is also what turns WebGL on for the glow.
@@ -1013,8 +1230,8 @@
   <!-- Upper Tab Chips Row at Center of Page (Styled like Home mood chips) -->
   <div class="sticky top-0 z-20 pt-4 pb-6 px-2 sm:px-4 flex items-center justify-center">
     <div
-      class="flex items-center rounded-2xl border border-border/60 bg-card/90 p-1.5 px-2 shadow-xs transition-all duration-200 max-w-full overflow-x-auto no-scrollbar"
-      style="border-radius: calc(var(--radius) * 1.8);"
+      class="flex items-center rounded-2xl bg-card/90 p-1.5 px-2 shadow-xs transition-all duration-200 max-w-full overflow-x-auto no-scrollbar"
+      style="border-radius: var(--radius-pill);"
     >
       <div class="flex items-center gap-1 sm:gap-1.5">
         {#each TABS as tb (tb.id)}
@@ -1192,6 +1409,53 @@
                     desc: t("settings.playback.play_history_hint"),
                     control: historySwitch,
                   })}
+                  {@render row({
+                    title: t("settings.general.clear_listen_history"),
+                    desc: t("settings.general.clear_listen_history_hint"),
+                    control: clearListenHistoryBtn,
+                  })}
+                  {@render row({
+                    title: t("settings.general.pause_search_history"),
+                    desc: t("settings.general.pause_search_history_hint"),
+                    control: pauseSearchHistorySwitch,
+                  })}
+                  {@render row({
+                    title: t("settings.general.clear_search_history"),
+                    desc: t("settings.general.clear_search_history_hint"),
+                    control: clearSearchHistoryBtn,
+                  })}
+                </div>
+              </section>
+              <section class={GROUP}>
+                <h3 class={LABEL}>{t("settings.sections.content")}</h3>
+                <div data-settings-card class={CARD}>
+                  {@render row({
+                    title: t("settings.general.content_country"),
+                    desc: t("settings.general.content_country_hint"),
+                    control: contentCountrySelect,
+                  })}
+                  {@render row({
+                    title: t("settings.general.hide_explicit"),
+                    desc: t("settings.general.hide_explicit_hint"),
+                    control: hideExplicitSwitch,
+                  })}
+                  {@render row({
+                    title: t("settings.general.sponsor_block"),
+                    desc: t("settings.general.sponsor_block_hint"),
+                    control: sponsorBlockSwitch,
+                  })}
+                  {@render row({
+                    title: t("settings.general.show_artist_desc"),
+                    control: artistDescSwitch,
+                  })}
+                  {@render row({
+                    title: t("settings.general.show_artist_subs"),
+                    control: artistSubsSwitch,
+                  })}
+                  {@render row({
+                    title: t("settings.general.show_artist_monthly"),
+                    control: artistMonthlySwitch,
+                  })}
                 </div>
               </section>
               <section class={GROUP}>
@@ -1309,6 +1573,44 @@
                     control: shuffleWholeSwitch,
                     tall: true,
                   })}
+                  {@render row({
+                    title: t("settings.playback.data_saver"),
+                    desc: t("settings.playback.data_saver_hint"),
+                    control: dataSaverSwitch,
+                  })}
+                  {@render row({
+                    title: t("settings.playback.skip_silence"),
+                    desc: t("settings.playback.skip_silence_hint"),
+                    control: skipSilenceSwitch,
+                  })}
+                  {#if skipSilenceOn}
+                    {@render row({
+                      title: t("settings.playback.skip_silence_instant"),
+                      desc: t("settings.playback.skip_silence_instant_hint"),
+                      control: skipSilenceInstantSwitch,
+                    })}
+                  {/if}
+                  {@render row({
+                    title: t("settings.playback.eq_enabled"),
+                    desc: t("settings.playback.eq_enabled_hint"),
+                    control: eqEnabledSwitch,
+                    below: eqEnabled ? eqPanel : undefined,
+                  })}
+                  {@render row({
+                    title: t("settings.playback.preload_count"),
+                    desc: t("settings.playback.preload_count_hint"),
+                    control: preloadCountSelect,
+                  })}
+                  {@render row({
+                    title: t("settings.playback.preload_lyrics"),
+                    desc: t("settings.playback.preload_lyrics_hint"),
+                    control: preloadLyricsSwitch,
+                  })}
+                  {@render row({
+                    title: t("settings.playback.auto_skip_error"),
+                    desc: t("settings.playback.auto_skip_error_hint"),
+                    control: autoSkipErrorSwitch,
+                  })}
                 </div>
               </section>
               <section class={GROUP}>
@@ -1316,7 +1618,6 @@
                 <div data-settings-card class={CARD}>
                   {@render row({
                     title: t("settings.playback.music_videos"),
-                    badge: t("settings.themes.experimental"),
                     desc: t("settings.playback.music_videos_hint"),
                     control: musicVideoSwitch,
                     tall: true,
@@ -1329,8 +1630,13 @@
                       tall: true,
                     })}
                     {@render row({
+                      title: "Native video engine",
+                      desc: "Single-clock mpv video rendering for tight A/V sync (no separate <video> clock).",
+                      control: nativeVideoSwitch,
+                      tall: true,
+                    })}
+                    {@render row({
                       title: t("settings.playback.ambient_light"),
-                      badge: t("settings.themes.experimental"),
                       desc: t("settings.playback.ambient_light_hint"),
                       extra: ambientGpu,
                       control: ambientSwitch,
@@ -1358,7 +1664,7 @@
               <section class={GROUP} id="settings-lyrics">
                 <h3 class={LABEL}>{t("settings.sections.lyrics")}</h3>
                 <div class="space-y-3">
-                  <EnhancedLyricsSettings />
+                  <LyricsSettings />
                   <LyricsSourcesSettings {settings} />
                 </div>
                 <div data-settings-card class="mt-3 {CARD}">
@@ -1416,11 +1722,52 @@
                 </div>
               </section>
               <section class={GROUP}>
+                <h3 class={LABEL}>{t("settings.sections.scrobbling")}</h3>
+                <div data-settings-card class={CARD}>
+                  {@render row({
+                    title: t("settings.playback.scrobble_lastfm"),
+                    desc: lastfmStatus.connected && lastfmStatus.username ? `Connected as ${lastfmStatus.username}` : "Not connected",
+                    control: lastfmBtn,
+                  })}
+                  {@render row({
+                    title: t("settings.playback.scrobble_listenbrainz"),
+                    desc: lbStatus.connected && lbStatus.username ? `Connected as ${lbStatus.username}` : "Not connected",
+                    control: lbStatus.connected ? lbDisconnectBtn : undefined,
+                    below: !lbStatus.connected ? lbConnectForm : undefined,
+                  })}
+                  {@render row({
+                    title: t("settings.playback.scrobble_enable"),
+                    control: scrobbleEnableSwitch,
+                  })}
+                  {@render row({
+                    title: t("settings.playback.scrobble_now_playing"),
+                    control: scrobbleNowPlayingSwitch,
+                  })}
+                  {@render row({
+                    title: t("settings.playback.lastfm_primary_artist"),
+                    desc: t("settings.playback.lastfm_primary_artist_hint"),
+                    control: primaryArtistSwitch,
+                  })}
+                  {@render row({
+                    title: t("settings.playback.lastfm_primary_strict"),
+                    desc: t("settings.playback.lastfm_primary_strict_hint"),
+                    control: primaryStrictSwitch,
+                  })}
+                </div>
+              </section>
+              <section class={GROUP}>
                 <h3 class={LABEL}>{t("settings.sections.advanced")}</h3>
                 <div data-settings-card class={CARD}>
                   {@render row({
                     title: t("settings.general.stream_clients"),
                     below: clientList,
+                  })}
+                  {@render row({
+                    title: t("settings.playback.cipher_refresh"),
+                    desc: cipherInfo.last_updated_ms
+                      ? `Last updated: ${new Date(cipherInfo.last_updated_ms).toLocaleString()}`
+                      : t("settings.playback.cipher_refresh_hint"),
+                    control: cipherRefreshBtn,
                   })}
                 </div>
               </section>
@@ -1435,6 +1782,16 @@
                     title: t("settings.general.proxy"),
                     desc: t("settings.general.proxy_hint"),
                     below: proxyForm,
+                  })}
+                  {@render row({
+                    title: t("settings.general.proxy_type"),
+                    desc: t("settings.general.proxy_type_hint"),
+                    control: proxyTypeSelect,
+                  })}
+                  {@render row({
+                    title: t("settings.general.ip_version"),
+                    desc: t("settings.general.ip_version_hint"),
+                    control: ipVersionSelect,
                   })}
                 </div>
               </section>
@@ -1479,6 +1836,63 @@
                       tall: true,
                     })}
                   {/each}
+                  {@render row({
+                    title: t("settings.data.max_audio_cache"),
+                    desc: t("settings.data.max_audio_cache_hint"),
+                    control: maxAudioCacheSelect,
+                  })}
+                  {#snippet vaultControl()}
+                    <div class="flex items-center gap-2">
+                      <span class="text-xs text-muted-foreground tabular-nums">
+                        {vaultStats
+                          ? `${formatCacheSize(vaultStats.bytes)} / ${formatCacheSize(vaultStats.maxBytes)} (${vaultStats.count})`
+                          : "…"}
+                      </span>
+                      <Button variant="outline" size="xs" class="h-6 px-2.5" onclick={clearAudioVault}>
+                        Clear
+                      </Button>
+                    </div>
+                  {/snippet}
+                  {@render row({
+                    title: "Local audio vault",
+                    desc: "Cached tracks for instant offline-speed replay (LRU)",
+                    control: vaultControl,
+                  })}
+                  {#snippet pageCacheControl()}
+                    <Button variant="outline" size="xs" class="h-6 px-2.5" onclick={clearPageCacheNow}>
+                      Clear
+                    </Button>
+                  {/snippet}
+                  {@render row({
+                    title: "Page & search cache",
+                    desc: "Cached Home, Album, Artist, Playlist, and Search snapshots",
+                    control: pageCacheControl,
+                  })}
+                </div>
+              </section>
+              <section class={GROUP}>
+                <h3 class={LABEL}>{t("settings.sections.backup")}</h3>
+                <div data-settings-card class={CARD}>
+                  {@render row({
+                    title: t("settings.data.export_backup"),
+                    desc: t("settings.data.export_backup_hint"),
+                    control: exportBackupBtn,
+                  })}
+                  {@render row({
+                    title: t("settings.data.import_backup"),
+                    desc: t("settings.data.import_backup_hint"),
+                    control: importBackupBtn,
+                  })}
+                  {@render row({
+                    title: t("settings.data.export_library"),
+                    desc: t("settings.data.export_library_hint"),
+                    control: exportLibraryBtn,
+                  })}
+                  {@render row({
+                    title: t("settings.data.import_library"),
+                    desc: t("settings.data.import_library_hint"),
+                    control: importLibraryBtn,
+                  })}
                 </div>
               </section>
                 </div>
@@ -1519,6 +1933,18 @@
                     desc: t("settings.about.kofi_hint"),
                     control: kofiButton,
                     tall: true,
+                  })}
+                  {@render row({
+                    title: t("settings.about.developer_links"),
+                    desc: t("settings.about.developer_links_hint"),
+                    control: devLinksControl,
+                    tall: true,
+                  })}
+                  {@render row({
+                    title: t("settings.about.service_uptime"),
+                    desc: t("settings.about.service_uptime_hint"),
+                    control: uptimeBtn,
+                    below: uptimeItems.length ? uptimeList : undefined,
                   })}
                 </div>
               </section>
@@ -1731,6 +2157,10 @@
 {#snippet videosFirstSwitch()}<Switch
     checked={videosFirstOn}
     onCheckedChange={setVideosFirst}
+  />{/snippet}
+{#snippet nativeVideoSwitch()}<Switch
+    checked={nativeVideoOn}
+    onCheckedChange={setNativeVideo}
   />{/snippet}
 {#snippet ambientSwitch()}<Switch
     checked={ambientOn}
@@ -2227,4 +2657,195 @@
       ? t("karaoke.settings.clear_confirm")
       : t("karaoke.settings.clear")}
   </Button>
+{/snippet}
+
+{#snippet clearListenHistoryBtn()}
+  <Button variant={clearHistoryConfirm ? "destructive" : "outline"} size="sm" onclick={doClearListenHistory}>
+    {clearHistoryConfirm ? "Confirm clear" : "Clear"}
+  </Button>
+{/snippet}
+{#snippet pauseSearchHistorySwitch()}
+  <Switch checked={settings.pause_search_history === "true"} onCheckedChange={(v) => setBoolSetting("pause_search_history", v)} />
+{/snippet}
+{#snippet clearSearchHistoryBtn()}
+  <Button variant="outline" size="sm" onclick={doClearSearchHistory}>Clear</Button>
+{/snippet}
+
+{#snippet contentCountrySelect()}
+  {@const countries = ["US", "IN", "GB", "CA", "AU", "DE", "FR", "JP", "KR", "BR"]}
+  <Select.Root type="single" value={settings.content_country || "US"} onValueChange={(v) => setStringSetting("content_country", v)}>
+    <Select.Trigger class="w-32 shrink-0 text-xs">{settings.content_country || "US"}</Select.Trigger>
+    <Select.Content>
+      {#each countries as c (c)}
+        <Select.Item value={c}>{c}</Select.Item>
+      {/each}
+    </Select.Content>
+  </Select.Root>
+{/snippet}
+{#snippet hideExplicitSwitch()}
+  <Switch checked={settings.hide_explicit === "true"} onCheckedChange={(v) => setBoolSetting("hide_explicit", v)} />
+{/snippet}
+{#snippet sponsorBlockSwitch()}
+  <Switch checked={settings.sponsor_block !== "false"} onCheckedChange={(v) => setBoolSetting("sponsor_block", v)} />
+{/snippet}
+{#snippet artistDescSwitch()}
+  <Switch checked={settings.show_artist_desc !== "false"} onCheckedChange={(v) => setBoolSetting("show_artist_desc", v)} />
+{/snippet}
+{#snippet artistSubsSwitch()}
+  <Switch checked={settings.show_artist_subs !== "false"} onCheckedChange={(v) => setBoolSetting("show_artist_subs", v)} />
+{/snippet}
+{#snippet artistMonthlySwitch()}
+  <Switch checked={settings.show_artist_monthly !== "false"} onCheckedChange={(v) => setBoolSetting("show_artist_monthly", v)} />
+{/snippet}
+
+{#snippet dataSaverSwitch()}
+  <Switch checked={settings.data_saver === "true"} onCheckedChange={(v) => setBoolSetting("data_saver", v)} />
+{/snippet}
+{#snippet skipSilenceSwitch()}
+  <Switch checked={settings.skip_silence === "true"} onCheckedChange={(v) => setBoolSetting("skip_silence", v)} />
+{/snippet}
+{#snippet skipSilenceInstantSwitch()}
+  <Switch checked={settings.skip_silence_instant === "true"} onCheckedChange={(v) => setBoolSetting("skip_silence_instant", v)} />
+{/snippet}
+{#snippet eqEnabledSwitch()}
+  <Switch checked={eqEnabled} onCheckedChange={(v) => setBoolSetting("eq_enabled", v)} />
+{/snippet}
+{#snippet eqPanel()}
+  <div class="space-y-3 rounded-xl bg-muted/30 p-3">
+    <div class="grid grid-cols-5 gap-3 sm:grid-cols-10">
+      {#each EQ_FREQS as freq, i (freq)}
+        <div class="flex flex-col items-center gap-1.5">
+          <span class="font-mono text-[10px] text-muted-foreground tabular-nums">{eqBands[i] > 0 ? `+${eqBands[i].toFixed(0)}` : eqBands[i].toFixed(0)}</span>
+          <Slider type="single" orientation="vertical" min={-12} max={12} step={1} value={eqBands[i]} onValueCommit={(v: number) => setEqBand(i, v)} class="h-24" />
+          <span class="text-[10px] font-medium text-muted-foreground">{freq}</span>
+        </div>
+      {/each}
+    </div>
+    <div class="flex justify-end">
+      <Button variant="ghost" size="xs" onclick={() => setStringSetting("eq_bands", JSON.stringify([0,0,0,0,0,0,0,0,0,0]))}>
+        {t("settings.playback.eq_reset")}
+      </Button>
+    </div>
+  </div>
+{/snippet}
+{#snippet preloadCountSelect()}
+  <Select.Root type="single" value={settings.preload_count || "1"} onValueChange={(v) => setStringSetting("preload_count", v)}>
+    <Select.Trigger class="w-32 shrink-0 text-xs">{settings.preload_count || "1"} song(s)</Select.Trigger>
+    <Select.Content>
+      <Select.Item value="0">Off</Select.Item>
+      <Select.Item value="1">1 song</Select.Item>
+      <Select.Item value="2">2 songs</Select.Item>
+      <Select.Item value="3">3 songs</Select.Item>
+    </Select.Content>
+  </Select.Root>
+{/snippet}
+{#snippet preloadLyricsSwitch()}
+  <Switch checked={settings.preload_lyrics !== "false"} onCheckedChange={(v) => setBoolSetting("preload_lyrics", v)} />
+{/snippet}
+{#snippet autoSkipErrorSwitch()}
+  <Switch checked={settings.auto_skip_error === "true"} onCheckedChange={(v) => setBoolSetting("auto_skip_error", v)} />
+{/snippet}
+
+{#snippet lastfmBtn()}
+  {#if lastfmStatus.connected}
+    <Button variant="outline" size="sm" onclick={async () => { await api.lastfmDisconnect(); await refreshScrobbleStatuses(); }}>Disconnect</Button>
+  {:else}
+    <Button variant="outline" size="sm" onclick={async () => { await api.lastfmConnect(); setTimeout(refreshScrobbleStatuses, 2000); }}>Connect</Button>
+  {/if}
+{/snippet}
+{#snippet lbDisconnectBtn()}
+  <Button variant="outline" size="sm" onclick={async () => { await api.listenbrainzDisconnect(); await refreshScrobbleStatuses(); }}>Disconnect</Button>
+{/snippet}
+{#snippet lbConnectForm()}
+  <div class="flex flex-wrap items-center gap-2">
+    <Input bind:value={lbTokenInput} placeholder="ListenBrainz user token" class="h-8 w-52 text-xs" type="password" />
+    <Input bind:value={lbUrlInput} placeholder="Custom URL (optional)" class="h-8 w-44 text-xs" />
+    <Button variant="outline" size="sm" disabled={lbBusy || !lbTokenInput.trim()} onclick={connectListenBrainz}>Connect</Button>
+  </div>
+{/snippet}
+{#snippet scrobbleEnableSwitch()}
+  <Switch checked={scrobbleCfg.enabled} onCheckedChange={(v) => updateScrobbleCfg({ enabled: v })} />
+{/snippet}
+{#snippet scrobbleNowPlayingSwitch()}
+  <Switch checked={scrobbleCfg.now_playing} onCheckedChange={(v) => updateScrobbleCfg({ now_playing: v })} />
+{/snippet}
+{#snippet primaryArtistSwitch()}
+  <Switch checked={settings.lastfm_primary_artist === "true"} onCheckedChange={(v) => setBoolSetting("lastfm_primary_artist", v)} />
+{/snippet}
+{#snippet primaryStrictSwitch()}
+  <Switch checked={settings.lastfm_primary_strict === "true"} onCheckedChange={(v) => setBoolSetting("lastfm_primary_strict", v)} />
+{/snippet}
+{#snippet cipherRefreshBtn()}
+  <Button variant="outline" size="sm" disabled={cipherBusy} onclick={doCipherRefresh}>Refresh</Button>
+{/snippet}
+
+{#snippet proxyTypeSelect()}
+  <Select.Root type="single" value={settings.proxy_type || "http"} onValueChange={(v) => setStringSetting("proxy_type", v)}>
+    <Select.Trigger class="w-32 shrink-0 text-xs uppercase">{settings.proxy_type || "http"}</Select.Trigger>
+    <Select.Content>
+      <Select.Item value="http">HTTP</Select.Item>
+      <Select.Item value="socks">SOCKS5</Select.Item>
+    </Select.Content>
+  </Select.Root>
+{/snippet}
+{#snippet ipVersionSelect()}
+  <Select.Root type="single" value={settings.ip_version || "auto"} onValueChange={(v) => setStringSetting("ip_version", v)}>
+    <Select.Trigger class="w-36 shrink-0 text-xs">{settings.ip_version === "ipv4" ? "Forced IPv4" : settings.ip_version === "ipv6" ? "Forced IPv6" : "Automatic"}</Select.Trigger>
+    <Select.Content>
+      <Select.Item value="auto">Automatic</Select.Item>
+      <Select.Item value="ipv4">Forced IPv4</Select.Item>
+      <Select.Item value="ipv6">Forced IPv6</Select.Item>
+    </Select.Content>
+  </Select.Root>
+{/snippet}
+{#snippet maxAudioCacheSelect()}
+  <Select.Root type="single" value={settings.max_audio_cache_mb || "1024"} onValueChange={(v) => setStringSetting("max_audio_cache_mb", v)}>
+    <Select.Trigger class="w-36 shrink-0 text-xs">{settings.max_audio_cache_mb === "-1" ? "Unlimited" : settings.max_audio_cache_mb === "0" ? "Disabled" : `${settings.max_audio_cache_mb || "1024"} MB`}</Select.Trigger>
+    <Select.Content>
+      <Select.Item value="0">Disabled</Select.Item>
+      <Select.Item value="256">256 MB</Select.Item>
+      <Select.Item value="512">512 MB</Select.Item>
+      <Select.Item value="1024">1 GB</Select.Item>
+      <Select.Item value="2048">2 GB</Select.Item>
+      <Select.Item value="4096">4 GB</Select.Item>
+      <Select.Item value="-1">Unlimited</Select.Item>
+    </Select.Content>
+  </Select.Root>
+{/snippet}
+{#snippet exportBackupBtn()}
+  <Button variant="outline" size="sm" onclick={doExportBackup}>Export</Button>
+{/snippet}
+{#snippet importBackupBtn()}
+  <Button variant="outline" size="sm" onclick={doImportBackup}>Import</Button>
+{/snippet}
+{#snippet exportLibraryBtn()}
+  <Button variant="outline" size="sm" onclick={doExportLibrary}>Export</Button>
+{/snippet}
+{#snippet importLibraryBtn()}
+  <Button variant="outline" size="sm" onclick={doImportLibrary}>Import</Button>
+{/snippet}
+
+{#snippet devLinksControl()}
+  <div class="flex flex-wrap gap-1.5">
+    <Button variant="outline" size="xs" onclick={() => api.openExternal("https://github.com/pushkarverse")}>pushkar</Button>
+    <Button variant="outline" size="xs" onclick={() => api.openExternal("https://github.com/gamessparky998/")}>Shubhrajit</Button>
+    <Button variant="outline" size="xs" onclick={() => api.openExternal("https://github.com/chorus-mu/Chorus-Music")}>Repo</Button>
+  </div>
+{/snippet}
+{#snippet uptimeBtn()}
+  <Button variant="outline" size="sm" disabled={uptimeLoading} onclick={checkServiceUptime}>
+    {uptimeLoading ? "Checking…" : "Check"}
+  </Button>
+{/snippet}
+{#snippet uptimeList()}
+  <div class="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+    {#each uptimeItems as item (item.name)}
+      <div class="flex items-center justify-between rounded-lg border bg-muted/20 px-3 py-1.5 text-xs">
+        <span class="font-medium">{item.name}</span>
+        <span class="font-mono text-[11px] {item.online ? 'text-emerald-500' : 'text-destructive'}">
+          {item.online ? `Online (${item.latency_ms}ms)` : "Offline"}
+        </span>
+      </div>
+    {/each}
+  </div>
 {/snippet}

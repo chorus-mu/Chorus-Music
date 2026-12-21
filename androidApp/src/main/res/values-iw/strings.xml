@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="songs">×©×™×¨×™×</string>
     <string name="history">×”×™×¡×˜×•×¨×™×”</string>
@@ -347,8 +347,6 @@
     <string name="bluetooth_headphones">××•×–× ×™×•×ª Bluetooth</string>
     <string name="license">×¨×™×©×™×•×Ÿ GNU General Public License ×’×¨×¡×” 3.0</string>
     <string name="standard_lyrics_blur">×˜×©×˜×•×© ×ž×™×œ×™× ×¨×’×™×œ</string>
-    <string name="listen_together_smart_resync">×¡× ×›×¨×•×Ÿ ×ž×—×“×© ×—×›× ×©×œ ×”×¨×©×ª</string>
-    <string name="listen_together_smart_resync_desc">×”×ª×¢×“×›×Ÿ ××•×˜×•×ž×˜×™×ª ×¢× ×”×ž××¨×— ×œ××—×¨ × ×™×ª×•×§ ×—×™×‘×•×¨</string>
     <string name="spotify_import_title">×™×™×‘× ×ž×¡×¤×•×˜×™×¤×™×™</string>
     <string name="spotify_import_desc">×—×‘×¨ ××ª Spotify, ×‘×—×¨ ×¤×œ×™×™×œ×™×¡×˜×™× ×•×©×§×£ ××•×ª× ×œ×¤×œ×™×™×œ×™×¡×˜×™× ×ž×§×•×ž×™×™× ×©×œ Chorus Music.</string>
     <string name="spotify_connect">×—×‘×¨ ××ª Spotify</string>

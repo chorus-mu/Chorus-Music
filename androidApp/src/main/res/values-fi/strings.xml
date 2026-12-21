@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
     <string name="home">Koti</string>
     <string name="songs">Kappaleet</string>
@@ -337,8 +337,6 @@
     <string name="bluetooth_headphones">Bluetooth-kuulokkeet</string>
     <string name="license">GNU General Public License v3.0</string>
     <string name="standard_lyrics_blur">Tavallinen sanoitusten sumennus</string>
-    <string name="listen_together_smart_resync">Ã„lykÃ¤s verkon uudelleensynkronointi</string>
-    <string name="listen_together_smart_resync_desc">Tavoita isÃ¤ntÃ¤ automaattisesti yhteyden katkeamisen jÃ¤lkeen</string>
     <string name="spotify_import_title">Tuo Spotifysta</string>
     <string name="spotify_import_desc">YhdistÃ¤ Spotify, valitse soittolistat ja peilaa ne paikallisiksi Chorus Music-soittolistoiksi.</string>
     <string name="spotify_connect">YhdistÃ¤ Spotify</string>

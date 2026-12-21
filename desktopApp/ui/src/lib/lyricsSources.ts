@@ -1,23 +1,32 @@
-// What each lyrics provider is best at, for Settings and the source picker. The order and the on/off
-// state come from Rust (`lyricsProviders`); this is only how the UI describes them.
 import type { Lyrics } from './api';
 import type { TranslationKey } from './i18n.svelte';
 
 export type LyricsKind = 'words' | 'synced' | 'plain' | 'instrumental';
 
-/** The best a provider can give, which Settings shows as its badge. */
 export const SOURCE_KIND: Record<string, LyricsKind> = {
-	paxsenix: 'words',
-	binimum: 'words',
-	boidu: 'words',
-	unison: 'words',
-	lyricsplus: 'words',
-	musixmatch: 'words',
+	youlyplus: 'words',
+	betterlyrics: 'words',
+	betterlyricsportato: 'words',
 	simpmusic: 'words',
+	lrcred: 'words',
+	unison: 'words',
+	petitlyrics: 'words',
+	binilyrics: 'words',
+	binimum: 'words',
+	paxsenix: 'words',
+	boidu: 'words',
+	lyricsplus: 'words',
+	kugou: 'synced',
+	musixmatch: 'synced',
 	lrclib: 'synced',
+	netease: 'synced',
+	ytsubtitle: 'synced',
+	ytm: 'synced',
 	youtube: 'synced',
-	qq: 'synced',
-	kugou: 'words'
+	qq: 'words',
+	megalobiz: 'synced',
+	jiosaavn: 'plain',
+	genius: 'plain'
 };
 
 export const aboutKey = (id: string) => `lyrics.about.${id}` as TranslationKey;
@@ -29,7 +38,6 @@ export const KIND_LABEL: Record<LyricsKind, TranslationKey> = {
 	instrumental: 'lyrics.instrumental'
 };
 
-/** What a set of lyrics actually turned out to be. */
 export function lyricsKind(l: Lyrics): LyricsKind {
 	if (l.instrumental) return 'instrumental';
 	if (!l.synced) return 'plain';

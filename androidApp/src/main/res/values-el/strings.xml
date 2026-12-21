@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="home">Î‘ÏÏ‡Î¹ÎºÎ®</string>
     <string name="songs">Î¤ÏÎ±Î³Î¿ÏÎ´Î¹Î±</string>
@@ -337,8 +337,6 @@
     <string name="bluetooth_headphones">Î‘ÎºÎ¿Ï…ÏƒÏ„Î¹ÎºÎ¬ Bluetooth</string>
     <string name="license">Î“ÎµÎ½Î¹ÎºÎ® Î†Î´ÎµÎ¹Î± Î”Î·Î¼ÏŒÏƒÎ¹Î±Ï‚ Î§ÏÎ®ÏƒÎ·Ï‚ GNU v3.0</string>
     <string name="standard_lyrics_blur">Î¤Ï…Ï€Î¹ÎºÏŒ Î¸ÏŒÎ»Ï‰Î¼Î± ÏƒÏ„Î¯Ï‡Ï‰Î½</string>
-    <string name="listen_together_smart_resync">ÎˆÎ¾Ï…Ï€Î½Î¿Ï‚ ÎµÏ€Î±Î½Î±ÏƒÏ…Î³Ï‡ÏÎ¿Î½Î¹ÏƒÎ¼ÏŒÏ‚ Î´Î¹ÎºÏ„ÏÎ¿Ï…</string>
-    <string name="listen_together_smart_resync_desc">Î‘Ï…Ï„ÏŒÎ¼Î±Ï„Î¿Ï‚ ÏƒÏ…Î³Ï‡ÏÎ¿Î½Î¹ÏƒÎ¼ÏŒÏ‚ Î¼Îµ Ï„Î¿Î½ Î¿Î¹ÎºÎ¿Î´ÎµÏƒÏ€ÏŒÏ„Î· Î¼ÎµÏ„Î¬ Î±Ï€ÏŒ Î´Î¹Î±ÎºÎ¿Ï€Î® ÏƒÏÎ½Î´ÎµÏƒÎ·Ï‚</string>
     <string name="spotify_import_title">Î•Î¹ÏƒÎ±Î³Ï‰Î³Î® Î±Ï€ÏŒ Ï„Î¿ Spotify</string>
     <string name="spotify_import_desc">Î£Ï…Î½Î´Î­ÏƒÏ„Îµ Ï„Î¿ Spotify, ÎµÏ€Î¹Î»Î­Î¾Ï„Îµ Î»Î¯ÏƒÏ„ÎµÏ‚ Î±Î½Î±Ï€Î±ÏÎ±Î³Ï‰Î³Î®Ï‚ ÎºÎ±Î¹ Î±Î½Ï„Î¹Î³ÏÎ¬ÏˆÏ„Îµ Ï„Î¹Ï‚ ÏƒÎµ Ï„Î¿Ï€Î¹ÎºÎ­Ï‚ Î»Î¯ÏƒÏ„ÎµÏ‚ Î±Î½Î±Ï€Î±ÏÎ±Î³Ï‰Î³Î®Ï‚ Ï„Î¿Ï… Chorus Music.</string>
     <string name="spotify_connect">Î£ÏÎ½Î´ÎµÏƒÎ· Spotify</string>

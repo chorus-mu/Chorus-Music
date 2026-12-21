@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="export_directory_unavailable">Bu cihazda ixrac qovluÄŸuna giriÅŸ mÃ¼mkÃ¼n deyil.</string>
     <string name="home">Æsas sÉ™hifÉ™</string>
@@ -334,8 +334,6 @@
     <string name="bluetooth_headphones">Bluetooth qulaqlÄ±qlarÄ±</string>
     <string name="license">Lisenziya</string>
     <string name="standard_lyrics_blur">Standart mahnÄ± sÃ¶zlÉ™ri bulanÄ±qlÄ±ÄŸÄ±</string>
-    <string name="listen_together_smart_resync">BirgÉ™ dinlÉ™mÉ™dÉ™ aÄŸÄ±llÄ± sinxronizasiya</string>
-    <string name="listen_together_smart_resync_desc">SÉ™slÉ™ndirmÉ™ fÉ™rqlÉ™ndikdÉ™ avtomatik yenidÉ™n sinxronlaÅŸdÄ±rÄ±r</string>
     <string name="spotify_import_title">Spotify-dan idxal</string>
     <string name="spotify_import_desc">Spotify kitabxananÄ±zÄ± vÉ™ pleylistlÉ™rinizi idxal edin</string>
     <string name="spotify_connect">Spotify-a qoÅŸul</string>

@@ -97,9 +97,9 @@
 		</Button>
 	</div>
 
-	<div bind:this={list} role="list" class="divide-y divide-border/60 border-t border-border/60">
+	<div bind:this={list} role="list" class="divide-y divide-border/60 border-t border-transparent">
 		{#each rows as row, i (row.id)}
-			{@const kind = SOURCE_KIND[row.id] ?? 'synced'}
+			{@const kind = row.kind ?? SOURCE_KIND[row.id] ?? 'synced'}
 			<!-- The whole row drags, the grip says where to grab it. No `animate:flip`, for the reason
 			     HomeLayoutDialog gives: a moving hit box makes the list ping-pong under the pointer. -->
 			<div
@@ -175,7 +175,7 @@
 	</div>
 
 	{#if noneOn}
-		<p class="border-t border-border/60 bg-destructive/8 px-4 py-2.5 text-xs text-destructive">
+		<p class="border-t border-transparent bg-destructive/8 px-4 py-2.5 text-xs text-destructive">
 			{t('settings.playback.lyrics_sources_none')}
 		</p>
 	{/if}

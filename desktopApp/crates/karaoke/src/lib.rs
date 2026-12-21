@@ -11,6 +11,7 @@ pub mod models;
 pub mod pipeline;
 pub mod runtime;
 pub mod runtime_pkg;
+pub mod silero_vad;
 pub mod stft;
 pub mod stream;
 pub mod webgpu;

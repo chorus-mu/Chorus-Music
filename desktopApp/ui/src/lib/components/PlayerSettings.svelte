@@ -8,15 +8,27 @@
   } from "@hugeicons/core-free-icons";
   import { Button } from "$lib/components/ui/button";
   import { Switch } from "$lib/components/ui/switch";
+  import { Slider } from "$lib/components/ui/slider";
   import * as Select from "$lib/components/ui/select";
   import * as Popover from "$lib/components/ui/popover";
-  import Ambient from "$lib/components/Ambient.svelte";
+  import PlayerBackdrop from "$lib/components/PlayerBackdrop.svelte";
   import WaveVisualizer from "$lib/components/WaveVisualizer.svelte";
   import LogoMark from "$lib/components/LogoMark.svelte";
   import { playback } from "$lib/player.svelte";
   import { thumb } from "$lib/thumb";
-  import { appearance, setAppearance } from "$lib/theme.svelte";
-  import { t } from "$lib/i18n.svelte";
+  import {
+    appearance,
+    setAppearance,
+    BACKDROP_STYLES,
+    COVER_ART_STYLES,
+    SLIDER_STYLES,
+    MINI_PLAYER_STYLES,
+    type BackdropStyle,
+    type CoverArtStyle,
+    type SliderStyle,
+    type MiniPlayerStyle,
+  } from "$lib/theme.svelte";
+  import { t, type TranslationKey } from "$lib/i18n.svelte";
 
   let { visible = true }: { visible?: boolean } = $props();
 
@@ -28,6 +40,8 @@
 
   const previewArt = $derived(thumb(playback.now?.thumbnail, 120));
   let showInOpen = $state(false);
+  let draftMesh = $state<number | undefined>(undefined);
+  let draftFade = $state<number | undefined>(undefined);
 </script>
 
 {#snippet row(o: {
@@ -58,10 +72,10 @@
 
   <!-- Live Now Playing Preview Card -->
   <div
-    class="relative mb-4 flex h-44 flex-col items-center justify-center overflow-hidden rounded-2xl border border-border/60 bg-background p-4 shadow-xs"
+    class="relative mb-4 flex h-44 flex-col items-center justify-center overflow-hidden rounded-2xl border border-transparent bg-background p-4 shadow-xs"
   >
     {#if appearance.artworkBackground}
-      <Ambient coverUrl={previewArt} motion={appearance.ambientMotion} />
+      <PlayerBackdrop coverUrl={previewArt} motion={appearance.ambientMotion} />
     {/if}
     <div class="relative z-10 flex flex-col items-center text-center">
       {#if previewArt}
@@ -98,6 +112,35 @@
       control: artworkBgSwitch,
     })}
     {#if appearance.artworkBackground}
+      {@render row({
+        title: t("settings.themes.backdrop_style"),
+        desc: t("settings.themes.backdrop_style_hint"),
+        control: backdropStyleSelect,
+      })}
+      {#if appearance.backdropStyle === "mesh"}
+        {@render row({
+          title: t("settings.themes.mesh_intensity"),
+          desc: t("settings.themes.mesh_intensity_hint"),
+          control: meshIntensityReadout,
+          below: meshIntensitySlider,
+        })}
+        {@render row({
+          title: t("settings.themes.backdrop_crossfade"),
+          desc: t("settings.themes.backdrop_crossfade_hint"),
+          control: backdropCrossfadeReadout,
+          below: backdropCrossfadeSlider,
+        })}
+      {/if}
+      {@render row({
+        title: t("settings.themes.lyrics_queue_blur"),
+        desc: t("settings.themes.lyrics_queue_blur_hint"),
+        control: lyricsQueueBlurSwitch,
+      })}
+      {@render row({
+        title: t("settings.themes.reduce_backdrop_motion"),
+        desc: t("settings.themes.reduce_backdrop_motion_hint"),
+        control: reduceBackdropMotionSwitch,
+      })}
       {@render row({
         title: t("settings.themes.ambient_motion"),
         desc: t("settings.themes.ambient_motion_hint"),
@@ -144,6 +187,33 @@
       title: t("settings.themes.classic_player"),
       desc: t("settings.themes.classic_player_hint"),
       control: classicPlayerSwitch,
+    })}
+    {@render row({
+      title: t("settings.themes.cover_art_style"),
+      desc: t("settings.themes.cover_art_style_hint"),
+      control: coverArtStyleSelect,
+    })}
+    {#if appearance.coverArtStyle === "vinyl"}
+      {@render row({
+        title: t("settings.themes.vinyl_tonearm"),
+        desc: t("settings.themes.vinyl_tonearm_hint"),
+        control: vinylTonearmSwitch,
+      })}
+    {/if}
+    {@render row({
+      title: t("settings.themes.slider_style"),
+      desc: t("settings.themes.slider_style_hint"),
+      control: sliderStyleSelect,
+    })}
+    {@render row({
+      title: t("settings.themes.show_codec"),
+      desc: t("settings.themes.show_codec_hint"),
+      control: showCodecSwitch,
+    })}
+    {@render row({
+      title: t("settings.themes.mini_player_style"),
+      desc: t("settings.themes.mini_player_style_hint"),
+      control: miniPlayerStyleSelect,
     })}
     {@render row({
       title: t("settings.themes.cover_lyric_romanized"),
@@ -221,7 +291,7 @@
   />{/snippet}
 
 {#snippet fullscreenAutohideSegmented()}
-  <div class="inline-flex rounded-full border border-border/60 bg-muted/60 p-0.5">
+  <div class="inline-flex rounded-full border border-transparent bg-muted/60 p-0.5">
     {#each [
       { id: "auto", label: t("settings.themes.full_screen_autohide_auto") },
       { id: "shown", label: t("settings.themes.full_screen_autohide_shown") },
@@ -274,8 +344,8 @@
       >
         <div
           class="relative flex h-14 w-full items-center justify-center overflow-hidden rounded-xl border {active
-            ? 'border-foreground bg-foreground/[0.06] ring-1 ring-foreground/40'
-            : 'border-border/60 bg-muted/30 hover:border-border'}"
+            ? 'border-transparent bg-foreground/[0.06] ring-1 ring-foreground/40'
+            : 'border-transparent bg-muted/30 hover:border-transparent'}"
         >
           {#if opt.id === "none"}
             <HugeiconsIcon
@@ -399,6 +469,157 @@
         >
           {t(`settings.themes.full_screen_clock_format_${f}`)}
         </Select.Item>
+      {/each}
+    </Select.Content>
+  </Select.Root>
+{/snippet}
+
+{#snippet lyricsQueueBlurSwitch()}<Switch
+    checked={appearance.lyricsQueueBlur}
+    onCheckedChange={(on) => setAppearance({ lyricsQueueBlur: on })}
+  />{/snippet}
+{#snippet reduceBackdropMotionSwitch()}<Switch
+    checked={appearance.reduceBackdropMotion}
+    onCheckedChange={(on) => setAppearance({ reduceBackdropMotion: on })}
+  />{/snippet}
+{#snippet vinylTonearmSwitch()}<Switch
+    checked={appearance.vinylTonearm}
+    onCheckedChange={(on) => setAppearance({ vinylTonearm: on })}
+  />{/snippet}
+{#snippet showCodecSwitch()}<Switch
+    checked={appearance.showCodecOnPlayer}
+    onCheckedChange={(on) => setAppearance({ showCodecOnPlayer: on })}
+  />{/snippet}
+
+{#snippet backdropStyleSelect()}
+  <Select.Root
+    type="single"
+    value={appearance.backdropStyle}
+    onValueChange={(v) => setAppearance({ backdropStyle: v as BackdropStyle })}
+  >
+    <Select.Trigger class="w-44 shrink-0" aria-label={t("settings.themes.backdrop_style")}>
+      <span class="min-w-0 flex-1 truncate text-left">
+        {t(`settings.themes.backdrop_style_${appearance.backdropStyle}` as TranslationKey)}
+      </span>
+    </Select.Trigger>
+    <Select.Content>
+      {#each BACKDROP_STYLES as s (s)}
+        <Select.Item value={s} label={t(`settings.themes.backdrop_style_${s}` as TranslationKey)}>
+          {t(`settings.themes.backdrop_style_${s}` as TranslationKey)}
+        </Select.Item>
+      {/each}
+    </Select.Content>
+  </Select.Root>
+{/snippet}
+
+{#snippet meshIntensityReadout()}
+  <span class="w-10 text-right font-mono text-xs text-muted-foreground tabular-nums">
+    {Math.round((draftMesh ?? appearance.meshIntensity) * 100)}%
+  </span>
+{/snippet}
+{#snippet meshIntensitySlider()}
+  <Slider
+    type="single"
+    min={0.6}
+    max={1.6}
+    step={0.05}
+    value={draftMesh ?? appearance.meshIntensity}
+    onValueChange={(v: number) => (draftMesh = v)}
+    onValueCommit={(v: number) => {
+      draftMesh = undefined;
+      setAppearance({ meshIntensity: v });
+    }}
+  />
+{/snippet}
+
+{#snippet backdropCrossfadeReadout()}
+  <span class="w-14 text-right font-mono text-xs text-muted-foreground tabular-nums">
+    {draftFade ?? appearance.backdropCrossfadeMs} ms
+  </span>
+{/snippet}
+{#snippet backdropCrossfadeSlider()}
+  <Slider
+    type="single"
+    min={300}
+    max={1500}
+    step={50}
+    value={draftFade ?? appearance.backdropCrossfadeMs}
+    onValueChange={(v: number) => (draftFade = v)}
+    onValueCommit={(v: number) => {
+      draftFade = undefined;
+      setAppearance({ backdropCrossfadeMs: v });
+    }}
+  />
+{/snippet}
+
+{#snippet coverArtStyleSelect()}
+  {@const keyMap: Record<CoverArtStyle, TranslationKey> = {
+    card: "settings.themes.cover_art_card",
+    immersive: "settings.themes.cover_art_immersive",
+    vinyl: "settings.themes.cover_art_vinyl",
+    vinyl_sleeve: "settings.themes.cover_art_vinyl_sleeve",
+    clover: "settings.themes.cover_art_clover",
+  }}
+  <Select.Root
+    type="single"
+    value={appearance.coverArtStyle}
+    onValueChange={(v) => setAppearance({ coverArtStyle: v as CoverArtStyle })}
+  >
+    <Select.Trigger class="w-44 shrink-0" aria-label={t("settings.themes.cover_art_style")}>
+      <span class="min-w-0 flex-1 truncate text-left">
+        {t(keyMap[appearance.coverArtStyle])}
+      </span>
+    </Select.Trigger>
+    <Select.Content>
+      {#each COVER_ART_STYLES as s (s)}
+        <Select.Item value={s} label={t(keyMap[s])}>{t(keyMap[s])}</Select.Item>
+      {/each}
+    </Select.Content>
+  </Select.Root>
+{/snippet}
+
+{#snippet sliderStyleSelect()}
+  <Select.Root
+    type="single"
+    value={appearance.sliderStyle}
+    onValueChange={(v) => setAppearance({ sliderStyle: v as SliderStyle })}
+  >
+    <Select.Trigger class="w-44 shrink-0" aria-label={t("settings.themes.slider_style")}>
+      <span class="min-w-0 flex-1 truncate text-left">
+        {t(`settings.themes.slider_style_${appearance.sliderStyle}` as TranslationKey)}
+      </span>
+    </Select.Trigger>
+    <Select.Content>
+      {#each SLIDER_STYLES as s (s)}
+        <Select.Item value={s} label={t(`settings.themes.slider_style_${s}` as TranslationKey)}>
+          {t(`settings.themes.slider_style_${s}` as TranslationKey)}
+        </Select.Item>
+      {/each}
+    </Select.Content>
+  </Select.Root>
+{/snippet}
+
+{#snippet miniPlayerStyleSelect()}
+  {@const keyMap: Record<MiniPlayerStyle, TranslationKey> = {
+    default: "settings.themes.mini_player_default",
+    gradient: "settings.themes.mini_player_gradient",
+    blur: "settings.themes.mini_player_blur",
+    glow_animated: "settings.themes.mini_player_glow_animated",
+    live_mesh: "settings.themes.mini_player_live_mesh",
+  }}
+  <Select.Root
+    type="single"
+    value={appearance.miniPlayerStyle}
+    onValueChange={(v) => setAppearance({ miniPlayerStyle: v as MiniPlayerStyle })}
+  >
+    <Select.Trigger class="w-44 shrink-0" aria-label={t("settings.themes.mini_player_style")}>
+      <span class="min-w-0 flex-1 truncate text-left">
+        {t(keyMap[appearance.miniPlayerStyle])}
+      </span>
+    </Select.Trigger>
+    <Select.Content>
+      {#each MINI_PLAYER_STYLES as s (s)}
+        <Select.Item value={s} label={t(keyMap[s])}>{t(keyMap[s])}</Select.Item>
       {/each}
     </Select.Content>
   </Select.Root>

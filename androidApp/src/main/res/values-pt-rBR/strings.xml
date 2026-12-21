@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="home">InÃ­cio</string>
     <string name="songs">MÃºsicas</string>
@@ -348,8 +348,6 @@
     <string name="bluetooth_headphones">Fones de ouvido Bluetooth</string>
     <string name="license">GNU General Public License v3.0</string>
     <string name="standard_lyrics_blur">Desfoque padrÃ£o da letra</string>
-    <string name="listen_together_smart_resync">RessincronizaÃ§Ã£o inteligente de rede</string>
-    <string name="listen_together_smart_resync_desc">Acompanhar automaticamente o anfitriÃ£o apÃ³s uma queda de conexÃ£o</string>
     <string name="spotify_import_title">Importar do Spotify</string>
     <string name="spotify_import_desc">Conecte o Spotify, escolha playlists e espelhe-as em playlists locais do Chorus Music.</string>
     <string name="spotify_connect">Conectar Spotify</string>

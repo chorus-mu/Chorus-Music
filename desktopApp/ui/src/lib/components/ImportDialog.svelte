@@ -20,7 +20,7 @@
 		Tick02Icon
 	} from '@hugeicons/core-free-icons';
 	import { goto } from '$app/navigation';
-	import { open as pickFile } from '@tauri-apps/plugin-dialog';
+	import { open as pickFile } from '$lib/ipc';
 	import * as Dialog from '$lib/components/ui/dialog';
 	import * as Tabs from '$lib/components/ui/tabs';
 	import * as Popover from '$lib/components/ui/popover';

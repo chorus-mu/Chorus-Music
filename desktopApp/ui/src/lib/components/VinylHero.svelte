@@ -109,7 +109,7 @@
   <!-- Compact Hero Bento Card (Matching Reference Proportions, Responsive Desktop) -->
   <div
     data-vinyl-hero
-    class="relative w-full overflow-hidden border border-border/60 p-6 shadow-sm transition-[border-color,background-color,box-shadow] duration-300 sm:p-7"
+    class="relative w-full overflow-hidden border border-transparent p-6 shadow-sm transition-[border-color,background-color,box-shadow] duration-300 sm:p-7"
     style="{heroAccent ? `--primary: ${heroAccent}; --primary-foreground: ${heroFg};` : ''} color: var(--card-foreground); border-radius: calc(var(--radius) * 2.67);"
   >
     <!-- Ambient decorative organic curves in bottom-right (hidden in pure black AMOLED mode) -->
@@ -137,8 +137,8 @@
         <div class="mb-3.5">
           <div
             class="relative inline-flex items-center gap-2.5 overflow-hidden rounded-full border px-3.5 py-1.5 text-[11px] font-bold uppercase tracking-[0.14em] backdrop-blur-md transition-all duration-500 ease-out {isPlaying
-              ? 'border-primary/35 bg-primary/12 text-foreground shadow-[0_0_20px_-6px_var(--primary)]'
-              : 'border-border/50 bg-foreground/6 text-muted-foreground shadow-none'}"
+              ? 'border-transparent bg-primary/12 text-foreground shadow-[0_0_20px_-6px_var(--primary)]'
+              : 'border-transparent bg-foreground/6 text-muted-foreground shadow-none'}"
           >
             <span
               class="badge-sheen pointer-events-none absolute inset-0 transition-opacity duration-500 {isPlaying ? 'opacity-100' : 'opacity-0'}"
@@ -298,7 +298,7 @@
           <!-- Outer Raised Glossy Rim (Lead-in groove bevel) -->
           <div
             data-circle
-            class="pointer-events-none absolute inset-0 border-[3px] border-white/10 shadow-[inset_0_1px_3px_rgba(255,255,255,0.25)]"
+            class="pointer-events-none absolute inset-0 border-[3px] border-transparent shadow-[inset_0_1px_3px_rgba(255,255,255,0.25)]"
             style="border-radius: 50% !important;"
           ></div>
 
@@ -319,11 +319,11 @@
           <!-- Smooth Dead Wax / Run-out Groove Zone (Near the label) -->
           <div
             data-circle
-            class="pointer-events-none absolute inset-[24%] border border-white/10"
+            class="pointer-events-none absolute inset-[24%] border border-transparent"
             style="border-radius: 50% !important; background: radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--primary) 55%, #181920) 0%, color-mix(in srgb, var(--primary) 38%, #0d0e14) 100%); box-shadow: inset 0 0 10px rgba(0,0,0,0.7);"
           >
             <!-- Lead-out spiral runout line -->
-            <div data-circle class="absolute inset-[14%] border border-white/10 opacity-70" style="border-radius: 50% !important;"></div>
+            <div data-circle class="absolute inset-[14%] border border-transparent opacity-70" style="border-radius: 50% !important;"></div>
           </div>
 
           <!-- Dual Butterfly Anisotropic Specular Highlights (Photorealistic light sheen) -->

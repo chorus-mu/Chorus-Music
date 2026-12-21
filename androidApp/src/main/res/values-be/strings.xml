@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
     <string name="home">Ð“Ð°Ð»Ð¾ÑžÐ½Ð°Ñ</string>
     <string name="songs">ÐŸÐµÑÐ½Ñ–</string>
@@ -358,8 +358,6 @@
     <string name="bluetooth_headphones">Bluetooth-Ð½Ð°Ð²ÑƒÑˆÐ½Ñ–ÐºÑ–</string>
     <string name="license">GNU General Public License v3.0</string>
     <string name="standard_lyrics_blur">Ð—Ð²Ñ‹Ñ‡Ð°Ð¹Ð½Ð°Ðµ Ñ€Ð°Ð·Ð¼Ñ‹Ñ†Ñ†Ñ‘ Ñ‚ÑÐºÑÑ‚Ñƒ Ð¿ÐµÑÐ½Ñ–</string>
-    <string name="listen_together_smart_resync">Ð Ð°Ð·ÑƒÐ¼Ð½Ð°Ñ ÑÐµÑ‚ÐºÐ°Ð²Ð°Ñ Ð¿ÐµÑ€Ð°ÑÑ–Ð½Ñ…Ñ€Ð°Ð½Ñ–Ð·Ð°Ñ†Ñ‹Ñ</string>
-    <string name="listen_together_smart_resync_desc">ÐÑžÑ‚Ð°Ð¼Ð°Ñ‚Ñ‹Ñ‡Ð½Ð° ÑÑ–Ð½Ñ…Ñ€Ð°Ð½Ñ–Ð·Ð°Ð²Ð°Ñ†Ñ†Ð° Ð· Ð²ÑÐ´ÑƒÑ‡Ñ‹Ð¼ Ð¿Ð°ÑÐ»Ñ Ñ€Ð°Ð·Ñ€Ñ‹Ð²Ñƒ Ð·Ð»ÑƒÑ‡ÑÐ½Ð½Ñ</string>
     <string name="spotify_import_title">Ð†Ð¼Ð¿Ð°Ñ€Ñ‚ ÑÐ° Spotify</string>
     <string name="spotify_import_desc">ÐŸÐ°Ð´Ð»ÑƒÑ‡Ñ‹Ñ†Ðµ Spotify, Ð²Ñ‹Ð±ÐµÑ€Ñ‹Ñ†Ðµ Ð¿Ð»ÑÐ¹-Ð»Ñ–ÑÑ‚Ñ‹ Ñ– ÑÐºÐ°Ð¿Ñ–Ñ€ÑƒÐ¹Ñ†Ðµ Ñ–Ñ… Ñƒ Ð»Ð°ÐºÐ°Ð»ÑŒÐ½Ñ‹Ñ Ð¿Ð»ÑÐ¹-Ð»Ñ–ÑÑ‚Ñ‹ Chorus Music.</string>
     <string name="spotify_connect">ÐŸÐ°Ð´Ð»ÑƒÑ‡Ñ‹Ñ†ÑŒ Spotify</string>

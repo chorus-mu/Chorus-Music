@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="export_directory_unavailable">Å iame Ä¯renginyje nepavyksta pasiekti eksportavimo aplanko. Nurodykite jÄ¯ rankiniu bÅ«du.</string>
     <string name="home">PradÅ¾ia</string>
@@ -364,8 +364,6 @@
     <string name="bluetooth_headphones">â€žBluetoothâ€œ ausinÄ—s</string>
     <string name="license">GNU bendroji vieÅ¡oji licencija v3.0</string>
     <string name="standard_lyrics_blur">Standartinis dainos Å¾odÅ¾iÅ³ suliejimas</string>
-    <string name="listen_together_smart_resync">IÅ¡manusis tinklo sinchronizavimas</string>
-    <string name="listen_together_smart_resync_desc">NutrÅ«kus ryÅ¡iui automatiÅ¡kai susilyginti su vedÄ—ju</string>
     <string name="spotify_import_title">Importuoti iÅ¡ â€žSpotifyâ€œ</string>
     <string name="spotify_import_desc">Prijunkite â€žSpotifyâ€œ, pasirinkite grojaraÅ¡Äius ir nukopijuokite juos Ä¯ vietinius â€žChorus Musicâ€œ grojaraÅ¡Äius.</string>
     <string name="spotify_connect">Prijungti â€žSpotifyâ€œ</string>

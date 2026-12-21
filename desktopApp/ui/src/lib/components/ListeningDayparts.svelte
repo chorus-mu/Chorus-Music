@@ -40,7 +40,7 @@
 </script>
 
 <!-- h-full: as tall as the heatmap beside it on a wide window, its content centred in the space. -->
-<div class="flex h-full flex-col justify-center rounded-xl bg-foreground/3 border border-border/30 p-5 shadow-2xs" style="border-radius: calc(var(--radius) * 1.4);">
+<div class="flex h-full flex-col justify-center rounded-xl bg-foreground/3 border border-transparent p-5 shadow-2xs" style="border-radius: calc(var(--radius) * 1.4);">
 	<Chart.Container {config} class="mx-auto aspect-square w-full max-w-[13.5rem]">
 		<PieChart
 			{data}
@@ -73,7 +73,7 @@
 				<Tooltip.Root variant="none">
 					{#snippet children({ data: d })}
 						<div
-							class="flex min-w-32 items-center gap-2 rounded-lg border border-border/50 bg-background px-2.5 py-1.5 text-xs shadow-xl"
+							class="flex min-w-32 items-center gap-2 rounded-lg border border-transparent bg-background px-2.5 py-1.5 text-xs shadow-xl"
 						>
 							<span
 								class="h-2.5 w-2.5 shrink-0 rounded-[2px]"

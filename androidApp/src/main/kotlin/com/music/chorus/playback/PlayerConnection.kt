@@ -264,7 +264,7 @@ class PlayerConnection(
     fun startRadioSeamlessly() {
 
         if (shouldBlockPlaybackChanges?.invoke() == true) {
-            Timber.tag("PlayerConnection").d("startRadioSeamlessly blocked - Listen Together guest")
+            Timber.tag("PlayerConnection").d("startRadioSeamlessly blocked")
             return
         }
         if (!playerReadinessFlow.value) {
@@ -283,7 +283,7 @@ class PlayerConnection(
     fun playNext(items: List<MediaItem>) {
 
         if (!allowInternalSync && shouldBlockPlaybackChanges?.invoke() == true) {
-            Timber.tag("PlayerConnection").d("playNext blocked - Listen Together guest")
+            Timber.tag("PlayerConnection").d("playNext blocked")
             return
         }
         try {
@@ -299,7 +299,7 @@ class PlayerConnection(
     fun addToQueue(items: List<MediaItem>) {
 
         if (!allowInternalSync && shouldBlockPlaybackChanges?.invoke() == true) {
-            Timber.tag("PlayerConnection").d("addToQueue blocked - Listen Together guest")
+            Timber.tag("PlayerConnection").d("addToQueue blocked")
             return
         }
         try {

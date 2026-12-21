@@ -26,7 +26,9 @@ export const video = $state({
 	 */
 	cinema: false,
 	/** The Song/Video side just picked, held while the other version resolves (a second or two). */
-	switching: null as boolean | null
+	switching: null as boolean | null,
+	/** Whether the draggable CC / subtitle overlay is shown over video. */
+	subtitles: false
 });
 
 export type Hole = { x: number; y: number; w: number; h: number };

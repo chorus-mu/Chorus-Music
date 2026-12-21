@@ -6,7 +6,7 @@
 	// whenever a system frame is drawing its own (win.chrome), where ours would sit on top of the
 	// real ones and swallow the grab. pointer-events-auto: an open dialog sets `pointer-events:
 	// none` on <body>, and resizing has to keep working under one (#427).
-	import { getCurrentWindow } from '@tauri-apps/api/window';
+	import { getCurrentWindow } from '$lib/ipc';
 	import { win } from '$lib/win.svelte';
 	import { ui } from '$lib/player.svelte';
 

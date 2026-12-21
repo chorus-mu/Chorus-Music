@@ -4,7 +4,7 @@
 	// and songs play through the normal queue, so everything past this component is shared.
 	import { onMount } from 'svelte';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
-	import { open } from '@tauri-apps/plugin-dialog';
+	import { open } from '$lib/ipc';
 	import {
 		Add01Icon,
 		Delete02Icon,

@@ -1,9 +1,3 @@
-//! Pure-Rust InnerTube transport + client identities + models + endpoints + rustypipe fallback.
-//!
-//! The boundary rule (context/11): this crate knows nothing about Tauri, webviews, mpv, or the
-//! OS. It is unit-testable against JSON fixtures with no network. Cipher/PoToken/WEB_REMIX
-//! streaming are Phase 2 and deliberately absent here.
-
 pub mod blocklist;
 pub mod clients;
 pub mod comments_session;
@@ -16,21 +10,17 @@ mod test_server;
 pub mod transport;
 
 pub use blocklist::BlockList;
+pub use comments_session::CommentsSession;
 pub use clients::{
-    Clients, YouTubeClient, LYRICS_TIMED_CLIENT, MAIN_CLIENT, METADATA_CLIENT,
+    Clients, PlayerClientProfile, YouTubeClient, LYRICS_TIMED_CLIENT, MAIN_CLIENT, METADATA_CLIENT,
     STREAM_FALLBACK_ORDER, UPLOAD_FALLBACK_ORDER,
 };
-pub use comments_session::{ActionError, CommentsSession, Provenance};
 pub use models::browse::{
     AlbumPage, ArtistCarousel, ArtistPage, BrowseItem, HistoryGroup, HomePage, LiveVideo, Mood,
     MoodSection, PlaylistContinuation, PlaylistPage, PlaylistSort, PlaylistSuggestions,
     QuerySuggestion, SearchResults, SearchSuggestions, Section, SortMenu,
 };
-pub use models::comment_write::{CommentWrite, WriteCommand};
-pub use models::comments::{
-    parse_written_comment, Comment, CommentAction, CommentReplies, CommentSortKey, CommentThread,
-    CommentsPage, CommentsState, VoteState,
-};
+pub use models::comments::CommentThread;
 pub use models::context::Locale;
 pub use models::lyrics::{PlainLyrics, TimedLyricLine};
 pub use models::metadata::{

@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="home">Domov</string>
     <string name="songs">Piesne</string>
@@ -358,8 +358,6 @@
     <string name="bluetooth_headphones">Bluetooth slÃºchadlÃ¡</string>
     <string name="license">GNU General Public License v3.0</string>
     <string name="standard_lyrics_blur">Å tandardnÃ© rozmazanie textu</string>
-    <string name="listen_together_smart_resync">InteligentnÃ¡ resynchronizÃ¡cia siete</string>
-    <string name="listen_together_smart_resync_desc">Po preruÅ¡enÃ­ pripojenia sa automaticky dobehnite s hosÅ¥om</string>
     <string name="spotify_import_title">ImportovaÅ¥ zo Spotify</string>
     <string name="spotify_import_desc">Pripojte Spotify, vyberte playlisty a zrkadlite ich do miestnych playlistov Chorus Music.</string>
     <string name="spotify_connect">PripojiÅ¥ Spotify</string>

@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <!-- Upstream InnerTune strings --><!-- Do not add new features here --><!-- Try to re-use strings here, but be careful on its usage e.g. verb vs noun --><!-- "InnerTune" is replaced with "chorusmusic" --><!-- Translators: Do not modify this file for translations, use InnerTune's Weblate instead. --><resources>
     <!-- Bottom navigation -->
     <string name="home">Accueil</string>
@@ -353,8 +353,6 @@
     <string name="bluetooth_headphones">Casque Bluetooth</string>
     <string name="license">Licence publique gÃ©nÃ©rale GNU v3.0</string>
     <string name="standard_lyrics_blur">Paroles standard floues</string>
-    <string name="listen_together_smart_resync">Resynchronisation intelligente du rÃ©seau</string>
-    <string name="listen_together_smart_resync_desc">Reprendre automatiquement la connexion avec l\'hÃ´te aprÃ¨s une perte de connexion</string>
     <!-- Bottom navigation -->
     <string name="music">Musique</string>
     <!-- Search -->

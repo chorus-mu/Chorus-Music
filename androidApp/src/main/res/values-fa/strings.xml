@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <!-- Upstream InnerTune strings --><!-- Do not add new features here --><!-- Try to re-use strings here, but be careful on its usage e.g. verb vs noun --><!-- "InnerTune" is replaced with "chorusmusic" --><!-- Translators: Do not modify this file for translations, use InnerTune's Weblate instead. --><resources>
     <!-- Bottom navigation -->
     <string name="home">Ø®Ø§Ù†Ù‡</string>
@@ -349,8 +349,6 @@
     <string name="bluetooth_headphones">Ù‡Ø¯ÙÙˆÙ† Ø¨Ù„ÙˆØªÙˆØ«ÛŒ</string>
     <string name="license">Ù¾Ø±ÙˆØ§Ù†Ù‡ Ø¹Ù…ÙˆÙ…ÛŒ Ù‡Ù…Ú¯Ø§Ù†ÛŒ Ú¯Ù†Ùˆ Ù†Ø³Ø®Ù‡ Û³.Û° (GPL v3.0)</string>
     <string name="standard_lyrics_blur">ØªØ§Ø±ÛŒ (Blur) Ø§Ø³ØªØ§Ù†Ø¯Ø§Ø±Ø¯ Ù…ØªÙ† Ø¢Ù‡Ù†Ú¯</string>
-    <string name="listen_together_smart_resync">Ù‡Ù…Ú¯Ø§Ù…â€ŒØ³Ø§Ø²ÛŒ Ù‡ÙˆØ´Ù…Ù†Ø¯ Ø´Ø¨Ú©Ù‡</string>
-    <string name="listen_together_smart_resync_desc">Ù‡Ù…Ú¯Ø§Ù…â€ŒØ³Ø§Ø²ÛŒ Ùˆ Ø±Ø³Ø§Ù†Ø¯Ù† Ø®ÙˆØ¯Ú©Ø§Ø± Ù¾Ø®Ø´ Ø¨Ù‡ Ù¾Ø®Ø´â€ŒÚ©Ù†Ù†Ø¯Ù‡ Ø§ØµÙ„ÛŒ Ù¾Ø³ Ø§Ø² Ù‚Ø·Ø¹ Ùˆ ÙˆØµÙ„ Ø´Ø¯Ù† Ø§ØªØµØ§Ù„</string>
     <string name="spotify_import_title">ÙˆØ§Ø±Ø¯ Ú©Ø±Ø¯Ù† Ø§Ø² Ø§Ø³Ù¾Ø§ØªÛŒÙØ§ÛŒ</string>
     <string name="spotify_import_desc">Ø§ØªØµØ§Ù„ Ø¨Ù‡ Ø§Ø³Ù¾Ø§ØªÛŒÙØ§ÛŒØŒ Ø§Ù†ØªØ®Ø§Ø¨ Ù„ÛŒØ³Øªâ€ŒÙ‡Ø§ÛŒ Ù¾Ø®Ø´ Ùˆ Ø´Ø¨ÛŒÙ‡â€ŒØ³Ø§Ø²ÛŒ Ø¢Ù†â€ŒÙ‡Ø§ Ø¯Ø± Ù„ÛŒØ³Øªâ€ŒÙ‡Ø§ÛŒ Ù¾Ø®Ø´ Ù…Ø­Ù„ÛŒ Chorus Music.</string>
     <string name="spotify_connect">Ø§ØªØµØ§Ù„ Ø¨Ù‡ Ø§Ø³Ù¾Ø§ØªÛŒÙØ§ÛŒ</string>

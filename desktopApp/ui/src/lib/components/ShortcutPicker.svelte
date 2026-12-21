@@ -38,7 +38,7 @@
 		class="flex max-h-[32rem] w-full max-w-sm flex-col rounded-xl border bg-card p-4 shadow-xl"
 	>
 		<div class="mb-3 flex items-center justify-between">
-			<h2 class="font-heading text-base font-semibold">{t('home.add_shortcut')}</h2>
+			<h2 class="font-heading text-base font-semibold">Pin to Speed dial</h2>
 			<button
 				class="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
 				onclick={onclose}

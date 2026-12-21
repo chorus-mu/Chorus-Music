@@ -59,7 +59,7 @@ pub struct SongItem {
     /// response didn't carry one, which the UI treats the same as [`Rating::Indifferent`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rating: Option<Rating>,
-    /// Listen Together: username of the guest who added this queue item (`None` for the user's own
+    /// Username of who added this queue item (`None` for the user's own
     /// tracks). Never parsed from YouTube — pure queue metadata, carried for attribution.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub queued_by: Option<String>,
@@ -128,6 +128,48 @@ pub struct Segment {
     pub start_ms: i64,
     pub twin_start_ms: i64,
     pub duration_ms: i64,
+}
+
+/// Maps `position_ms` from this version into its counterpart using `segments` (`segmentMap`).
+/// Mirrors `CounterpartPositionMap.mapPosition` in KMP `shared/` so Android and Desktop land on
+/// the exact same beat when switching between audio and music video.
+pub fn map_position(segments: &[Segment], position_ms: i64) -> i64 {
+    let pos = position_ms.max(0);
+    if segments.is_empty() {
+        return pos;
+    }
+    let mut sorted: Vec<Segment> = segments.iter().copied().filter(|s| s.duration_ms >= 0).collect();
+    sorted.sort_by_key(|s| s.start_ms);
+    if sorted.is_empty() {
+        return pos;
+    }
+    for seg in &sorted {
+        if pos < seg.start_ms {
+            return seg.twin_start_ms.max(0);
+        }
+        let offset = pos - seg.start_ms;
+        if offset < seg.duration_ms {
+            return (seg.twin_start_ms + offset).max(0);
+        }
+    }
+    let last = sorted.last().unwrap();
+    (last.twin_start_ms + last.duration_ms).max(0)
+}
+
+/// Returns the inverse mapping (e.g. Video -> Audio), sorted by source start timestamp.
+pub fn reverse_segments(segments: &[Segment]) -> Vec<Segment> {
+    let mut out: Vec<Segment> = segments
+        .iter()
+        .copied()
+        .filter(|s| s.duration_ms >= 0)
+        .map(|s| Segment {
+            start_ms: s.twin_start_ms,
+            twin_start_ms: s.start_ms,
+            duration_ms: s.duration_ms,
+        })
+        .collect();
+    out.sort_by_key(|s| s.start_ms);
+    out
 }
 
 /// A track's library membership as its menu states it, with the tokens for both directions.

@@ -408,7 +408,7 @@ fun CanvasArtworkPlayer(
 
     val alpha by animateFloatAsState(
         targetValue = if (isVideoReady) 1f else 0f,
-        animationSpec = tween(durationMillis = if (initiallyReady || isVideoReady) 0 else 40),
+        animationSpec = tween(durationMillis = if (initiallyReady) 0 else 180),
         label = "canvasAlpha"
     )
 

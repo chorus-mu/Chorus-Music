@@ -3,7 +3,7 @@
 // later. Rust gets a copy too, because service's own text is part of the language: see
 // `pushLocaleToRust`.
 import { browser } from '$app/environment';
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from '$lib/ipc';
 import { translations, LOCALES, type LocaleId, type Translations } from './locales';
 import { coverage, pickLocale } from './langlist';
 
@@ -18,7 +18,7 @@ type NestedKeyOf<ObjectType extends object> = {
 
 export type TranslationKey = NestedKeyOf<Translations>;
 
-const LOCALE_STORAGE_KEY = 'limusic_locale';
+const LOCALE_STORAGE_KEY = 'chorus_locale';
 
 /**
  * The saved language, else the system one if we have a catalog for it, else English.

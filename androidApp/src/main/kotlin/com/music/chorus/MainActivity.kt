@@ -1376,11 +1376,14 @@ class MainActivity : ComponentActivity() {
                         val fsPlaybackState by activePlayerConnection.playbackState.collectAsState()
                         val fsCanPrev by activePlayerConnection.canSkipPrevious.collectAsState()
                         val fsCanNext by activePlayerConnection.canSkipNext.collectAsState()
+                        val fsShuffle by activePlayerConnection.shuffleModeEnabled.collectAsState()
+                        val fsRepeat by activePlayerConnection.repeatMode.collectAsState()
+                        val fsCurrentSong by activePlayerConnection.currentSong.collectAsState(initial = null)
                         val fsShowFullscreen by MusicVideoEngine.isFullscreen.collectAsState()
                         val fsHasVideo by MusicVideoEngine.hasVideo.collectAsState()
                         val fsManualVideoIds by MusicVideoEngine.manualVideoIds.collectAsState()
                         val fsManualAudioIds by MusicVideoEngine.manualAudioIds.collectAsState()
-                        val fsEnableMusicVideo by rememberPreference(EnableMusicVideoKey, false)
+                        val fsEnableMusicVideo by rememberPreference(EnableMusicVideoKey, true)
                         val fsDataSaver by rememberPreference(DataSaverEnabledKey, false)
                         val fsMediaId = fsMeta?.id
                         val fsVideoEnabled = !fsDataSaver &&
@@ -1442,6 +1445,39 @@ class MainActivity : ComponentActivity() {
                                 onExitFullscreen = onDismissFullscreen,
                                 onOpenQuality = { fsQualityOpen = true },
                                 manageOrientation = fsShowFullscreen,
+                                isLiked = fsCurrentSong?.song?.liked == true,
+                                onToggleLike = { activePlayerConnection.toggleLike() },
+                                onShare = {
+                                    val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(
+                                            android.content.Intent.EXTRA_TEXT,
+                                            "https://music.youtube.com/watch?v=${meta.id}",
+                                        )
+                                    }
+                                    startActivity(android.content.Intent.createChooser(intent, null))
+                                },
+                                isShuffled = fsShuffle,
+                                onToggleShuffle = {
+                                    activePlayerConnection.player.shuffleModeEnabled = !fsShuffle
+                                },
+                                repeatMode = when (fsRepeat) {
+                                    Player.REPEAT_MODE_ONE -> 1
+                                    Player.REPEAT_MODE_ALL -> 2
+                                    else -> 0
+                                },
+                                onCycleRepeat = {
+                                    val nextMode = when (fsRepeat) {
+                                        Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                                        Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                                        else -> Player.REPEAT_MODE_OFF
+                                    }
+                                    activePlayerConnection.player.repeatMode = nextMode
+                                },
+                                onSwitchToAudio = {
+                                    MusicVideoEngine.disallowVideo(meta.id)
+                                    onDismissFullscreen()
+                                },
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }

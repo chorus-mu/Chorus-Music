@@ -4,7 +4,7 @@
 	// The three text/visibility fields are one write, sent on Save and only for what actually
 	// changed. The cover applies the moment a file is picked: it is stored on this machine (so it
 	// draws instantly and offline) and uploaded to streaming service behind the picker.
-	import { open as pickFile } from '@tauri-apps/plugin-dialog';
+	import { open as pickFile } from '$lib/ipc';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import { ImageAdd02Icon, Delete02Icon } from '@hugeicons/core-free-icons';
 	import * as Dialog from '$lib/components/ui/dialog';

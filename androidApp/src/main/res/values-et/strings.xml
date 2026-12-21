@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="playlists">Esitusloendid</string>
     <string name="history">Ajalugu</string>
@@ -337,8 +337,6 @@
     <string name="bluetooth_headphones">Bluetooth-kÃµrvaklapid</string>
     <string name="license">GNU General Public License v3.0</string>
     <string name="standard_lyrics_blur">Tavaline laulusÃµnade hÃ¤gustus</string>
-    <string name="listen_together_smart_resync">Nutikas vÃµrgu uuesti sÃ¼nkroonimine</string>
-    <string name="listen_together_smart_resync_desc">PÃ¤rast Ã¼henduse katkemist saavuta automaatselt uuesti hostiga kooskÃµla</string>
     <string name="spotify_import_title">Impordi Spotify-st</string>
     <string name="spotify_import_desc">Ãœhenda Spotify, vali esitusloendid ja peegelda need kohalikesse Chorus Music esitusloenditesse.</string>
     <string name="spotify_connect">Ãœhenda Spotify</string>

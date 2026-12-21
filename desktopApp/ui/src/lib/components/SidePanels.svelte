@@ -10,7 +10,7 @@
     MusicNote01Icon,
     TextFontIcon,
   } from "@hugeicons/core-free-icons";
-  import LyricsView from "./LyricsView.svelte";
+  import SyncedLyricsView from "./SyncedLyricsView.svelte";
   import QueueList from "./QueueList.svelte";
   import { ui, playback } from "$lib/player.svelte";
   import { artRoom } from "$lib/artroom.svelte";
@@ -37,8 +37,8 @@
     if (!lyricsOpen && expanded) expanded = false;
   });
 
-  // Follow ambient album art wash and lighting for lyrics
-  const room = artRoom(() => lyricsOpen);
+  // Follow ambient album art wash and lighting for lyrics & queue
+  const room = artRoom(() => (lyricsOpen || queueOpen) && appearance.lyricsQueueBlur);
 
   // Expanded, the panel covers the page — so navigating anywhere means the user wants to see that
   // page, not the lyrics.
@@ -94,12 +94,16 @@
       ? 'absolute inset-y-0 right-0 z-30 flex h-full w-[40rem] max-w-[calc(100vw-5rem)] flex-row border-l bg-card/95 shadow-2xl overflow-hidden'
       : 'absolute inset-y-0 right-0 z-30 flex h-full w-80 max-w-[80vw] flex-col border-l bg-card/95 shadow-2xl overflow-hidden'}"
 >
-  <!-- Ambient album art gradient wash behind lyrics -->
-  {#if lyricsOpen && appearance.artworkBackground}
+  <!-- Ambient album art gradient wash behind lyrics / queue -->
+  {#if (lyricsOpen || queueOpen) && appearance.artworkBackground && appearance.lyricsQueueBlur}
     {#if room.wash}
       {#key room.wash}
         <div
-          transition:fade={{ duration: ms(DURATION.ambient) }}
+          transition:fade={{
+            duration: appearance.reduceBackdropMotion
+              ? 0
+              : appearance.backdropCrossfadeMs,
+          }}
           style="background-image:url({room.wash});background-size:100% 100%;{room.washVars}"
           class="pointer-events-none absolute inset-0 art-wash {isExpanded
             ? 'opacity-[min(0.45,var(--wash-light))] dark:opacity-[min(0.55,var(--wash-dark))]'
@@ -107,9 +111,16 @@
         ></div>
       {/key}
     {/if}
+    {#if appearance.backdropStyle !== 'simple'}
+      <div
+        class="pointer-events-none absolute {isExpanded ? '-inset-[15%]' : '-inset-[20%]'}"
+        style="background-image:{room.mesh};opacity:{appearance.meshIntensity}"
+      ></div>
+    {/if}
+    <!-- Contrast scrim so text, artist names, durations & controls remain legible over any mesh color -->
     <div
-      class="pointer-events-none absolute {isExpanded ? '-inset-[15%]' : '-inset-[20%]'}"
-      style="background-image:{room.mesh}"
+      class="pointer-events-none absolute inset-0"
+      style="background: linear-gradient(180deg, rgba(0,0,0,0.42) 0%, rgba(0,0,0,0.56) 55%, rgba(0,0,0,0.70) 100%);"
     ></div>
     {#if isExpanded}
       <div
@@ -132,7 +143,7 @@
       class={isExpanded
         ? `relative z-10 flex h-full w-full min-w-0 flex-1 flex-col transition-[padding] duration-200 ${ui.sidebarCollapsed ? "pl-16" : "lg:pl-60 pl-16"}`
         : bothOpen
-          ? "relative z-10 flex h-full w-80 max-w-[50%] shrink-0 flex-col border-r border-border/60"
+          ? "relative z-10 flex h-full w-80 max-w-[50%] shrink-0 flex-col border-r border-transparent"
           : "relative z-10 flex h-full w-80 max-w-full shrink-0 flex-col"}
     >
       {#if isExpanded}
@@ -142,7 +153,7 @@
           <button
             type="button"
             onclick={() => (expanded = false)}
-            class="flex cursor-pointer items-center gap-2 rounded-full border border-border/40 bg-foreground/6 px-3.5 py-1.5 text-xs font-semibold text-foreground shadow-xs transition-colors duration-150 hover:bg-foreground/12"
+            class="flex cursor-pointer items-center gap-2 rounded-full border border-transparent bg-foreground/6 px-3.5 py-1.5 text-xs font-semibold text-foreground shadow-xs transition-colors duration-150 hover:bg-foreground/12"
             aria-label={t("a11y.shrink_lyrics")}
           >
             <HugeiconsIcon icon={Minimize01Icon} class="h-3.5 w-3.5" />
@@ -151,7 +162,7 @@
 
           {#if playback.now}
             <div
-              class="flex flex-col items-center text-center px-4 py-1 rounded-2xl border border-border/30 bg-foreground/5 max-w-md min-w-0 shadow-xs"
+              class="flex flex-col items-center text-center px-4 py-1 rounded-2xl border border-transparent bg-foreground/5 max-w-md min-w-0 shadow-xs"
             >
               <span
                 class="font-heading font-semibold text-xs tracking-tight text-foreground truncate max-w-sm"
@@ -168,7 +179,7 @@
           <button
             type="button"
             onclick={onCloseLyrics}
-            class="flex size-8 cursor-pointer items-center justify-center rounded-full border border-border/40 bg-foreground/6 text-muted-foreground transition-colors duration-150 hover:bg-foreground/12 hover:text-foreground shadow-xs"
+            class="flex size-8 cursor-pointer items-center justify-center rounded-full border border-transparent bg-foreground/6 text-muted-foreground transition-colors duration-150 hover:bg-foreground/12 hover:text-foreground shadow-xs"
             aria-label={t("a11y.close_lyrics")}
           >
             <HugeiconsIcon icon={Cancel01Icon} class="h-3.5 w-3.5" />
@@ -181,7 +192,7 @@
         >
           <div class="flex items-center gap-2.5">
             <div
-              class="flex size-7 items-center justify-center rounded-xl bg-primary/14 text-primary shadow-xs ring-1 ring-primary/20"
+              class="flex size-7 items-center justify-center rounded-xl bg-primary/14 text-primary shadow-xs "
             >
               <HugeiconsIcon icon={TextFontIcon} class="size-3.5" />
             </div>
@@ -212,7 +223,7 @@
         </div>
       {/if}
       <div class="relative z-10 flex-1 min-h-0 overflow-hidden flex flex-col">
-        <LyricsView expanded={isExpanded} visible={lyricsOpen && !ui.settingsOpen} />
+        <SyncedLyricsView expanded={isExpanded} visible={lyricsOpen && !ui.settingsOpen} />
       </div>
     </div>
   {/if}
@@ -232,7 +243,7 @@
       >
         <div class="flex items-center gap-2.5">
           <div
-            class="flex size-7 items-center justify-center rounded-xl bg-primary/14 text-primary shadow-xs ring-1 ring-primary/20"
+            class="flex size-7 items-center justify-center rounded-xl bg-primary/14 text-primary shadow-xs "
           >
             <HugeiconsIcon icon={MusicNote01Icon} class="size-3.5" />
           </div>

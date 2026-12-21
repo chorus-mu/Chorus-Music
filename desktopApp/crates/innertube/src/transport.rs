@@ -1,5 +1,3 @@
-//! HTTP transport. context/01. Pure — no Tauri/webview/mpv.
-
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
@@ -21,34 +19,12 @@ pub const SW_JS_DATA_URL: &str = "https://music.youtube.com/sw.js_data";
 pub const YOUTUBE_BASE_URL: &str = "https://www.youtube.com/youtubei/v1/";
 pub const YOUTUBE_ORIGIN: &str = "https://www.youtube.com";
 pub const YOUTUBE_REFERER: &str = "https://www.youtube.com/";
-
-/// How long a rejected request waits for a heal it has no evidence is running.
-///
-/// Deliberately *not* sized to the healer's worst case, because nothing here can know it: the
-/// app's refresh allows 45s for its webview alone, then reads a cookie jar off the main thread
-/// with no deadline of its own, then signs in over requests that each retry three times against
-/// a 60s client timeout. Any number picked here would be a guess, and reports a false "session
-/// expired" the moment a slow heal outruns it. So a waiter that can see a heal genuinely in
-/// flight ([`InnerTube::begin_heal`]) keeps waiting, and this bounds only the case where nothing
-/// answered at all, including no listener: the crate stays pure, so it cannot require one.
 pub const HEAL_TIMEOUT: Duration = Duration::from_secs(90);
 
 tokio::task_local! {
-    /// Set for the span of the app's own healing and auth work. See [`without_healing`].
     static NO_HEALING: ();
 }
 
-/// Run `f` with heal-waiting turned off for anything it requests.
-///
-/// Wraps the healer itself (`refresh_session` -> `sign_in` -> `account_menu` -> [`InnerTube::post`]):
-/// a 401 in there has to come straight back, because waiting would park the healing task on the
-/// heal it is itself performing. The auth flows take it for their own reason, that they are
-/// validating a cookie already in hand and want its real answer rather than a rescue.
-///
-/// Task-local rather than a flag on the transport: `InnerTube` is cloned everywhere and shares
-/// its state, so a flag would also silence healing for unrelated requests that merely overlapped
-/// a heal, which is the false "session expired" all of this exists to prevent. A task-local is
-/// not inherited by `tokio::spawn`, so anything spawned out of these flows heals as usual.
 pub async fn without_healing<F: std::future::Future>(f: F) -> F::Output {
     NO_HEALING.scope((), f).await
 }
@@ -65,18 +41,12 @@ pub enum Error {
     SessionExpired,
     #[error("This track is already in the playlist.")]
     AlreadyInPlaylist,
-    /// YouTube refused an add to a playlist this account doesn't own. See
-    /// [`InnerTube::playlist_add`].
     #[error("Only the playlist's owner can add songs to it.")]
     PlaylistNotEditable,
-    /// A post or reply that may have reached YouTube with its answer lost. See
-    /// [`InnerTube::post_write`].
     #[error("The request may have reached YouTube.")]
     WriteUncertain,
-    /// The signed-in account changed since the comments were read.
     #[error("The signed-in account changed.")]
     AccountChanged,
-    /// A comment action or write answered 200 without success.
     #[error("YouTube did not accept that action.")]
     ActionRejected,
     #[error(
@@ -88,37 +58,31 @@ pub enum Error {
 }
 
 impl Error {
-    /// YouTube answered 404: for a request about one comment, the comment is gone.
     pub fn is_not_found(&self) -> bool {
         matches!(self, Error::Http(e) if e.status().is_some_and(|s| s.as_u16() == 404))
     }
 }
 
-/// `s` if it looks like an enum value (`STATUS_SUCCEEDED`), safe to log.
+#[allow(dead_code)]
 pub(crate) fn enum_like(s: &str) -> Option<&str> {
     (s.len() <= 64 && s.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_'))
         .then_some(s)
 }
 
-/// Session state, set once at startup / login. context/01 §mutable session state.
 #[derive(Debug, Clone, Default)]
 pub struct Session {
     pub locale: Locale,
     pub visitor_data: Option<String>,
     pub data_sync_id: Option<String>,
-    /// Full cookie string (Phase 3). Present ⇒ authenticated requests possible.
     pub cookie: Option<String>,
 }
 
 impl Session {
-    /// Pull the `SAPISID` value out of the cookie string, if present.
     fn sapisid(&self) -> Option<String> {
         self.cookie.as_deref().and_then(cookie_sapisid).map(str::to_owned)
     }
 }
 
-/// Extract the `SAPISID` (or its modern `__Secure-3PAPISID` alias) value from a Cookie header
-/// string. Public so the login flow (context/15) can validate a pasted cookie before setting it.
 pub fn cookie_sapisid(cookie: &str) -> Option<&str> {
     cookie.split(';').find_map(|kv| {
         let (k, v) = kv.split_once('=')?;
@@ -126,15 +90,6 @@ pub fn cookie_sapisid(cookie: &str) -> Option<&str> {
     })
 }
 
-/// Apply `Set-Cookie` response values to a `Cookie` request header, returning the new header only
-/// when something actually changed. Existing names keep their position; new ones go on the end.
-///
-/// No domain/path matching: every response this is fed comes from music.youtube.com and the jar
-/// only ever goes back there, so a `Domain=` a browser would reject cannot reach us.
-///
-/// ponytail: deletions (`NAME=;`) are ignored rather than applied. A cookie Google wants gone is
-/// dead server-side anyway, so carrying it costs nothing, while honouring the deletion would let
-/// one odd response drop `SAPISID` and silently sign the user out.
 pub(crate) fn merge_set_cookie(cookie: &str, set_cookie: &[&str]) -> Option<String> {
     let mut jar: Vec<(String, String)> = cookie
         .split(';')
@@ -164,58 +119,21 @@ pub(crate) fn merge_set_cookie(cookie: &str, set_cookie: &[&str]) -> Option<Stri
     changed.then(|| jar.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join("; "))
 }
 
-/// What the app's session healer is doing, as one value so a waiter can never read half of it.
-///
-/// `active` alone cannot answer the question a waiter actually has, because it reads zero both
-/// before anything started and after everything finished. `completed` is what separates the two.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct HealState {
-    /// Heals running right now. More than one is not reachable through the app's single healing
-    /// task, but `begin_heal` is public and nothing here needs to assume that.
     active: usize,
-    /// Heals that have finished, ever.
     completed: u64,
 }
 
-/// The transport client. One shared `reqwest::Client`; proxy must be set before the
-/// first request or reqwest snapshots it as none (context/12, the App.kt gotcha).
-///
-/// `session` is behind a shared lock: the app clones `InnerTube` into the orchestrator, and a
-/// runtime login (context/15) must be visible through every clone. Reads/writes are quick and
-/// never held across an `.await`, so a std `RwLock` is right (no async lock needed).
 #[derive(Clone)]
 pub struct InnerTube {
     http: reqwest::Client,
     session: Arc<RwLock<Session>>,
-    /// "Hide music videos" (off by default): drop non-ATV rows from the surfaces YouTube
-    /// generates. Shared like `session` so a settings toggle reaches every clone, and an atomic
-    /// rather than part of `Session` because the endpoints read it on every parse.
     hide_videos: Arc<AtomicBool>,
-    /// Artists the user blocked: dropped from the surfaces YouTube generates (radio, autoplay,
-    /// home, carousels), never from a list the user opened. Shared like `session` so a settings
-    /// change reaches every clone. A `RwLock` rather than an atomic because it is a set, and the
-    /// same reasoning as `session` applies: reads are quick and never held across an `.await`.
     blocked: Arc<RwLock<BlockList>>,
-    /// Pinged whenever a signed-in request comes back rejected (401/403, or a 200 carrying the
-    /// logged-out browse state). The app listens and re-mints the cookie; this crate stays pure,
-    /// so it only raises the flag. `notify_one` stores a permit, so a single listener that is
-    /// busy healing still sees the next rejection.
     session_rejected: Arc<Notify>,
-    /// What the app's healer is doing. A `watch` rather than a flag plus a `Notify`, because a
-    /// waiter has to read the state and wait for the next change without a gap between the two:
-    /// `send_modify` publishes the new value and the wakeup together, and a change that lands
-    /// before the waiter gets back to `changed()` is still seen. Both halves of the answer are
-    /// carried here too, so a heal that starts, runs and finishes between two polls cannot be
-    /// mistaken for one that never ran.
-    ///
-    /// Deliberately not "a cookie was written": the healer declines most of a burst on its own
-    /// cooldown, and a sign-out or a rolled-back sign-in write a cookie without healing anything.
-    /// A waiter that treated either as success would retry straight into the same 401.
     heal: Arc<watch::Sender<HealState>>,
-    /// Pinged when a response's `Set-Cookie` actually changed the stored jar, so the app can
-    /// write the rotated cookie back to disk. See [`InnerTube::absorb_cookies`].
     cookie_changed: Arc<Notify>,
-    /// Where `post` sends to: [`BASE_URL`], except in tests, which point it at a local server.
     base_url: String,
 }
 
@@ -229,7 +147,7 @@ impl InnerTube {
         if let Some(p) = proxy {
             builder = builder.proxy(reqwest::Proxy::all(p)?);
         }
-        // Tests talk to a server on localhost: a system proxy must not get in the way.
+
         #[cfg(test)]
         {
             builder = builder.no_proxy();
@@ -246,37 +164,24 @@ impl InnerTube {
         })
     }
 
-    /// Point `post` somewhere else (a local test server).
     #[cfg(test)]
     pub(crate) fn set_base_url(&mut self, url: &str) {
         self.base_url = url.to_owned();
     }
 
-    /// Signal raised when YouTube rejects the signed-in session. See the field.
     pub fn session_rejected(&self) -> Arc<Notify> {
         self.session_rejected.clone()
     }
 
-    /// Signal raised when the stored cookie jar was updated from a response. See the field.
     pub fn cookie_changed(&self) -> Arc<Notify> {
         self.cookie_changed.clone()
     }
 
-    /// The session no longer authenticates. Both callers (transport 401/403 and the logged-out
-    /// browse payload) route through here so the healer hears about either one.
     pub(crate) fn reject_session(&self) -> Error {
         self.session_rejected.notify_one();
         Error::SessionExpired
     }
 
-    /// Merge a response's `Set-Cookie` into the stored jar.
-    ///
-    /// Google rotates `__Secure-1PSIDTS` / `__Secure-3PSIDTS` on the very requests this client
-    /// makes, and invalidates the previous value when it does. Dropping the new one (which is
-    /// what a `reqwest` client with no cookie store does) is what killed the login a few hours
-    /// into every session — issue #165 / KI-2. Note that `cookie_store(true)` would not help:
-    /// reqwest skips its own store whenever a `Cookie` header is already set, and `headers()`
-    /// always sets one.
     fn absorb_cookies(&self, headers: &HeaderMap) {
         if headers.get(SET_COOKIE).is_none() {
             return;
@@ -291,8 +196,7 @@ impl InnerTube {
             };
             s.cookie = Some(merged);
         }
-        // Names only, never values: this line ends up in the log a user attaches to a bug report,
-        // and it is the one piece of evidence that says whether rotation is being kept.
+
         let names: Vec<&str> = set_cookie
             .iter()
             .filter_map(|line| line.split(';').next()?.split_once('='))
@@ -302,7 +206,6 @@ impl InnerTube {
         self.cookie_changed.notify_one();
     }
 
-    /// Turn "hide music videos" on/off (context: the user setting, default off).
     pub fn set_hide_videos(&self, on: bool) {
         self.hide_videos.store(on, Ordering::Relaxed);
     }
@@ -311,8 +214,6 @@ impl InnerTube {
         self.hide_videos.load(Ordering::Relaxed)
     }
 
-    /// Replace the blocked-artist list (the app rebuilds it from the stored settings row on every
-    /// change; there is no incremental update).
     pub fn set_blocked(&self, list: BlockList) {
         *self.blocked.write().unwrap() = list;
     }
@@ -321,19 +222,14 @@ impl InnerTube {
         self.blocked.read().unwrap()
     }
 
-    // --- session accessors (context/15) -----------------------------------------------------
-
-    /// True when a login cookie is set.
     pub fn is_logged_in(&self) -> bool {
         self.session.read().unwrap().cookie.is_some()
     }
 
-    /// The current visitorData (read fresh per resolve — a login may have refreshed it).
     pub fn visitor_data(&self) -> Option<String> {
         self.session.read().unwrap().visitor_data.clone()
     }
 
-    /// The current cookie header, if logged in (for the stream-validation HEAD request).
     pub fn cookie(&self) -> Option<String> {
         self.session.read().unwrap().cookie.clone()
     }
@@ -350,29 +246,10 @@ impl InnerTube {
         self.session.read().unwrap().data_sync_id.clone()
     }
 
-    /// Who is signed in, for comment tokens that must not cross accounts or channels: a hash of
-    /// `SAPISID` and `data_sync_id`, so a rotated `__Secure-*SIDTS` keeps it. `None` signed out.
-    /// Not for logging.
-    pub fn comments_identity(&self) -> Option<String> {
-        let s = self.session.read().unwrap();
-        let sapisid = s.sapisid()?;
-        let dsid = s.data_sync_id.as_deref().unwrap_or_default();
-        Some(sha1_hex(&format!("limusic-comments-identity-v1\0{sapisid}\0{dsid}")))
-    }
-
     pub fn set_visitor_data(&self, vd: Option<String>) {
         self.session.write().unwrap().visitor_data = vd;
     }
 
-    /// The language YouTube answers in (`hl`), from the UI's own language setting.
-    ///
-    /// Home shelf titles, mood chips, playlist subtitles and auto-playlist names are YouTube's
-    /// text, not ours, so a Korean UI left on `hl=en` reads half English (#274). `gl` stays where
-    /// it is: that picks *which* feed comes back, not the language of its labels, and a user who
-    /// switches the interface to Korean has not asked for a different catalogue.
-    ///
-    /// Ignores anything that is not tag-shaped. The value comes from the webview and ends up in a
-    /// request header, and a locale we do not recognize is better dropped than sent.
     pub fn set_locale(&self, hl: &str) {
         if hl.is_empty() || !hl.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
             tracing::warn!(hl, "ignoring an unusable locale");
@@ -381,18 +258,12 @@ impl InnerTube {
         self.session.write().unwrap().locale.hl = hl.to_owned();
     }
 
-    /// Build the request `context` for a client from the current session. Crate-internal — the
-    /// endpoints facade calls it. Reads and drops the lock synchronously (no `.await` inside).
     pub(crate) fn context_for(&self, client: &YouTubeClient) -> crate::models::context::Context {
         let s = self.session.read().unwrap();
-        // `onBehalfOfUser` makes Google *require* a credential: with no cookie it turns a request
-        // that would have worked anonymously into a hard 401. Only send it when we can authenticate.
         let dsid = s.cookie.as_ref().and(s.data_sync_id.as_deref());
         client.to_context(&s.locale, s.visitor_data.as_deref(), dsid)
     }
 
-    /// A context with no account attached, for requests that must not be attributed to the user:
-    /// no `onBehalfOfUser`, and the caller passes `set_login = false` so no cookie goes with it.
     pub(crate) fn context_anonymous(
         &self,
         client: &YouTubeClient,
@@ -401,9 +272,6 @@ impl InnerTube {
         client.to_context(&s.locale, s.visitor_data.as_deref(), None)
     }
 
-    /// Build a one-off authenticated context for identity validation without changing the shared
-    /// session seen by concurrent browse/playback requests. The caller commits the id only after
-    /// the validation response succeeds.
     pub(crate) fn context_for_identity(
         &self,
         client: &YouTubeClient,
@@ -414,8 +282,6 @@ impl InnerTube {
         client.to_context(&s.locale, s.visitor_data.as_deref(), dsid)
     }
 
-    /// POST a JSON body to an InnerTube endpoint with this client's headers, retrying
-    /// transient network errors (3 attempts, 500ms × 2 backoff). context/01 §retry.
     pub async fn post<B: Serialize>(
         &self,
         path: &str,
@@ -426,8 +292,6 @@ impl InnerTube {
         self.post_inner(path, client, body, set_login, true, true).await
     }
 
-    /// [`InnerTube::post`] that hands a 401/403 back as `Error::Http` instead of waking the healer,
-    /// for a read the user did not ask for. The caller decides, normally by asking anonymously.
     pub(crate) async fn post_no_heal<B: Serialize>(
         &self,
         path: &str,
@@ -438,9 +302,7 @@ impl InnerTube {
         self.post_inner(path, client, body, set_login, false, true).await
     }
 
-    /// [`InnerTube::post`] for a write that is not idempotent (post, reply): never retried, since a
-    /// lost answer would mean a duplicate. A refusal is still healed and re-sent. A failure after
-    /// the request went out (timeout, reset, unreadable answer) is `Error::WriteUncertain`.
+    #[allow(dead_code)]
     pub(crate) async fn post_write<B: Serialize>(
         &self,
         path: &str,
@@ -461,8 +323,6 @@ impl InnerTube {
         }
     }
 
-    /// `heal`: a 401/403 on a signed-in request may wake the healer. `retry`: a connect error or
-    /// timeout is sent again. Both `true` for [`InnerTube::post`].
     async fn post_inner<B: Serialize>(
         &self,
         path: &str,
@@ -472,7 +332,6 @@ impl InnerTube {
         heal: bool,
         retry: bool,
     ) -> Result<serde_json::Value, Error> {
-        // `path` may already carry query params (e.g. browse continuations); chain accordingly.
         let sep = if path.contains('?') { '&' } else { '?' };
         let base = if self.base_url == BASE_URL {
             client.base_url()
@@ -488,7 +347,7 @@ impl InnerTube {
 
         loop {
             attempt += 1;
-            // Rebuild headers on every iteration so retried requests use the updated session cookie.
+
             let headers = self.headers(client, set_login);
 
             let res = self
@@ -505,7 +364,7 @@ impl InnerTube {
                     self.absorb_cookies(resp.headers());
                     return Ok(resp.json().await?);
                 }
-                // Retry only on connect/timeout (transient), matching Metrolist's IOException filter.
+
                 Err(e)
                     if retry
                         && attempt < 3
@@ -515,17 +374,7 @@ impl InnerTube {
                     tokio::time::sleep(delay).await;
                     delay *= 2;
                 }
-                // Signed in and Google says "no credential" (401) or "not for you" (403): the
-                // stored cookie has gone stale. Most of these are survivable: the healer
-                // re-mints from the login webview's own Google session, so wait for it and try
-                // once more rather than telling a user whose session is about to come back that
-                // it expired (#211). Only for a request that actually carried the cookie: a deliberately
-                // anonymous one (a search preview) is refused for its own reasons and says
-                // nothing about the session, and `headers` sends the cookie only for a client
-                // that supports login, so every anonymous stream client in the fallback chain
-                // would otherwise sign the user out on the 403 that made the orchestrator move to
-                // the next one. `healing_suspended` keeps the healer's own validation call from
-                // waiting on the healer that is making it.
+
                 Err(e)
                     if heal
                         && set_login
@@ -541,10 +390,7 @@ impl InnerTube {
                     tracing::info!("heal finished, retrying {path}");
                     continue;
                 }
-                // Rejected again with whatever the heal produced, or with healing unavailable:
-                // the session really is dead. Raw reqwest text here reads as a broken app and
-                // hands the user a URL instead of the one thing that fixes it, so this stays
-                // `SessionExpired`.
+
                 Err(e)
                     if heal
                         && set_login
@@ -560,13 +406,6 @@ impl InnerTube {
         }
     }
 
-    /// POST raw bytes to a path on the same origin that is *not* under `/youtubei`, with this
-    /// client's headers plus `extra`, and hand back the response headers along with the body.
-    ///
-    /// Google's resumable uploader ("Scotty") lives on its own path and answers the first step in
-    /// a header, so neither `post`'s URL shape nor its JSON-only return works here. The
-    /// `content-type: application/json` the client headers carry stays put even when the body is
-    /// an image: the uploader ignores it, and that is the shape known to work.
     pub(crate) async fn post_upload(
         &self,
         path: &str,
@@ -580,9 +419,7 @@ impl InnerTube {
                 headers.insert(HeaderName::from_static(name), v);
             }
         }
-        // Explicitly, from the body we are about to send: reqwest omits `content-length` entirely
-        // when the body is empty, and the uploader answers the empty "start" call with a bare
-        // 411 Length Required. Sending it ourselves costs nothing on the calls that carry bytes.
+
         if let Ok(v) = HeaderValue::from_str(&body.len().to_string()) {
             headers.insert(reqwest::header::CONTENT_LENGTH, v);
         }
@@ -600,8 +437,6 @@ impl InnerTube {
         Ok((headers, resp.bytes().await?.to_vec()))
     }
 
-    /// Per-request headers. context/01 §ytClient. Note `X-YouTube-Client-Name` carries the
-    /// numeric client **id**, not the name string — intentional and required.
     fn headers(&self, client: &YouTubeClient, set_login: bool) -> HeaderMap {
         let mut h = HeaderMap::new();
         let set = |h: &mut HeaderMap, k: &'static str, v: &str| {
@@ -626,7 +461,6 @@ impl InnerTube {
             set(&mut h, "x-goog-visitor-id", vd);
         }
 
-        // SAPISIDHASH cookie auth — only when logged in AND the client supports it (Phase 3).
         if set_login && client.login_supported {
             if let Some(cookie) = &s.cookie {
                 set(&mut h, "cookie", cookie);
@@ -640,16 +474,11 @@ impl InnerTube {
         h
     }
 
-    /// Bootstrap `visitorData` anonymously by scraping `sw.js_data`. context/04 §A.
     pub async fn fetch_visitor_data(&self) -> Result<String, Error> {
         let text = self.http.get(SW_JS_DATA_URL).send().await?.error_for_status()?.text().await?;
         parse_visitor_data(&text)
     }
 
-    /// Register a play in watch history: GET the response's
-    /// `playbackTracking.videostatsPlaybackUrl.baseUrl` with `c`/`cpn`/`ver` (+ `list`/`referrer`
-    /// in a playlist) and the authed client headers. context/01 §registerPlayback. Best-effort —
-    /// the caller logs-and-ignores errors.
     pub async fn register_playback(
         &self,
         client: &YouTubeClient,
@@ -664,19 +493,17 @@ impl InnerTube {
         Ok(())
     }
 
+    /// Fetch raw image/media bytes over the pooled `rustls-tls` HTTP client.
+    pub async fn fetch_bytes(&self, url: &str) -> Result<Vec<u8>, Error> {
+        let resp = self.http.get(url).send().await?.error_for_status()?;
+        Ok(resp.bytes().await?.to_vec())
+    }
+
     #[cfg(any(test, feature = "integration-tests"))]
     pub fn http(&self) -> &reqwest::Client {
         &self.http
     }
 
-    /// Raise the rejection flag and wait for the app's healer to have its go, so the caller can
-    /// retry once with whatever it managed to re-mint.
-    ///
-    /// Returns as soon as a heal has run its course, whether or not it re-minted anything: the
-    /// caller retries either way, and one that really is dead can then say so instead of holding
-    /// a spinner. While a heal is still running the wait continues however long it takes, since
-    /// [`HEAL_TIMEOUT`] is our deadline and not evidence about the session. The timeout only
-    /// resolves the case where nothing ever started.
     pub(crate) async fn wait_for_session_heal(&self) -> Result<(), Error> {
         let mut heals = self.heal.subscribe();
         let start = *heals.borrow_and_update();
@@ -685,7 +512,6 @@ impl InnerTube {
 
         loop {
             let waited = tokio::time::timeout(HEAL_TIMEOUT, heals.changed()).await;
-            // The transport outlives every waiter in the app, so this is shutdown, not a heal.
             if matches!(waited, Ok(Err(_))) {
                 return Err(Error::SessionExpired);
             }
@@ -704,9 +530,6 @@ impl InnerTube {
         }
     }
 
-    /// Mark a heal as under way. Dropping the guard records it as finished, which is what
-    /// releases the waiters. `Drop` rather than an explicit call because the app's healer returns
-    /// from a dozen places, and the one path that forgot to signal would be a hang.
     pub fn begin_heal(&self) -> Healing {
         self.heal.send_modify(|s| s.active += 1);
         Healing(self.heal.clone())
@@ -717,14 +540,10 @@ impl InnerTube {
     }
 }
 
-/// A heal in progress. See [`InnerTube::begin_heal`].
 pub struct Healing(Arc<watch::Sender<HealState>>);
 
 impl Drop for Healing {
     fn drop(&mut self) {
-        // One `send_modify` for both halves: a waiter cannot see `active` reach zero without the
-        // matching `completed`, and cannot miss the wakeup that goes with them. Overlapping
-        // heals therefore release nobody until the last one ends.
         self.0.send_modify(|s| {
             s.active -= 1;
             s.completed += 1;
@@ -732,8 +551,6 @@ impl Drop for Healing {
     }
 }
 
-/// Build the playback-tracking GET URL. context/01 §registerPlayback. Pure — unit-tested. The
-/// `base_url` already carries YouTube's own query params, so we chain onto it.
 fn build_playback_url(
     base_url: &str,
     client_name: &str,
@@ -753,12 +570,7 @@ fn build_playback_url(
     url
 }
 
-/// CPN alphabet — 64 URL-safe chars, exactly 6 bits each. context/01.
 const CPN_CHARS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-
-/// A fresh 16-char Content Playback Nonce for one playback. context/01 §registerPlayback.
-// ponytail: time+counter-seeded xorshift, not crypto-rand — a CPN only needs to be unique per
-// playback, not unpredictable; keeps the `rand` crate out of the tree.
 pub fn generate_cpn() -> String {
     use std::sync::atomic::{AtomicU64, Ordering};
     static COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -781,7 +593,6 @@ pub fn generate_cpn() -> String {
     out
 }
 
-/// `Authorization: SAPISIDHASH <epoch>_<sha1(epoch SAPISID origin)>`. context/01.
 pub fn sapisid_hash(sapisid: &str, origin: &str) -> String {
     let epoch = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -796,10 +607,7 @@ fn sha1_hex(input: &str) -> String {
     hex::encode(hasher.finalize())
 }
 
-/// The `sw.js_data` body starts with a 4–5 char junk prefix (`)]}'`); strip it, parse JSON,
-/// and find the element matching `^Cg[ts]` in `[0][2]`. context/04 §A.
 fn parse_visitor_data(body: &str) -> Result<String, Error> {
-    // Drop everything up to and including the first newline or the `)]}'` guard.
     let json_start = body.find('[').ok_or(Error::VisitorDataNotFound)?;
     let value: serde_json::Value = serde_json::from_str(&body[json_start..])?;
     let arr = value
@@ -820,7 +628,6 @@ mod tests {
 
     #[test]
     fn sha1_known_vector() {
-        // SHA1("abc") = a9993e364706816aba3e25717850c26c9cd0d89d
         assert_eq!(sha1_hex("abc"), "a9993e364706816aba3e25717850c26c9cd0d89d");
     }
 
@@ -836,7 +643,6 @@ mod tests {
 
     #[test]
     fn parse_visitor_data_from_blob() {
-        // Shape of sw.js_data: outer array; [0][2] holds the visitorData among other strings.
         let blob = r#")]}'
 [["wrs","x",["junk","CgtABCDEFG1234567%3D%3D","more"]],null]"#;
         assert_eq!(parse_visitor_data(blob).unwrap(), "CgtABCDEFG1234567%3D%3D");
@@ -844,7 +650,6 @@ mod tests {
 
     #[test]
     fn playback_url_appends_params() {
-        // Base URL already has query params → chained with `&`; playlist adds list+referrer.
         let u = build_playback_url(
             "https://s.youtube.com/api/stats/playback?cl=1&docid=abc",
             "WEB_REMIX",
@@ -853,7 +658,6 @@ mod tests {
         );
         assert!(u.contains("?cl=1&docid=abc&c=WEB_REMIX&cpn=CPN1234567890AB&ver=2"));
         assert!(u.contains("&list=RDAMVMxyz&referrer=RDAMVMxyz"));
-        // No existing query → first param uses `?`, no playlist params.
         let u2 = build_playback_url("https://s.youtube.com/x", "IOS", "abc", None);
         assert_eq!(u2, "https://s.youtube.com/x?c=IOS&cpn=abc&ver=2");
     }
@@ -863,7 +667,6 @@ mod tests {
         let cpn = generate_cpn();
         assert_eq!(cpn.len(), 16);
         assert!(cpn.bytes().all(|b| CPN_CHARS.contains(&b)));
-        // Two calls in quick succession must differ (counter salt).
         assert_ne!(generate_cpn(), generate_cpn());
     }
 
@@ -891,8 +694,6 @@ mod tests {
             ..Default::default()
         };
         let it = InnerTube::new(session, None).unwrap();
-
-        // Signed in, yet `search` must stay unattributable (#203).
         let ctx = it.context_anonymous(web);
         assert_eq!(ctx.user.on_behalf_of_user, None);
         assert_eq!(ctx.client.visitor_data.as_deref(), Some("visitor"), "still a session, no user");
@@ -916,36 +717,6 @@ mod tests {
         assert_eq!(it.context_for(web).user.on_behalf_of_user.as_deref(), Some("committed-id"));
     }
 
-    #[test]
-    fn the_comments_identity_tracks_the_account_and_channel_not_the_rotating_cookies() {
-        let it = |cookie: Option<&str>, dsid: Option<&str>| {
-            InnerTube::new(
-                Session {
-                    cookie: cookie.map(str::to_owned),
-                    data_sync_id: dsid.map(str::to_owned),
-                    ..Default::default()
-                },
-                None,
-            )
-            .unwrap()
-        };
-        assert_eq!(it(None, Some("d")).comments_identity(), None, "signed out has none");
-        let base = it(Some("SAPISID=a; __Secure-3PSIDTS=old"), Some("d")).comments_identity();
-        assert!(base.is_some());
-        assert_eq!(
-            base,
-            it(Some("__Secure-3PSIDTS=new; SAPISID=a"), Some("d")).comments_identity(),
-            "a rotated cookie is the same identity"
-        );
-        assert_ne!(base, it(Some("SAPISID=b"), Some("d")).comments_identity(), "another account");
-        assert_ne!(base, it(Some("SAPISID=a"), Some("e")).comments_identity(), "another channel");
-        assert_ne!(base, it(Some("SAPISID=a"), None).comments_identity(), "no channel selected");
-        let shown = base.unwrap();
-        assert_eq!(shown.len(), 40, "a sha1 hex digest, not the secret");
-    }
-
-    /// A write is never sent twice by the transport, and a lost answer is "uncertain", not a plain
-    /// failure. The control is the ordinary `post`, which does retry the same hang-up.
     #[tokio::test]
     async fn a_write_is_sent_once_and_a_lost_answer_is_uncertain() {
         let server = crate::test_server::MockServer::start(|_| (0, String::new())); // hang up
@@ -957,14 +728,11 @@ mod tests {
         assert!(matches!(got, Err(Error::WriteUncertain)), "{got:?}");
         assert_eq!(server.requests().len(), 1, "exactly one request, no retry");
 
-        // Control: the ordinary path retries the very same failure (3 attempts).
         let before = server.requests().len();
         let _ = it.post("comment/x", web, &serde_json::json!({}), true).await;
         assert!(server.requests().len() - before > 1, "post() was expected to retry");
     }
 
-    /// What is and is not uncertain: an answer that arrived is never uncertain unless it is
-    /// unreadable (it was a 200, so the write may have happened); nothing sent is a plain error.
     #[tokio::test]
     async fn only_an_unknown_outcome_is_uncertain() {
         let clients = crate::clients::Clients::bundled();
@@ -985,7 +753,6 @@ mod tests {
         let it = signed_in_against(&ok);
         assert!(it.post_write("comment/x", web, &serde_json::json!({}), true).await.is_ok());
 
-        // Nothing listening: the request was never sent, so it is not uncertain.
         let dead = {
             let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
             format!("http://{}/youtubei/v1/", l.local_addr().unwrap())
@@ -1030,8 +797,6 @@ mod tests {
         it.session_rejected.notified().await;
 
         let heal = healer.begin_heal();
-        // A cookie write on its own must not count. Sign-out and a rolled-back sign-in write one
-        // too, and neither healed anything.
         healer.set_cookie(Some("SAPISID=healed".into()));
         tokio::task::yield_now().await;
         assert!(!waiting.is_finished(), "a cookie write is not the end of a heal");
@@ -1041,9 +806,6 @@ mod tests {
         assert_eq!(it.cookie().as_deref(), Some("SAPISID=healed"));
     }
 
-    // Overlapping heals: `begin_heal` is public, so the last one out is what releases a waiter.
-    // Releasing on the first would send it back at a session the remaining heal has not fixed
-    // yet, and its second 401 is final.
     #[tokio::test]
     async fn overlapping_heals_release_the_waiter_only_once_the_last_one_ends() {
         tokio::time::pause();
@@ -1064,9 +826,6 @@ mod tests {
         assert!(waiting.await.unwrap().is_ok());
     }
 
-    // The burst case: the healer declines on its own cooldown and re-mints nothing, but it still
-    // reports back. A waiter watching for a new cookie would hold the caller's spinner for the
-    // full HEAL_TIMEOUT before returning the error it could have returned at once.
     #[tokio::test]
     async fn a_heal_that_re_minted_nothing_still_releases_the_waiter() {
         tokio::time::pause();
@@ -1082,9 +841,6 @@ mod tests {
         assert!(start.elapsed() < HEAL_TIMEOUT, "released by the healer, not by the timeout");
     }
 
-    // The #211 case the timeout would otherwise re-create: the refresh webview, the jar read and
-    // the sign-in that follows have no shared ceiling, so a heal can outrun any number picked
-    // here. While one is demonstrably in flight the waiter holds instead of crying expired.
     #[tokio::test]
     async fn a_heal_running_past_the_timeout_is_waited_out() {
         tokio::time::pause();
@@ -1104,8 +860,6 @@ mod tests {
         assert!(waiting.await.unwrap().is_ok());
     }
 
-    // A heal that begins and ends entirely between two polls of the waiter. `active` is back to
-    // zero by the time it looks, so only the completion count can tell this from "nothing ran".
     #[tokio::test]
     async fn a_heal_that_starts_and_ends_between_polls_still_releases_the_waiter() {
         tokio::time::pause();
@@ -1122,7 +876,6 @@ mod tests {
 
     #[tokio::test]
     async fn wait_for_session_heal_times_out_when_no_heal_ever_starts() {
-        // Virtual time: this asserts on HEAL_TIMEOUT without spending it.
         tokio::time::pause();
         let it = InnerTube::new(Session::default(), None).unwrap();
         let waiter = it.clone();
@@ -1134,9 +887,6 @@ mod tests {
         assert!(matches!(handle.await.unwrap(), Err(Error::SessionExpired)));
     }
 
-    // A 401 inside the healer's own chain must come straight back, and only inside it: the
-    // transport is cloned everywhere, so a flag on it would silence healing for every request
-    // that merely overlapped a heal.
     #[tokio::test]
     async fn suspending_healing_covers_the_task_and_nothing_else() {
         let it = InnerTube::new(Session::default(), None).unwrap();
@@ -1146,7 +896,6 @@ mod tests {
         without_healing(async move {
             assert!(inside.healing_suspended());
             let spawned = inside.clone();
-            // `tokio::spawn` does not inherit it, so work sent off the auth path heals as usual.
             tokio::spawn(async move { assert!(!spawned.healing_suspended()) }).await.unwrap();
         })
         .await;
@@ -1154,8 +903,6 @@ mod tests {
         assert!(!it.healing_suspended(), "and it is gone once the scope ends");
     }
 
-    // The #165 regression: the rotated value has to land in the jar, in place, or the login dies
-    // a few hours in.
     #[test]
     fn a_rotated_cookie_replaces_the_stored_one() {
         let merged = merge_set_cookie(
@@ -1168,7 +915,6 @@ mod tests {
         );
     }
 
-    /// A signed-in `InnerTube` talking to `server`, as the account `SAPISID=fixture-sapisid`.
     fn signed_in_against(server: &crate::test_server::MockServer) -> InnerTube {
         let session = Session {
             cookie: Some("SAPISID=fixture-sapisid; PREF=x".into()),
@@ -1180,9 +926,6 @@ mod tests {
         it
     }
 
-    /// The point of `post_no_heal`: a refusal comes back to the caller, and the healer (which
-    /// would open a hidden webview and may remount the page) is never told. The same request
-    /// through `post` is the control: it does wake it, so the silence is meaningful.
     #[tokio::test]
     async fn a_refusal_through_post_no_heal_never_wakes_the_healer() {
         let server = crate::test_server::MockServer::start(|_| (401, "{}".into()));
@@ -1203,13 +946,11 @@ mod tests {
         assert_eq!(*it.heal.borrow(), HealState::default(), "no heal was started or awaited");
         assert!(it.is_logged_in(), "and nothing touched the session");
 
-        // It was sent as the account: cookie and SAPISIDHASH both.
         let sent = server.requests();
         assert_eq!(sent.len(), 1, "no retry on a refusal");
         assert!(sent[0].header("cookie").is_some_and(|c| c.contains("SAPISID=")));
         assert!(sent[0].header("authorization").is_some_and(|a| a.starts_with("SAPISIDHASH ")));
 
-        // Control: the ordinary path raises the signal on the same answer.
         let ordinary = it.clone();
         let web = web.clone();
         let parked =
@@ -1224,8 +965,6 @@ mod tests {
 
     #[test]
     fn nothing_new_means_no_rewrite_and_no_deletions_applied() {
-        // Same values back, plus a deletion we deliberately ignore: no change, so no disk write
-        // and no chance of dropping the login.
         assert_eq!(
             merge_set_cookie("SAPISID=keep; PREF=x", &["PREF=x; Path=/", "SAPISID=; Max-Age=0"]),
             None

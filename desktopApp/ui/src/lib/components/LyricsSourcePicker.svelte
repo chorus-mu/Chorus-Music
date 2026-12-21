@@ -26,7 +26,7 @@
   import { Input } from "$lib/components/ui/input";
   import * as api from "$lib/api";
   import { t, currentLocale } from "$lib/i18n.svelte";
-  import { KIND_CLASS, KIND_LABEL, lyricsKind } from "$lib/lyricsSources";
+  import { KIND_CLASS, KIND_LABEL, SOURCE_KIND, lyricsKind } from "$lib/lyricsSources";
   import { goto } from "$app/navigation";
 
   let {
@@ -62,13 +62,10 @@
   let draftTitle = $state("");
   let draftArtists = $state("");
   let titleInput = $state<HTMLInputElement | null>(null);
-  /** The row being kept ('auto' for Automatic) while Rust stores the choice. */
   let busy = $state<string | null>(null);
 
   const pinned = $derived(!!lyrics?.pinned);
   const offset = $derived(lyrics?.offset_ms ?? 0);
-  // A typed title is a different song as far as the providers know, so the album goes; the length
-  // stays, it's still the recording that's playing.
   const request = $derived(
     query ? { ...track, ...query, album: undefined, searched: true } : track,
   );
@@ -77,17 +74,12 @@
       authors,
     );
 
-  /** A community lyric is credited to the people who synced it; anything else to its source. */
   const attribution = $derived(
     !lyrics
       ? t("lyrics.find")
       : lyrics.authors?.length
-        ? t("lyrics.synced_by", {
-            names: creditNames(lyrics.authors, currentLocale.id),
-          })
-        : lyrics.source.startsWith("Source:")
-          ? lyrics.source
-          : t("lyrics.source", { source: lyrics.source }),
+        ? creditNames(lyrics.authors, currentLocale.id)
+        : lyrics.source.replace(/^Source:\s*/i, "").trim(),
   );
   const offsetLabel = $derived(
     t("lyrics.timing_value", {
@@ -99,7 +91,6 @@
     }),
   );
 
-  // A new song closes the picker and forgets the last one's answers and search.
   let shownFor = "";
   $effect(() => {
     const id = track.videoId;
@@ -111,28 +102,25 @@
     resultsFor = "";
   });
 
-  // Opened on a song nothing was found for, every provider has already said no: the title
-  // search is the useful part, so it opens with it.
   $effect(() => {
     if (!open) return;
     untrack(() => {
-      refresh();
+      refresh(true);
       if (!lyrics && !query) openSearch();
     });
   });
 
-  /** Ask every provider that's on, once per song and query. The one on screen already answered. */
-  async function refresh() {
+  async function refresh(force = false) {
     providers = await api.lyricsProviders();
     const key = `${request.videoId}\n${query?.title ?? ""}\n${query?.artists ?? ""}`;
-    if (key === resultsFor) return;
+    if (!force && key === resultsFor) return;
     resultsFor = key;
     results = {};
     for (const p of providers) {
       if (!query && lyrics?.provider === p.id)
         results[p.id] = { status: "done", lyrics };
       else results[p.id] = { status: "idle" };
-      if (p.on && results[p.id].status === "idle") check(p.id);
+      if (p.on && (force || results[p.id].status === "idle")) check(p.id);
     }
   }
 
@@ -149,20 +137,17 @@
       });
   }
 
-  /** Keep a provider's lyrics for this song (`null`: back to Automatic). Shown before Rust has
-   *  stored it: the preview already is those lyrics. */
+
   async function choose(id: string | null) {
     const videoId = track.videoId;
     const r = id ? results[id] : undefined;
     if (id && (r?.status !== "done" || !r.lyrics)) return;
-    // A nudge still waiting to be saved belongs to the lyrics being replaced.
     clearTimeout(offsetTimer);
     if (r?.status === "done" && r.lyrics) {
       onchange({ ...r.lyrics, pinned: true, offset_ms: 0 }, videoId);
     }
     busy = id ?? "auto";
     try {
-      // Automatic is the song's own details; a pick is refetched with what found it.
       const l = await api.chooseLyricsSource({
         ...(id ? request : track),
         source: id,
@@ -174,8 +159,6 @@
   }
 
   let offsetTimer: ReturnType<typeof setTimeout> | undefined;
-  /** Nudge the timing (`by = 0` resets it). Saved once the clicking stops. Not while a pick is
-   *  being stored: that write would land after this one and put the timing back. */
   function nudge(by: number) {
     if (!lyrics || busy) return;
     const ms =
@@ -258,7 +241,7 @@
     <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 shrink-0">
       <div class="flex items-center gap-2 min-w-0">
         <div
-          class="flex size-6.5 shrink-0 items-center justify-center bg-primary/14 text-primary shadow-xs ring-1 ring-primary/20"
+          class="flex size-6.5 shrink-0 items-center justify-center bg-primary/14 text-primary shadow-xs "
           style="border-radius: calc(var(--radius) * 1.1);"
         >
           <HugeiconsIcon icon={TextFontIcon} class="size-3.5" />
@@ -276,7 +259,7 @@
       </div>
       <button
         type="button"
-        class="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full border border-border/40 bg-foreground/6 text-muted-foreground transition-all duration-150 hover:bg-foreground/12 hover:text-foreground active:scale-95 shadow-xs"
+        class="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full border border-transparent bg-foreground/6 text-muted-foreground transition-all duration-150 hover:bg-foreground/12 hover:text-foreground active:scale-95 shadow-xs"
         aria-label={t("lyrics.open_settings")}
         title={t("lyrics.open_settings")}
         onclick={openSettings}
@@ -291,11 +274,11 @@
       role="radiogroup"
       aria-label={t("lyrics.sources_title")}
     >
-      <!-- Query Active Banner (if user searched by title) -->
+
       {#if query}
         <div
           data-settings-card
-          class="flex items-center gap-2 rounded-xl border border-primary/25 bg-primary/10 p-2 text-xs shadow-xs"
+          class="flex items-center gap-2 rounded-xl border border-transparent bg-primary/10 p-2 text-xs shadow-xs"
         >
           <div
             class="flex size-5.5 shrink-0 items-center justify-center rounded-md bg-primary/20 text-primary"
@@ -327,8 +310,8 @@
           aria-checked={!pinned}
           onclick={() => pinned && choose(null)}
           class="group flex w-full cursor-pointer items-center gap-2 rounded-xl border px-2.5 py-1.5 text-left transition-all duration-150 hover:scale-[1.01] active:scale-[0.99] {!pinned
-            ? 'border-primary/30 bg-primary/12 ring-1 ring-primary/25 shadow-xs'
-            : 'border-border/50 bg-foreground/5 hover:bg-foreground/8 hover:border-border/80'}"
+            ? 'border-transparent bg-primary/12  shadow-xs'
+            : 'border-transparent bg-foreground/5 hover:bg-foreground/8 hover:border-transparent'}"
           style="border-radius: calc(var(--radius) * 1.4);"
         >
           <span
@@ -390,7 +373,7 @@
             class="group flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-all duration-150 {dead
               ? 'cursor-default opacity-50'
               : 'cursor-pointer hover:bg-foreground/8 active:scale-[0.99]'} {chosen
-              ? 'bg-primary/12 border border-primary/25 text-foreground ring-1 ring-primary/20 shadow-xs'
+              ? 'bg-primary/12 border border-transparent text-foreground  shadow-xs'
               : showing
                 ? 'bg-foreground/6'
                 : ''}"
@@ -398,10 +381,10 @@
             <!-- Tactile squircle radio indicator -->
             <span
               class="flex size-4 shrink-0 items-center justify-center rounded-full border-2 transition-all duration-150 {showing
-                ? 'border-primary bg-primary/20 text-primary'
+                ? 'border-transparent bg-primary/20 text-primary'
                 : dead
-                  ? 'border-border/40 text-transparent'
-                  : 'border-muted-foreground/35 group-hover:border-foreground/60'}"
+                  ? 'border-transparent text-transparent'
+                  : 'border-transparent-foreground/35 group-hover:border-transparent'}"
             >
               {#if showing}
                 <span class="size-1.5 rounded-full bg-primary shadow-xs"></span>
@@ -431,14 +414,21 @@
                 ></span>
               </span>
             {:else if r.status === "idle"}
-              <span
-                class="shrink-0 text-[10px] text-muted-foreground font-medium"
-              >
-                {t("lyrics.off")} ·
-                <span class="text-primary font-semibold group-hover:underline"
-                  >{t("lyrics.check")}</span
+              {@const capKind = p.kind ?? SOURCE_KIND[p.id] ?? 'synced'}
+              <div class="flex shrink-0 items-center gap-1.5">
+                <span
+                  class="shrink-0 rounded-full border border-transparent px-1.5 py-0.5 text-[9px] font-semibold tracking-wide opacity-70 {KIND_CLASS[
+                    capKind
+                  ]}"
                 >
-              </span>
+                  {t(KIND_LABEL[capKind])}
+                </span>
+                <span
+                  class="shrink-0 text-[10px] text-muted-foreground font-medium"
+                >
+                  {t("lyrics.off")}
+                </span>
+              </div>
             {:else if r.status === "error"}
               <span
                 class="shrink-0 text-[10px] text-muted-foreground font-medium"
@@ -460,7 +450,7 @@
                   </span>
                 {/if}
                 <span
-                  class="shrink-0 rounded-full border border-primary/25 px-2 py-0.5 text-[9.5px] font-semibold tracking-wide {KIND_CLASS[
+                  class="shrink-0 rounded-full border border-transparent px-2 py-0.5 text-[9.5px] font-semibold tracking-wide {KIND_CLASS[
                     kind
                   ]} shadow-2xs"
                 >
@@ -487,11 +477,11 @@
       <!-- Timing Bento Card -->
       {#if lyrics?.synced}
         <div
-          class="rounded-lg border border-border/40 bg-foreground/3 px-2 py-1.5 flex items-center justify-between gap-2 shadow-2xs"
+          class="rounded-lg border border-transparent bg-foreground/3 px-2 py-1.5 flex items-center justify-between gap-2 shadow-2xs"
         >
           <div class="flex items-center gap-1.5 min-w-0">
             <div
-              class="flex size-5.5 shrink-0 items-center justify-center rounded-md bg-primary/12 text-primary ring-1 ring-primary/20 shadow-2xs"
+              class="flex size-5.5 shrink-0 items-center justify-center rounded-md bg-primary/12 text-primary  shadow-2xs"
             >
               <HugeiconsIcon icon={Timer01Icon} class="size-2.5" />
             </div>
@@ -503,7 +493,7 @@
           </div>
           <div class="flex shrink-0 items-center gap-1">
             <div
-              class="flex items-center rounded-full border border-border/40 bg-foreground/6 p-0.5 shadow-2xs"
+              class="flex items-center rounded-full border border-transparent bg-foreground/6 p-0.5 shadow-2xs"
             >
               <button
                 type="button"
@@ -554,7 +544,7 @@
         <!-- Unison votes are signed with a Better Lyrics key, so they happen on its site (#342). -->
         <button
           type="button"
-          class="flex w-full cursor-pointer items-center gap-1.5 rounded-lg border border-border/40 bg-foreground/3 px-2 py-1.5 text-[11px] font-medium text-muted-foreground transition-all duration-150 hover:bg-foreground/8 hover:text-foreground shadow-2xs"
+          class="flex w-full cursor-pointer items-center gap-1.5 rounded-lg border border-transparent bg-foreground/3 px-2 py-1.5 text-[11px] font-medium text-muted-foreground transition-all duration-150 hover:bg-foreground/8 hover:text-foreground shadow-2xs"
           onclick={() =>
             api.openExternal(
               `https://unison.betterlyrics.org/song/${encodeURIComponent(track.videoId)}`,
@@ -567,7 +557,7 @@
 
       {#if searchOpen}
         <form
-          class="space-y-1.5 rounded-lg border border-border/40 bg-foreground/3 p-2 shadow-2xs"
+          class="space-y-1.5 rounded-lg border border-transparent bg-foreground/3 p-2 shadow-2xs"
           onsubmit={search}
         >
           <div
@@ -581,14 +571,14 @@
             bind:value={draftTitle}
             placeholder={t("lyrics.search_title")}
             aria-label={t("lyrics.search_title")}
-            class="h-7 rounded-lg border-border/50 bg-foreground/5 text-xs"
+            class="h-7 rounded-lg border-transparent bg-foreground/5 text-xs"
           />
           <div class="flex gap-1.5">
             <Input
               bind:value={draftArtists}
               placeholder={t("lyrics.search_artist")}
               aria-label={t("lyrics.search_artist")}
-              class="h-7 flex-1 rounded-lg border-border/50 bg-foreground/5 text-xs"
+              class="h-7 flex-1 rounded-lg border-transparent bg-foreground/5 text-xs"
             />
             <Button
               type="submit"
@@ -604,7 +594,7 @@
       {:else}
         <button
           type="button"
-          class="group flex w-full cursor-pointer items-center justify-between rounded-lg border border-border/40 bg-foreground/3 px-2 py-1.5 text-xs font-medium text-muted-foreground transition-all duration-150 hover:bg-foreground/8 hover:text-foreground hover:border-border/60 active:scale-[0.99] shadow-2xs"
+          class="group flex w-full cursor-pointer items-center justify-between rounded-lg border border-transparent bg-foreground/3 px-2 py-1.5 text-xs font-medium text-muted-foreground transition-all duration-150 hover:bg-foreground/8 hover:text-foreground hover:border-transparent active:scale-[0.99] shadow-2xs"
           onclick={openSearch}
         >
           <div class="flex items-center gap-1.5">

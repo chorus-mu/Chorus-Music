@@ -228,7 +228,6 @@ import pushkar.chorus.music.ui.component.SquigglySlider
 import pushkar.chorus.music.ui.component.WaveformSlider
 import pushkar.chorus.music.ui.component.WavySlider
 import pushkar.chorus.music.ui.component.rememberBottomSheetState
-import pushkar.chorus.music.ui.menu.OldPlayerMenu
 import pushkar.chorus.music.ui.menu.PlayerMenu
 import pushkar.chorus.music.ui.component.VolumeSlider
 import pushkar.chorus.music.ui.screens.settings.DarkMode
@@ -969,7 +968,7 @@ fun BottomSheetPlayer(
 
     val enableMusicVideoPref by rememberPreference(
         key = pushkar.chorus.music.constants.EnableMusicVideoKey,
-        defaultValue = false
+        defaultValue = true
     )
     val manualVideoIds by MusicVideoEngine.manualVideoIds.collectAsState()
     val manualAudioIds by MusicVideoEngine.manualAudioIds.collectAsState()

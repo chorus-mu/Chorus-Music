@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="export_directory_unavailable">Pa kapav aksed enn dosie eksport lor sa aparey-la. Definir enn dosie manielman.</string>
     <string name="home">Lakor</string>
@@ -343,8 +343,6 @@
     <string name="bluetooth_headphones">Ekouter Bluetooth</string>
     <string name="license">GNU General Public License v3.0</string>
     <string name="standard_lyrics_blur">Flou standard pou parol</string>
-    <string name="listen_together_smart_resync">Resinkronizasion intelizan rezo</string>
-    <string name="listen_together_smart_resync_desc">Ratrap lot otomatikman apre enn koupir koneksion</string>
     <string name="spotify_import_title">Inporte depi Spotify</string>
     <string name="spotify_import_desc">Konekte Spotify, swazir bann list lekout ek kopi zot dan bann list lekout lokal Chorus Music.</string>
     <string name="spotify_connect">Konekte Spotify</string>

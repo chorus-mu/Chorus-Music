@@ -1,36 +1,43 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import { flip } from 'svelte/animate';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import {
 		Cancel01Icon,
 		Add01Icon,
+		ArrowRight01Icon,
 		DashboardSquare02Icon,
-		PlayIcon,
-		ListRestartIcon,
-		ShuffleIcon
+		PinIcon
 	} from '@hugeicons/core-free-icons';
 	import LogoMark from './LogoMark.svelte';
 	import ChorusDeckLoader from './ChorusDeckLoader.svelte';
 	import SectionHeading from './SectionHeading.svelte';
 	import ShortcutPicker from './ShortcutPicker.svelte';
 	import ItemMenu from './ItemMenu.svelte';
-	import { ON_REPEAT_ID } from '$lib/api';
-	import * as api from '$lib/api';
 	import type { BrowseItem } from '$lib/api';
 	import { thumb } from '$lib/thumb';
 	import { openItem, playItem } from '$lib/browse';
-	import { library, personal, placePick, removePick, toast } from '$lib/player.svelte';
-	import { freshen, MAX_PICKS } from '$lib/personal';
+	import { attachPrefetch, attachWarmTrack } from '$lib/ahead';
+	import { personal, placePick, removePick, toast } from '$lib/player.svelte';
+	import { MAX_PICKS } from '$lib/personal';
 	import { getDragItem, isDragItem, setDragItem } from '$lib/dnd';
 	import { t } from '$lib/i18n.svelte';
-	import { getSurpriseItem } from '$lib/recommendations';
+	import {
+		getCombinedSpeedDialItems,
+		getRandomHomeItem,
+		loadLocalHomeFeed
+	} from '$lib/homeFeed.svelte';
 
-	const picks = $derived(personal.picks.map((p) => freshen(p, library.items)));
+	const entries = $derived(getCombinedSpeedDialItems());
 	let picking = $state(false);
 	let before = $state<string | null | undefined>(undefined);
 	let busy = $state<string | null>(null);
 	let rollingSurprise = $state(false);
 	let failed = $state<Record<string, boolean>>({});
+
+	onMount(() => {
+		void loadLocalHomeFeed();
+	});
 
 	function targetId(e: DragEvent): string | null {
 		const el = e.target as HTMLElement | null;
@@ -69,31 +76,14 @@
 		if (rollingSurprise) return;
 		rollingSurprise = true;
 		try {
-			let candidates: BrowseItem[] = [];
-			if (library.items.length) {
-				candidates = library.items.filter((i) => i.kind === 'song');
-			}
-			if (candidates.length === 0 && picks.length) {
-				candidates = picks;
-			}
-			if (candidates.length === 0) {
-				const hist = await api.getHistory().catch(() => []);
-				for (const group of hist) {
-					for (const item of group.items) {
-						candidates.push({
-							id: item.video_id,
-							title: item.title,
-							subtitle: item.artists,
-							kind: 'song',
-							thumbnail: item.thumbnail
-						});
-					}
-				}
-			}
-			const surprise = getSurpriseItem(candidates);
+			await new Promise((r) => setTimeout(r, 700));
+			const surprise = getRandomHomeItem();
 			if (surprise) {
-				toast(t('home.surprise_me') + ': ' + surprise.title);
-				await playItem(surprise);
+				if (surprise.kind === 'song') {
+					await playItem(surprise);
+				} else {
+					openItem(surprise);
+				}
 			} else {
 				toast(t('home.feed_empty'));
 			}
@@ -105,9 +95,10 @@
 
 <svelte:window ondragend={() => (before = undefined)} />
 
+{#if entries.length >= 3}
 <section class="flex flex-col gap-3">
 	<SectionHeading title={t('home.speed_dial')} icon={DashboardSquare02Icon}>
-		{#if picks.length && picks.length < MAX_PICKS}
+		{#if personal.picks.length < MAX_PICKS}
 			<button
 				onclick={() => (picking = true)}
 				class="flex shrink-0 cursor-pointer items-center gap-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
@@ -129,38 +120,11 @@
 				before = undefined;
 		}}
 	>
-		<div data-grid class="grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-2.5">
-			<!-- "Surprise Me" Claymorphic Bento Tile -->
-			<button
-				type="button"
-				onclick={surpriseMe}
-				disabled={rollingSurprise}
-				class="group/surprise flex h-16 cursor-pointer items-center gap-3 overflow-hidden rounded-xl border border-primary/25 bg-gradient-to-r from-primary/15 via-primary/10 to-primary/5 p-2 text-left transition-all hover:scale-[1.01] hover:border-primary/45 hover:bg-primary/20 shadow-xs"
-				title={t('home.surprise_me_desc')}
-			>
-				<div
-					class="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-sm transition-transform duration-200 group-hover/surprise:scale-110"
-				>
-					{#if rollingSurprise}
-						<ChorusDeckLoader class="size-6 text-primary-foreground" />
-					{:else}
-						<HugeiconsIcon icon={ShuffleIcon} class="h-6 w-6" />
-					{/if}
-				</div>
-				<div class="min-w-0 flex-1">
-					<div class="truncate text-sm font-bold text-primary group-hover/surprise:underline">
-						{t('home.surprise_me')}
-					</div>
-					<div class="truncate text-xs text-muted-foreground">
-						{t('home.surprise_me_desc')}
-					</div>
-				</div>
-			</button>
-
-			<!-- User Pinned Shortcut Tiles -->
-			{#each picks as item (item.id)}
+		<div data-grid class="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-3">
+			{#each entries as entry (entry.item.id)}
+				{@const item = entry.item}
+				{@const isPinned = entry.isPinned}
 				{@const round = item.kind === 'artist'}
-				{@const onRepeat = item.id === ON_REPEAT_ID}
 				<div
 					class="group/pick relative"
 					data-ctx
@@ -171,102 +135,127 @@
 						<div class="absolute -left-1 bottom-0 top-0 z-20 w-0.5 rounded-full bg-primary"></div>
 					{/if}
 					<div
-						class="flex h-16 cursor-pointer items-center gap-3 overflow-hidden rounded-xl bg-foreground/5 text-left transition-colors hover:bg-foreground/10"
+						class="group/tile relative aspect-square w-full cursor-pointer overflow-hidden bg-muted/60 text-left transition-transform active:scale-[0.97] {round
+							? 'rounded-full'
+							: 'rounded-2xl'}"
 						data-pick-tile
 						role="button"
 						tabindex="0"
 						draggable="true"
+						use:attachPrefetch={item.kind === 'album' || item.kind === 'artist' || item.kind === 'playlist'
+							? { kind: item.kind, id: item.id }
+							: null}
+						use:attachWarmTrack={item.kind === 'song' ? item.id : null}
 						ondragstart={(e) => setDragItem(e, item)}
-						onclick={() => openItem(item)}
+						onclick={() => (item.kind === 'song' ? play(item) : openItem(item))}
 						onkeydown={(e) => {
 							if (e.target !== e.currentTarget) return;
 							if (e.key === 'Enter' || e.key === ' ') {
 								e.preventDefault();
-								openItem(item);
+								item.kind === 'song' ? play(item) : openItem(item);
 							}
 						}}
-						title={item.subtitle ? `${item.title} — ${item.subtitle}` : item.title}
+						title={item.title}
 					>
+						{#if item.thumbnail && !failed[item.thumbnail]}
+							<img
+								src={thumb(item.thumbnail, 400)}
+								alt=""
+								class="h-full w-full object-cover"
+								loading="lazy"
+								draggable="false"
+								onerror={() => (failed = { ...failed, [item.thumbnail!]: true })}
+							/>
+						{:else}
+							<div class="flex h-full w-full items-center justify-center text-muted-foreground/20">
+								<LogoMark class="size-1/2" />
+							</div>
+						{/if}
+
 						<div
-							class="relative shrink-0 overflow-hidden bg-muted {round
-								? 'my-2 ml-2 h-12 w-12 rounded-full'
-								: 'h-16 w-16'}"
+							class="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/40 via-transparent to-black/90"
+						></div>
+
+						{#if isPinned}
+							<div class="pointer-events-none absolute right-2 top-2 text-white/90 group-hover/pick:opacity-0 transition-opacity">
+								<HugeiconsIcon icon={PinIcon} class="size-3.5" />
+							</div>
+						{/if}
+
+						<div
+							class="pointer-events-none absolute inset-x-0 bottom-0 flex items-center gap-1 p-2"
 						>
-							{#if item.thumbnail && !failed[item.thumbnail] && !onRepeat}
-								<img
-									src={thumb(item.thumbnail, 400)}
-									alt=""
-									class="h-full w-full object-cover"
-									loading="lazy"
-									draggable="false"
-									onerror={() => (failed = { ...failed, [item.thumbnail!]: true })}
-								/>
-							{:else}
-								<div
-									class="flex h-full w-full items-center justify-center {onRepeat
-										? 'bg-primary/10 text-primary'
-										: 'text-muted-foreground/20'}"
-								>
-									{#if onRepeat}
-										<HugeiconsIcon icon={ListRestartIcon} class="h-7 w-7" />
-									{:else}
-										<LogoMark class="size-3/4" />
-									{/if}
-								</div>
-							{/if}
-							{#if !round}
-								<button
-									class="absolute inset-0 flex cursor-pointer items-center justify-center bg-black/50 text-white opacity-0 transition-opacity hover:bg-black/60 focus-visible:opacity-100 group-hover/pick:opacity-100 {busy ===
-									item.id
-										? 'opacity-100'
-										: ''}"
-									disabled={busy === item.id}
-									aria-label={t('a11y.play_item', { title: item.title })}
-									onclick={(e) => {
-										e.stopPropagation();
-										play(item);
-									}}
-								>
-									{#if busy === item.id}
-										<ChorusDeckLoader class="size-7 text-white" />
-									{:else}
-										<HugeiconsIcon icon={PlayIcon} class="h-5 w-5 fill-current" />
-									{/if}
-								</button>
-							{/if}
-						</div>
-						<div class="min-w-0 flex-1 pr-14">
-							<div class="truncate text-sm font-medium">{item.title}</div>
-							{#if item.subtitle}
-								<div class="truncate text-xs text-muted-foreground">{item.subtitle}</div>
+							<span class="min-w-0 flex-1 truncate text-xs font-bold text-white">
+								{item.title}
+							</span>
+							{#if item.kind !== 'song'}
+								<HugeiconsIcon icon={ArrowRight01Icon} class="size-4 shrink-0 text-white" />
 							{/if}
 						</div>
 					</div>
 					<ItemMenu
 						{item}
-						triggerClass="absolute right-7 top-1 z-10 flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-muted-foreground opacity-0 transition hover:bg-muted hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring group-hover/pick:opacity-100"
+						triggerClass="absolute {isPinned ? 'right-7' : 'right-1.5'} top-1.5 z-10 flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-black/40 text-white opacity-0 transition hover:bg-black/60 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring group-hover/pick:opacity-100"
 					/>
-					<button
-						onclick={() => removePick(item.id)}
-						title={t('home.remove_shortcut')}
-						aria-label={t('home.remove_shortcut')}
-						class="absolute right-1 top-1 z-10 flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-muted-foreground opacity-0 transition hover:bg-muted hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring group-hover/pick:opacity-100"
-					>
-						<HugeiconsIcon icon={Cancel01Icon} class="h-3 w-3" />
-					</button>
+					{#if isPinned}
+						<button
+							onclick={() => removePick(item.id)}
+							title="Unpin from Speed dial"
+							aria-label="Unpin from Speed dial"
+							class="absolute right-1.5 top-1.5 z-10 flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-black/40 text-white opacity-0 transition hover:bg-black/60 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring group-hover/pick:opacity-100"
+						>
+							<HugeiconsIcon icon={Cancel01Icon} class="h-3 w-3" />
+						</button>
+					{/if}
 				</div>
 			{/each}
 
-			{#if before === null && picks.length < MAX_PICKS}
+			{#if before === null && personal.picks.length < MAX_PICKS}
 				<div
-					class="flex h-16 items-center justify-center rounded-xl border border-dashed border-primary text-xs font-medium text-primary"
+					class="flex aspect-square items-center justify-center rounded-2xl border border-dashed border-transparent text-xs font-medium text-primary"
 				>
 					{t('home.add_to_end')}
 				</div>
 			{/if}
+
+			<button
+				type="button"
+				onclick={surpriseMe}
+				disabled={rollingSurprise}
+				aria-label={t('home.surprise_me')}
+				title={t('home.surprise_me')}
+				class="group/rand relative flex aspect-square cursor-pointer items-center justify-center overflow-hidden rounded-2xl bg-secondary text-secondary-foreground transition-transform active:scale-[0.97]"
+			>
+				<!-- 5-dot dice pattern matching Android RandomizeGridItem; dots converge to center when loading -->
+				<span
+					class="absolute h-3.5 w-3.5 rounded-full bg-current transition-transform duration-600 ease-out"
+					style="transform: translate({rollingSurprise ? '0px, 0px' : '-24px, -24px'});"
+				></span>
+				<span
+					class="absolute h-3.5 w-3.5 rounded-full bg-current transition-transform duration-600 ease-out"
+					style="transform: translate({rollingSurprise ? '0px, 0px' : '24px, -24px'});"
+				></span>
+				<span class="absolute h-3.5 w-3.5 rounded-full bg-current"></span>
+				<span
+					class="absolute h-3.5 w-3.5 rounded-full bg-current transition-transform duration-600 ease-out"
+					style="transform: translate({rollingSurprise ? '0px, 0px' : '-24px, 24px'});"
+				></span>
+				<span
+					class="absolute h-3.5 w-3.5 rounded-full bg-current transition-transform duration-600 ease-out"
+					style="transform: translate({rollingSurprise ? '0px, 0px' : '24px, 24px'});"
+				></span>
+
+				<div
+					class="pointer-events-none flex items-center justify-center transition-opacity duration-400"
+					style="opacity: {rollingSurprise ? 1 : 0};"
+				>
+					<ChorusDeckLoader class="size-12 text-current" />
+				</div>
+			</button>
 		</div>
 	</div>
 </section>
+{/if}
 
 {#if picking}
 	<ShortcutPicker onclose={() => (picking = false)} />

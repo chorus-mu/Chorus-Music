@@ -51,7 +51,7 @@ export const playback = $state({
  * "play this" path already goes through this module. The open has to happen at the click: a
  * gapless advance looks exactly like a user play from the `now-playing` event alone.
  */
-export const np = $state({ open: false, tab: 'queue' as 'queue' | 'lyrics' });
+export const np = $state({ open: false, tab: 'lyrics' as 'queue' | 'lyrics' });
 
 export const karaokeStatus = $state({
 	state: 'off' as 'off' | 'needs-model' | 'preparing' | 'ready' | 'error' | 'too-long',
@@ -295,7 +295,7 @@ export function openKaraokeSettings(): void {
  * without a reload.
  */
 export const prefs = $state({
-	musicVideos: false,
+	musicVideos: true,
 	/** `discord_rpc`. Two places toggle it (the titlebar button and the Discord settings tab) and
 	 *  each drew its own indicator, so turning it off in one left the other stale. One owner. */
 	discordRpc: false,
@@ -770,7 +770,7 @@ export async function unblockArtist(entry: api.BlockedArtist) {
 // `initTheme`) so the sidebar and home grid render sorted on the very first paint.
 // ponytail: move to db.rs if it ever needs to be account-scoped or readable outside the webview.
 const PERSONAL_KEY = 'chorusdeck:personal';
-const LEGACY_PERSONAL_KEY = 'limusic:personal';
+const LEGACY_PERSONAL_KEY = 'chorus:personal';
 
 export const personal = $state<Personal>(pl.empty());
 
@@ -792,11 +792,11 @@ function savePersonal() {
 	}
 }
 
-/** Add to Shortcuts (evicting the tile gone longest unplayed when the grid is full). */
+/** Pin to Speed dial (evicting the tile gone longest unplayed when the grid is full). */
 export function addPick(item: BrowseItem) {
 	const added = pl.addPick(personal, item);
 	savePersonal();
-	toast.success(t(added ? 'toasts.added_to_shortcuts' : 'toasts.already_in_shortcuts'));
+	toast.success(added ? 'Pinned to Speed dial' : 'Already in Speed dial');
 }
 
 /** Drop landed: move (or add) a tile so it sits before `beforeId` — null appends. No toast: the
@@ -809,33 +809,11 @@ export function placePick(item: BrowseItem, beforeId: string | null) {
 export function removePick(id: string) {
 	pl.removePick(personal, id);
 	savePersonal();
+	toast.success('Unpinned from Speed dial');
 }
 
-/** How many songs On Repeat needs before it's worth a tile on the grid. */
-const ON_REPEAT_SEED_MIN = 5;
-
-/**
- * Put On Repeat on the Shortcuts grid once it has enough songs to be useful: the one tile the app
- * adds by itself. Called on every home visit; `seedPick` owns the "should this go on" decision, so
- * removing the tile is permanent no matter how many times this runs. Cheap to repeat: On Repeat is
- * built from local SQLite, so the fetch never touches the network.
- */
 export async function seedOnRepeatPick() {
-	try {
-		const onRepeat = await api.getPlaylist(api.ON_REPEAT_ID);
-		if (onRepeat.items.length < ON_REPEAT_SEED_MIN) return;
-		const added = pl.seedPick(personal, {
-			kind: 'playlist',
-			id: api.ON_REPEAT_ID,
-			title: onRepeat.title ?? 'On Repeat',
-			// Not a track count: the tile is stored as-is, so a number here would go stale the next
-			// time the playlist re-ranks itself.
-			subtitle: 'Your most played'
-		});
-		if (added) savePersonal();
-	} catch {
-		// No tile this time; the next home visit tries again.
-	}
+	// Speed Dial no longer auto-seeds On Repeat (aligned with Android).
 }
 
 /**
@@ -2045,7 +2023,15 @@ export function initApp(mini = false): () => void {
 	api.getPlayback()
 		.then((s) => {
 			if (!receivedEffects) {
-				Object.assign(playback, { speed: s.speed, semitones: s.semitones, reverb: s.reverb });
+				if (typeof s.speed === 'number' && Number.isFinite(s.speed) && s.speed > 0) {
+					playback.speed = s.speed;
+				}
+				if (typeof s.semitones === 'number' && Number.isFinite(s.semitones)) {
+					playback.semitones = s.semitones;
+				}
+				if (s.reverb !== undefined && s.reverb !== null) {
+					playback.reverb = s.reverb;
+				}
 			}
 			playback.volume = s.volume; // before the guard below: the slider is stale either way
 			if (playback.now) return; // a real now-playing event beat us to it
@@ -2066,7 +2052,7 @@ export function initApp(mini = false): () => void {
 	if (mini) return teardown;
 	api.getSettings()
 		.then((s) => {
-			prefs.musicVideos = s.music_videos === 'true';
+			prefs.musicVideos = s.music_videos !== 'false';
 			prefs.nativeVideo = s.native_video === 'true';
 			prefs.ambient = s.ambient_light === 'true';
 			prefs.discordRpc = s.discord_rpc === 'true';

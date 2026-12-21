@@ -96,7 +96,7 @@
 						value={option.id}
 						disabled={downloading}
 						data-settings-card
-						class="group flex cursor-pointer items-center gap-3 border px-3.5 py-3 text-left outline-none transition-colors hover:border-foreground/25 focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default data-checked:border-primary data-checked:bg-primary/8"
+						class="group flex cursor-pointer items-center gap-3 border px-3.5 py-3 text-left outline-none transition-colors hover:border-transparent focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default data-checked:border-transparent data-checked:bg-primary/8"
 						style="border-radius: calc(var(--radius) * 1.5);"
 					>
 						<span class="flex h-4 w-4 shrink-0 items-end gap-[2px]" aria-hidden="true">

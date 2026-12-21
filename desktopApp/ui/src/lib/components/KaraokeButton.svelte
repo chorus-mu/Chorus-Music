@@ -1,30 +1,16 @@
 <script lang="ts">
 	import { HugeiconsIcon } from '@hugeicons/svelte';
-	import { ArrowUp01Icon, MicVocalIcon } from '@hugeicons/core-free-icons';
+	import { ArrowUp01Icon, Mic01Icon } from '@hugeicons/core-free-icons';
 	import * as Popover from '$lib/components/ui/popover';
 	import KaraokePanel from './KaraokePanel.svelte';
 	import { playback, karaokeStatus, karaokeAvailability, toggleKaraoke } from '$lib/player.svelte';
 	import { t } from '$lib/i18n.svelte';
 
-	/**
-	 * Karaoke's switch, in the lyrics footer: singing is what the lyrics are open for, and the player
-	 * bar had too many buttons (Apple Music keeps its Sing control in the lyrics view too). One footer
-	 * covers the side panel, the player view's lyrics tab and full screen mode's lyrics column.
-	 *
-	 * Two parts, like a call app's mute button. The icon turns karaoke on and off, always: vocals
-	 * back for a verse and gone again is the thing people do most, so it stays one click. The chevron
-	 * opens the panel with the queue, the quality and anything that went wrong.
-	 *
-	 * Styled like the footer's other toggles (translation, romanization). Nothing animates and
-	 * nothing changes size with the state (docs/UI-PERFORMANCE.md).
-	 */
 	let open = $state(false);
 
 	const on = $derived(playback.karaoke);
 	const phase = $derived(karaokeStatus.state);
 	const preparing = $derived(on && phase === 'preparing');
-	// Couldn't start on this machine last time (runtime, VC++, proxy). Still clickable: turning it
-	// on again is how a fix (a redist install) gets checked.
 	const unavailable = $derived(!on && karaokeAvailability.reason !== undefined);
 
 	// Same convention as the footer's other toggles: the state is the colour, never a background.
@@ -68,10 +54,10 @@
 					class="absolute inset-0 rounded-full"
 					style="background: {ring}; mask: radial-gradient(farthest-side, transparent calc(100% - 1.5px), var(--foreground) calc(100% - 1.5px));"
 				></span>
-				<HugeiconsIcon icon={MicVocalIcon} class="h-3 w-3 text-primary" />
+				<HugeiconsIcon icon={Mic01Icon} class="h-3 w-3 text-primary" />
 			</span>
 		{:else}
-			<HugeiconsIcon icon={MicVocalIcon} class="h-3.5 w-3.5" />
+			<HugeiconsIcon icon={Mic01Icon} class="h-3.5 w-3.5" />
 		{/if}
 	</button>
 	<Popover.Root bind:open>

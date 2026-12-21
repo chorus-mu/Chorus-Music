@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
     <string name="home">Thuis</string>
     <string name="songs">Nummers</string>
@@ -337,8 +337,6 @@
     <string name="bluetooth_headphones">Bluetooth-hoofdtelefoon</string>
     <string name="license">GNU General Public License v3.0</string>
     <string name="standard_lyrics_blur">Standaard vervaging van songtekst</string>
-    <string name="listen_together_smart_resync">Slimme netwerkresynchronisatie</string>
-    <string name="listen_together_smart_resync_desc">Loop automatisch weer gelijk met de host na een verbindingsonderbreking</string>
     <string name="spotify_import_title">Importeren vanuit Spotify</string>
     <string name="spotify_import_desc">Verbind Spotify, kies afspeellijsten en kopieer ze naar lokale Chorus Music-afspeellijsten.</string>
     <string name="spotify_connect">Spotify verbinden</string>

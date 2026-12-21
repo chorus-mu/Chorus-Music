@@ -1,4 +1,3 @@
-pub mod blocklist;
 pub mod clients;
 pub mod comments_session;
 pub mod ctoken;
@@ -9,7 +8,6 @@ pub mod rustypipe_fallback;
 mod test_server;
 pub mod transport;
 
-pub use blocklist::BlockList;
 pub use comments_session::CommentsSession;
 pub use clients::{
     Clients, PlayerClientProfile, YouTubeClient, LYRICS_TIMED_CLIENT, MAIN_CLIENT, METADATA_CLIENT,

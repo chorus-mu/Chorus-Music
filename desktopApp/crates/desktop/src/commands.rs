@@ -662,6 +662,71 @@ pub async fn dispatch(state: Arc<AppState>, cmd: &str, args: Value) -> Result<Va
             state.start_current().await;
             Ok(Value::Null)
         }
+        "get_eq" => {
+            let enabled = state
+                .db
+                .get_setting("eq_enabled")
+                .map(|v| v == "true")
+                .unwrap_or(false);
+            let auto_preamp = state
+                .db
+                .get_setting("eq_auto_preamp")
+                .map(|v| v != "false")
+                .unwrap_or(true);
+            let preamp_db = state
+                .db
+                .get_setting("eq_preamp_db")
+                .and_then(|v| v.parse::<f64>().ok())
+                .unwrap_or(0.0);
+            let bands: Vec<f64> = state
+                .db
+                .get_setting("eq_bands")
+                .and_then(|raw| serde_json::from_str::<Vec<f64>>(&raw).ok())
+                .filter(|v| v.len() == 10)
+                .unwrap_or_else(|| vec![0.0; 10]);
+            Ok(json!({
+                "enabled": enabled,
+                "autoPreamp": auto_preamp,
+                "preampDb": preamp_db,
+                "bands": bands,
+            }))
+        }
+        "set_eq" => {
+            let enabled = args.get("enabled").and_then(Value::as_bool).unwrap_or(false);
+            let auto_preamp = args.get("autoPreamp").and_then(Value::as_bool).unwrap_or(true);
+            let user_preamp = args.get("preampDb").and_then(Value::as_f64).unwrap_or(0.0).clamp(-18.0, 12.0);
+            let mut bands = [0.0f64; 10];
+            if let Some(arr) = args.get("bands").and_then(Value::as_array) {
+                for (i, v) in arr.iter().take(10).enumerate() {
+                    bands[i] = v.as_f64().unwrap_or(0.0).clamp(-12.0, 12.0);
+                }
+            }
+            let effective_preamp = if auto_preamp {
+                let max_boost = bands.iter().copied().fold(0.0f64, f64::max);
+                let overlap_margin = if bands.iter().filter(|&&b| b > 1.0).count() >= 2 { 1.0 } else { 0.0 };
+                user_preamp.min((-(max_boost + overlap_margin)).max(-18.0))
+            } else {
+                user_preamp
+            };
+            state.db.set_setting("eq_enabled", if enabled { "true" } else { "false" });
+            state.db.set_setting("eq_auto_preamp", if auto_preamp { "true" } else { "false" });
+            state.db.set_setting("eq_preamp_db", &format!("{user_preamp:.1}"));
+            if let Ok(raw) = serde_json::to_string(&bands.to_vec()) {
+                state.db.set_setting("eq_bands", &raw);
+            }
+            if let Some(p) = &state.player {
+                if let Ok(guard) = p.lock() {
+                    let _ = guard.set_eq(enabled, effective_preamp, bands);
+                }
+            }
+            Ok(json!({
+                "enabled": enabled,
+                "autoPreamp": auto_preamp,
+                "preampDb": user_preamp,
+                "effectivePreampDb": effective_preamp,
+                "bands": bands,
+            }))
+        }
         "set_volume" => {
             if let Some(v) = args.get("volume").and_then(Value::as_f64) {
                 let clamped = v.clamp(0.0, 100.0);
@@ -672,6 +737,10 @@ pub async fn dispatch(state: Arc<AppState>, cmd: &str, args: Value) -> Result<Va
                         let _ = guard.set_volume(clamped as i64);
                     }
                 }
+                let mut pb = listen_protocol::Playback::new(listen_protocol::PlaybackKind::SetVolume);
+                pb.volume = (clamped / 100.0).clamp(0.0, 1.0);
+                state.lt.broadcast_playback(pb.clone());
+                state.link.publish_playback(pb);
             }
             state.emit_playback().await;
             Ok(Value::Null)
@@ -690,6 +759,12 @@ pub async fn dispatch(state: Arc<AppState>, cmd: &str, args: Value) -> Result<Va
                         let _ = guard.seek(clamped);
                     }
                 }
+                let pb = listen_protocol::Playback::at(
+                    listen_protocol::PlaybackKind::Seek,
+                    (clamped * 1000.0) as i64,
+                );
+                state.lt.broadcast_playback(pb.clone());
+                state.link.publish_playback(pb);
             }
             state.emit_playback().await;
             Ok(Value::Null)
@@ -968,30 +1043,6 @@ pub async fn dispatch(state: Arc<AppState>, cmd: &str, args: Value) -> Result<Va
                 .await;
             serde_json::to_value(map).map_err(|e| e.to_string())
         }
-        "get_blocked_artists" => {
-            let list = core::blocked::list(&state.db);
-            serde_json::to_value(list).map_err(|e| e.to_string())
-        }
-        "block_artist" => {
-            let id = args.get("id").and_then(Value::as_str).map(|s| s.to_string());
-            let name = args
-                .get("name")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_string();
-            let list = core::blocked::block(&state.db, core::blocked::BlockedArtist { id, name });
-            serde_json::to_value(list).map_err(|e| e.to_string())
-        }
-        "unblock_artist" => {
-            let key = args
-                .get("key")
-                .or_else(|| args.get("id"))
-                .or_else(|| args.get("name"))
-                .and_then(Value::as_str)
-                .unwrap_or("");
-            let list = core::blocked::unblock(&state.db, key);
-            serde_json::to_value(list).map_err(|e| e.to_string())
-        }
         "local_playlists" => {
             let list: Vec<Value> = state
                 .db
@@ -1174,6 +1225,18 @@ pub async fn dispatch(state: Arc<AppState>, cmd: &str, args: Value) -> Result<Va
                 }
             }
             state.set_playing(next);
+            let pos_ms = (state.queue.lock().await.position.max(0.0) * 1000.0) as i64;
+            let mut pb = listen_protocol::Playback::at(
+                if next {
+                    listen_protocol::PlaybackKind::Play
+                } else {
+                    listen_protocol::PlaybackKind::Pause
+                },
+                pos_ms,
+            );
+            pb.playing = next;
+            state.lt.broadcast_playback(pb.clone());
+            state.link.publish_playback(pb);
             Ok(json!({ "playing": next }))
         }
         "playback_clock" => {
@@ -2121,16 +2184,103 @@ pub async fn dispatch(state: Arc<AppState>, cmd: &str, args: Value) -> Result<Va
             Ok(model.map(Value::String).unwrap_or(Value::Null))
         }
         // Import, Spotify, scrobbling, device link & Listen Together
+        "export_backup" => {
+            let mut backup = state.db.export_portable_backup()?;
+            backup.settings = Some(core::backup::PortableSettings {
+                autoplay: state.db.get_setting("autoplay").map(|v| v != "false").unwrap_or(true),
+                hide_explicit: state.db.get_setting("hide_explicit").map(|v| v == "true").unwrap_or(false),
+                hide_video_songs: state.db.get_setting("hide_video_songs").map(|v| v == "true").unwrap_or(false),
+                hide_youtube_shorts: state.db.get_setting("hide_youtube_shorts").map(|v| v == "true").unwrap_or(false),
+                sync_display_name: state.db.get_setting("sync_device_name"),
+                sync_server_url: state.db.get_setting("sync_server_url"),
+            });
+            serde_json::to_value(&backup).map_err(|e| e.to_string())
+        }
+        "vault_has" => {
+            let vid = args.get("videoId").and_then(Value::as_str).unwrap_or("");
+            let has = !vid.is_empty() && state.vault.find(vid).is_some();
+            Ok(json!(has))
+        }
+        "vault_remove" => {
+            let vid = args.get("videoId").and_then(Value::as_str).unwrap_or("");
+            if !vid.is_empty() {
+                if let Some((path, _)) = state.vault.find(vid) {
+                    let _ = std::fs::remove_file(path);
+                }
+            }
+            Ok(Value::Null)
+        }
+        "song_edit_override" => {
+            let vid = args.get("videoId").and_then(Value::as_str).unwrap_or("");
+            let title = args.get("title").and_then(Value::as_str).unwrap_or("");
+            let artists = args.get("artists").and_then(Value::as_str).unwrap_or("");
+            if !vid.is_empty() {
+                let payload = json!({ "title": title, "artists": artists }).to_string();
+                state.db.set_setting(&format!("song_override_{vid}"), &payload);
+            }
+            Ok(Value::Null)
+        }
+        "remove_from_history" => {
+            let vid = args.get("videoId").and_then(Value::as_str).unwrap_or("");
+            if !vid.is_empty() {
+                state.db.remove_listen(vid);
+            }
+            Ok(Value::Null)
+        }
+        "export_track" => {
+            let vid = args.get("videoId").and_then(Value::as_str).unwrap_or("");
+            let title = args.get("title").and_then(Value::as_str).unwrap_or("track");
+            if vid.is_empty() {
+                return Err("Missing videoId".to_string());
+            }
+            let Some((src_path, _)) = state.vault.find(vid) else {
+                return Err("Track is not downloaded in the offline vault yet.".to_string());
+            };
+            let ext = src_path.extension().and_then(|e| e.to_str()).unwrap_or("m4a");
+            let safe_name: String = title
+                .chars()
+                .map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' || c == '_' { c } else { '_' })
+                .collect();
+            let picked = rfd::AsyncFileDialog::new()
+                .set_file_name(format!("{}.{}", safe_name.trim(), ext))
+                .save_file()
+                .await;
+            if let Some(dest) = picked {
+                std::fs::copy(&src_path, dest.path()).map_err(|e| e.to_string())?;
+                return Ok(json!({ "exported": true, "path": dest.path().to_string_lossy() }));
+            }
+            Ok(json!({ "exported": false }))
+        }
         "import_backup" => {
-            let content = args
+            let parsed: core::backup::PortableBackup = if let Some(obj) = args.get("backup") {
+                serde_json::from_value(obj.clone()).map_err(|e| format!("Invalid backup format: {e}"))?
+            } else if let Some(content) = args
                 .get("json")
                 .or_else(|| args.get("data"))
                 .and_then(Value::as_str)
-                .unwrap_or("");
-            if !content.is_empty() {
-                state.db.import_library_json(content)?;
+                .filter(|s| !s.is_empty())
+            {
+                serde_json::from_str(content).map_err(|e| format!("Invalid backup JSON: {e}"))?
+            } else {
+                return Err("No backup data provided".to_string());
+            };
+            if let Some(ref s) = parsed.settings {
+                state.db.set_setting("autoplay", if s.autoplay { "true" } else { "false" });
+                state.db.set_setting("hide_explicit", if s.hide_explicit { "true" } else { "false" });
+                state.db.set_setting("hide_video_songs", if s.hide_video_songs { "true" } else { "false" });
+                state.db.set_setting("hide_youtube_shorts", if s.hide_youtube_shorts { "true" } else { "false" });
+                if let Some(ref name) = s.sync_display_name {
+                    state.db.set_setting("sync_device_name", name);
+                    state.link.set_self_name(name);
+                }
+                if let Some(ref url) = s.sync_server_url {
+                    state.db.set_setting("sync_server_url", url);
+                    state.lt.set_server_url(url);
+                    state.link.set_server_url(url);
+                }
             }
-            Ok(Value::Null)
+            let stats = state.db.import_portable_backup(parsed)?;
+            serde_json::to_value(&stats).map_err(|e| e.to_string())
         }
         "import_cancel" => {
             let mut job = state.integrations.import_job.lock().await;

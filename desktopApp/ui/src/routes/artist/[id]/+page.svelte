@@ -8,7 +8,6 @@
 		MoreVerticalIcon,
 		DashboardSquare02Icon,
 		Share08Icon,
-		UserBlock01Icon,
 		BookmarkAdd02Icon,
 		BookmarkCheck02Icon,
 		ArrowRight01Icon,
@@ -24,7 +23,6 @@
 		addPick,
 		personal,
 		removePick,
-		blockArtist,
 		openShare,
 		isSaved,
 		playback,
@@ -333,16 +331,5 @@
 		>
 			<HugeiconsIcon icon={Share08Icon} class="h-4 w-4 text-muted-foreground" /> {t('player.share')}
 		</button>
-		{#if artist?.name}
-			<button
-				class="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-sm font-medium transition-colors hover:bg-accent/15 text-destructive"
-				onclick={() => {
-					menuOpen = false;
-					blockArtist(id, artist!.name!);
-				}}
-			>
-				<HugeiconsIcon icon={UserBlock01Icon} class="h-4 w-4" /> {t('player.block_artist')}
-			</button>
-		{/if}
 	</div>
 {/if}

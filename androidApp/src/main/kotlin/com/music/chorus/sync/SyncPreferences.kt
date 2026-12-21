@@ -4,10 +4,11 @@ import android.content.Context
 import android.os.Build
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
-import com.music.chorus.utils.dataStore
+import pushkar.chorus.music.utils.dataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import pushkar.chorus.music.sync.DEFAULT_SYNC_SERVER_URL
 import java.util.UUID
 
 data class SyncSettings(
@@ -32,7 +33,7 @@ object SyncPreferences {
             deviceId = prefs[DeviceIdKey].orEmpty(),
             displayName = prefs[DisplayNameKey]?.takeIf { it.isNotBlank() } ?: defaultDeviceName(),
             avatarUrl = prefs[AvatarUrlKey].orEmpty(),
-            serverUrl = prefs[ServerUrlKey].orEmpty(),
+            serverUrl = prefs[ServerUrlKey]?.takeIf { it.isNotBlank() } ?: DEFAULT_SYNC_SERVER_URL,
             linkSecret = prefs[LinkSecretKey].orEmpty(),
         )
     }

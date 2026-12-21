@@ -19,7 +19,6 @@
 		Radio02Icon,
 		FavouriteIcon,
 		UserListIcon,
-		UserBlock01Icon,
 		Vynil02Icon,
 		DashboardSquare02Icon,
 		Share08Icon,
@@ -27,12 +26,15 @@
 		PencilEdit02Icon
 	} from '@hugeicons/core-free-icons';
 	import * as api from '$lib/api';
+	import { invoke } from '$lib/ipc';
 	import type { SongItem } from '$lib/api';
+	import SongDetailsDialog from './SongDetailsDialog.svelte';
+	import EditSongDialog from './EditSongDialog.svelte';
+	import EqualizerDialog from './EqualizerDialog.svelte';
 	import { anchorMenu, ctxHost, fitMenu, NO_ANCHOR, toBody } from '$lib/menu';
 	import { removableFromPlaylist } from '$lib/queue';
 	import {
 		addPick,
-		blockArtist,
 		bumpLibraryTrackCount,
 		enqueue,
 		inSongLibrary,
@@ -103,7 +105,42 @@
 	const isPick = $derived(personal.picks.some((p) => p.id === song.video_id));
 
 	let menuOpen = $state(false);
+	let detailsOpen = $state(false);
+	let editOpen = $state(false);
+	let eqOpen = $state(false);
+	let vaultCached = $state(false);
 	let anchor = $state(NO_ANCHOR);
+
+	async function exportTrack() {
+		try {
+			const res = await invoke<{ exported?: boolean; path?: string }>('export_track', {
+				videoId: song.video_id,
+				title: song.title
+			});
+			if (res?.exported) toast.success('Track exported');
+		} catch (e) {
+			toast.error(String(e));
+		}
+	}
+
+	async function removeDownload() {
+		try {
+			await invoke('vault_remove', { videoId: song.video_id });
+			vaultCached = false;
+			toast.success('Removed from offline vault');
+		} catch (e) {
+			toast.error(String(e));
+		}
+	}
+
+	async function removeFromHistory() {
+		try {
+			await invoke('remove_from_history', { videoId: song.video_id });
+			toast.success('Removed from history');
+		} catch (e) {
+			toast.error(String(e));
+		}
+	}
 
 	// Click on the ⋯ opens under the button; right-click on the host row opens at the pointer.
 	function openMenu(e: MouseEvent) {
@@ -113,6 +150,11 @@
 		menuOpen = true;
 		if (!inLibraryList) lookUpSongLibrary(song);
 		holdLibrary = songLibraryPending(song);
+		if (!isLocal) {
+			invoke<boolean>('vault_has', { videoId: song.video_id })
+				.then((res) => (vaultCached = !!res))
+				.catch(() => (vaultCached = false));
+		}
 	}
 	// stopPropagation everywhere: the trigger sits inside a clickable row (TrackRow's whole row is a
 	// play target), so its click must not reach the row's onplay (e.g. replacing the queue with the
@@ -300,30 +342,21 @@
 				{inLib ? t('library.remove_from_library') : t('library.save_to_library')}
 			</button>
 		{/if}
-		{#if song.artist_id}
+		{#if song.artist_runs && song.artist_runs.filter((r) => r.id).length > 1}
+			{#each song.artist_runs.filter((r) => r.id) as runArtist (runArtist.id)}
+				<button
+					class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
+					onclick={(e) => run(e, () => goto(`/artist/${encodeURIComponent(runArtist.id!)}`))}
+				>
+					<HugeiconsIcon icon={UserListIcon} class="h-4 w-4" /> View {runArtist.text}
+				</button>
+			{/each}
+		{:else if song.artist_id}
 			<button
 				class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
 				onclick={(e) => run(e, () => goto(`/artist/${encodeURIComponent(song.artist_id!)}`))}
 			>
 				<HugeiconsIcon icon={UserListIcon} class="h-4 w-4" /> {t('player.go_to_artist')}
-			</button>
-		{/if}
-		<!-- Not gated on `artist_id`: a row whose byline links nothing is exactly the case this
-		     exists for, and the name is a key in its own right. -->
-		{#if !isLocal && song.artists?.trim()}
-			<button
-				class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
-				onclick={(e) =>
-					run(e, () => {
-						// The first run when the byline has any, id and text together: pairing run[0]'s
-						// text with `artist_id` would block the wrong channel on "Unlinked & Linked".
-						const first = song.artist_runs?.[0];
-						return first
-							? blockArtist(first.id, first.text)
-							: blockArtist(song.artist_id, song.artists);
-					})}
-			>
-				<HugeiconsIcon icon={UserBlock01Icon} class="h-4 w-4" /> {t('player.block_artist')}
 			</button>
 		{/if}
 		<!-- Local files carry no album_id (local.rs). Checked here too: a queue restored from before
@@ -374,11 +407,51 @@
 		{#if linksOnly}
 			<button
 				class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
+				onclick={(e) => run(e, () => (eqOpen = true))}
+			>
+				<HugeiconsIcon icon={PreferenceVerticalIcon} class="h-4 w-4" /> Equalizer
+			</button>
+			<button
+				class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
 				onclick={(e) => run(e, () => (ui.tempoPitchOpen = true))}
 			>
 				<HugeiconsIcon icon={PreferenceVerticalIcon} class="h-4 w-4" /> {t('dialogs.tempo_pitch.title')}
 			</button>
 		{/if}
+		{#if !isLocal && vaultCached}
+			<button
+				class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
+				onclick={(e) => run(e, exportTrack)}
+			>
+				<HugeiconsIcon icon={Share08Icon} class="h-4 w-4" /> Export audio
+			</button>
+			<button
+				class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
+				onclick={(e) => run(e, removeDownload)}
+			>
+				<HugeiconsIcon icon={BookmarkMinus02Icon} class="h-4 w-4" /> Remove download
+			</button>
+		{/if}
+		{#if !isLocal}
+			<button
+				class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
+				onclick={(e) => run(e, removeFromHistory)}
+			>
+				<HugeiconsIcon icon={PlayListRemoveIcon} class="h-4 w-4" /> Remove from history
+			</button>
+		{/if}
+		<button
+			class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
+			onclick={(e) => run(e, () => (editOpen = true))}
+		>
+			<HugeiconsIcon icon={PencilEdit02Icon} class="h-4 w-4" /> Edit song
+		</button>
+		<button
+			class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
+			onclick={(e) => run(e, () => (detailsOpen = true))}
+		>
+			<HugeiconsIcon icon={DashboardSquare02Icon} class="h-4 w-4" /> Details
+		</button>
 		<!-- Always here, including the player bar at full width where the + button is right there:
 		     people look for this in the menu and miss the icon. -->
 		{#if onAdd}
@@ -408,3 +481,7 @@
 		{/if}
 	</div>
 {/if}
+
+<SongDetailsDialog bind:open={detailsOpen} {song} />
+<EditSongDialog bind:open={editOpen} {song} />
+<EqualizerDialog bind:open={eqOpen} />

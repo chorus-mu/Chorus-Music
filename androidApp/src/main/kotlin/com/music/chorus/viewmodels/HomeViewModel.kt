@@ -239,10 +239,16 @@ class HomeViewModel @Inject constructor(
     private suspend fun getDailyDiscover() {
         val hideVideoSongs = context.dataStore.get(HideVideoSongsKey, false)
         val likedSongs = database.likedSongsByCreateDateAsc().first()
-        if (likedSongs.isEmpty()) return
+        val seedSource = likedSongs.ifEmpty {
+            // Logged-out fallback: seed Daily Discover from most-played songs so guests get recommendations too.
+            database.mostPlayedSongs(0L, limit = 30, offset = 0).first()
+        }
+        if (seedSource.isEmpty()) return
 
-        val dayRng = Random(LocalDate.now().toEpochDay())
-        val seeds = likedSongs.shuffled(dayRng).distinctBy { it.id }.take(5)
+        val daySeed = LocalDate.now().toEpochDay().toInt()
+        val seeds = pushkar.chorus.music.home.HomeAlgorithm
+            .seededShuffle(seedSource.distinctBy { it.id }, daySeed)
+            .take(pushkar.chorus.music.home.HomeAlgorithm.DAILY_DISCOVER_SEEDS)
 
         val items = java.util.Collections.synchronizedList(mutableListOf<DailyDiscoverItem>())
 
@@ -289,12 +295,16 @@ class HomeViewModel @Inject constructor(
         val allTime = database.mostPlayedSongs(0, limit = 50, offset = 0).first()
         val current = database.mostPlayedSongs(fromTimeStampCurrent, limit = 50, offset = 0).first()
 
-        val bestForYou = (allTime + current)
-            .distinctBy { it.id }
-            .filterVideoSongs(hideVideoSongs)
-            .filter { it.id !in usedIds }
-            .shuffled()
-            .take(20)
+        val daySeed = LocalDate.now().toEpochDay().toInt()
+        val bestForYou = pushkar.chorus.music.home.HomeAlgorithm
+            .seededShuffle(
+                (allTime + current)
+                    .distinctBy { it.id }
+                    .filterVideoSongs(hideVideoSongs)
+                    .filter { it.id !in usedIds },
+                daySeed + 1
+            )
+            .take(pushkar.chorus.music.home.HomeAlgorithm.QUICK_PICKS_MAX)
             .map { it.copy(song = it.song.copy(thumbnailUrl = it.song.thumbnailUrl?.replace(Regex("=w\\d+-h\\d+"), "=w544-h544"))) }
 
         quickPicks.value = bestForYou
@@ -353,7 +363,9 @@ class HomeViewModel @Inject constructor(
             }
         }
 
-        val uniqueCandidates = candidatePlaylists.distinctBy { it.id }.shuffled().take(5)
+        val uniqueCandidates = pushkar.chorus.music.home.HomeAlgorithm
+            .seededShuffle(candidatePlaylists.distinctBy { it.id }, LocalDate.now().toEpochDay().toInt() + 4)
+            .take(pushkar.chorus.music.home.HomeAlgorithm.COMMUNITY_MAX_PLAYLISTS)
 
         val playlists = java.util.Collections.synchronizedList(mutableListOf<CommunityPlaylistItem>())
 
@@ -383,13 +395,17 @@ class HomeViewModel @Inject constructor(
         val fromTimeStampKL = System.currentTimeMillis() - 86400000L * 7 * 2
         val klSongs = database.mostPlayedSongs(fromTimeStampKL, limit = 20, offset = 0).first()
             .filterVideoSongs(hideVideoSongs)
-            .take(10)
+            .take(pushkar.chorus.music.home.HomeAlgorithm.SPEED_DIAL_AUTO_MAX)
 
-        val speedDialExtraItems = klSongs.distinctBy { it.id }.take(27)
-        usedIds.addAll(speedDialExtraItems.map { it.id })
+        // Preserve user-pinned Speed Dial items instead of wiping them on every refresh.
+        val existingPins = database.speedDialDao.getAll().first()
+        val existingPinIds = existingPins.map { it.id }.toSet()
+        usedIds.addAll(existingPinIds)
 
-        database.speedDialDao.clearAll()
-        speedDialExtraItems.forEach {
+        val autoItems = klSongs.filter { it.id !in existingPinIds }.distinctBy { it.id }
+        usedIds.addAll(autoItems.map { it.id })
+
+        autoItems.forEach {
             val item = SongItem(
                 id = it.id,
                 title = it.title,
@@ -402,31 +418,49 @@ class HomeViewModel @Inject constructor(
 
         getQuickPicks(usedIds)
 
-        val forgotten = database.forgottenFavorites().first()
-            .filterVideoSongs(hideVideoSongs)
-            .filter { it.id !in usedIds }
-            .shuffled().take(20)
+        val daySeed = LocalDate.now().toEpochDay().toInt()
+        val forgotten = pushkar.chorus.music.home.HomeAlgorithm
+            .seededShuffle(
+                database.forgottenFavorites().first()
+                    .filterVideoSongs(hideVideoSongs)
+                    .filter { it.id !in usedIds },
+                daySeed + 2
+            )
+            .take(pushkar.chorus.music.home.HomeAlgorithm.FORGOTTEN_FAVORITES_MAX)
         forgottenFavorites.value = forgotten
         usedIds.addAll(forgotten.map { it.id })
 
         val fromTimeStamp = System.currentTimeMillis() - 86400000L * 7 * 2
-        val keepListeningSongs = database.mostPlayedSongs(fromTimeStamp, limit = 50, offset = 0).first()
-            .filterVideoSongs(hideVideoSongs)
-            .filter { it.id !in usedIds }
-            .shuffled().take(10)
+        val keepListeningSongs = pushkar.chorus.music.home.HomeAlgorithm
+            .seededShuffle(
+                database.mostPlayedSongs(fromTimeStamp, limit = 50, offset = 0).first()
+                    .filterVideoSongs(hideVideoSongs)
+                    .filter { it.id !in usedIds },
+                daySeed + 3
+            )
+            .take(pushkar.chorus.music.home.HomeAlgorithm.KEEP_LISTENING_SONGS)
         usedIds.addAll(keepListeningSongs.map { it.id })
 
-        val keepListeningAlbums = database.mostPlayedAlbums(fromTimeStamp, limit = 20, offset = 0).first()
-            .filter { it.album.thumbnailUrl != null && it.id !in usedIds }
-            .shuffled().take(5)
+        val keepListeningAlbums = pushkar.chorus.music.home.HomeAlgorithm
+            .seededShuffle(
+                database.mostPlayedAlbums(fromTimeStamp, limit = 20, offset = 0).first()
+                    .filter { it.album.thumbnailUrl != null && it.id !in usedIds },
+                daySeed + 3
+            )
+            .take(pushkar.chorus.music.home.HomeAlgorithm.KEEP_LISTENING_ALBUMS)
         usedIds.addAll(keepListeningAlbums.map { it.id })
 
-        val keepListeningArtists = database.mostPlayedArtists(fromTimeStamp).first()
-            .filter { it.artist.isYouTubeArtist && it.artist.thumbnailUrl != null && it.id !in usedIds }
-            .shuffled().take(5)
+        val keepListeningArtists = pushkar.chorus.music.home.HomeAlgorithm
+            .seededShuffle(
+                database.mostPlayedArtists(fromTimeStamp).first()
+                    .filter { it.artist.isYouTubeArtist && it.artist.thumbnailUrl != null && it.id !in usedIds },
+                daySeed + 3
+            )
+            .take(pushkar.chorus.music.home.HomeAlgorithm.KEEP_LISTENING_ARTISTS)
         usedIds.addAll(keepListeningArtists.map { it.id })
 
-        keepListening.value = (keepListeningSongs + keepListeningAlbums + keepListeningArtists).shuffled()
+        keepListening.value = pushkar.chorus.music.home.HomeAlgorithm
+            .seededShuffle(keepListeningSongs + keepListeningAlbums + keepListeningArtists, daySeed + 3)
 
         allLocalItems.value = (quickPicks.value.orEmpty() + forgottenFavorites.value.orEmpty() + keepListening.value.orEmpty())
             .filter { it is Song || it is Album }

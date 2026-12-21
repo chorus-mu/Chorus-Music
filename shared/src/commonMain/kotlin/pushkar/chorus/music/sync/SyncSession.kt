@@ -700,6 +700,8 @@ class DeviceLinkSession(
     }
 }
 
+const val DEFAULT_SYNC_SERVER_URL: String = "wss://chorus-sync.chorus-music.workers.dev/ws"
+
 fun normalizeWsUrl(raw: String): String {
     var url = raw.trim()
     if (url.isEmpty()) return ""

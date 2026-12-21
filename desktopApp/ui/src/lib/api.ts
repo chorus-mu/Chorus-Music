@@ -662,14 +662,6 @@ export const addLocalFolder = (path: string) => invoke<LocalLibrary>('add_local_
 export const removeLocalFolder = (path: string) =>
 	invoke<LocalLibrary>('remove_local_folder', { path });
 
-export interface BlockedArtist {
-	id?: string;
-	name: string;
-}
-export const getBlockedArtists = () => invoke<BlockedArtist[]>('get_blocked_artists');
-export const blockArtist = (id: string | undefined, name: string) =>
-	invoke<BlockedArtist[]>('block_artist', { id, name });
-export const unblockArtist = (key: string) => invoke<BlockedArtist[]>('unblock_artist', { key });
 export const like = (videoId: string, liked: boolean, song?: SongItem) =>
 	invoke<void>('like', { videoId, liked, song });
 export const rate = (videoId: string, rating: Rating, song?: SongItem) =>

@@ -74,12 +74,22 @@ export async function loadLocalHomeFeed(force = false): Promise<void> {
       const twoWeeksAgo = nowSec - 86400 * 14;
       const fourWeeksAgo = nowSec - 86400 * 28;
 
-      const [stats2w, stats4w, statsAll, hist] = await Promise.all([
+      const [stats2w, stats4w, statsAll, hist, settings] = await Promise.all([
         api.listeningStats(twoWeeksAgo).catch(() => null),
         api.listeningStats(fourWeeksAgo).catch(() => null),
         api.listeningStats(0).catch(() => null),
         api.getHistory().catch(() => []),
+        api.getSettings().catch(() => ({} as Record<string, string>)),
       ]);
+
+      const hideVideoSongs = settings.hide_video_songs === "true";
+      const hideExplicit = settings.hide_explicit === "true";
+      const passesFilters = (s: { title?: string; explicit?: boolean; isVideo?: boolean } | null | undefined) => {
+        if (!s) return false;
+        if (hideExplicit && s.explicit) return false;
+        if (hideVideoSongs && s.isVideo) return false;
+        return true;
+      };
 
       const usedIds = new Set<string>();
 
@@ -90,7 +100,7 @@ export async function loadLocalHomeFeed(force = false): Promise<void> {
       const autoSpeedDial: BrowseItem[] = [];
       for (const entry of stats2w?.topSongs ?? []) {
         const s = entry.song;
-        if (!s?.video_id) continue;
+        if (!s?.video_id || !passesFilters(s)) continue;
         if (autoSpeedDial.length >= 10) break;
         if (!usedIds.has(s.video_id)) {
           usedIds.add(s.video_id);
@@ -113,7 +123,7 @@ export async function loadLocalHomeFeed(force = false): Promise<void> {
       const qpSeen = new Set<string>();
       for (const entry of [...(statsAll?.topSongs ?? []), ...(stats4w?.topSongs ?? [])]) {
         const s = entry.song;
-        if (!s?.video_id) continue;
+        if (!s?.video_id || !passesFilters(s)) continue;
         if (!usedIds.has(s.video_id) && !qpSeen.has(s.video_id)) {
           qpSeen.add(s.video_id);
           qpCandidates.push(s);
@@ -152,27 +162,50 @@ export async function loadLocalHomeFeed(force = false): Promise<void> {
       for (const s of finalQp) usedIds.add(s.video_id);
       homeFeed.quickPicks = finalQp;
 
-      // 3. Forgotten Favorites: older history & library songs not in usedIds, capped at 20
+      // 3. Forgotten Favorites: played across history but absent from the last 14 days (matching Android)
+      const recent14dIds = new Set<string>(
+        (stats2w?.topSongs ?? []).map((e) => e.song?.video_id).filter(Boolean) as string[]
+      );
       const ffCandidates: BrowseItem[] = [];
-      const olderGroups = hist.length > 1 ? hist.slice(1) : hist;
-      for (const group of olderGroups) {
-        for (const s of group.items) {
-          if (!usedIds.has(s.video_id)) {
-            usedIds.add(s.video_id);
-            ffCandidates.push({
-              id: s.video_id,
-              title: s.title,
-              subtitle: s.artists,
-              kind: "song",
-              thumbnail: s.thumbnail,
-              duration: s.duration,
-              artistRuns: s.artist_runs,
-              albumId: s.album_id,
-            });
+      for (const entry of statsAll?.topSongs ?? []) {
+        const s = entry.song;
+        if (!s?.video_id || !passesFilters(s)) continue;
+        if (!usedIds.has(s.video_id) && !recent14dIds.has(s.video_id)) {
+          usedIds.add(s.video_id);
+          ffCandidates.push({
+            id: s.video_id,
+            title: s.title,
+            subtitle: s.artists,
+            kind: "song",
+            thumbnail: s.thumbnail,
+            duration: s.duration,
+            artistRuns: s.artist_runs,
+            albumId: s.album_id,
+          });
+        }
+        if (ffCandidates.length >= 20) break;
+      }
+      if (ffCandidates.length < 12) {
+        const olderGroups = hist.length > 1 ? hist.slice(1) : hist;
+        for (const group of olderGroups) {
+          for (const s of group.items) {
+            if (!usedIds.has(s.video_id)) {
+              usedIds.add(s.video_id);
+              ffCandidates.push({
+                id: s.video_id,
+                title: s.title,
+                subtitle: s.artists,
+                kind: "song",
+                thumbnail: s.thumbnail,
+                duration: s.duration,
+                artistRuns: s.artist_runs,
+                albumId: s.album_id,
+              });
+            }
+            if (ffCandidates.length >= 20) break;
           }
           if (ffCandidates.length >= 20) break;
         }
-        if (ffCandidates.length >= 20) break;
       }
       if (ffCandidates.length < 12) {
         for (const it of library.items.filter((i) => i.kind === "song").slice().reverse()) {

@@ -1,8 +1,10 @@
 package pushkar.chorus.music.sync
 
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonClassDiscriminator
 import kotlinx.serialization.json.JsonElement
 import kotlin.math.abs
 
@@ -100,6 +102,8 @@ data class LinkStatusPayload(
     val autoplay: Boolean? = null,
 )
 
+@OptIn(ExperimentalSerializationApi::class)
+@JsonClassDiscriminator("kind")
 @Serializable
 sealed interface RemoteAction {
     @Serializable @SerialName("play") data object Play : RemoteAction

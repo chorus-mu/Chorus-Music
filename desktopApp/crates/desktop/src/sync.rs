@@ -20,9 +20,8 @@ use tokio_tungstenite::tungstenite::Message;
 
 use crate::shell::ShellHandle;
 
-/// Set this to your deployed Cloudflare Worker URL (e.g. `wss://chorus-sync.<sub >.workers.dev/ws`)
-/// after running `npx wrangler deploy` inside `sync-server/`.
-pub const DEFAULT_SERVER: &str = "";
+/// Deployed Chorus Sync Cloudflare Worker URL (Windows, macOS, Linux, Android, future iOS).
+pub const DEFAULT_SERVER: &str = "wss://chorus-sync.chorus-music.workers.dev/ws";
 
 pub fn now_ms() -> i64 {
     SystemTime::now()
@@ -410,7 +409,6 @@ impl LtSession {
         self.send(ClientMessage::RequestSync);
     }
 
-    #[allow(dead_code)]
     pub fn broadcast_playback(&self, p: Playback) {
         let is_host = self.inner.lock().unwrap().snap.role == "host";
         if is_host {
@@ -615,19 +613,22 @@ fn apply_lt_server_msg(
                 match p.kind {
                     PlaybackKind::ChangeTrack => {
                         st.room.current_track = p.track.clone();
-                        st.snap.current_track = p.track;
-                        if let Some(q) = p.queue {
+                        st.snap.current_track = p.track.clone();
+                        if let Some(q) = p.queue.clone() {
                             st.room.queue = q.clone();
                             st.snap.queue = q;
                         }
                     }
                     PlaybackKind::SyncQueue => {
-                        if let Some(q) = p.queue {
+                        if let Some(q) = p.queue.clone() {
                             st.room.queue = q.clone();
                             st.snap.queue = q;
                         }
                     }
                     _ => {}
+                }
+                if st.snap.role == "guest" {
+                    shell.emit("lt-sync-playback", &p);
                 }
             }
             ServerMessage::SuggestionReceived { suggestion } => {
@@ -902,6 +903,30 @@ impl LinkSession {
         }
     }
 
+    pub fn publish_playback(&self, p: Playback) {
+        let (tx, is_connected, is_player) = {
+            let inner = self.inner.lock().unwrap();
+            let is_connected = inner.snap.status == "connected";
+            let is_player = inner
+                .snap
+                .player
+                .as_ref()
+                .map(|pl| pl.id == inner.device_id)
+                .unwrap_or(false);
+            (inner.tx.clone(), is_connected, is_player)
+        };
+        if !is_connected {
+            return;
+        }
+        let allow_takeover = p.kind == PlaybackKind::ChangeTrack && p.playing;
+        if !is_player && !allow_takeover {
+            return;
+        }
+        if let Some(tx) = tx {
+            let _ = tx.send(ClientMessage::Playback(p));
+        }
+    }
+
     fn spawn_socket(&self, url: String, secret: String, device_id: String, name: String, gen: u64) {
         spawn_link_socket(self.inner.clone(), self.shell.clone(), url, secret, device_id, name, gen);
     }
@@ -1068,6 +1093,12 @@ fn apply_link_server_msg(
                 }
             }
             ServerMessage::HostChanged { host_id } => {
+                let was_player = st
+                    .snap
+                    .player
+                    .as_ref()
+                    .map(|p| p.id == self_id)
+                    .unwrap_or(false);
                 let name = if host_id == self_id {
                     st.snap.self_name.clone()
                 } else {
@@ -1084,6 +1115,23 @@ fn apply_link_server_msg(
                     online: true,
                 });
                 st.snap.remote = host_id != self_id;
+                if was_player && host_id != self_id {
+                    shell.emit("link-host-lost", &serde_json::json!({ "hostId": host_id }));
+                }
+            }
+            ServerMessage::Remote { from, action } => {
+                let is_player = st
+                    .snap
+                    .player
+                    .as_ref()
+                    .map(|p| p.id == self_id)
+                    .unwrap_or(false);
+                if is_player {
+                    shell.emit(
+                        "link-remote",
+                        &serde_json::json!({ "from": from, "action": action }),
+                    );
+                }
             }
             ServerMessage::SyncPlayback(p) => match p.kind {
                 PlaybackKind::ChangeTrack => {

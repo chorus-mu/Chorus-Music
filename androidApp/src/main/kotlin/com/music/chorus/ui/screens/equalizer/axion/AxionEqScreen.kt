@@ -2,85 +2,113 @@
 
 package pushkar.chorus.music.ui.screens.equalizer.axion
 
-import androidx.compose.animation.*
-import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Replay
-import androidx.compose.foundation.lazy.LazyColumn
-import pushkar.chorus.music.ui.component.ChorusSlider
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.clickable
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.layout
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import dev.chrisbanes.haze.hazeSource
 import pushkar.chorus.music.R
-import pushkar.chorus.music.eq.data.SavedEQProfile
+import pushkar.chorus.music.eq.EqPresets
+import pushkar.chorus.music.ui.component.AppTopBarTitle
 import pushkar.chorus.music.ui.component.Material3SettingsGroup
 import pushkar.chorus.music.ui.component.Material3SettingsItem
+import pushkar.chorus.music.ui.component.TopBarHazeOverlay
 import pushkar.chorus.music.ui.component.TopBarIconButton
-import androidx.compose.ui.graphics.Color
-import pushkar.chorus.music.ui.utils.backToMain
-import kotlin.math.abs
-import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
+import java.util.Locale
 
+private fun formatFreq(hz: Int): String = if (hz >= 1000) "${hz / 1000}k" else "$hz"
+private fun formatDb(db: Double): String = String.format(Locale.US, "%+.1f dB", db)
+
+/**
+ * Clean, unified 10-band Material 3 Equalizer screen matching Desktop's exact frequencies,
+ * presets, Auto-Preamp headroom protection, and clipping-free soft limiter.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AxionEqScreen(
     onBackClick: () -> Unit,
-    viewModel: AxionEqViewModel = hiltViewModel()
+    viewModel: AxionEqViewModel = hiltViewModel(),
 ) {
     val enabled by viewModel.enabled.collectAsState()
-    val bandGains by viewModel.bandGains.collectAsState()
-    val mode by viewModel.mode.collectAsState()
+    val autoPreamp by viewModel.autoPreamp.collectAsState()
+    val preampDb by viewModel.preampDb.collectAsState()
+    val effectivePreampDb by viewModel.effectivePreampDb.collectAsState()
+    val bandGainsDb by viewModel.bandGainsDb.collectAsState()
+    val selectedPresetId by viewModel.selectedPresetId.collectAsState()
+    val customProfiles by viewModel.customProfiles.collectAsState()
+    val isDirty by viewModel.isDirty.collectAsState()
+
+    var showSaveDialog by remember { mutableStateOf(false) }
     val hazeState = remember { dev.chrisbanes.haze.HazeState() }
 
     Scaffold(
         topBar = {
             Box(modifier = Modifier.fillMaxWidth()) {
-                pushkar.chorus.music.ui.component.TopBarHazeOverlay(hazeState = hazeState)
+                TopBarHazeOverlay(hazeState = hazeState)
                 CenterAlignedTopAppBar(
-                    title = {
-                        pushkar.chorus.music.ui.component.AppTopBarTitle(
-                            text = stringResource(R.string.chorus_equalizer),
-                        )
-                    },
+                    title = { AppTopBarTitle(text = stringResource(R.string.chorus_equalizer)) },
                     navigationIcon = {
-                        TopBarIconButton(
-                            onClick = onBackClick
-                        ) {
+                        TopBarIconButton(onClick = onBackClick) {
                             Icon(
                                 painter = painterResource(R.drawable.arrow_back),
                                 contentDescription = null,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(20.dp),
                             )
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = Color.Transparent,
-                        scrolledContainerColor = Color.Transparent
-                    )
+                        scrolledContainerColor = Color.Transparent,
+                    ),
                 )
             }
-        }
+        },
     ) { innerPadding ->
         Column(
             modifier = Modifier
@@ -91,631 +119,242 @@ fun AxionEqScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Spacer(Modifier.height(innerPadding.calculateTopPadding()))
+
+            // Enable toggle
             Material3SettingsGroup(
                 items = listOf(
                     Material3SettingsItem(
-                        icon = androidx.compose.ui.res.painterResource(R.drawable.equalizer),
+                        icon = painterResource(R.drawable.equalizer),
                         title = { Text(stringResource(R.string.eq_enable_title)) },
-                        description = { Text(stringResource(R.string.eq_enable_summary)) },
+                        description = { Text("Clean 10-band EQ with soft limiter & auto-headroom") },
                         trailingContent = {
                             Switch(
                                 checked = enabled,
                                 onCheckedChange = { viewModel.setEnabled(it) },
                                 thumbContent = {
                                     Icon(
-                                        painter = androidx.compose.ui.res.painterResource(
-                                            id = if (enabled) R.drawable.check else R.drawable.close
-                                        ),
+                                        painter = painterResource(if (enabled) R.drawable.check else R.drawable.close),
                                         contentDescription = null,
-                                        modifier = Modifier.size(SwitchDefaults.IconSize)
+                                        modifier = Modifier.size(SwitchDefaults.IconSize),
                                     )
-                                }
+                                },
                             )
                         },
-                        onClick = { viewModel.setEnabled(!enabled) }
-                    )
-                )
+                        onClick = { viewModel.setEnabled(!enabled) },
+                    ),
+                ),
             )
 
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
-            ) {
-                ToggleButton(
-                    checked = mode == 0,
-                    onCheckedChange = { viewModel.setMode(0) },
-                    modifier = Modifier.weight(1f).semantics { role = Role.RadioButton },
-                    shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
-                ) {
-                    Text(stringResource(R.string.eq_simple))
-                }
-                ToggleButton(
-                    checked = mode == 1,
-                    onCheckedChange = { viewModel.setMode(1) },
-                    modifier = Modifier.weight(1f).semantics { role = Role.RadioButton },
-                    shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
-                ) {
-                    Text(stringResource(R.string.eq_advanced))
-                }
-            }
-
-            AnimatedContent(
-                targetState = mode,
-                transitionSpec = {
-                    fadeIn().togetherWith(fadeOut()).using(SizeTransform(clip = false))
-                },
-                label = "eqMode",
-            ) { currentMode ->
-                val isDirty by viewModel.isDirty.collectAsState()
-                var showSaveDialog by remember { mutableStateOf(false) }
-
-                if (showSaveDialog) {
-                    SavePresetDialog(
-                        onDismiss = { showSaveDialog = false },
-                        onSave = { name ->
-                            viewModel.saveCustomProfile(name)
-                            showSaveDialog = false
-                        }
-                    )
-                }
-
-                when (currentMode) {
-                    0 -> SimpleEqMode(
-                        bandGains = bandGains,
-                        enabled = enabled,
-                        viewModel = viewModel,
-                        isDirty = isDirty,
-                        onSaveClick = { showSaveDialog = true }
-                    )
-                    else -> AdvancedEqMode(
-                        bandGains = bandGains,
-                        enabled = enabled,
-                        onBandChange = { band, value ->
-                            viewModel.setBandGain(band, value)
-                        },
-                        onReset = {
-                            viewModel.reset()
-                        }
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(60.dp))
-        }
-    }
-}
-
-@Composable
-private fun SimpleEqMode(
-    bandGains: FloatArray,
-    enabled: Boolean,
-    viewModel: AxionEqViewModel,
-    isDirty: Boolean,
-    onSaveClick: () -> Unit
-) {
-
-    var bass by remember { mutableFloatStateOf(0f) }
-    var mid by remember { mutableFloatStateOf(0f) }
-    var treble by remember { mutableFloatStateOf(0f) }
-
-    fun syncFromBands() {
-
-        bass = bandGains[1] / 50f
-        mid = (bandGains[4] + bandGains[5]) / 2f / 50f
-        treble = bandGains[8] / 50f
-    }
-
-    fun applyTriangle() {
-        val bv = (bass * 50f).coerceIn(-600f, 600f)
-        val mv = (mid * 50f).coerceIn(-600f, 600f)
-        val tv = (treble * 50f).coerceIn(-600f, 600f)
-        val newGains = FloatArray(10)
-
-        newGains[0] = bv * 1.1f
-        newGains[1] = bv * 1.0f
-        newGains[2] = bv * 0.7f + mv * 0.3f
-        newGains[3] = bv * 0.2f + mv * 0.8f
-        newGains[4] = mv * 1.0f
-        newGains[5] = mv * 1.0f
-        newGains[6] = mv * 0.8f + tv * 0.2f
-        newGains[7] = mv * 0.3f + tv * 0.7f
-        newGains[8] = tv * 1.0f
-        newGains[9] = tv * 1.15f
-
-        viewModel.setBandsGains(newGains, fromUser = true)
-    }
-
-    LaunchedEffect(bandGains) {
-        syncFromBands()
-    }
-
-    val chorusPresets = listOf(
-        R.string.eq_preset_flat to floatArrayOf(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f),
-        R.string.eq_preset_chorus_signature to floatArrayOf(150f, 100f, 50f, 0f, -20f, 0f, 80f, 150f, 200f, 150f),
-        R.string.eq_preset_acoustic to floatArrayOf(150f, 150f, 50f, 75f, 100f, 75f, 125f, 175f, 150f, 75f),
-
-        R.string.eq_preset_bass_boost to floatArrayOf(500f, 400f, 250f, 100f, 0f, -50f, 0f, 100f, 200f, 300f),
-        R.string.eq_preset_pure_clarity to floatArrayOf(-100f, -50f, 0f, 50f, 150f, 250f, 300f, 250f, 150f, 100f),
-        R.string.eq_preset_soft_bass to floatArrayOf(200f, 180f, 140f, 80f, 30f, 20f, 60f, 90f, 110f, 130f),
-        R.string.eq_preset_electronic to floatArrayOf(350f, 280f, 120f, -50f, -150f, 50f, 180f, 300f, 400f, 500f),
-        R.string.eq_preset_rock to floatArrayOf(300f, 220f, 150f, 50f, -100f, 120f, 200f, 250f, 320f, 380f),
-        R.string.eq_preset_pop to floatArrayOf(-150f, 0f, 100f, 180f, 250f, 220f, 150f, 80f, -50f, -120f),
-        R.string.eq_preset_jazz to floatArrayOf(150f, 100f, 60f, 140f, 200f, 180f, 120f, 180f, 220f, 200f),
-        R.string.eq_preset_voice to floatArrayOf(-250f, -150f, 0f, 200f, 400f, 380f, 200f, 120f, 0f, -120f),
-    )
-
-    val dolbyPresets = listOf(
-        R.string.eq_preset_dolby_open to floatArrayOf(150f, 180f, 220f, 180f, 160f, 210f, 250f, 280f, 180f, 80f),
-        R.string.eq_preset_dolby_rich to floatArrayOf(100f, 160f, 200f, 220f, 280f, 260f, 240f, 200f, 150f, 50f),
-        R.string.eq_preset_dolby_focused to floatArrayOf(-300f, -50f, 130f, 180f, 220f, 120f, 140f, 100f, -50f, -300f),
-    )
-
-    val diracPresets = listOf(
-        R.string.eq_preset_dirac_music to floatArrayOf(200f, 140f, 80f, 0f, 30f, 80f, 140f, 200f, 280f, 350f),
-        R.string.eq_preset_dirac_movie to floatArrayOf(300f, 250f, 150f, 0f, 70f, 120f, 180f, 250f, 320f, 400f),
-        R.string.eq_preset_dirac_game to floatArrayOf(150f, 250f, 200f, 0f, 80f, 150f, 300f, 450f, 400f, 280f),
-    )
-
-    val customProfiles by viewModel.customProfiles.collectAsState()
-    var showManageDialog by remember { mutableStateOf(false) }
-
-    if (showManageDialog) {
-        ManagePresetsDialog(
-            customProfiles = customProfiles,
-            onDismiss = { showManageDialog = false },
-            onDeleteSelected = { ids ->
-                viewModel.deleteProfiles(ids)
-                showManageDialog = false
-            }
-        )
-    }
-
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        CircularEqControl(
-            bass = bass, mid = mid, treble = treble,
-            enabled = enabled,
-            onBassChange = { bass = it; applyTriangle() },
-            onMidChange = { mid = it; applyTriangle() },
-            onTrebleChange = { treble = it; applyTriangle() },
-            modifier = Modifier
-                .fillMaxWidth(0.9f)
-                .padding(horizontal = 8.dp)
-                .aspectRatio(1f),
-        )
-
-        AnimatedVisibility(
-            visible = isDirty && enabled,
-            modifier = Modifier.align(Alignment.CenterHorizontally),
-            enter = expandVertically() + fadeIn(),
-            exit = shrinkVertically() + fadeOut()
-        ) {
-            OutlinedButton(
-                onClick = onSaveClick,
-                modifier = Modifier.padding(bottom = 8.dp),
-                shape = MaterialTheme.shapes.medium,
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp)
-            ) {
-                Icon(
-                    imageVector = androidx.compose.material.icons.Icons.Rounded.Check,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = stringResource(R.string.eq_save),
-                    style = MaterialTheme.typography.labelLarge
-                )
-            }
-        }
-
-        if (customProfiles.isNotEmpty()) {
-            PresetSection(
-                title = stringResource(R.string.eq_label_custom),
-                presets = customProfiles.map { -1 to it.bands.map { it.gain.toFloat() * 50f }.toFloatArray() },
-                presetNames = customProfiles.map { it.name },
-                enabled = enabled,
-                viewModel = viewModel,
-                bandGains = bandGains,
-                onEditClick = { showManageDialog = true }
-            )
-        }
-
-        chorusPresets.chunked(4).forEach { chunk ->
-            PresetSection(
-                title = if (chorusPresets.first() in chunk) stringResource(R.string.eq_label_chorus) else "",
-                presets = chunk,
-                enabled = enabled,
-                viewModel = viewModel,
-                bandGains = bandGains
-            )
-        }
-        PresetSection(stringResource(R.string.eq_label_dolby), dolbyPresets, null, enabled, viewModel, bandGains)
-        PresetSection(stringResource(R.string.eq_label_dirac), diracPresets, null, enabled, viewModel, bandGains)
-    }
-}
-
-@Composable
-private fun PresetSection(
-    title: String,
-    presets: List<Pair<Int, FloatArray>>,
-    presetNames: List<String>? = null,
-    enabled: Boolean,
-    viewModel: AxionEqViewModel,
-    bandGains: FloatArray,
-    onEditClick: (() -> Unit)? = null
-) {
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        if (title.isNotEmpty()) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(start = 4.dp, bottom = 4.dp)
-                )
-
-                if (onEditClick != null && enabled) {
-                    androidx.compose.material3.IconButton(
-                        onClick = onEditClick,
-                        modifier = Modifier.size(24.dp)
+            // Live EQ response curve preview
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Edit,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
-            }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
-        ) {
-            presets.forEachIndexed { index, (nameRes, bands) ->
-                val name = presetNames?.getOrNull(index) ?: stringResource(nameRes)
-                val isSelected = remember(bandGains) {
-                    bandGains.size == bands.size &&
-                    bandGains.zip(bands).all { (g, b) -> abs(g - b) < 10f }
-                }
-
-                ToggleButton(
-                    checked = isSelected,
-                    onCheckedChange = { if (enabled) viewModel.setBandsGains(bands) },
-                    enabled = enabled,
-                    shapes = when {
-                        presets.size == 1 || index == 0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                        index == presets.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                        else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                    },
-                    modifier = Modifier.weight(1f).semantics { role = Role.RadioButton },
-                    contentPadding = PaddingValues(horizontal = 4.dp)
-                ) {
-                    Text(
-                        text = name,
-                        style = MaterialTheme.typography.labelSmall,
-                        maxLines = 1
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SavePresetDialog(
-    onDismiss: () -> Unit,
-    onSave: (String) -> Unit
-) {
-    var name by remember { mutableStateOf("") }
-
-    val cardShape = AbsoluteSmoothCornerShape(30.dp, 60)
-    val blockShape = AbsoluteSmoothCornerShape(22.dp, 60)
-    val actionShape = AbsoluteSmoothCornerShape(18.dp, 60)
-
-    BasicAlertDialog(onDismissRequest = onDismiss) {
-        Surface(
-            modifier = Modifier
-                .padding(horizontal = 24.dp)
-                .widthIn(max = 320.dp),
-            shape = cardShape,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 8.dp,
-        ) {
-            Column(
-                modifier = Modifier.padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                Surface(
-                    shape = blockShape,
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-
+                        Text("Response Curve", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                         Text(
-                            text = stringResource(R.string.eq_save_dialog_title),
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(top = 4.dp)
-                        )
-
-                        OutlinedTextField(
-                            value = name,
-                            onValueChange = { name = it },
-                            placeholder = { Text(stringResource(R.string.eq_save_name_hint)) },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = MaterialTheme.shapes.medium,
-                            textStyle = MaterialTheme.typography.bodyMedium,
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = MaterialTheme.colorScheme.primary,
-                                unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
-                            )
+                            text = "Headroom ${formatDb(effectivePreampDb)}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
                         )
                     }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                ) {
-                    TextButton(
-                        onClick = onDismiss,
-                        shape = actionShape,
-                    ) {
-                        Text(text = stringResource(R.string.cancel))
-                    }
-
-                    OutlinedButton(
-                        onClick = { if (name.isNotBlank()) onSave(name) },
-                        enabled = name.isNotBlank(),
-                        shape = actionShape,
-                    ) {
-                        Text(text = stringResource(R.string.eq_save))
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun AdvancedEqMode(
-    bandGains: FloatArray,
-    enabled: Boolean,
-    onBandChange: (Int, Float) -> Unit,
-    onReset: () -> Unit,
-) {
-    val bandLabels = arrayOf("31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k")
-
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(MaterialTheme.shapes.extraLarge)
-                .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                .padding(vertical = 16.dp)
-        ) {
-            Row(
-                modifier = Modifier
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                for (band in 0..9) {
-                    EqBandSlider(
-                        label = bandLabels[band],
-                        value = bandGains[band],
+                    Spacer(Modifier.height(10.dp))
+                    EqResponseCurve(
+                        gainsDb = bandGainsDb,
                         enabled = enabled,
-                        onValueChange = { onBandChange(band, it) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(92.dp),
                     )
                 }
             }
-        }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.Center,
-        ) {
-            OutlinedButton(onClick = onReset) {
-                Icon(Icons.Rounded.Replay, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(stringResource(R.string.eq_reset))
-            }
-        }
-    }
-}
-
-@Composable
-private fun EqBandSlider(
-    label: String,
-    value: Float,
-    enabled: Boolean,
-    onValueChange: (Float) -> Unit,
-) {
-    Column(
-        modifier = Modifier.width(56.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(
-            text = "%.1f".format(value / 10f),
-            style = MaterialTheme.typography.labelSmall,
-            color = if (enabled) MaterialTheme.colorScheme.primary
-            else MaterialTheme.colorScheme.outline,
-            textAlign = TextAlign.Center,
-        )
-
-        Spacer(modifier = Modifier.height(4.dp))
-
-        Box(
-            modifier = Modifier.height(200.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            ChorusSlider(
-                value = value,
-                onValueChange = onValueChange,
-                valueRange = -600f..600f,
-                enabled = enabled,
-                modifier = Modifier
-                    .width(200.dp)
-                    .layout { measurable, constraints ->
-                        val placeable = measurable.measure(
-                            constraints.copy(
-                                minWidth = constraints.minHeight,
-                                maxWidth = constraints.maxHeight,
-                            )
-                        )
-                        layout(placeable.height, placeable.width) {
-                            placeable.place(
-                                -placeable.width / 2 + placeable.height / 2,
-                                placeable.width / 2 - placeable.height / 2
-                            )
-                        }
-                    }
-                    .graphicsLayer { rotationZ = -90f },
-            )
-        }
-
-        Spacer(modifier = Modifier.height(4.dp))
-
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
-    }
-}
-
-@Composable
-private fun ManagePresetsDialog(
-    customProfiles: List<SavedEQProfile>,
-    onDismiss: () -> Unit,
-    onDeleteSelected: (List<String>) -> Unit
-) {
-    val selectedIds = remember { mutableStateListOf<String>() }
-
-    val cardShape = AbsoluteSmoothCornerShape(30.dp, 60)
-    val blockShape = AbsoluteSmoothCornerShape(22.dp, 60)
-    val actionShape = AbsoluteSmoothCornerShape(18.dp, 60)
-
-    BasicAlertDialog(onDismissRequest = onDismiss) {
-        Surface(
-            modifier = Modifier
-                .padding(horizontal = 24.dp)
-                .widthIn(max = 320.dp),
-            shape = cardShape,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 8.dp,
-        ) {
-            Column(
-                modifier = Modifier.padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                Surface(
-                    shape = blockShape,
-                    color = MaterialTheme.colorScheme.surfaceContainer,
+            // Preamp & Auto-Headroom card
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = stringResource(R.string.eq_manage_presets),
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                        )
-
-                        HorizontalDivider(
-                            modifier = Modifier.padding(vertical = 4.dp),
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                        )
-
-                        if (customProfiles.isEmpty()) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Auto-Preamp (Anti-Clipping)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                             Text(
-                                text = stringResource(R.string.eq_no_custom_presets),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                "Automatically lowers input gain so bass & vocal boosts never distort.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                        } else {
-                            LazyColumn(
-                                modifier = Modifier.heightIn(max = 300.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                items(customProfiles) { profile ->
-                                    val isSelected = selectedIds.contains(profile.id)
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(MaterialTheme.shapes.small)
-                                            .clickable {
-                                                if (isSelected) selectedIds.remove(profile.id)
-                                                else selectedIds.add(profile.id)
-                                            }
-                                            .padding(vertical = 4.dp)
-                                    ) {
-                                        Checkbox(
-                                            checked = isSelected,
-                                            onCheckedChange = {
-                                                if (it == true) selectedIds.add(profile.id)
-                                                else selectedIds.remove(profile.id)
-                                            }
-                                        )
-                                        Spacer(Modifier.width(8.dp))
-                                        Text(
-                                            text = profile.name,
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                    }
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Switch(checked = autoPreamp, onCheckedChange = { viewModel.setAutoPreamp(it) })
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("Manual Preamp", style = MaterialTheme.typography.bodySmall)
+                        Text(formatDb(preampDb.toDouble()), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                    }
+                    Slider(
+                        value = preampDb,
+                        onValueChange = { viewModel.setPreampDb(it) },
+                        valueRange = -18f..12f,
+                        enabled = enabled,
+                    )
+                }
+            }
+
+            // Shared Presets
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Presets", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    EqPresets.ALL.forEach { preset ->
+                        FilterChip(
+                            selected = selectedPresetId == preset.id,
+                            onClick = { viewModel.applyPreset(preset.id, preset.bandsDb) },
+                            label = { Text(preset.name) },
+                            enabled = enabled,
+                        )
+                    }
+                    customProfiles.forEach { custom ->
+                        FilterChip(
+                            selected = selectedPresetId == custom.id,
+                            onClick = { viewModel.applyPreset(custom.id, custom.bands.map { it.gain }) },
+                            label = { Text(custom.name) },
+                            enabled = enabled,
+                        )
+                    }
+                }
+            }
+
+            // 10-band smooth sliders in real dB
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("10-Band EQ (-12 to +12 dB)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (isDirty) {
+                                TextButton(onClick = { showSaveDialog = true }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                                    Text("Save")
                                 }
+                            }
+                            TextButton(onClick = { viewModel.reset() }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                                Text("Reset")
                             }
                         }
                     }
-                }
 
-                HorizontalDivider(
-                    modifier = Modifier.padding(bottom = 4.dp),
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                ) {
-                    TextButton(onClick = onDismiss, shape = actionShape) {
-                        Text(text = stringResource(R.string.cancel))
-                    }
-
-                    if (selectedIds.isNotEmpty()) {
-                        OutlinedButton(
-                            onClick = { onDeleteSelected(selectedIds.toList()) },
-                            shape = actionShape,
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                contentColor = MaterialTheme.colorScheme.error
-                            )
+                    EqPresets.FREQUENCIES_HZ.forEachIndexed { idx, freq ->
+                        val db = bandGainsDb.getOrElse(idx) { 0f }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(text = stringResource(R.string.eq_delete_selected))
+                            Text(
+                                text = formatFreq(freq),
+                                style = MaterialTheme.typography.labelMedium,
+                                modifier = Modifier.width(38.dp),
+                            )
+                            Slider(
+                                value = db,
+                                onValueChange = { viewModel.setBandGainDb(idx, it) },
+                                valueRange = -12f..12f,
+                                enabled = enabled,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = String.format(Locale.US, "%+.1f", db),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.width(38.dp),
+                            )
                         }
                     }
                 }
             }
+
+            Spacer(Modifier.height(60.dp))
         }
+    }
+
+    if (showSaveDialog) {
+        var name by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showSaveDialog = false },
+            title = { Text("Save EQ Preset") },
+            text = {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Preset name") },
+                    singleLine = true,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (name.isNotBlank()) {
+                            viewModel.saveCustomProfile(name.trim())
+                            showSaveDialog = false
+                        }
+                    },
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { showSaveDialog = false }) { Text("Cancel") }
+            },
+        )
+    }
+}
+
+@Composable
+private fun EqResponseCurve(
+    gainsDb: FloatArray,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val lineColor = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+    val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val midY = h / 2f
+
+        // 0 dB center line + ±6 dB reference lines
+        drawLine(gridColor, Offset(0f, midY), Offset(w, midY), strokeWidth = 1.5f)
+        drawLine(gridColor, Offset(0f, h * 0.25f), Offset(w, h * 0.25f), strokeWidth = 1f)
+        drawLine(gridColor, Offset(0f, h * 0.75f), Offset(w, h * 0.75f), strokeWidth = 1f)
+
+        if (gainsDb.isEmpty()) return@Canvas
+        val path = Path()
+        val step = w / (gainsDb.size - 1).coerceAtLeast(1)
+        gainsDb.forEachIndexed { idx, db ->
+            val x = idx * step
+            val y = midY - (db.coerceIn(-12f, 12f) / 12f) * (h * 0.42f)
+            if (idx == 0) path.moveTo(x, y) else {
+                val prevX = (idx - 1) * step
+                val prevY = midY - (gainsDb[idx - 1].coerceIn(-12f, 12f) / 12f) * (h * 0.42f)
+                val cx = (prevX + x) / 2f
+                path.cubicTo(cx, prevY, cx, y, x, y)
+            }
+        }
+        drawPath(path, color = lineColor, style = Stroke(width = 5f, cap = StrokeCap.Round))
     }
 }

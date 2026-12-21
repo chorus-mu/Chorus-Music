@@ -7,161 +7,180 @@ import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-class BiquadFilter(
-    private val sampleRate: Int,
-    private val frequency: Double,
-    private val gain: Double,
-    private val q: Double = 1.41,
-    private val filterType: FilterType = FilterType.PK
+/**
+ * Immutable RBJ Audio EQ Cookbook biquad coefficients for lock-free audio-thread swaps.
+ */
+data class BiquadCoeffs(
+    val b0: Double,
+    val b1: Double,
+    val b2: Double,
+    val a1: Double,
+    val a2: Double,
 ) {
+    companion object {
+        val IDENTITY = BiquadCoeffs(1.0, 0.0, 0.0, 0.0, 0.0)
 
-    private var a0 = 0.0
-    private var a1 = 0.0
-    private var a2 = 0.0
-    private var b0 = 0.0
-    private var b1 = 0.0
-    private var b2 = 0.0
+        fun compute(
+            sampleRate: Int,
+            frequency: Double,
+            gainDb: Double,
+            q: Double,
+            filterType: FilterType,
+        ): BiquadCoeffs {
+            if (sampleRate <= 0 || !frequency.isFinite() || !gainDb.isFinite() || !q.isFinite()) {
+                return IDENTITY
+            }
+            val safeFreq = frequency.coerceIn(10.0, sampleRate * 0.45)
+            val safeQ = q.coerceIn(0.1, 18.0)
+            val safeGain = gainDb.coerceIn(-24.0, 24.0)
 
-    private var x1L = 0.0
-    private var x2L = 0.0
-    private var y1L = 0.0
-    private var y2L = 0.0
+            val omega = 2.0 * PI * safeFreq / sampleRate
+            val sinOmega = sin(omega)
+            val cosOmega = cos(omega)
+            val alpha = sinOmega / (2.0 * safeQ)
 
-    private var x1R = 0.0
-    private var x2R = 0.0
-    private var y1R = 0.0
-    private var y2R = 0.0
+            val raw = when (filterType) {
+                FilterType.PK -> {
+                    val a = 10.0.pow(safeGain / 40.0)
+                    val a0 = 1.0 + alpha / a
+                    BiquadCoeffs(
+                        b0 = (1.0 + alpha * a) / a0,
+                        b1 = (-2.0 * cosOmega) / a0,
+                        b2 = (1.0 - alpha * a) / a0,
+                        a1 = (-2.0 * cosOmega) / a0,
+                        a2 = (1.0 - alpha / a) / a0,
+                    )
+                }
+                FilterType.LSC -> {
+                    val a = 10.0.pow(safeGain / 40.0)
+                    val shelfAlpha = sinOmega / 2.0 * sqrt((a + 1.0 / a) * (1.0 / 1.0 - 1.0) + 2.0)
+                    val twoSqrtAAlpha = 2.0 * sqrt(a) * shelfAlpha
+                    val aPlusOne = a + 1.0
+                    val aMinusOne = a - 1.0
+                    val a0 = aPlusOne + aMinusOne * cosOmega + twoSqrtAAlpha
+                    BiquadCoeffs(
+                        b0 = (a * (aPlusOne - aMinusOne * cosOmega + twoSqrtAAlpha)) / a0,
+                        b1 = (2.0 * a * (aMinusOne - aPlusOne * cosOmega)) / a0,
+                        b2 = (a * (aPlusOne - aMinusOne * cosOmega - twoSqrtAAlpha)) / a0,
+                        a1 = (-2.0 * (aMinusOne + aPlusOne * cosOmega)) / a0,
+                        a2 = (aPlusOne + aMinusOne * cosOmega - twoSqrtAAlpha) / a0,
+                    )
+                }
+                FilterType.HSC -> {
+                    val a = 10.0.pow(safeGain / 40.0)
+                    val shelfAlpha = sinOmega / 2.0 * sqrt((a + 1.0 / a) * (1.0 / 1.0 - 1.0) + 2.0)
+                    val twoSqrtAAlpha = 2.0 * sqrt(a) * shelfAlpha
+                    val aPlusOne = a + 1.0
+                    val aMinusOne = a - 1.0
+                    val a0 = aPlusOne - aMinusOne * cosOmega + twoSqrtAAlpha
+                    BiquadCoeffs(
+                        b0 = (a * (aPlusOne + aMinusOne * cosOmega + twoSqrtAAlpha)) / a0,
+                        b1 = (-2.0 * a * (aMinusOne + aPlusOne * cosOmega)) / a0,
+                        b2 = (a * (aPlusOne + aMinusOne * cosOmega - twoSqrtAAlpha)) / a0,
+                        a1 = (2.0 * (aMinusOne - aPlusOne * cosOmega)) / a0,
+                        a2 = (aPlusOne - aMinusOne * cosOmega - twoSqrtAAlpha) / a0,
+                    )
+                }
+                FilterType.LPQ -> {
+                    val a0 = 1.0 + alpha
+                    val oneMinusCos = 1.0 - cosOmega
+                    BiquadCoeffs(
+                        b0 = (oneMinusCos / 2.0) / a0,
+                        b1 = oneMinusCos / a0,
+                        b2 = (oneMinusCos / 2.0) / a0,
+                        a1 = (-2.0 * cosOmega) / a0,
+                        a2 = (1.0 - alpha) / a0,
+                    )
+                }
+                FilterType.HPQ -> {
+                    val a0 = 1.0 + alpha
+                    val onePlusCos = 1.0 + cosOmega
+                    BiquadCoeffs(
+                        b0 = (onePlusCos / 2.0) / a0,
+                        b1 = (-onePlusCos) / a0,
+                        b2 = (onePlusCos / 2.0) / a0,
+                        a1 = (-2.0 * cosOmega) / a0,
+                        a2 = (1.0 - alpha) / a0,
+                    )
+                }
+            }
 
-    init {
-        calculateCoefficients()
-    }
-
-    private fun calculateCoefficients() {
-        when (filterType) {
-            FilterType.PK -> calculatePeakingCoefficients()
-            FilterType.LSC -> calculateLowShelfCoefficients()
-            FilterType.HSC -> calculateHighShelfCoefficients()
-            else -> {
-
-                calculatePeakingCoefficients()
+            return if (raw.b0.isFinite() && raw.b1.isFinite() && raw.b2.isFinite() &&
+                raw.a1.isFinite() && raw.a2.isFinite()
+            ) {
+                raw
+            } else {
+                IDENTITY
             }
         }
     }
+}
 
-    private fun calculatePeakingCoefficients() {
-        val A = 10.0.pow(gain / 40.0)
-        val omega = 2.0 * PI * frequency / sampleRate
-        val sinOmega = sin(omega)
-        val cosOmega = cos(omega)
-        val alpha = sinOmega / (2.0 * q)
+/**
+ * Thread-safe RBJ biquad filter using Transposed Direct Form II (better numerical stability
+ * than Direct Form I for low-frequency bass bands). Updating [coeffs] never wipes delay state,
+ * preventing clicks/pops during live slider drags.
+ */
+class BiquadFilter(
+    sampleRate: Int,
+    frequency: Double,
+    gain: Double,
+    q: Double = 1.41,
+    val filterType: FilterType = FilterType.PK,
+) {
+    @Volatile
+    private var coeffs: BiquadCoeffs = BiquadCoeffs.compute(sampleRate, frequency, gain, q, filterType)
 
-        b0 = 1.0 + alpha * A
-        b1 = -2.0 * cosOmega
-        b2 = 1.0 - alpha * A
-        a0 = 1.0 + alpha / A
-        a1 = -2.0 * cosOmega
-        a2 = 1.0 - alpha / A
+    private var z1L = 0.0
+    private var z2L = 0.0
+    private var z1R = 0.0
+    private var z2R = 0.0
 
-        b0 /= a0
-        b1 /= a0
-        b2 /= a0
-        a1 /= a0
-        a2 /= a0
-        a0 = 1.0
-    }
-
-    private fun calculateLowShelfCoefficients() {
-        val A = sqrt(10.0.pow(gain / 20.0))
-        val omega = 2.0 * PI * frequency / sampleRate
-        val sinOmega = sin(omega)
-        val cosOmega = cos(omega)
-        val S = 1.0
-        val alpha = sinOmega / 2.0 * sqrt((A + 1.0 / A) * (1.0 / S - 1.0) + 2.0)
-        val sqrtA = sqrt(A)
-
-        val aPlusOne = A + 1.0
-        val aMinusOne = A - 1.0
-        val twoSqrtAAlpha = 2.0 * sqrtA * alpha
-
-        b0 = A * (aPlusOne - aMinusOne * cosOmega + twoSqrtAAlpha)
-        b1 = 2.0 * A * (aMinusOne - aPlusOne * cosOmega)
-        b2 = A * (aPlusOne - aMinusOne * cosOmega - twoSqrtAAlpha)
-        a0 = aPlusOne + aMinusOne * cosOmega + twoSqrtAAlpha
-        a1 = -2.0 * (aMinusOne + aPlusOne * cosOmega)
-        a2 = aPlusOne + aMinusOne * cosOmega - twoSqrtAAlpha
-
-        b0 /= a0
-        b1 /= a0
-        b2 /= a0
-        a1 /= a0
-        a2 /= a0
-        a0 = 1.0
-    }
-
-    private fun calculateHighShelfCoefficients() {
-        val A = sqrt(10.0.pow(gain / 20.0))
-        val omega = 2.0 * PI * frequency / sampleRate
-        val sinOmega = sin(omega)
-        val cosOmega = cos(omega)
-        val S = 1.0
-        val alpha = sinOmega / 2.0 * sqrt((A + 1.0 / A) * (1.0 / S - 1.0) + 2.0)
-        val sqrtA = sqrt(A)
-
-        val aPlusOne = A + 1.0
-        val aMinusOne = A - 1.0
-        val twoSqrtAAlpha = 2.0 * sqrtA * alpha
-
-        b0 = A * (aPlusOne + aMinusOne * cosOmega + twoSqrtAAlpha)
-        b1 = -2.0 * A * (aMinusOne + aPlusOne * cosOmega)
-        b2 = A * (aPlusOne + aMinusOne * cosOmega - twoSqrtAAlpha)
-        a0 = aPlusOne - aMinusOne * cosOmega + twoSqrtAAlpha
-        a1 = 2.0 * (aMinusOne - aPlusOne * cosOmega)
-        a2 = aPlusOne - aMinusOne * cosOmega - twoSqrtAAlpha
-
-        b0 /= a0
-        b1 /= a0
-        b2 /= a0
-        a1 /= a0
-        a2 /= a0
-        a0 = 1.0
+    fun updateParams(sampleRate: Int, frequency: Double, gain: Double, q: Double) {
+        coeffs = BiquadCoeffs.compute(sampleRate, frequency, gain, q, filterType)
     }
 
     fun processSample(input: Double): Double {
-        val output = b0 * input + b1 * x1L + b2 * x2L - a1 * y1L - a2 * y2L
-
-        x2L = x1L
-        x1L = input
-        y2L = y1L
-        y1L = output
-
+        val c = coeffs
+        val output = c.b0 * input + z1L
+        if (!output.isFinite()) {
+            z1L = 0.0
+            z2L = 0.0
+            return input
+        }
+        z1L = c.b1 * input - c.a1 * output + z2L
+        z2L = c.b2 * input - c.a2 * output
         return output
     }
 
     fun processStereo(inputLeft: Double, inputRight: Double): Pair<Double, Double> {
+        val c = coeffs
+        var outL = c.b0 * inputLeft + z1L
+        if (!outL.isFinite()) {
+            z1L = 0.0
+            z2L = 0.0
+            outL = inputLeft
+        } else {
+            z1L = c.b1 * inputLeft - c.a1 * outL + z2L
+            z2L = c.b2 * inputLeft - c.a2 * outL
+        }
 
-        val outputLeft = b0 * inputLeft + b1 * x1L + b2 * x2L - a1 * y1L - a2 * y2L
-        x2L = x1L
-        x1L = inputLeft
-        y2L = y1L
-        y1L = outputLeft
-
-        val outputRight = b0 * inputRight + b1 * x1R + b2 * x2R - a1 * y1R - a2 * y2R
-        x2R = x1R
-        x1R = inputRight
-        y2R = y1R
-        y1R = outputRight
-
-        return Pair(outputLeft, outputRight)
+        var outR = c.b0 * inputRight + z1R
+        if (!outR.isFinite()) {
+            z1R = 0.0
+            z2R = 0.0
+            outR = inputRight
+        } else {
+            z1R = c.b1 * inputRight - c.a1 * outR + z2R
+            z2R = c.b2 * inputRight - c.a2 * outR
+        }
+        return outL to outR
     }
 
     fun reset() {
-        x1L = 0.0
-        x2L = 0.0
-        y1L = 0.0
-        y2L = 0.0
-        x1R = 0.0
-        x2R = 0.0
-        y1R = 0.0
-        y2R = 0.0
+        z1L = 0.0
+        z2L = 0.0
+        z1R = 0.0
+        z2R = 0.0
     }
 }

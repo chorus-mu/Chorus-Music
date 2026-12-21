@@ -36,7 +36,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
-import com.music.chorus.R
+import pushkar.chorus.music.R
 import com.music.chorus.sync.ChorusSyncManager
 import com.music.chorus.sync.SyncPreferences
 import com.music.chorus.sync.SyncSettings
@@ -213,7 +213,7 @@ fun DevicesSettingsScreen(
                         value = serverUrl,
                         onValueChange = { serverUrl = it },
                         label = { Text("Chorus Sync server URL") },
-                        placeholder = { Text("wss://chorus-sync.your-subdomain.workers.dev/ws") },
+                        placeholder = { Text("wss://chorus-sync.chorus-music.workers.dev/ws") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )

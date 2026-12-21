@@ -3,6 +3,7 @@
 // context/11 UI contract — this module only calls commands / subscribes to events.
 import { browser } from '$app/environment';
 import { goto } from '$app/navigation';
+import { listen } from './ipc';
 import * as api from './api';
 import type {
 	Account,
@@ -28,29 +29,17 @@ export const playback = $state({
 	queue: { items: [], currentIndex: 0 } as QueueState,
 	paused: false,
 	position: 0,
-	/** `performance.now()` when `position` last arrived. Ticks land at ~4 Hz, so `position` on its
-	 *  own is a sample up to 250 ms old; anything that has to line up with the audio *right now*
-	 *  (the player view's music video) extrapolates from this instead of trusting it directly. */
 	positionAt: 0,
 	duration: 0,
 	volume: 100,
-	// Session effects, seeded from the backend and mirrored between windows. Never persisted.
 	speed: 1,
 	semitones: 0,
-	// Session-only: mpv starts without it every launch.
 	karaoke: false,
 	reverb: { ...api.DEFAULT_REVERB },
-	// Like status of the current track
 	liked: false,
 	rating: 'indifferent' as Rating
 });
 
-/**
- * The full-window now-playing view (NowPlaying.svelte): big artwork, plus the Queue/Lyrics/Comments tabs.
- * It lives here rather than in the layout because starting something playing opens it, and every
- * "play this" path already goes through this module. The open has to happen at the click: a
- * gapless advance looks exactly like a user play from the `now-playing` event alone.
- */
 export const np = $state({ open: false, tab: 'lyrics' as 'queue' | 'lyrics' });
 
 export const karaokeStatus = $state({
@@ -65,29 +54,18 @@ export type KaraokeTrackState = {
 	state: 'off' | 'needs-model' | 'preparing' | 'ready' | 'error' | 'too-long';
 	progress?: number;
 	code?: api.KaraokeErrorCode | undefined;
-	/** Seconds until this track is ready, from how fast its progress has been moving. */
 	etaSecs?: number;
 };
 
 const karaokeByTrack = $state<Record<string, KaraokeTrackState>>({});
-
-/** Tracks whose instrumental is already playing while the rest of it is still being made
- *  (`karaoke-streaming`): for the listener the vocals are gone, so they read as ready. */
 const karaokeStreaming = $state<Record<string, boolean>>({});
-
-/** Where each preparing track's clock started: the first progress we saw, and when. Not state:
- *  only the estimate it produces is shown. */
 const karaokeEtaStart: Record<string, { at: number; progress: number; last: number }> = {};
 
-/** The estimate needs a few percent of movement before it means anything; earlier than that it
- *  swings between "1 minute" and "20 minutes". */
 function karaokeEta(videoId: string, progress: number | undefined): number | undefined {
 	if (progress === undefined) return undefined;
 	const now = Date.now();
 	const start = karaokeEtaStart[videoId];
-	// A restarted job (switched quality, retried, or cancelled and wanted again, which sends no
-	// event of its own) counts from zero again. Progress arrives once per chunk: about 2 s apart on
-	// Light and 6 s on Best on a CPU, so a 30 s silence means the job stopped in between.
+
 	if (!start || progress < start.progress || now - start.last > 30_000) {
 		karaokeEtaStart[videoId] = { at: now, progress, last: now };
 		return undefined;
@@ -98,7 +76,6 @@ function karaokeEta(videoId: string, progress: number | undefined): number | und
 	return (((now - start.at) / 1000) * (1 - progress)) / moved;
 }
 
-/** One track's karaoke state, for the panel's rows. Reactive when read inside `$derived`. */
 export function karaokeTrack(videoId: string | undefined): KaraokeTrackState | undefined {
 	return videoId ? karaokeByTrack[videoId] : undefined;
 }
@@ -141,8 +118,6 @@ export const karaokeModels = $state<Record<api.KaraokeModelId, KaraokeModelState
 
 export const karaokeSelection = $state<{ model: api.KaraokeModelId }>({ model: 'light' });
 
-/** Re-reads whether each tier is downloaded, and its download size. One failing leaves the others
- *  alone; the download itself reports its own errors. */
 export async function refreshKaraokeModels(): Promise<void> {
 	await Promise.all(
 		(Object.keys(karaokeModels) as api.KaraokeModelId[]).map(async (id) => {
@@ -161,11 +136,6 @@ export async function refreshKaraokeModels(): Promise<void> {
 
 export const karaokeConsent = $state({ open: false, model: 'light' as api.KaraokeModelId, enableAfter: false });
 
-/**
- * Why karaoke can't run here, from the backend's last attempt to start it (`reason` is an en.json
- * `karaoke.unavailable.*` key). Unknown until karaoke is first tried or Settings asks: nothing is
- * probed at launch.
- */
 export const karaokeAvailability = $state({
 	reason: undefined as api.KaraokeUnavailableReason | undefined,
 	processor: undefined as 'gpu' | 'cpu' | undefined,
@@ -264,9 +234,6 @@ export function dismissKaraokeConsent() {
 	karaokeConsent.enableAfter = false;
 }
 
-/** Switch the quality tier. One that isn't downloaded yet opens setup for it; once it arrives,
- *  karaoke stays as it was (on stays on, now with the new tier). Settings and the player bar's
- *  panel both come through here. */
 export async function chooseKaraokeModel(model: api.KaraokeModelId): Promise<void> {
 	if (!karaokeModels[model]?.installed) {
 		karaokeConsent.model = model;
@@ -289,59 +256,23 @@ export function openKaraokeSettings(): void {
 	goto('/settings?tab=playback#settings-karaoke');
 }
 
-/**
- * Backend settings the app has to know outside the settings modal (which holds the rest in its own
- * local state). Hydrated once in `initApp`; the modal writes here too, so a toggle takes effect
- * without a reload.
- */
 export const prefs = $state({
 	musicVideos: true,
-	/** `discord_rpc`. Two places toggle it (the titlebar button and the Discord settings tab) and
-	 *  each drew its own indicator, so turning it off in one left the other stale. One owner. */
 	discordRpc: false,
-	/** Linux: mpv draws the music video under the page (nativevideo.rs) instead of a `<video>`
-	 *  element. Cleared if it turns out there is no GL surface, which hands the picture back. */
 	nativeVideo: false,
-	/** `ambient_light`: the player view glows with the music video's colours (Ambient.svelte). */
 	ambient: false,
-	/** `autoplay`: the queue keeps going with similar songs. Switched from the queue panel as well
-	 *  as Settings, so both read it here. */
 	autoplay: true
 });
 
-/** Rust drops the upcoming autoplay tracks when this goes off, and tops a short queue up when it
- *  comes on, so the queue shows what will actually play. */
 export function setAutoplay(on: boolean): void {
-	// While the bar controls a linked phone, Rust sends this to the phone; ours stays as it is.
 	if (!link.remote) prefs.autoplay = on;
 	playback.queue.autoplay = on;
 	api.setSetting('autoplay', on ? 'true' : 'false').catch((e) => toast.error(String(e)));
 }
 
-/** Linux: the tracks mpv has the music video for (`video-ready`), so the view knows a picture is
- *  coming rather than showing a black box for a track with none.
- *  ponytail: grows by one short key per music video played, for the session. */
 export const videoReady: Record<string, true> = $state({});
 
-/** videoId → the in-flight or settled loopback URL for its music video (null when it has none).
- *
- *  It lives here, not in `NowPlaying`, because the layout unmounts that component whenever the
- *  player view is closed. Without this, reopening the view re-runs `video_stream`, which is up to
- *  two `/player` round trips to service that the user sits through every single time. Storing the
- *  promise rather than the value also means the prefetch below and the view's own request are the
- *  same request when they overlap.
- *
- *  ponytail: bounded by insertion order, not use. The Rust side keeps eight too, so anything
- *  evicted here is still a cheap answer there. */
 const videoUrls = new Map<string, Promise<string | null>>();
-
-/** The picture ladder service publishes, snapped up so the box is never upscaled, capped at 720
- *  because that is already more than the player view's box gets on a 1080p screen. What the window
- *  keeps from the box's height, at the default root font size, mirrors NowPlaying.svelte's two
- *  layouts. Original: `176` is `11rem`, the chrome above and below the box (the `--vid` calc).
- *  New layout: `368` is the titlebar and the player bar (~110), the view's top row and padding
- *  (80), and the lyric line and title block under the picture (11rem, `VIDEO_SIDE`). If any of
- *  those changes height, this does. */
 export function wantedVideoHeight() {
 	const px = appearance.classicPlayer
 		? (window.innerHeight - 176) * 0.85
@@ -349,12 +280,9 @@ export function wantedVideoHeight() {
 	return [360, 480, 720].find((h) => h >= px) ?? 720;
 }
 
-/** The loopback URL for a track's music video, resolving it at most once. */
 export function videoUrlFor(videoId: string): Promise<string | null> {
 	let p = videoUrls.get(videoId);
 	if (!p) {
-		// Silent on failure: a null answer is the ordinary case (the track has no video stream),
-		// and the artwork staying put is already the right thing to show.
 		p = api.videoStream(videoId, wantedVideoHeight()).catch(() => null);
 		if (videoUrls.size >= 8) videoUrls.delete(videoUrls.keys().next().value!);
 		videoUrls.set(videoId, p);
@@ -362,19 +290,15 @@ export function videoUrlFor(videoId: string): Promise<string | null> {
 	return p;
 }
 
-/** Forget a URL the element could not load, here and in Rust, so the next open resolves a fresh
- *  one instead of failing the same way. */
 export function forgetVideoUrl(videoId: string) {
 	videoUrls.delete(videoId);
 	api.forgetVideoStream(videoId).catch(() => {});
 }
 
-/** No-op when the user has turned the auto-open off (#64): playback starts, the view stays put. */
 export const openPlayer = () => {
 	if (appearance.openPlayerOnPlay) np.open = true;
 };
 
-/** Play one track (a search row, a song card, a shelf), and show it. */
 export function playSong(song: SongItem) {
 	openPlayer();
 	return api.play(song);
@@ -382,38 +306,26 @@ export function playSong(song: SongItem) {
 
 export const auth = $state({
 	account: null as Account | null,
-	// Bumped on every connect/out. The root layout keys the page on it, so the current route
-	// remounts and refetches — home/browse data is per-account and otherwise stays stale until
-	// the user navigates away and back.
 	epoch: 0
 });
 
-// The connected user's library (playlists + liked), shared by the sidebar list and the Library page
-// so a create reflects in both instantly (context/11 UI contract, optimistic updates).
 export const library = $state({
 	items: [] as BrowseItem[],
 	loaded: false,
 	loading: false,
 	error: null as string | null,
-	// Saved albums and artists. Only the Library page renders them, but they live here rather than in
-	// that page's local state so leaving and coming back paints the cached grid instead of a skeleton
-	// while the requests go out again.
 	albums: [] as BrowseItem[],
 	artists: [] as BrowseItem[],
-	// Artists ▸ Subscriptions. `artists` is the artists behind your songs, which is a different list.
 	subscriptions: [] as BrowseItem[],
 	extrasLoaded: false,
 	extrasLoading: false,
 	extrasError: null as string | null,
-	// Uploads ▸ Albums. Loaded only when that tab is opened, since most accounts have none.
 	uploadAlbums: [] as BrowseItem[],
 	uploadAlbumsLoaded: false,
 	uploadAlbumsLoading: false,
 	uploadAlbumsError: null as string | null
 });
 
-// Account switches can happen while a library request is still in flight. A generation lets the
-// old response finish harmlessly instead of overwriting the newly selected channel's data.
 let libraryGeneration = 0;
 
 function resetLibraryForAccount() {
@@ -436,7 +348,6 @@ function resetLibraryForAccount() {
 	library.uploadAlbumsError = null;
 }
 
-/** Fetch the library once (or force a refresh). No-op while a load is in flight. */
 export async function loadLibrary(force = false) {
 	if (library.loading || (library.loaded && !force)) return;
 	const generation = libraryGeneration;
@@ -449,19 +360,15 @@ export async function loadLibrary(force = false) {
 		library.loaded = true;
 	} catch (e) {
 		if (generation === libraryGeneration) library.error = String(e);
-		// Run at startup, often before the network is up: without this the sidebar keeps only the
-		// local playlists until something else asks again (#483).
 		if (isUnreachable(String(e)))
 			whenBackOnline(() => generation === libraryGeneration && loadLibrary());
-		// The account's half failed (offline, most likely), and the playlists on this machine need
-		// no network: show them anyway rather than an empty sidebar.
+
 		refreshLocalPlaylists();
 	} finally {
 		if (generation === libraryGeneration) library.loading = false;
 	}
 }
 
-/** Saved albums, artists and subscriptions, same caching rules as `loadLibrary`. */
 export async function loadLibraryExtras(force = false) {
 	if (library.extrasLoading || (library.extrasLoaded && !force)) return;
 	const generation = libraryGeneration;
@@ -487,7 +394,6 @@ export async function loadLibraryExtras(force = false) {
 	}
 }
 
-/** The user's own uploaded albums, same caching rules as `loadLibrary`. */
 export async function loadUploadAlbums(force = false) {
 	if (library.uploadAlbumsLoading || (library.uploadAlbumsLoaded && !force)) return;
 	const generation = libraryGeneration;
@@ -505,15 +411,9 @@ export async function loadUploadAlbums(force = false) {
 	}
 }
 
-/**
- * Create a playlist and put it in the library straight away, so every view has it. `local` keeps
- * it on this machine (#251), which is the only kind there is while disconnected. Answers the new
- * library row, for a caller that goes on to add songs to it.
- */
 export async function createLibraryPlaylist(title: string, local: boolean): Promise<BrowseItem> {
 	const id = await api.createPlaylist(title, local);
 	if (local) {
-		// SQLite already has it, so read the real row back rather than guessing at one.
 		await refreshLocalPlaylists();
 		return (
 			library.items.find((i) => i.id === id) ?? {
@@ -524,8 +424,7 @@ export async function createLibraryPlaylist(title: string, local: boolean): Prom
 			}
 		);
 	}
-	// service's library browse is eventually-consistent and won't include a brand-new playlist for a
-	// few seconds, so surface it immediately instead of refetching.
+
 	const browseId = id.startsWith('VL') ? id : `VL${id}`;
 	const subtitle = undefined;
 	const item: BrowseItem = { kind: 'playlist', id: browseId, title, subtitle };
@@ -533,11 +432,6 @@ export async function createLibraryPlaylist(title: string, local: boolean): Prom
 	return item;
 }
 
-/**
- * Re-read the playlists on this machine into the library list, after anything that changed one
- * (its count and its artwork follow the tracks). One SQLite read, so this is cheaper and more
- * honest than patching a subtitle. They sit right after On Repeat, where `get_library` puts them.
- */
 export async function refreshLocalPlaylists(): Promise<void> {
 	let local: BrowseItem[];
 	try {
@@ -550,16 +444,10 @@ export async function refreshLocalPlaylists(): Promise<void> {
 	library.items = [...rest.slice(0, at), ...local, ...rest.slice(at)];
 }
 
-/** Optimistically apply an edit to a library playlist's row (sidebar + Library grid), so a rename
- *  or a new cover shows up everywhere without a refetch. */
 export function patchLibraryPlaylist(playlistId: string, patch: Partial<BrowseItem>) {
 	library.items = library.items.map((it) => (it.id === playlistId ? { ...it, ...patch } : it));
 }
 
-/**
- * A playlist was deleted: out of the library, the Shortcuts grid, the pins and the recents, and out
- * of the saved-in index, so nothing is left pointing at a page that no longer opens.
- */
 export function forgetPlaylist(playlistId: string) {
 	library.items = library.items.filter((i) => i.id !== playlistId);
 	for (const [videoId, ids] of Object.entries(savedIn.map)) {
@@ -569,17 +457,13 @@ export function forgetPlaylist(playlistId: string) {
 	savePersonal();
 }
 
-/** Optimistically bump the "N tracks" count in a library playlist's subtitle (sidebar + Library). */
 export function bumpLibraryTrackCount(playlistId: string, delta: number) {
-	// Ours to count exactly, in the UI's own words: re-read it rather than edit service's text.
 	if (api.isLocalPlaylist(playlistId)) {
 		refreshLocalPlaylists();
 		return;
 	}
 	library.items = library.items.map((it) => {
 		if (it.id !== playlistId || !it.subtitle) return it;
-		// service writes the count in the UI's language ("6 tracks", "12 композицій", "트랙 6개"), so
-		// bump the last number and leave the words alone. English is the one plural we can fix up.
 		const subtitle = it.subtitle
 			.replace(/\d(?:[\d,.\s]*\d)?(?=\D*$)/, (m) =>
 				Math.max(0, parseInt(m.replace(/\D/g, ''), 10) + delta).toLocaleString()
@@ -589,52 +473,28 @@ export function bumpLibraryTrackCount(playlistId: string, delta: number) {
 	});
 }
 
-// --- Saved-in-playlists index (Rust commands::playlist_index) ---------------------------------
-
-/**
- * videoId → the ids of your own playlists holding it, mirrored from SQLite. Track rows read it to
- * draw the "saved" checkmark, so every add and remove patches it in place: waiting for the next
- * crawl would leave the row lying about a playlist the user just put it in.
- */
 export const savedIn = $state({
 	map: {} as Record<string, string[]>,
-	/** Library playlists the crawl found you can't edit, which the add-to-playlist picker hides. */
 	readOnly: [] as string[]
 });
 
-/**
- * The playlists holding `videoId`, in library order. Resolved against `library.items` rather than
- * carrying titles of its own, so a playlist deleted or unsaved anywhere stops being named here the
- * moment the library list drops it.
- */
 export function savedPlaylists(videoId: string): BrowseItem[] {
 	const ids = savedIn.map[videoId];
 	if (!ids?.length) return [];
-	// Liked Music is indexed (it is what fills the heart on a search row) but never named here:
-	// the thumbs-up next to the chip already says it.
 	const holding = new Set(ids.filter((id) => id !== api.LIKED_MUSIC_ID));
 	return library.items.filter((it) => holding.has(it.id));
 }
 
-// Module-level, so the whole list shares one answer: a per-row `Object.keys` over a five-figure
-// map would be paid a thousand times a paint.
 const indexHasAnything = $derived(Object.keys(savedIn.map).length > 0);
 
-/** Whether anything is indexed at all, which is what decides if a row reserves the mark's slot. */
 export const anySaved = () => indexHasAnything;
 
-/**
- * Load the index: the stored one first so rows mark up immediately, then whatever a refresh crawl
- * turns up. Generation-guarded like the library itself, so an account switch mid-flight can't
- * paint the previous channel's playlists.
- */
 export async function loadSavedIndex() {
 	const generation = libraryGeneration;
 	const apply = (map: Record<string, string[]>) => {
 		if (generation === libraryGeneration) savedIn.map = map;
 	};
-	// Before the crawl as well as after: a stale index can take a while to re-walk, and the stored
-	// list is right for every playlist that hasn't changed hands since.
+
 	const applyReadOnly = () =>
 		api
 			.readonlyPlaylists()
@@ -654,8 +514,6 @@ export async function loadSavedIndex() {
 	await applyReadOnly();
 }
 
-/** Every one of `videoIds` is now in `playlistId`, refused duplicates included: service saying the
- *  playlist already holds a track is the same fact the mark shows. */
 export function noteSavedIn(playlistId: string, videoIds: string[]) {
 	for (const videoId of videoIds) {
 		const ids = savedIn.map[videoId] ?? [];
@@ -668,10 +526,6 @@ export function noteUnsavedFrom(playlistId: string, videoId: string) {
 	if (ids?.includes(playlistId)) savedIn.map[videoId] = ids.filter((id) => id !== playlistId);
 }
 
-// --- Local music (Rust local.rs) --------------------------------------------------------------
-// Shared like `library` is: the Library page renders it, and the app rescans at startup so tiles
-// pointing at deleted files disappear before anyone clicks one.
-
 export const local = $state({
 	folders: [] as string[],
 	albums: [] as BrowseItem[],
@@ -682,11 +536,6 @@ export const local = $state({
 	error: null as string | null
 });
 
-/**
- * Music that is no longer on disk, from a scan or from a play attempt that found nothing there.
- * Everything holding those ids drops them in the same tick: the Local tab's lists, the Shortcuts
- * grid, sidebar pins, recents. Nothing waits for a refetch, and nothing is left to fail later.
- */
 export function forgetLocal(removed: string[]) {
 	if (!removed.length) return;
 	const gone = new Set(removed);
@@ -703,7 +552,6 @@ export function forgetLocal(removed: string[]) {
 		);
 }
 
-/** Take a scan result: replace the library, then prune whatever it reports as gone. */
 function applyLocal(lib: api.LocalLibrary) {
 	local.folders = lib.folders;
 	local.albums = lib.albums;
@@ -725,42 +573,11 @@ async function runLocal(call: () => Promise<api.LocalLibrary>) {
 	}
 }
 
-/** No-op while a scan is already running: the startup scan and opening the Local tab overlap. */
 export const scanLocal = () =>
 	local.loading ? Promise.resolve() : runLocal(api.getLocalLibrary);
 export const addLocalFolder = (path: string) => runLocal(() => api.addLocalFolder(path));
 export const removeLocalFolder = (path: string) => runLocal(() => api.removeLocalFolder(path));
 
-// --- Blocked artists (Rust blocked.rs, plan 046) -----------------------------------------------
-// Rust owns the list: every mutator hands back the whole thing and we assign it, so there is no
-// second copy to keep in sync. Loaded at startup because the toast copy and the settings pane both
-// read it, not just whoever opens Settings.
-
-export const blocked = $state({ artists: [] as api.BlockedArtist[] });
-
-export const loadBlocked = () =>
-	api.getBlockedArtists()
-		.then((l) => (blocked.artists = l))
-		.catch(() => {});
-
-/** Block an artist. Rust also drops their upcoming tracks and skips off them if one is playing. */
-export async function blockArtist(id: string | undefined, name: string) {
-	try {
-		blocked.artists = await api.blockArtist(id, name);
-		toast(t('toasts.blocked_artist', { name }));
-	} catch (e) {
-		toast(String(e));
-	}
-}
-
-export async function unblockArtist(entry: api.BlockedArtist) {
-	try {
-		blocked.artists = await api.unblockArtist(entry.id ?? entry.name);
-		toast(t('toasts.unblocked_artist', { name: entry.name }));
-	} catch (e) {
-		toast(String(e));
-	}
-}
 
 // --- Personalization: the Shortcuts grid, sidebar pins, play recency (see personal.ts) ----------
 // The Shortcuts grid holds what the user puts in it, plus the one tile the app suggests (On
@@ -813,14 +630,8 @@ export function removePick(id: string) {
 }
 
 export async function seedOnRepeatPick() {
-	// Speed Dial no longer auto-seeds On Repeat (aligned with Android).
 }
 
-/**
- * Edit home writes through this as you go: the page behind the panel is the preview. `order` is
- * every section key the panel listed, in display order, hidden ones included, so a hidden section
- * that keeps its slot comes back where it was.
- */
 export function saveHome(patch: Partial<pl.HomeLayout>) {
 	personal.home = { ...personal.home, ...patch };
 	savePersonal();
@@ -831,17 +642,14 @@ export function resetHome() {
 	savePersonal();
 }
 
-/** Carry a pre-#476 arrangement over from shelf titles to kinds. See `pl.adoptKinds`. */
 export function adoptHomeKinds(sections: { title: string; kind?: string }[]) {
 	if (pl.adoptKinds(personal, sections)) savePersonal();
 }
 
-/** Called from every card click app-wide, so only persist when the id was actually on the grid. */
 export function touchPick(id: string) {
 	if (pl.touchPick(personal, id)) savePersonal();
 }
 
-/** The search page's history: a query it ran, one the user took out, or all of them. */
 export function noteSearch(query: string) {
 	if (pl.noteSearch(personal, query)) savePersonal();
 }
@@ -854,11 +662,6 @@ export function clearSearches() {
 	savePersonal();
 }
 
-/**
- * Save a playlist/album/artist to the library from this machine, or take it back out. Returns the
- * new state. Not account-scoped and never cleared on connect: what a disconnected user saved is still
- * theirs afterwards, sitting next to whatever service says their library holds.
- */
 export function toggleSaved(item: BrowseItem): boolean {
 	const saved = pl.toggleSaved(personal, item);
 	savePersonal();
@@ -866,22 +669,12 @@ export function toggleSaved(item: BrowseItem): boolean {
 }
 
 export const isSaved = (id: string): boolean => pl.isSaved(personal, id);
-
-/** Saved here and pushed to the account: while connected, unsaving it belongs on the item's page,
- *  where the button knows which write to send. disconnected, this row is the only library there is. */
 export const isSynced = (id: string): boolean => pl.isSynced(personal, id);
 
-/**
- * Is this card in the library: saved on this machine.
- * so `isLiked` is the answer and TrackMenu uses it.
- */
 export function inLibrary(item: BrowseItem): boolean {
 	return pl.isSaved(personal, item.id);
 }
 
-/**
- * The menu's "Save to library": saves to local library.
- */
 export async function addToLibrary(item: BrowseItem): Promise<'saved' | 'already'> {
 	if (inLibrary(item)) return 'already';
 	pl.toggleSaved(personal, item);
@@ -889,9 +682,6 @@ export async function addToLibrary(item: BrowseItem): Promise<'saved' | 'already
 	return 'saved';
 }
 
-/**
- * Own playlists, uploads, Liked Music and the locally-built On Repeat.
- */
 export function ownedByUser(item: BrowseItem): boolean {
 	if (item.id === api.LIKED_MUSIC_ID || item.id === api.ON_REPEAT_ID || api.isLocalId(item.id))
 		return true;
@@ -899,9 +689,6 @@ export function ownedByUser(item: BrowseItem): boolean {
 	return false;
 }
 
-/**
- * Take a card back out of the local library.
- */
 export async function removeFromLibrary(item: BrowseItem): Promise<void> {
 	if (pl.isSaved(personal, item.id)) {
 		pl.toggleSaved(personal, item);
@@ -909,13 +696,6 @@ export async function removeFromLibrary(item: BrowseItem): Promise<void> {
 	}
 }
 
-/**
- * Mirror an account-side save into the local library row: the artist page's Subscribe, the album
- * page's Save. Without it a card's ⋯ menu would keep offering "Save to library" for something the
- * account already holds, since the library's artist grid is built from songs, not subscriptions.
- * Flagged `synced`, so the Library's sync button doesn't count it and no menu offers a local-only
- * removal of a row service owns.
- */
 export function noteLibrary(item: BrowseItem, saved: boolean) {
 	if (saved !== pl.isSaved(personal, item.id)) pl.toggleSaved(personal, item);
 	if (saved) pl.markSynced(personal, [item.id]);
@@ -929,15 +709,8 @@ export function togglePin(id: string) {
 	return result;
 }
 
-// Rating state that outlives one row. A song's `rating` is a snapshot from whenever its page was
-// fetched, and the same song shows up in several places at once (a list row, its ⋯ menu, the player
-// bar). One override map keyed by videoId keeps them all telling the same story; the current track
-// stays owned by `playback.rating`, which the Rust side reseeds on every track change.
 const ratings = $state<Record<string, Rating>>({});
 
-/** Overrides only: a dropped entry falls back to whatever the row was fetched with, which is right.
- *  So a hard clear on overflow is enough (the shape `artcolor.ts` uses) and there is no need for
- *  real LRU book-keeping: past MAX_OVERRIDES entries the whole map goes. */
 const MAX_OVERRIDES = 500;
 function capOverrides(map: Record<string, unknown>): void {
 	if (Object.keys(map).length > MAX_OVERRIDES) for (const k in map) delete map[k];
@@ -945,10 +718,6 @@ function capOverrides(map: Record<string, unknown>): void {
 
 export function ratingOf(song: SongItem): Rating {
 	if (playback.now?.videoId === song.video_id) return playback.rating;
-	// The saved-in index is the fallback, not an override: a `search` response carries no
-	// `likeStatus` on any row (live-checked 2026-08-28), so without it every search result drew
-	// itself unrated. A row that does state its rating still wins, since it is fresher than a
-	// crawl up to six hours old.
 	return (
 		ratings[song.video_id] ??
 		song.rating ??
@@ -958,12 +727,10 @@ export function ratingOf(song: SongItem): Rating {
 
 export const isLiked = (song: SongItem): boolean => ratingOf(song) === 'like';
 
-/** Set whether a song is liked. */
 export async function setLiked(song: SongItem, liked: boolean): Promise<void> {
 	return setRating(song, liked ? 'like' : 'indifferent');
 }
 
-/** Like or unlike whatever is playing. */
 export function toggleNowPlayingLike(): Promise<void> {
 	const n = playback.now;
 	if (!n) return Promise.resolve();
@@ -981,18 +748,6 @@ export function toggleNowPlayingLike(): Promise<void> {
 
 export const toggleNowPlayingRating = toggleNowPlayingLike;
 
-// --- Volume ------------------------------------------------------------------------------------
-// Shared by the player bar and the mini player, which means there is one behaviour to get right
-// instead of two to keep in step.
-
-// Live while dragging (the user hears it), coalesced to one update per frame so a drag doesn't
-// flood IPC. One *frame*, not a 100ms throttle, because mpv has no volume ramp: `ao_apply_gain`
-// (audio/out/ao.c) multiplies the next output buffer by the new gain and that's it, so every
-// update is a step discontinuity in the waveform and the bigger the step the louder the click.
-// At 100ms a drag landed as a handful of ~12dB jumps, which popped audibly; a frame keeps each
-// step small enough to be masked by the music.
-// ponytail: smaller steps, not a real ramp. If a fast drag still pops, slew toward the target in
-// Rust (~30ms of small steps, cancelled by the next set_volume) rather than shrinking this again.
 let volFrame: number | null = null;
 
 export function dragVolume(v: number) {
@@ -1004,7 +759,6 @@ export function dragVolume(v: number) {
 	});
 }
 
-/** Pointer released: always send the final value, pending frame or not. */
 export function commitVolume(v: number) {
 	if (volFrame !== null) {
 		cancelAnimationFrame(volFrame);
@@ -1012,16 +766,9 @@ export function commitVolume(v: number) {
 	}
 	playback.volume = v;
 	api.setVolume(v);
-	// Persisted here rather than in Rust's `set_volume`: a drag calls that once per frame and every
-	// settings write is an fsync. A commit is one per gesture, and it's the level to reopen at.
 	api.setSetting('volume', String(v)).catch(() => {});
 }
 
-/**
- * One keyboard step of volume (Ctrl+> / Ctrl+<). Live like a drag, so a held key gets one IPC per
- * frame instead of one per repeat, and persisted only once the presses stop: a settings write is an
- * fsync, and a run of taps is one gesture the same way a drag is.
- */
 let volSettle: ReturnType<typeof setTimeout> | undefined;
 
 export function nudgeVolume(delta: number) {
@@ -1030,37 +777,23 @@ export function nudgeVolume(delta: number) {
 	volSettle = setTimeout(() => commitVolume(playback.volume), 400);
 }
 
-/**
- * Mouse wheel over the volume slider. Same gesture as a run of key presses, so it reuses the nudge
- * path (live per frame, persisted once the scrolling stops). preventDefault keeps the page from
- * scrolling underneath: Svelte only forces passive listeners on touch events, not wheel.
- */
 export function wheelVolume(e: WheelEvent) {
 	e.preventDefault();
 	nudgeVolume(e.deltaY < 0 ? 5 : -5);
 }
 
-/**
- * Session effects (the "Advanced" dialog). Show confirmed values while Rust applies an atomic
- * update; a missing pitch/reverb filter leaves the previous settings intact.
- */
 export function setTempoPitch(speed: number, semitones: number, reverb = playback.reverb) {
 	return api.setPlaybackParams(speed, semitones, reverb).catch((e) => {
 		toast.error(String(e));
-		playback.reverb = { ...playback.reverb }; // Discard a slider draft if Rust refused it.
+		playback.reverb = { ...playback.reverb };
 	});
 }
-// playback-effects-check:end
 
-/** The podcast skip (#500), in the episode's own seconds whatever the tempo. Past the end is the
- *  end, which advances the queue the way finishing the episode would. */
 export const SKIP_SECS = 15;
 export function skipBy(secs: number) {
 	seekTo(playback.position + secs);
 }
 
-/** Seek the playing track to `secs`, clamped to its length. The bar moves at once instead of
- *  waiting for the next position tick. */
 export function seekTo(secs: number) {
 	const to = Math.max(0, Math.min(secs, playback.duration || Infinity));
 	playback.position = to;
@@ -1100,7 +833,6 @@ export function toggleKaraoke() {
 			} else {
 				toast.error(t('karaoke.error.failed'));
 			}
-			// Picks up the reason, so the button can show it instead of just failing again.
 			void refreshKaraokeAvailability();
 		});
 }
@@ -1113,12 +845,6 @@ export async function retryKaraoke(_manual = true): Promise<void> {
 	}
 }
 
-/**
- * Play `videoId` from `secs`: a timecode in a comment. The playing track just seeks; one that is
- * in the queue is jumped to; anything else (comments held on a track that has left the queue)
- * starts as a song radio. The last two hand the offset to the backend rather than seeking
- * afterwards, because a seek sent while the new track is still loading hits the old one or fails.
- */
 export function playAt(videoId: string, secs: number, title?: string) {
 	if (playback.now?.videoId === videoId) return seekTo(secs);
 	const i = playback.queue.items.findIndex((s) => s.video_id === videoId);
@@ -1129,9 +855,6 @@ export function playAt(videoId: string, secs: number, title?: string) {
 	startRadio('song', videoId, title, secs);
 }
 
-// Mute *is* volume 0 — no separate flag, so dragging the slider off zero un-mutes for free and the
-// icon can't disagree with what you hear. Remembers the level to come back to; falls back to 100
-// when the user dragged to zero themselves (nothing was remembered).
 let preMute = 100;
 
 export function toggleMute() {
@@ -1140,12 +863,10 @@ export function toggleMute() {
 	commitVolume(muted ? preMute || 100 : 0);
 }
 
-/** Hand over to the floating widget (Rust `mini.rs`); the app hides to the tray behind it. */
 export function openMiniPlayer() {
 	api.openMini().catch((e) => toast.error(String(e)));
 }
 
-/** Advance the repeat mode: off → all → one → off. */
 export function cycleRepeat(): Promise<void> {
 	const r = playback.queue.repeat ?? 'off';
 	const next = r === 'off' ? 'all' : r === 'all' ? 'one' : 'off';
@@ -1153,13 +874,9 @@ export function cycleRepeat(): Promise<void> {
 	return api.setRepeat(next);
 }
 
-// A function, not a const map: a map built at module load freezes whatever language was active
-// then, and the language can be changed without a reload.
 const rated = (r: Rating) =>
 	t(r === 'like' ? 'toasts.liked' : 'toasts.removed_from_liked');
 
-/** Optimistic rating change, reverted if service rejects it. `msg` overrides the toast, for the
- *  callers that clear a like by another name (out of Library ▸ Songs, which is that same list). */
 async function rate(song: SongItem, next: Rating, msg?: string) {
 	if (ratingOf(song) === next) return;
 	try {
@@ -1170,16 +887,6 @@ async function rate(song: SongItem, next: Rating, msg?: string) {
 	}
 }
 
-/**
- * The rating write and everything that has to move with it: the override every list and ⋯ menu
- * reads, the player bar's own rating, the saved-in index and the Library ▸ Songs cache. A caller
- * that skips this (the playlist page's unlike, which is a removal to the user) leaves the rest of
- * the UI showing the old answer until a reload.
- *
- * Throws whatever the write threw, with the override already put back, so a caller removing
- * several rows can tell which ones survived. It toasts nothing: that is the caller's, because one
- * toast per row is not a bulk removal.
- */
 export async function setRating(song: SongItem, next: Rating): Promise<void> {
 	const prev = ratingOf(song);
 	const isNow = playback.now?.videoId === song.video_id;
@@ -1199,55 +906,34 @@ export async function setRating(song: SongItem, next: Rating): Promise<void> {
 		}
 		throw e;
 	}
-	// Keep the index in step: it outlives this override on a reload, and the crawl that would
-	// otherwise correct it runs at most every six hours.
+
 	if (next === 'like') noteSavedIn(api.LIKED_MUSIC_ID, [song.video_id]);
 	else noteUnsavedFrom(api.LIKED_MUSIC_ID, song.video_id);
-	// Library ▸ Songs *is* the liked-videos browse, and its tab paints from the cache without
-	// revalidating, so a like from anywhere else has to drop it or the row is missing for 5 min.
 	invalidateCached(LIBRARY_SONGS_KEY);
 	if (next === 'dislike') dropDisliked(song.video_id, isNow);
 }
 
-/** A disliked track shouldn't keep playing, or sit waiting to. Skip it if it's playing, and drop
- *  every upcoming copy of it from the queue (back to front, so the indices stay valid).
- *  Already-played entries stay: the history is what happened, not what you'd pick again. */
 async function dropDisliked(videoId: string, isNow: boolean) {
 	const { items, currentIndex } = playback.queue;
-	// Removals first, and only above the playing row, so `currentIndex` never shifts under us and
-	// the skip lands on a track that survived. Sequential: each one renumbers the backend's queue.
+
 	for (let i = items.length - 1; i > currentIndex; i--) {
 		if (items[i]?.video_id === videoId) await api.removeFromQueue(i).catch(() => {});
 	}
 	if (isNow) api.nextTrack().catch((e) => toast.error(String(e)));
 }
 
-// Library membership for songs, overriding what the row was fetched with — the same trick as
-// `ratings` above and for the same reason: one song shows up in a list, its ⋯ menu and the queue at
-// once, and all three have to agree the moment one of them writes.
 const songLibrary = $state<Record<string, boolean>>({});
 
 type LibraryToggle = NonNullable<SongItem['library']>;
 
-// The toggle for songs whose row came without one, fetched when their menu opens (#680): a search
-// row comes from an anonymous request and has no account to carry one for, and neither do home
-// and artist cards. `null` once service answered without one. Keyed by account as well, since the
-// tokens are the account's.
 const lookedUp = $state<Record<string, LibraryToggle | null>>({});
 const lookingUp = $state<Record<string, true>>({});
 const lookupKey = (song: SongItem) => `${auth.epoch}:${song.video_id}`;
 
-/** The row's own toggle, or one looked up for it. */
 function libraryOf(song: SongItem): LibraryToggle | undefined {
 	return song.library ?? lookedUp[lookupKey(song)] ?? undefined;
 }
 
-/**
- * Fetch the toggle for a song whose row had none: one connected `/next` for the song, whose row for
- * it carries the same menu as a playlist row. Videos are skipped, since service gives no video one
- * (0 of 50 radio rows, live-checked 2026-11-16), and so is anything without an account to save to.
- * A failed lookup is not recorded, so the next open asks again.
- */
 export async function lookUpSongLibrary(song: SongItem): Promise<void> {
 	const k = lookupKey(song);
 	if (song.library || song.is_video || song.is_upload || api.isLocalId(song.video_id)) return;
@@ -1263,35 +949,20 @@ export async function lookUpSongLibrary(song: SongItem): Promise<void> {
 	}
 }
 
-/** A lookup for this song is in flight: the menu holds the item's place meanwhile. */
 export function songLibraryPending(song: SongItem): boolean {
 	return !!lookingUp[lookupKey(song)];
 }
 
-/** The token for the direction this song can move in, if the row carried one. A menu that offered
- *  only one way (see `LibraryToggle`) runs out after that one write, and the row hides the action
- *  until the list is fetched again — better than a button that answers "token expired". */
 export function songLibraryToken(song: SongItem): string | undefined {
 	const library = libraryOf(song);
 	return inSongLibrary(song) ? library?.remove_token : library?.add_token;
 }
 
-/**
- * How a row in Library ▸ Songs can be taken back out, if it can at all.
- *
- * `token` when service sent one with the row, which is the individually-saved case. Otherwise a
- * like is what put the song in that list (it browses `FEmusic_liked_videos`), so clearing the like
- * is the removal. A song that is only there because its album is saved has neither, and gets no
- * option: service sends those rows without a menu, which is its own way of saying the album is
- * what holds them.
- */
 export function songLibraryRemoval(song: SongItem): 'token' | 'like' | undefined {
 	if (song.library?.remove_token) return 'token';
 	return isLiked(song) ? 'like' : undefined;
 }
 
-/** Take a song out of Library ▸ Songs by whichever route it has. Answers whether it worked, so the
- *  list only drops the row on success. Toasts either way. */
 export async function removeSongFromLibrary(song: SongItem): Promise<boolean> {
 	const how = songLibraryRemoval(song);
 	if (!how) return false;
@@ -1311,25 +982,19 @@ export async function removeSongFromLibrary(song: SongItem): Promise<boolean> {
 	}
 }
 
-/** In Library ▸ Songs? The row's own menu is the fallback; a write in this session wins. */
 export function inSongLibrary(song: SongItem): boolean {
 	return songLibrary[song.video_id] ?? libraryOf(song)?.in_library ?? false;
 }
 
-/**
- * Add a song to the library, or take it out. Nothing to do with the rating: Library ▸ Songs and
- * Liked Music are separate lists, and this write is a feedback token minted on the row itself, so
- * only songs service sent a menu with can offer it (`song.library`).
- */
 export async function toggleSongLibrary(song: SongItem): Promise<void> {
 	const next = !inSongLibrary(song);
 	const token = songLibraryToken(song);
 	if (!token) return;
-	songLibrary[song.video_id] = next; // optimistic
+	songLibrary[song.video_id] = next;
 	capOverrides(songLibrary);
 	try {
 		await api.setSongSaved(token);
-		invalidateCached(LIBRARY_SONGS_KEY); // the tab paints from cache; this changed what's in it
+		invalidateCached(LIBRARY_SONGS_KEY);
 		toast.success(next ? t('library.saved_to_library') : t('toasts.removed_from_library'));
 	} catch (e) {
 		delete songLibrary[song.video_id];
@@ -1337,18 +1002,11 @@ export async function toggleSongLibrary(song: SongItem): Promise<void> {
 	}
 }
 
-/** Toggle liked status for a song. */
 export function toggleLike(song: SongItem) {
 	return rate(song, isLiked(song) ? 'indifferent' : 'like');
 }
 export const toggleRating = (song: SongItem, _want: 'like' | 'dislike' = 'like') => toggleLike(song);
 
-/**
- * A play's source, until the queue it starts arrives. The sidebar sorts by last played and marks
- * the playing playlist off the queue (#646); recorded at the click, the row jumped to the top a
- * second or more before it turned the accent colour, since Rust sends the queue once the first
- * track has resolved. Recorded when that queue lands, both happen in the same update.
- */
 let pendingRecent: { source: BrowseItem; sourceId: string } | null = null;
 
 function landRecent(sourceId?: string | null) {
@@ -1358,13 +1016,6 @@ function landRecent(sourceId?: string | null) {
 	savePersonal();
 }
 
-/**
- * Play a playlist/album/artist and record that it was played, which is what sorts the sidebar and
- * seeds Shortcuts. Every "play these tracks from somewhere" call site goes through this.
- * `sourceId` (playlist/album pages only) points autoplay at that context's radio.
- * `continuation` (the playlist page's next-page token) hands the rest of a long playlist to the
- * backend to walk in the background, so playback starts on the tracks already loaded.
- */
 export function playFrom(
 	source: BrowseItem,
 	items: SongItem[],
@@ -1373,7 +1024,6 @@ export function playFrom(
 	shuffle?: boolean,
 	continuation?: string
 ) {
-	// No source id (On Repeat) or the queue already playing from it: no queue change to wait for.
 	if (!sourceId || playback.queue.sourceId === sourceId) {
 		pendingRecent = null;
 		pl.noteRecent(personal, source);
@@ -1384,11 +1034,6 @@ export function playFrom(
 	return api.playPlaylist(items, start, sourceId, source.title, shuffle, continuation);
 }
 
-/**
- * "Play next" / "Add to queue" from any surface (song menus, card menus, page headers). One
- * implementation so the wording is the same everywhere. Guests get their toast from the session
- * flow instead ("Added to the session queue."), so this one stays quiet for them.
- */
 export async function enqueue(
 	items: SongItem[],
 	next: boolean,
@@ -1397,8 +1042,6 @@ export async function enqueue(
 ) {
 	if (!items.length) return;
 	try {
-		// A "Play next" block is capped at the tracks the page has loaded: shoving 5000 in front of
-		// what's playing isn't what anyone means by "next". "Add to queue" walks the rest.
 		await (next ? api.playNext(items, from) : api.addToQueue(items, from, continuation));
 	} catch (e) {
 		toast.error(String(e));
@@ -1414,11 +1057,6 @@ export async function enqueue(
 		);
 }
 
-/**
- * Start a radio from any surface (song menus, card menus, page headers). One implementation so the
- * feedback is the same everywhere: radio is a network round trip before anything audibly happens,
- * so it says so up front rather than looking like the click was swallowed.
- */
 export async function startRadio(
 	kind: 'song' | 'artist' | 'album' | 'playlist',
 	id: string,
@@ -1436,49 +1074,32 @@ export async function startRadio(
 
 // Transient UI state for write actions.
 export const ui = $state({
-	addSongs: null as SongItem[] | null, // add-to-playlist picker target(s), full items for optimistic appends
-	newPlaylist: null as { songs: SongItem[] } | null, // the create-playlist dialog, and what to add to it
-	addPending: false, // one playlist batch at a time, even after the picker closes
-	share: null as BrowseItem | null, // the share modal's target
+	addSongs: null as SongItem[] | null,
+	newPlaylist: null as { songs: SongItem[] } | null,
+	addPending: false,
+	share: null as BrowseItem | null,
 	toast: null as Toast | null,
-	settingsOpen: false, // the settings modal
-	tempoPitchOpen: false, // playback effects stay open when the current track menu is replaced
-	settingsFocus: null as 'lyrics' | 'devices' | 'karaoke' | null, // a section to open settings on, once
-	ltOpen: false, // the Listen Together modal
-	linkOpen: false, // the "open a pasted link" modal
-	paletteOpen: false, // the Ctrl+K search palette
-	fullScreenOpen: false, // fullscreen view (artwork + lyrics and/or queue)
-	coverAway: false, // true while the playing cover is flying between PlayerBar and FullScreen
-	shortcutsOpen: false, // the Ctrl+H (⌘/ on macOS) keyboard-shortcuts list
+	settingsOpen: false,
+	tempoPitchOpen: false,
+	settingsFocus: null as 'lyrics' | 'devices' | 'karaoke' | null,
+	ltOpen: false,
+	linkOpen: false,
+	paletteOpen: false,
+	fullScreenOpen: false,
+	coverAway: false,
+	shortcutsOpen: false,
 	channelPickerOpen: false,
-	channelPickerRequired: false, // true while a multi-channel login is not finalized yet
+	channelPickerRequired: false,
 	channelIdentities: [] as AccountIdentity[],
-	// Bumped by `refreshView`. The root layout keys the page on it alongside `session.epoch`, so a
-	// refresh remounts the current route the same way a connect does.
 	epoch: 0,
-	// Manual sidebar collapse, lg and up (below that the rail is already collapsed by the
-	// breakpoint). Here rather than in Sidebar because the now-playing view and the fullscreen
-	// lyrics panel are overlays that offset themselves by the sidebar's width.
 	sidebarCollapsed: browser && localStorage.getItem('sidebar_collapsed') === '1'
 });
 
-/**
- * Reload whatever page is on screen (the titlebar's refresh button, F5). Browse responses are
- * cached for five minutes, so dropping the cache is half of it and remounting the route is the
- * other half: every page fetches in `onMount`, so a remount is what re-runs the load.
- *
- * service rotates the home feed per request (about a third of "Quick picks" comes back different),
- * which is what #177 was asking for; there is no per-shelf endpoint to refresh less than this.
- */
 export function refreshView() {
 	clearCached();
 	ui.epoch++;
 }
 
-/**
- * After a language change. The page remount alone leaves the sidebar and Library on service's text
- * in the old language ("43 itens", "Playlist automática"), since the library store outlives routes.
- */
 export function refreshLanguage() {
 	refreshView();
 	loadLibrary(true);
@@ -1499,22 +1120,16 @@ export function toggleSidebar() {
 
 export type Toast = { msg: string; kind: 'info' | 'success' | 'error' };
 
-// A counter, not the toast itself: $state proxies the stored object, so `ui.toast === t` is never
-// true and the toast would never clear. It also means a repeated message can't cut its own retry short.
 let seq = 0;
 
 function show(msg: string, kind: Toast['kind']) {
 	const id = ++seq;
-	// The one chokepoint every `toast.error(String(e))` and every `playback-error` event goes
-	// through, so a dead connection is worded once here instead of at forty call sites. Anything
-	// that isn't a network failure (including every `t()` string passing through) is untouched.
 	ui.toast = { msg: friendlyNetError(msg, t('errors.unreachable')), kind };
 	setTimeout(() => {
 		if (seq === id) ui.toast = null;
 	}, 2500);
 }
 
-/** Sonner-shaped. Bare `toast(msg)` is a neutral notice; .success/.error pick the icon. */
 export const toast = Object.assign((msg: string) => show(msg, 'info'), {
 	info: (msg: string) => show(msg, 'info'),
 	success: (msg: string) => show(msg, 'success'),
@@ -1529,8 +1144,6 @@ export function openAddToPlaylist(song: SongItem) {
 	openAddManyToPlaylist([song]);
 }
 
-/** The create-playlist dialog. `songs` go into the new playlist once it exists: the picker's
- *  "New playlist" row hands over whatever it was opened for. */
 export function openNewPlaylist(songs: SongItem[] = []) {
 	ui.newPlaylist = { songs };
 }
@@ -1543,7 +1156,6 @@ async function addToOne(
 	added: SongItem[];
 	dupes: number;
 	failure: string | null;
-	/** The playlist isn't this account's to edit, and `failure` says so. */
 	refused?: boolean;
 	aborted: boolean;
 }> {
@@ -1561,9 +1173,6 @@ async function addToOne(
 		added = songs.filter((_, i) => went[i]);
 		confirmed = songs;
 	} else {
-		// service refuses a track the playlist already holds, so only the ones it accepted get
-		// counted and drawn: an optimistic row for a refused add is a row that can never be
-		// removed (no setVideoId behind it) until the app restarts.
 		for (const song of songs) {
 			if (epoch !== auth.epoch) break;
 			try {
@@ -1577,7 +1186,6 @@ async function addToOne(
 				break;
 			}
 		}
-		// A switched account owns different caches. Stop the batch and never patch those.
 		if (epoch !== auth.epoch) {
 			return { added: [], dupes: 0, failure: null, aborted: true };
 		}
@@ -1586,8 +1194,6 @@ async function addToOne(
 		return { added: [], dupes: 0, failure: null, aborted: true };
 	}
 	const dupes = confirmed.length - added.length;
-	// Every song, not just the accepted ones: a refusal means the playlist already holds it,
-	// so its "saved" mark is right either way.
 	noteSavedIn(target.id, confirmed.map((s) => s.video_id));
 	if (added.length) {
 		bumpLibraryTrackCount(target.id, added.length);
@@ -1596,13 +1202,6 @@ async function addToOne(
 	return { added, dupes, failure, refused, aborted: false };
 }
 
-/**
- * Add songs to a playlist, from the picker or the create dialog, and say what happened. One batch
- * at a time (`ui.addPending`), even after the picker has closed.
- *
- * A playlist on this machine takes the lot in one write, local files included. A service one is a
- * request per song, sequential because a bulk selection can be thousands of rows.
- */
 export async function addSongsToPlaylist(target: BrowseItem, songs: SongItem[]): Promise<void> {
 	if (ui.addPending || !songs.length) return;
 	const local = api.isLocalPlaylist(target.id);
@@ -1653,11 +1252,6 @@ export async function addSongsToPlaylist(target: BrowseItem, songs: SongItem[]):
 	}
 }
 
-/**
- * Add songs to multiple playlists sequentially. 'skip' leaves duplicates to the playlist itself:
- * service refuses them and a playlist on this machine never takes one. The savedIn index is not
- * asked, because it can still list a track that was removed on service.com.
- */
 export async function addSongsToPlaylists(
 	targets: BrowseItem[],
 	songs: SongItem[],
@@ -1720,17 +1314,12 @@ export async function addSongsToPlaylists(
 	}
 }
 
-/** Open the picker to add several tracks at once (e.g. a whole album). */
 export function openAddManyToPlaylist(songs: SongItem[]) {
 	if (ui.addPending) return;
 	ui.addSongs = songs.length ? songs : null;
 }
 
-// Last successful add-to-playlist — the open playlist page appends these optimistically.
 export const lastPlaylistAdd = $state({ playlistId: '', songs: [] as SongItem[], epoch: 0 });
-
-// Last successful removal from a playlist made from somewhere that is *not* that playlist's page
-// (the player's track menu). The open page drops the row on it instead of waiting for a refetch.
 export const lastPlaylistRemove = $state({ playlistId: '', setVideoId: '', epoch: 0 });
 
 export function notePlaylistRemove(playlistId: string, setVideoId: string) {
@@ -1741,8 +1330,6 @@ export function notePlaylistRemove(playlistId: string, setVideoId: string) {
 
 export function notePlaylistAdd(playlistId: string, songs: SongItem[]) {
 	lastPlaylistAdd.playlistId = playlistId;
-	// Strip per-context fields: set_video_id belongs to the source playlist, the queue markers to
-	// the queue — none apply to the row's new home.
 	lastPlaylistAdd.songs = songs.map((s) => ({
 		...s,
 		set_video_id: undefined,
@@ -1761,19 +1348,11 @@ let started = false;
 let onlineListenerRegistered = false;
 if (typeof window !== 'undefined' && !onlineListenerRegistered) {
 	onlineListenerRegistered = true;
-	// Automatically retry failed karaoke when network connectivity returns
 	window.addEventListener('online', () => {
 		if (playback.karaoke && hasKaraokeError()) void retryKaraoke();
 	});
 }
 
-/**
- * Wire the Tauri event listeners once and seed initial state. Returns a teardown fn.
- *
- * `mini` is the floating-widget window (mini.rs): it runs this same module, and the events are
- * emitted app-wide so it gets playback for free — but it has no library, no local tab, no account
- * menu and no Listen Together UI, so it skips those fetches rather than duplicating the app's.
- */
 export function initApp(mini = false): () => void {
 	if (started) return () => {};
 	started = true;
@@ -1785,7 +1364,6 @@ export function initApp(mini = false): () => void {
 		}),
 		api.onNowPlaying((n) => {
 			playback.now = n;
-			// Nothing of its own to show after a linked device's playback (devicelink).
 			if (!n) return;
 			playback.rating =
 				n.rating ??
@@ -1793,19 +1371,10 @@ export function initApp(mini = false): () => void {
 				(savedIn.map[n.videoId]?.includes(api.LIKED_MUSIC_ID) ? 'like' : 'indifferent');
 			playback.liked = playback.rating === 'like';
 			syncKaraokeStatus();
-			// Feeds Shortcuts recency. Every track start lands here, gapless advances included, so
-			// it's the one hook that sees them all. Never count plays here: skips and the track
-			// restored at launch land here too. Plays are counted in Rust, past the history
-			// threshold (#497).
 			if (pl.touchPick(personal, n.videoId)) savePersonal();
-			// Warm the music video now rather than when the view opens: the resolve is a round trip
-			// to service, and paid here it overlaps the track starting instead of the user's click.
-			// Not in the mini player, which has no player view to show it in.
 			if (!mini && prefs.musicVideos && !prefs.nativeVideo && n.isVideo) videoUrlFor(n.videoId);
 		}),
-		// service's own answer for a track whose row never stated one (issue #93). Into the
-		// override map as well as the player bar: the same song is on screen as a list row too,
-		// and `ratingOf` reads that map for every row that is not the playing one.
+
 		api.onVideoReady((videoId) => (videoReady[videoId] = true)),
 		api.onRating((videoId, rating) => {
 			ratings[videoId] = rating;
@@ -1819,9 +1388,7 @@ export function initApp(mini = false): () => void {
 			playback.queue = q;
 			landRecent(q.sourceId);
 		}),
-		// The items did not change, so keep the array we already hold and patch the rest. Splice
-		// the playing row back in: `start_current` backfills its duration and artists after the
-		// stream resolves, and that repair rides on this event rather than a whole new queue.
+
 		api.onQueueIndex((q) => {
 			const items = playback.queue.items;
 			if (q.current && items[q.currentIndex]) items[q.currentIndex] = q.current;
@@ -1841,7 +1408,6 @@ export function initApp(mini = false): () => void {
 		api.onQueueAppended((q) => {
 			const items = [...playback.queue.items, ...q.items];
 			if (items.length !== q.len) {
-				// Missed an event. Cheaper to refetch once than to guess at what we are missing.
 				api.getQueue()
 					.then((full) => (playback.queue = full))
 					.catch(() => {});
@@ -1860,10 +1426,7 @@ export function initApp(mini = false): () => void {
 		api.onDuration((d) => (playback.duration = d)),
 		api.onPlaybackState((s) => (playback.paused = s === 'paused')),
 		api.onVolume((v) => {
-			// Not while our own drag is in flight: the echo is a value the pointer has already
-			// moved past, and applying it would yank the thumb backwards mid-drag.
 			if (volFrame !== null) return;
-			// Muted from elsewhere (the global hotkey): remember the level, so unmuting here restores it.
 			if (v === 0 && playback.volume > 0) preMute = playback.volume;
 			playback.volume = v;
 		}),
@@ -1886,7 +1449,6 @@ export function initApp(mini = false): () => void {
 		}),
 		api.onKaraokeStatus((e) => {
 			const code: api.KaraokeErrorCode | undefined = e.code === 'incomplete_download' ? 'incomplete_download' : e.code ? 'failed' : undefined;
-			// An error for no track in particular (karaoke itself stopped): fetch the reason.
 			if (e.state === 'error' && !e.videoId) void refreshKaraokeAvailability();
 			if (e.state === 'needs-model') {
 				const m = e.model ?? karaokeSelection.model;
@@ -1977,14 +1539,12 @@ export function initApp(mini = false): () => void {
 			}
 		}),
 		api.onPlaybackError((msg) => toast.error(msg)),
-		api.onPlaybackNotice((msg) => toast(msg)), // auto-skipped an unplayable track
-		api.onCoverError((msg) => toast.error(msg)), // playlist artwork service wouldn't take
-		api.onLocalChanged(forgetLocal), // a local file turned out to be gone — drop it everywhere
+		api.onPlaybackNotice((msg) => toast(msg)),
+		api.onCoverError((msg) => toast.error(msg)),
+		api.onLocalChanged(forgetLocal),
 		api.onAuthChanged((a) => {
 			auth.account = a;
 			resetLibraryForAccount();
-			// Does not empty the library: On Repeat and anything saved on this machine
-			// are still there, and the backend answers both without touching service.
 			if (!mini) {
 				loadLibrary(true);
 				if (a.signedIn) loadLibraryExtras();
@@ -2001,11 +1561,54 @@ export function initApp(mini = false): () => void {
 		api.onAccountSelectionRequired(() => {}),
 		api.onLoginError((msg) => toast.error(msg)),
 		api.onLoginDone(() => {}),
-		// Listen Together (context/19): mirror the Rust session state; surface notices as toasts.
-		// Rust restores the shared clock before applying room playback, even with no UI open.
 		api.onLtState(applyLtState),
 		api.onLtNotice((msg) => toast(msg)),
-		api.onLinkState(applyLinkState)
+		api.onLinkState(applyLinkState),
+		listen<{ kind: string; position_ms?: number; volume?: number; track?: { id: string; title: string; artist: string; thumbnail?: string | null; duration_ms?: number } }>(
+			'lt-sync-playback',
+			(ev) => {
+				const p = ev.payload;
+				if (!p) return;
+				if (p.kind === 'change_track' && p.track?.id) {
+					playSong({
+						video_id: p.track.id,
+						title: p.track.title,
+						artists: p.track.artist,
+						thumbnail: p.track.thumbnail ?? undefined,
+						duration: undefined
+					});
+				} else if (p.kind === 'seek' && typeof p.position_ms === 'number') {
+					void api.seek(Math.max(0, p.position_ms / 1000));
+				} else if (p.kind === 'play' && playback.paused) {
+					void api.togglePause();
+				} else if (p.kind === 'pause' && !playback.paused) {
+					void api.togglePause();
+				}
+			}
+		),
+		listen('link-host-lost', () => {
+			if (!playback.paused) void api.togglePause();
+		}),
+		listen<{ action?: { kind?: string; position_ms?: number; volume?: number; track?: { id: string; title: string; artist: string; thumbnail?: string | null; duration_ms?: number } } }>(
+			'link-remote',
+			(ev) => {
+				const a = ev.payload?.action;
+				if (!a?.kind) return;
+				if (a.kind === 'play' && playback.paused) void api.togglePause();
+				else if (a.kind === 'pause' && !playback.paused) void api.togglePause();
+				else if (a.kind === 'seek' && typeof a.position_ms === 'number') void api.seek(Math.max(0, a.position_ms / 1000));
+				else if (a.kind === 'set_volume' && typeof a.volume === 'number') void api.setVolume(Math.round(Math.max(0, Math.min(1, a.volume)) * 100));
+				else if (a.kind === 'play_track' && a.track?.id) {
+					playSong({
+						video_id: a.track.id,
+						title: a.track.title,
+						artists: a.track.artist,
+						thumbnail: a.track.thumbnail ?? undefined,
+						duration: undefined
+					});
+				}
+			}
+		)
 	];
 	const teardown = () => subs.forEach((u) => u.then((f) => f()));
 	api.getQueue()
@@ -2017,9 +1620,6 @@ export function initApp(mini = false): () => void {
 		})
 		.catch(() => {});
 	void refreshKaraokeModels();
-	// The events above are fire-and-forget, and this window missed every one that already fired:
-	// on a cold start the backend restores the queue before the UI subscribes, and the mini player
-	// is created mid-song. Ask for the current state once rather than guessing at it.
 	api.getPlayback()
 		.then((s) => {
 			if (!receivedEffects) {
@@ -2033,8 +1633,8 @@ export function initApp(mini = false): () => void {
 					playback.reverb = s.reverb;
 				}
 			}
-			playback.volume = s.volume; // before the guard below: the slider is stale either way
-			if (playback.now) return; // a real now-playing event beat us to it
+			playback.volume = s.volume;
+			if (playback.now) return;
 			playback.now = s.now;
 			playback.rating =
 				s.now?.rating ??
@@ -2057,11 +1657,6 @@ export function initApp(mini = false): () => void {
 			prefs.ambient = s.ambient_light === 'true';
 			prefs.discordRpc = s.discord_rpc === 'true';
 			prefs.autoplay = s.autoplay !== 'false';
-			// Half of what the app shows is service's own text, and Rust asks for it in the language
-			// this setting holds (#274). It reads the setting at startup, before the SPA exists to
-			// tell it anything, so the two disagree on a fresh install, on a language taken from the
-			// system, and on the first launch after this shipped. Put it right and refetch: the pages
-			// already on screen were painted in the stale language.
 			if (s.locale !== currentLocale.id) {
 				pushLocaleToRust(currentLocale.id).then(refreshLanguage);
 			}
@@ -2075,22 +1670,12 @@ export function initApp(mini = false): () => void {
 				return;
 			}
 			loadLibrary();
-			// Saved albums and artists too, rather than when the first card menu opens: that menu is
-			// already on screen by the time they arrive, offering "Save to library" for albums the
-			// account already holds (#364).
 			if (a.signedIn) loadLibraryExtras();
-			// The crawl behind this is the app's only bulk request, so it runs once here (and on a
-			// connect), never on navigation. It settles into the background while the first page
-			// paints from the stored index. disconnected there is no crawl, and the answer is the
-			// playlists on this machine.
 			loadSavedIndex();
 		})
 		.catch(() => {});
-	// Scan the local folders once at startup: it seeds the Library's Local tab and, more to the
-	// point, prunes shortcuts for music that was deleted while the app was closed.
+
 	scanLocal();
-	loadBlocked();
-	// Seed the Listen Together state (server URL, any active room after a UI reload).
 	api.ltGetState().then(applyLtState).catch(() => {});
 	api.linkState().then(applyLinkState).catch(() => {});
 	return teardown;

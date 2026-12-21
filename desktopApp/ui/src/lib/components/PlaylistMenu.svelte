@@ -18,8 +18,7 @@
 		BookPlusIcon,
 		DashboardSquare02Icon,
 		PlayListAddIcon,
-		Share08Icon,
-		UserBlock01Icon
+		Share08Icon
 	} from '@hugeicons/core-free-icons';
 	import * as api from '$lib/api';
 	import type { BrowseItem } from '$lib/api';
@@ -29,7 +28,6 @@
 	import {
 		addPick,
 		addToLibrary,
-		blockArtist,
 		inLibrary,
 		isSaved,
 		ownedByUser,
@@ -348,9 +346,14 @@
 		{#if isRemote && item.kind === 'artist'}
 			<button
 				class="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
-				onclick={(e) => run(e, () => blockArtist(item.id, item.title))}
+				onclick={(e) =>
+					run(e, () => {
+						api.subscribe(item.id, true)
+							.then(() => toast.success(`Subscribed to ${item.title}`))
+							.catch((err) => toast.error(String(err)));
+					})}
 			>
-				<HugeiconsIcon icon={UserBlock01Icon} class="h-4 w-4" /> {t('player.block_artist')}
+				<HugeiconsIcon icon={BookPlusIcon} class="h-4 w-4" /> Subscribe
 			</button>
 		{/if}
 	</div>

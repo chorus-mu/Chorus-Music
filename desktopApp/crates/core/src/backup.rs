@@ -40,18 +40,59 @@ pub struct PortableHistoryEntry {
     pub duration: i64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct PortableSettings {
+    #[serde(default)]
+    pub autoplay: bool,
+    #[serde(default)]
+    pub hide_explicit: bool,
+    #[serde(default)]
+    pub hide_video_songs: bool,
+    #[serde(default)]
+    pub hide_youtube_shorts: bool,
+    #[serde(default)]
+    pub sync_display_name: Option<String>,
+    #[serde(default)]
+    pub sync_server_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PortableSpeedDialItem {
+    pub id: String,
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub subtitle: Option<String>,
+    #[serde(default)]
+    pub thumbnail_url: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PortableBackup {
+    #[serde(default = "default_backup_format")]
+    pub format: String,
     pub version: u32,
     pub exported_at: i64,
     pub source: String,
     #[serde(default)]
+    pub settings: Option<PortableSettings>,
+    #[serde(default)]
     pub liked_songs: Vec<PortableTrack>,
+    #[serde(default)]
+    pub speed_dial: Vec<PortableSpeedDialItem>,
     #[serde(default)]
     pub playlists: Vec<PortablePlaylist>,
     #[serde(default)]
     pub history: Vec<PortableHistoryEntry>,
+}
+
+fn default_backup_format() -> String {
+    "chorus-backup".to_string()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -61,6 +102,10 @@ pub struct ImportBackupStats {
     pub playlists_added: usize,
     pub tracks_added: usize,
     pub history_added: usize,
+    // Compatibility aliases for existing Desktop UI toast
+    pub songs: usize,
+    pub playlists: usize,
+    pub listens: usize,
 }
 
 fn track_from_song_json(video_id: &str, song_json: Option<&str>) -> PortableTrack {
@@ -223,10 +268,13 @@ impl Db {
         }
 
         Ok(PortableBackup {
-            version: 1,
+            format: default_backup_format(),
+            version: 2,
             exported_at: now_secs(),
-            source: "deck".to_string(),
+            source: "desktop".to_string(),
+            settings: None,
             liked_songs,
+            speed_dial: Vec::new(),
             playlists,
             history,
         })
@@ -309,6 +357,9 @@ impl Db {
             playlists_added,
             tracks_added,
             history_added,
+            songs: liked_songs_added + tracks_added,
+            playlists: playlists_added,
+            listens: history_added,
         })
     }
 }

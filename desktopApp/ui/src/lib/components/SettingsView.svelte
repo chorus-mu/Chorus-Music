@@ -40,7 +40,6 @@
   import { invoke } from "$lib/ipc";
   import { clearCached } from "$lib/pagecache";
   import {
-    blocked,
     karaokeAvailability,
     karaokeConsent,
     karaokeModels,
@@ -53,7 +52,6 @@
     setAutoplay,
     ui,
     toast,
-    unblockArtist,
     setKaraokeDevice,
     applyKaraokeStatus,
     chooseKaraokeModel,
@@ -199,20 +197,7 @@
   let settings = $state<Record<string, string>>({});
   let clients = $state<string[]>([]);
   let proxyInput = $state("");
-  /// How many blocked artists the section shows before the "show all" toggle. The list is never
-  /// truncated, only collapsed: a long one would otherwise push Lyrics and Advanced off the tab.
-  const BLOCKED_PREVIEW = 5;
-  let showAllBlocked = $state(false);
-  /// Export: the stored value verbatim, so it can be pasted into another player or back into a
-  /// fresh install. No file format for a list of a dozen names.
-  async function copyBlocked() {
-    try {
-      await copyText(JSON.stringify(blocked.artists, null, 2));
-      toast(t("toasts.blocked_copied", { count: blocked.artists.length }));
-    } catch {
-      toast(t("toasts.could_not_copy_link"));
-    }
-  }
+
   let loaded = $state(false);
   let clearing = $state(false);
   let version = $state("");
@@ -1651,16 +1636,7 @@
                   })}
                 </div>
               </section>
-              <section class={GROUP}>
-                <h3 class={LABEL}>{t("settings.sections.blocked")}</h3>
-                <div data-settings-card class={CARD}>
-                  {@render row({
-                    title: t("settings.playback.blocked_artists"),
-                    desc: t("settings.playback.blocked_artists_hint"),
-                    below: blockedList,
-                  })}
-                </div>
-              </section>
+
               <section class={GROUP} id="settings-lyrics">
                 <h3 class={LABEL}>{t("settings.sections.lyrics")}</h3>
                 <div class="space-y-3">
@@ -2265,59 +2241,7 @@
   </div>
 {/snippet}
 
-{#snippet blockedList()}
-  {#if !blocked.artists.length}
-    <p class="text-xs leading-relaxed text-muted-foreground">
-      {t("settings.playback.blocked_artists_empty")}
-    </p>
-  {:else}
-    <div class="flex flex-col gap-2">
-      {#each showAllBlocked ? blocked.artists : blocked.artists.slice(0, BLOCKED_PREVIEW) as entry (entry.id ?? entry.name)}
-        <div
-          class="flex items-center justify-between gap-2 rounded-lg bg-muted py-1.5 pr-1.5 pl-3"
-        >
-          <span class="truncate text-xs">{entry.name}</span>
-          <Button
-            variant="ghost"
-            size="icon"
-            class="h-7 w-7 shrink-0"
-            aria-label={t("settings.playback.blocked_artists_remove", {
-              name: entry.name,
-            })}
-            onclick={() => unblockArtist(entry)}
-          >
-            <HugeiconsIcon icon={RemoveIcon} class="h-3.5 w-3.5" />
-          </Button>
-        </div>
-      {/each}
-    </div>
-    <div class="mt-2 flex items-center gap-1">
-      {#if blocked.artists.length > BLOCKED_PREVIEW}
-        <Button
-          variant="ghost"
-          size="sm"
-          class="h-7 px-2 text-xs"
-          onclick={() => (showAllBlocked = !showAllBlocked)}
-        >
-          {showAllBlocked
-            ? t("settings.playback.blocked_artists_show_less")
-            : t("settings.playback.blocked_artists_show_all", {
-                count: blocked.artists.length,
-              })}
-        </Button>
-      {/if}
-      <Button
-        variant="ghost"
-        size="sm"
-        class="ml-auto h-7 gap-1.5 px-2 text-xs"
-        onclick={copyBlocked}
-      >
-        <HugeiconsIcon icon={Copy01Icon} class="h-3.5 w-3.5" />
-        {t("settings.playback.blocked_artists_copy")}
-      </Button>
-    </div>
-  {/if}
-{/snippet}
+
 
 {#snippet proxyForm()}
   <form

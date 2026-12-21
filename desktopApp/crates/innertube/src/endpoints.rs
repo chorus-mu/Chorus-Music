@@ -6,7 +6,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use futures_util::future::join_all;
 use serde::Serialize;
 
-use crate::blocklist;
 use crate::clients::YouTubeClient;
 use crate::ctoken;
 use crate::models::browse::{
@@ -105,14 +104,6 @@ impl InnerTube {
         }
     }
 
-    fn drop_blocked_songs(&self, items: &mut Vec<SongItem>, keep: Option<&str>) {
-        blocklist::retain_songs(items, &self.blocked(), keep);
-    }
-
-    fn drop_blocked_cards(&self, items: &mut Vec<BrowseItem>) {
-        blocklist::retain_cards(items, &self.blocked());
-    }
-
     /// Search songs only (`FILTER_SONG`). context/08.
     pub async fn search_songs(
         &self,
@@ -194,9 +185,7 @@ impl InnerTube {
         query: &str,
     ) -> Result<Vec<browse::LiveVideo>, Error> {
         let value = self.search_raw(client, query, Some(FILTER_LIVE_NOW), false).await?;
-        let mut live = browse::parse_live_search(&value);
-        let blocked = self.blocked();
-        live.retain(|l| !blocked.blocks_card(&l.item));
+        let live = browse::parse_live_search(&value);
         Ok(live)
     }
 
@@ -227,7 +216,6 @@ impl InnerTube {
         if self.hide_videos() {
             drop_video_rows(&mut next.items, video_id);
         }
-        self.drop_blocked_songs(&mut next.items, video_id);
         Ok(next)
     }
 
@@ -420,7 +408,6 @@ impl InnerTube {
         let mut page = browse::parse_home(&value);
         for s in &mut page.sections {
             self.drop_video_cards(&mut s.items);
-            self.drop_blocked_cards(&mut s.items);
         }
         // A shelf the filter emptied (an all-videos row) would render as a bare heading.
         page.sections.retain(|s| !s.items.is_empty());
@@ -439,7 +426,6 @@ impl InnerTube {
         let mut page = browse::parse_home(&value);
         for s in &mut page.sections {
             self.drop_video_cards(&mut s.items);
-            self.drop_blocked_cards(&mut s.items);
         }
         page.sections.retain(|s| !s.items.is_empty());
         Ok(page)
@@ -570,7 +556,6 @@ impl InnerTube {
         }
         for c in &mut page.sections {
             self.drop_video_cards(&mut c.items);
-            self.drop_blocked_cards(&mut c.items);
             // YouTube lists the album you are already on under "Other versions". A card that
             // reopens the current page is noise, so drop it.
             c.items.retain(|i| i.id != browse_id);
@@ -592,7 +577,6 @@ impl InnerTube {
         self.drop_video_songs(&mut page.top_songs);
         for c in &mut page.sections {
             self.drop_video_cards(&mut c.items);
-            self.drop_blocked_cards(&mut c.items);
         }
         page.sections.retain(|c| !c.items.is_empty()); // e.g. the artist's "Videos" carousel
         Ok(page)
@@ -607,8 +591,7 @@ impl InnerTube {
         songs_id: &str,
     ) -> Result<Vec<BrowseItem>, Error> {
         let songs = self.playlist(client, songs_id, None).await?;
-        let mut items = browse::appears_on(&songs.items, artist_id);
-        self.drop_blocked_cards(&mut items);
+        let items = browse::appears_on(&songs.items, artist_id);
         Ok(items)
     }
 
@@ -629,7 +612,6 @@ impl InnerTube {
         let mut seen = std::collections::HashSet::new();
         items.retain(|i| seen.insert(i.id.clone()));
         self.drop_video_cards(&mut items);
-        self.drop_blocked_cards(&mut items);
         Ok(items)
     }
 
@@ -711,7 +693,6 @@ impl InnerTube {
                 let value = self.browse_continuation(client, shelf).await?;
                 let mut batch = browse::parse_playlist_suggestions(&value);
                 self.drop_video_songs(&mut batch.items);
-                self.drop_blocked_songs(&mut batch.items, None);
                 if !batch.items.is_empty() {
                     // A shelf with no Refresh of its own hands the next one to the radio.
                     batch.refresh.get_or_insert_with(|| RADIO_MARK.to_owned());

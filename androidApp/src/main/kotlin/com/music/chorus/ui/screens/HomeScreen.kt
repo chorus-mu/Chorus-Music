@@ -1196,11 +1196,13 @@ fun HomeScreen(
                                     val targetItemSize = 160.dp
                                     val availableWidth = maxWidth - 32.dp
                                     val columns = (availableWidth / targetItemSize).toInt().coerceAtLeast(3)
-                                    val rows = if (columns >= 6) 1 else if (columns >= 4) 2 else 3
+                                    val maxRows = if (columns >= 6) 1 else if (columns >= 4) 2 else 3
+                                    val totalSlotsNeeded = (items.size + 1).coerceAtLeast(1)
+                                    val rows = minOf(maxRows, (totalSlotsNeeded + columns - 1) / columns).coerceAtLeast(1)
                                     val itemsPerPage = columns * rows
                                     val itemWidth = availableWidth / columns
 
-                                    val pagerState = rememberPagerState(pageCount = { (items.size + itemsPerPage - 1) / itemsPerPage })
+                                    val pagerState = rememberPagerState(pageCount = { (totalSlotsNeeded + itemsPerPage - 1) / itemsPerPage })
 
                                     Column(
                                         modifier =
@@ -1225,7 +1227,9 @@ fun HomeScreen(
                                                         for (col in 0 until columns) {
                                                             val itemIndex = row * columns + col
 
-                                                            val isRandomizeSlot = (page == 0 && itemIndex == itemsPerPage - 1)
+                                                            // Place Randomize immediately after the last song when page 0 isn't full.
+                                                            val randomizeSlot = if (items.size < itemsPerPage) items.size else itemsPerPage - 1
+                                                            val isRandomizeSlot = (page == 0 && itemIndex == randomizeSlot)
 
                                                             if (isRandomizeSlot) {
                                                                 Box(

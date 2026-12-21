@@ -95,6 +95,32 @@ impl AppState {
         let player = match player::Player::new(&cache_dir.to_string_lossy()) {
             Ok(p) => {
                 eprintln!("[player] libmpv initialized OK");
+                // Restore persisted 10-band EQ with auto-preamp headroom on startup.
+                let eq_on = db.get_setting("eq_enabled").map(|v| v == "true").unwrap_or(false);
+                if eq_on {
+                    let auto_preamp = db.get_setting("eq_auto_preamp").map(|v| v != "false").unwrap_or(true);
+                    let user_preamp = db
+                        .get_setting("eq_preamp_db")
+                        .and_then(|v| v.parse::<f64>().ok())
+                        .unwrap_or(0.0)
+                        .clamp(-18.0, 12.0);
+                    let mut bands = [0.0f64; 10];
+                    if let Some(raw) = db.get_setting("eq_bands") {
+                        if let Ok(parsed) = serde_json::from_str::<Vec<f64>>(&raw) {
+                            for (i, v) in parsed.iter().take(10).enumerate() {
+                                bands[i] = v.clamp(-12.0, 12.0);
+                            }
+                        }
+                    }
+                    let eff_preamp = if auto_preamp {
+                        let max_boost = bands.iter().copied().fold(0.0f64, f64::max);
+                        let overlap = if bands.iter().filter(|&&b| b > 1.0).count() >= 2 { 1.0 } else { 0.0 };
+                        user_preamp.min((-(max_boost + overlap)).max(-18.0))
+                    } else {
+                        user_preamp
+                    };
+                    let _ = p.set_eq(true, eff_preamp, bands);
+                }
                 Some(std::sync::Mutex::new(p))
             }
             Err(e) => {
@@ -814,6 +840,43 @@ impl AppState {
         };
         if video_id.is_empty() {
             return;
+        }
+        // Broadcast track change to Listen Together (host) and Device Link (active player / takeover).
+        {
+            let q = self.queue.lock().await;
+            if let Some(item) = (q.index >= 0)
+                .then(|| q.items.get(q.index as usize))
+                .flatten()
+            {
+                let title = item.get("title").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let artist = item
+                    .get("artists")
+                    .or_else(|| item.get("subtitle"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                let thumbnail = item
+                    .get("thumbnail")
+                    .and_then(|v| v.as_str())
+                    .map(str::to_owned);
+                let duration_ms = item
+                    .get("duration")
+                    .and_then(|v| v.as_f64())
+                    .map(|d| (d * 1000.0) as i64)
+                    .unwrap_or(0);
+                let mut pb = listen_protocol::Playback::at(listen_protocol::PlaybackKind::ChangeTrack, 0);
+                pb.playing = true;
+                pb.track = Some(listen_protocol::Track {
+                    id: video_id.clone(),
+                    title,
+                    artist,
+                    thumbnail,
+                    duration_ms,
+                    queued_by: None,
+                });
+                self.lt.broadcast_playback(pb.clone());
+                self.link.publish_playback(pb);
+            }
         }
         self.shell
             .emit("position", &serde_json::json!({ "position": 0.0 }));

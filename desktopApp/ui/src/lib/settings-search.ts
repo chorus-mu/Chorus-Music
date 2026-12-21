@@ -199,7 +199,6 @@ const TABLE: [SettingsTab, K | null, Row[]][] = [
 			['settings.playback.hide_videos', 'settings.playback.hide_videos_hint']
 		]
 	],
-	['playback', 'settings.sections.blocked', [['settings.playback.blocked_artists', 'settings.playback.blocked_artists_hint']]],
 	[
 		'playback',
 		'settings.sections.lyrics',

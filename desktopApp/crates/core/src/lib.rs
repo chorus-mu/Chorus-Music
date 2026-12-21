@@ -1,7 +1,6 @@
 pub mod audioproxy;
 pub mod autopause;
 pub mod backup;
-pub mod blocked;
 pub mod cache;
 pub mod cipher_core;
 pub mod common;

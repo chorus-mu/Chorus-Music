@@ -57,8 +57,13 @@ class BackupRestoreViewModel @Inject constructor(
 
     suspend fun backup(context: Context, uri: Uri) = withContext(Dispatchers.IO) {
         runCatching {
+            val portableJson = pushkar.chorus.music.backup.PortableBackupIO.exportJson(context, database)
             context.applicationContext.contentResolver.openOutputStream(uri)?.use {
                 it.buffered().zipOutputStream().use { outputStream ->
+                    // Cross-platform Chorus Portable Backup v2 entry (Android <-> Desktop <-> future iOS)
+                    outputStream.putNextEntry(ZipEntry(pushkar.chorus.music.backup.PortableBackupCodec.ARCHIVE_ENTRY_JSON))
+                    outputStream.write(portableJson.toByteArray(Charsets.UTF_8))
+
                     (context.filesDir / "datastore" / SETTINGS_FILENAME).inputStream().buffered()
                         .use { inputStream ->
                             outputStream.putNextEntry(ZipEntry(SETTINGS_FILENAME))
@@ -100,6 +105,22 @@ class BackupRestoreViewModel @Inject constructor(
                     while (entry != null) {
                         Timber.tag("RESTORE").i("Found zip entry: ${entry.name}")
                         when (entry.name) {
+                            pushkar.chorus.music.backup.PortableBackupCodec.ARCHIVE_ENTRY_JSON -> {
+                                // Only handle portable JSON here if the archive is NOT a legacy Android DB backup.
+                                val jsonText = inputStream.bufferedReader(Charsets.UTF_8).readText()
+                                if (jsonText.isNotBlank()) {
+                                    Timber.tag("RESTORE").i("Found portable backup.json (${jsonText.length} chars)")
+                                    val stats = pushkar.chorus.music.backup.PortableBackupIO.importJson(context, database, jsonText)
+                                    foundAny = true
+                                    withContext(Dispatchers.Main) {
+                                        Toast.makeText(
+                                            context,
+                                            "Restored ${stats.playlistsAdded} playlists, ${stats.likedSongsAdded} liked songs",
+                                            Toast.LENGTH_SHORT,
+                                        ).show()
+                                    }
+                                }
+                            }
                             SETTINGS_FILENAME -> {
                                 Timber.tag("RESTORE").i("Restoring settings to datastore")
                                 foundAny = true

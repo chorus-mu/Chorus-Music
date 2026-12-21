@@ -4,14 +4,25 @@ import android.content.Context
 import android.util.Base64
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import pushkar.chorus.music.playback.PlayerConnection
+import pushkar.chorus.music.playback.queues.YouTubeQueue
+import pushkar.chorus.music.models.MediaMetadata
+import com.music.innertube.models.WatchEndpoint
+import pushkar.chorus.music.sync.ClientMessage
 import pushkar.chorus.music.sync.DeviceLinkSession
+import pushkar.chorus.music.sync.LinkSyncCommand
 import pushkar.chorus.music.sync.LinkUiState
 import pushkar.chorus.music.sync.ListenTogetherSession
+import pushkar.chorus.music.sync.LtSyncCommand
 import pushkar.chorus.music.sync.LtUiState
+import pushkar.chorus.music.sync.PlaybackKind
 import pushkar.chorus.music.sync.RemoteAction
+import pushkar.chorus.music.sync.SyncTrack
 import java.security.SecureRandom
 
 /**
@@ -29,6 +40,127 @@ object ChorusSyncManager {
 
     @Volatile
     private var initialized = false
+    private var playerBridgeJob: Job? = null
+
+    fun attachPlayer(connection: PlayerConnection) {
+        playerBridgeJob?.cancel()
+        playerBridgeJob = scope.launch {
+            launch {
+                var lastPlaying: Boolean? = null
+                connection.isPlaying.collect { playing ->
+                    if (lastPlaying != null && lastPlaying != playing) {
+                        val posMs = withContext(Dispatchers.Main) {
+                            runCatching { connection.player.currentPosition.coerceAtLeast(0L) }.getOrDefault(0L)
+                        }
+                        val pb = ClientMessage.Playback(
+                            kind = if (playing) PlaybackKind.PLAY else PlaybackKind.PAUSE,
+                            positionMs = posMs,
+                            playing = playing,
+                        )
+                        lt.broadcastPlayback(pb)
+                        link.publishPlayback(pb)
+                    }
+                    lastPlaying = playing
+                }
+            }
+            launch {
+                var lastTrackId: String? = null
+                connection.mediaMetadata.collect { meta ->
+                    val id = meta?.id?.takeIf { it.isNotBlank() } ?: return@collect
+                    if (lastTrackId != null && lastTrackId != id) {
+                        val track = SyncTrack(
+                            id = id,
+                            title = meta.title,
+                            artist = meta.artists.joinToString(", ") { it.name },
+                            thumbnail = meta.thumbnailUrl,
+                            durationMs = meta.duration.toLong().coerceAtLeast(0L) * 1000L,
+                        )
+                        val pb = ClientMessage.Playback(
+                            kind = PlaybackKind.CHANGE_TRACK,
+                            positionMs = 0L,
+                            track = track,
+                            playing = connection.isPlaying.value,
+                        )
+                        lt.broadcastPlayback(pb)
+                        link.publishPlayback(pb)
+                    }
+                    lastTrackId = id
+                }
+            }
+            launch {
+                lt.commands.collect { cmd ->
+                    if (cmd is LtSyncCommand.SyncPlayback) {
+                        val p = cmd.playback
+                        withContext(Dispatchers.Main) {
+                            runCatching {
+                                when (p.kind) {
+                                    PlaybackKind.CHANGE_TRACK -> {
+                                        val t = p.track ?: return@runCatching
+                                        val meta = MediaMetadata(
+                                            id = t.id,
+                                            title = t.title,
+                                            artists = listOf(MediaMetadata.Artist(id = null, name = t.artist)),
+                                            duration = (t.durationMs / 1000L).toInt().coerceAtLeast(0),
+                                            thumbnailUrl = t.thumbnail,
+                                        )
+                                        connection.playQueue(
+                                            YouTubeQueue(WatchEndpoint(videoId = t.id), meta),
+                                        )
+                                    }
+                                    PlaybackKind.PLAY -> {
+                                        connection.player.seekTo(p.positionMs.coerceAtLeast(0L))
+                                        connection.player.play()
+                                    }
+                                    PlaybackKind.PAUSE -> {
+                                        connection.player.seekTo(p.positionMs.coerceAtLeast(0L))
+                                        connection.player.pause()
+                                    }
+                                    PlaybackKind.SEEK -> {
+                                        connection.player.seekTo(p.positionMs.coerceAtLeast(0L))
+                                    }
+                                    else -> Unit
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            launch {
+                link.commands.collect { cmd ->
+                    withContext(Dispatchers.Main) {
+                        runCatching {
+                            when (cmd) {
+                                is LinkSyncCommand.HostLost -> connection.player.pause()
+                                is LinkSyncCommand.Remote -> when (val a = cmd.action) {
+                                    RemoteAction.Play -> connection.player.play()
+                                    RemoteAction.Pause -> connection.player.pause()
+                                    RemoteAction.Next -> connection.player.seekToNext()
+                                    RemoteAction.Previous -> connection.player.seekToPrevious()
+                                    is RemoteAction.Seek -> connection.player.seekTo(a.positionMs.coerceAtLeast(0L))
+                                    is RemoteAction.SetVolume -> connection.player.volume = a.volume.toFloat().coerceIn(0f, 1f)
+                                    is RemoteAction.PlayTrack -> {
+                                        val t = a.track
+                                        val meta = MediaMetadata(
+                                            id = t.id,
+                                            title = t.title,
+                                            artists = listOf(MediaMetadata.Artist(id = null, name = t.artist)),
+                                            duration = (t.durationMs / 1000L).toInt().coerceAtLeast(0),
+                                            thumbnailUrl = t.thumbnail,
+                                        )
+                                        connection.playQueue(
+                                            YouTubeQueue(WatchEndpoint(videoId = t.id), meta),
+                                        )
+                                    }
+                                    else -> Unit
+                                }
+                                else -> Unit
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     fun ensureInitialized(context: Context) {
         if (initialized) return

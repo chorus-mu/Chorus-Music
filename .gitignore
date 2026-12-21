@@ -157,6 +157,10 @@ graph.html
 gradlew.bat
 .planning/tools/
 
+# Node / Cloudflare Workers
+**/node_modules/
+**/.wrangler/
+
 # Desktop App (Tauri / Rust / Node)
 desktopApp/target/
 desktopApp/node_modules/

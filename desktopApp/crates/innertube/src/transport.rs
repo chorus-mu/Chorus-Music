@@ -7,7 +7,6 @@ use serde::Serialize;
 use sha1::{Digest, Sha1};
 use tokio::sync::{watch, Notify};
 
-use crate::blocklist::BlockList;
 use crate::clients::YouTubeClient;
 use crate::models::context::Locale;
 
@@ -130,7 +129,6 @@ pub struct InnerTube {
     http: reqwest::Client,
     session: Arc<RwLock<Session>>,
     hide_videos: Arc<AtomicBool>,
-    blocked: Arc<RwLock<BlockList>>,
     session_rejected: Arc<Notify>,
     heal: Arc<watch::Sender<HealState>>,
     cookie_changed: Arc<Notify>,
@@ -156,7 +154,6 @@ impl InnerTube {
             http: builder.build()?,
             session: Arc::new(RwLock::new(session)),
             hide_videos: Arc::new(AtomicBool::new(false)),
-            blocked: Arc::new(RwLock::new(BlockList::default())),
             session_rejected: Arc::new(Notify::new()),
             heal: Arc::new(watch::Sender::new(HealState::default())),
             cookie_changed: Arc::new(Notify::new()),
@@ -212,14 +209,6 @@ impl InnerTube {
 
     pub(crate) fn hide_videos(&self) -> bool {
         self.hide_videos.load(Ordering::Relaxed)
-    }
-
-    pub fn set_blocked(&self, list: BlockList) {
-        *self.blocked.write().unwrap() = list;
-    }
-
-    pub(crate) fn blocked(&self) -> std::sync::RwLockReadGuard<'_, BlockList> {
-        self.blocked.read().unwrap()
     }
 
     pub fn is_logged_in(&self) -> bool {

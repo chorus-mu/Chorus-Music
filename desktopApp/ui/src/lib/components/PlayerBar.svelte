@@ -53,7 +53,9 @@
   import SpeedPicker from "./SpeedPicker.svelte";
   import TrackMenu from "./TrackMenu.svelte";
   import DevicePicker from "./DevicePicker.svelte";
+  import ListenTogetherDialog from "./ListenTogetherDialog.svelte";
   import { link } from "$lib/link.svelte";
+  import { lt } from "$lib/lt.svelte";
   import { currentLocale, t } from "$lib/i18n.svelte";
   import LiveBadge from "./LiveBadge.svelte";
 
@@ -72,6 +74,7 @@
   // Pop the heart once when the user favourites (not when un-favouriting). Reset on animation end
   // so the next like can replay it.
   let justLiked = $state(false);
+  let ltOpen = $state(false);
 
   function toggleLike() {
     if (!playback.liked) justLiked = true;
@@ -515,7 +518,16 @@
     </div>
     <!-- One cluster, so they sit tighter to each other than to the volume slider. -->
     <div class="flex items-center gap-0.5">
-      {#if link.status !== "off"}<DevicePicker />{/if}
+      <Button
+        variant={lt.role !== "none" ? "secondary" : "ghost"}
+        size="icon-sm"
+        onclick={() => (ltOpen = true)}
+        aria-label="Listen Together"
+        title="Listen Together"
+      >
+        <span class="text-xs font-bold {lt.role !== 'none' ? 'text-primary' : 'text-muted-foreground'}">LT</span>
+      </Button>
+      <DevicePicker />
       <!-- Speed, pitch and reverb are this desktop's player's; hidden while it controls a linked device. -->
       {#if !link.remote}
         <Button
@@ -591,3 +603,5 @@
     </div>
   </div>
 </footer>
+
+<ListenTogetherDialog bind:open={ltOpen} />

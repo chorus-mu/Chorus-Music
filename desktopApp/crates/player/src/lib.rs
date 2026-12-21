@@ -82,6 +82,7 @@ struct AudioFilters {
     reverb: Reverb,
     skip_silence: bool,
     eq_enabled: bool,
+    eq_preamp_db: f64,
     eq_bands: [f64; 10],
 }
 
@@ -243,6 +244,7 @@ impl Player {
                 reverb: Reverb::default(),
                 skip_silence: false,
                 eq_enabled: false,
+                eq_preamp_db: 0.0,
                 eq_bands: [0.0; 10],
             }),
             speed_bits: AtomicU64::new(1.0_f64.to_bits()),
@@ -523,17 +525,21 @@ impl Player {
         Ok(())
     }
 
-    pub fn set_eq(&self, enabled: bool, bands: [f64; 10]) -> Result<(), Error> {
+    pub fn set_eq(&self, enabled: bool, preamp_db: f64, bands: [f64; 10]) -> Result<(), Error> {
         let mut af = self.decks.af.lock().unwrap();
-        let deck = self.decks.active.load(Ordering::SeqCst);
-        let prev_en = af.eq_enabled;
-        let prev_bands = af.eq_bands;
+        let prev = *af;
         af.eq_enabled = enabled;
+        af.eq_preamp_db = preamp_db.clamp(-18.0, 12.0);
         af.eq_bands = bands;
-        if let Err(e) = apply_filters(&self.decks, deck, &af) {
-            af.eq_enabled = prev_en;
-            af.eq_bands = prev_bands;
-            return Err(e);
+        // Apply to both decks so gapless/preloaded tracks keep identical EQ.
+        for deck in 0..2 {
+            if let Err(e) = apply_filters(&self.decks, deck, &af) {
+                *af = prev;
+                for rollback in 0..2 {
+                    let _ = apply_filters(&self.decks, rollback, &prev);
+                }
+                return Err(e);
+            }
         }
         Ok(())
     }
@@ -648,16 +654,19 @@ fn apply_filters(decks: &Decks, deck: usize, af: &AudioFilters) -> Result<(), Er
     }
     if af.eq_enabled {
         const FREQS: [u32; 10] = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
-        let parts: Vec<String> = FREQS
-            .iter()
-            .zip(af.eq_bands.iter())
-            .filter(|&(_, &g)| g.abs() >= 0.05)
-            .map(|(f, g)| {
+        let mut parts: Vec<String> = Vec::new();
+        if af.eq_preamp_db.abs() >= 0.05 {
+            parts.push(format!("volume={:.1}dB", af.eq_preamp_db.clamp(-18.0, 12.0)));
+        }
+        for (f, g) in FREQS.iter().zip(af.eq_bands.iter()) {
+            if g.abs() >= 0.05 {
                 let clamped = g.clamp(-12.0, 12.0);
-                format!("equalizer=f={f}:t=q:w=1.414:g={clamped:.1}")
-            })
-            .collect();
+                parts.push(format!("equalizer=f={f}:t=q:w=1.414:g={clamped:.1}"));
+            }
+        }
         if !parts.is_empty() {
+            // Soft safety limiter prevents harsh clipping on summed boosts.
+            parts.push("alimiter=limit=0.98:level=disabled:latency=1".to_string());
             if !chain.is_empty() {
                 chain.push(',');
             }

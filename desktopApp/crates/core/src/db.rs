@@ -677,6 +677,11 @@ impl Db {
         let _ = conn.execute_batch("DELETE FROM listens; DELETE FROM listen_songs;");
     }
 
+    pub fn remove_listen(&self, video_id: &str) {
+        let conn = self.0.lock().unwrap();
+        let _ = conn.execute("DELETE FROM listens WHERE video_id = ?1", [video_id]);
+    }
+
 
     pub fn top_plays(&self, since: i64, limit: usize) -> Vec<(String, i64)> {
         let conn = self.0.lock().unwrap();

@@ -352,42 +352,6 @@ export const UserCheck01Icon: IconDefinition = createIcon("0 0 24 24", [
     }]
 ]);
 
-// Blocked / Disliked Artist: Profile with ban slash
-export const UserBlock01Icon: IconDefinition = createIcon("0 0 24 24", [
-    ["path", {
-        "d": "M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2",
-        "fill": "none",
-        "stroke": "currentColor",
-        "stroke-width": "2",
-        "stroke-linecap": "round",
-        "stroke-linejoin": "round"
-    }],
-    ["circle", {
-        "cx": "8.5",
-        "cy": "7",
-        "r": "4",
-        "fill": "none",
-        "stroke": "currentColor",
-        "stroke-width": "2",
-        "stroke-linecap": "round",
-        "stroke-linejoin": "round"
-    }],
-    ["circle", {
-        "cx": "19",
-        "cy": "11",
-        "r": "3",
-        "fill": "none",
-        "stroke": "currentColor",
-        "stroke-width": "1.8"
-    }],
-    ["path", {
-        "d": "M17 13l4-4",
-        "fill": "none",
-        "stroke": "currentColor",
-        "stroke-width": "1.8",
-        "stroke-linecap": "round"
-    }]
-]);
 
 // Superstar Featured Artist: Profile with star badge
 export const UserStar01Icon: IconDefinition = createIcon("0 0 24 24", [
@@ -996,7 +960,6 @@ export default {
     Timer01Icon,
     TranslateIcon,
     UnfoldMoreIcon,
-    UserBlock01Icon,
     UserCheck01Icon,
     UserGroupIcon,
     UserIcon,

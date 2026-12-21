@@ -12,6 +12,7 @@
 	} from '@hugeicons/core-free-icons';
 	import { Button } from '$lib/components/ui/button';
 	import { Input } from '$lib/components/ui/input';
+	import ListenTogetherDialog from '$lib/components/ListenTogetherDialog.svelte';
 	import * as AlertDialog from '$lib/components/ui/alert-dialog';
 	import * as Popover from '$lib/components/ui/popover';
 	import * as api from '$lib/api';
@@ -40,6 +41,7 @@
 	let deviceNameInput = $state(link.selfName || '');
 	let serverUrlInput = $state(link.server || '');
 	let pairCodeInput = $state('');
+	let ltOpen = $state(false);
 
 	$effect(() => {
 		if (!deviceNameInput && link.selfName) deviceNameInput = link.selfName;
@@ -368,7 +370,7 @@
 				<Input
 					id="sync-server-url"
 					bind:value={serverUrlInput}
-					placeholder="wss://chorus-sync.your-subdomain.workers.dev/ws"
+					placeholder="wss://chorus-sync.chorus-music.workers.dev/ws"
 				/>
 			</div>
 			<div class="flex justify-end">
@@ -376,7 +378,20 @@
 			</div>
 		</div>
 	</section>
+
+	<section class={GROUP}>
+		<h4 class={LABEL}>Listen Together</h4>
+		<div class="{CARD} flex items-center justify-between gap-4 px-5 py-4">
+			<div>
+				<p class="text-sm font-medium">Listen in sync with friends</p>
+				<p class="text-xs text-muted-foreground">Create or join a room with a 6-char code — no login required.</p>
+			</div>
+			<Button size="sm" onclick={() => (ltOpen = true)}>Open</Button>
+		</div>
+	</section>
 </div>
+
+<ListenTogetherDialog bind:open={ltOpen} />
 
 <AlertDialog.Root bind:open={confirmOpen}>
 	<AlertDialog.Content>

@@ -90,10 +90,10 @@ export async function fetchDailyDiscover(
 
 		if (seeds.length === 0) return [];
 
-		// Daily deterministic seed selection (matching Android HomeViewModel.getDailyDiscover)
+		// Daily deterministic seed selection (matching shared HomeAlgorithm.DAILY_DISCOVER_SEEDS = 5)
 		const dayEpoch = getDayEpoch();
 		const uniqueSeeds = seeds.filter((v, i, a) => a.findIndex((t) => t.id === v.id) === i);
-		const selectedSeeds = seededShuffle(uniqueSeeds, dayEpoch).slice(0, 8);
+		const selectedSeeds = seededShuffle(uniqueSeeds, dayEpoch).slice(0, 5);
 
 		const results: DailyDiscoverItem[] = [];
 		const seenResultIds = new Set<string>();
@@ -102,13 +102,37 @@ export async function fetchDailyDiscover(
 			selectedSeeds.map(async (seed) => {
 				try {
 					const addedForSeed: string[] = [];
-					if (seed.artist_id) {
+					// Primary: song radio playlist (YouTube.next().relatedEndpoint)
+					const radio = await api
+						.getPlaylist('VL' + 'RDAMVM' + seed.id)
+						.catch(() => api.getPlaylist('RDAMVM' + seed.id))
+						.catch(() => null);
+					if (radio?.items?.length) {
+						const candidates = radio.items.filter(
+							(s) => s.video_id !== seed.id && !seenResultIds.has(s.video_id)
+						);
+						for (const rec of candidates.slice(0, 2)) {
+							seenResultIds.add(rec.video_id);
+							addedForSeed.push(rec.video_id);
+							results.push({
+								seed: {
+									id: seed.id,
+									title: seed.title,
+									artists: seed.artists,
+									thumbnail: seed.thumbnail
+								},
+								song: rec
+							});
+						}
+					}
+					// Fallback 1: artist top songs
+					if (addedForSeed.length < 2 && seed.artist_id) {
 						const artistPage = await api.getArtist(seed.artist_id).catch(() => null);
 						if (artistPage && artistPage.topSongs.length > 0) {
 							const candidates = artistPage.topSongs.filter(
 								(s) => s.video_id !== seed.id && !seenResultIds.has(s.video_id)
 							);
-							for (const rec of candidates.slice(0, 2)) {
+							for (const rec of candidates.slice(0, 2 - addedForSeed.length)) {
 								seenResultIds.add(rec.video_id);
 								addedForSeed.push(rec.video_id);
 								results.push({
@@ -123,6 +147,7 @@ export async function fetchDailyDiscover(
 							}
 						}
 					}
+					// Fallback 2: artist search
 					if (addedForSeed.length < 2 && seed.artists) {
 						const searchRes = await api.searchVideos(seed.artists).catch(() => []);
 						const candidates = searchRes.filter(
@@ -226,7 +251,7 @@ export async function fetchCommunityPlaylists(
 	try {
 		const candidatePlaylists: BrowseItem[] = [];
 
-		// Take up to 3 artist seeds
+		// Take up to 3 artist seeds (matching HomeAlgorithm.COMMUNITY_ARTIST_SEEDS = 3)
 		const seeds = topArtists.slice(0, 3);
 		await Promise.all(
 			seeds.map(async (artist) => {
@@ -240,7 +265,9 @@ export async function fetchCommunityPlaylists(
 									!item.id.startsWith('RD') &&
 									!item.id.startsWith('OLAK') &&
 									item.subtitle !== 'YouTube Music' &&
-									item.subtitle !== 'YouTube'
+									item.subtitle !== 'YouTube' &&
+									item.subtitle !== 'Playlist' &&
+									item.subtitle !== artist.name
 								) {
 									candidatePlaylists.push(item);
 								}
@@ -251,7 +278,33 @@ export async function fetchCommunityPlaylists(
 			})
 		);
 
-		// If no artist candidate playlists were found, fall back to exploring playlists
+		// Also pull playlists from 2 top song seeds (matching HomeAlgorithm.COMMUNITY_SONG_SEEDS = 2)
+		const fourWeeksAgo = Math.floor(Date.now() / 1000) - 86400 * 28;
+		const songStats = await api.listeningStats(fourWeeksAgo).catch(() => null);
+		const songSeeds = seededShuffle(songStats?.topSongs ?? [], getDayEpoch() + 4).slice(0, 2);
+		await Promise.all(
+			songSeeds.map(async (entry) => {
+				const s = entry.song;
+				if (!s?.artists) return;
+				try {
+					const found = await api.searchCards(`${s.artists} playlist`, 'playlists').catch(() => []);
+					for (const item of found) {
+						if (
+							item.kind === 'playlist' &&
+							!item.id.startsWith('RD') &&
+							!item.id.startsWith('OLAK') &&
+							item.subtitle !== 'YouTube Music' &&
+							item.subtitle !== 'YouTube' &&
+							item.subtitle !== 'Playlist'
+						) {
+							candidatePlaylists.push(item);
+						}
+					}
+				} catch {}
+			})
+		);
+
+		// If no artist/song candidate playlists were found, fall back to exploring playlists
 		if (candidatePlaylists.length === 0) {
 			const home = await api.getHome().catch(() => null);
 			if (home?.sections) {
@@ -270,10 +323,11 @@ export async function fetchCommunityPlaylists(
 			}
 		}
 
-		// Deduplicate and pick up to 4 unique playlists
-		const uniquePlaylists = candidatePlaylists
-			.filter((v, i, a) => a.findIndex((t) => t.id === v.id) === i)
-			.slice(0, 4);
+		// Deduplicate and pick up to 5 unique playlists (matching HomeAlgorithm.COMMUNITY_MAX_PLAYLISTS = 5)
+		const uniquePlaylists = seededShuffle(
+			candidatePlaylists.filter((v, i, a) => a.findIndex((t) => t.id === v.id) === i),
+			getDayEpoch() + 4
+		).slice(0, 5);
 
 		const desktopPlaylists: DesktopCommunityPlaylist[] = [];
 
@@ -488,7 +542,7 @@ export async function fetchSimilarShelves(
 			}
 		}
 
-		// 1. Process Song Seeds -> "Similar to [Song Title]"
+		// 1. Process Song Seeds -> "Similar to [Song Title]" (matching HomeAlgorithm.SIMILAR_SONG_SEEDS = 3)
 		await Promise.all(
 			seedSongs.slice(0, 3).map(async (song) => {
 				try {
@@ -551,9 +605,9 @@ export async function fetchSimilarShelves(
 			})
 		);
 
-		// 2. Process Artist Seeds -> "Similar to [Artist Name]"
+		// 2. Process Artist Seeds -> "Similar to [Artist Name]" (matching HomeAlgorithm.SIMILAR_ARTIST_SEEDS = 4)
 		await Promise.all(
-			seedArtists.slice(0, 3).map(async (artist) => {
+			seedArtists.slice(0, 4).map(async (artist) => {
 				try {
 					const page = await api.getArtist(artist.id).catch(() => null);
 					if (page?.sections && page.sections.length > 0) {
@@ -612,7 +666,7 @@ export async function fetchSimilarShelves(
 			if (i < albumShelves.length) combined.push(albumShelves[i]);
 		}
 
-		const finalShelves = combined.slice(0, 4);
+		const finalShelves = seededShuffle(combined, getDayEpoch()).slice(0, 9);
 		if (finalShelves.length > 0) {
 			putCached(CACHE_SIMILAR, finalShelves);
 		}

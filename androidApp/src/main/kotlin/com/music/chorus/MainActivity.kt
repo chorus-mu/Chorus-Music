@@ -288,6 +288,10 @@ class MainActivity : ComponentActivity() {
                 try {
                     playerConnection?.dispose()
                     playerConnection = PlayerConnection(this@MainActivity, service, database, lifecycleScope)
+                    playerConnection?.let {
+                        com.music.chorus.sync.ChorusSyncManager.ensureInitialized(this@MainActivity)
+                        com.music.chorus.sync.ChorusSyncManager.attachPlayer(it)
+                    }
                     Timber.tag("MainActivity").d("PlayerConnection created successfully")
                 } catch (e: Exception) {
                     Timber.tag("MainActivity").e(e, "Failed to create PlayerConnection")

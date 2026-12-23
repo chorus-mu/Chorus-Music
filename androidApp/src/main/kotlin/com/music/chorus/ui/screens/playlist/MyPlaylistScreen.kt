@@ -1714,6 +1714,113 @@ fun MyPlaylistHeader(
 
         Spacer(Modifier.height(12.dp))
 
+        if (isBlendPlaylist) {
+            val blendToken = playlist.playlist.id.removePrefix("chorus_blend_")
+            val blendVer by pushkar.chorus.music.blend.BlendStore.version.collectAsState()
+            val cachedBlend = remember(blendToken, blendVer) {
+                pushkar.chorus.music.blend.BlendStore.loadCachedBlend(context, blendToken)
+            }
+            var showBlendStory by remember { mutableStateOf(false) }
+            var showSaveFromBlend by remember { mutableStateOf(false) }
+            if (cachedBlend != null) {
+                val hasUnseen = remember(cachedBlend, blendVer) {
+                    pushkar.chorus.music.blend.BlendStore.hasUnseenStory(context, cachedBlend)
+                }
+                val isNothingBlend = MaterialTheme.isNothingTheme
+                val nothingTokens = MaterialTheme.nothing
+                val pillBg = if (isNothingBlend) nothingTokens.surface2 else MaterialTheme.colorScheme.surfaceVariant
+                val pillFg = if (isNothingBlend) nothingTokens.textPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                val pillBorder = if (isNothingBlend) BorderStroke(nothingTokens.borderWidth, nothingTokens.border) else null
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    pushkar.chorus.music.ui.component.BlendStoryRingButton(
+                        token = cachedBlend.token,
+                        hasUnseen = hasUnseen,
+                        onClick = { showBlendStory = true },
+                    )
+                    TextButton(
+                        onClick = { showSaveFromBlend = true },
+                        shape = RoundedCornerShape(999.dp),
+                        border = pillBorder,
+                        colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
+                            containerColor = pillBg,
+                            contentColor = pillFg,
+                        ),
+                        modifier = Modifier.weight(1f).height(44.dp),
+                    ) {
+                        Text(
+                            text = "Save songs to playlist",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    TextButton(
+                        onClick = {
+                            val send = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, "Join my Chorus Blend (${cachedBlend.playlistTitle}): ${cachedBlend.inviteLink}")
+                            }
+                            context.startActivity(Intent.createChooser(send, "Invite to Chorus Blend"))
+                        },
+                        shape = RoundedCornerShape(999.dp),
+                        border = pillBorder,
+                        colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
+                            containerColor = pillBg,
+                            contentColor = pillFg,
+                        ),
+                        modifier = Modifier.height(44.dp),
+                    ) {
+                        Text("Invite", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                val daysAgo = ((System.currentTimeMillis() - cachedBlend.story.lastUpdatedAt) / (24L * 60L * 60L * 1000L)).coerceAtLeast(0L)
+                val updatedText = if (daysAgo == 0L) "Updated today" else "Updated ${daysAgo}d ago"
+                Text(
+                    text = "${cachedBlend.story.matchScore}% match · $updatedText · ${cachedBlend.members.size}/${cachedBlend.maxMembers} members",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(top = 4.dp, bottom = 6.dp),
+                )
+                if (showSaveFromBlend) {
+                    pushkar.chorus.music.ui.component.SaveFromBlendSheet(
+                        blend = cachedBlend,
+                        database = database,
+                        onDismiss = { showSaveFromBlend = false },
+                    )
+                }
+                if (showBlendStory) {
+                    androidx.compose.ui.window.Dialog(
+                        onDismissRequest = { showBlendStory = false },
+                        properties = androidx.compose.ui.window.DialogProperties(
+                            usePlatformDefaultWidth = false,
+                            decorFitsSystemWindows = false,
+                        ),
+                    ) {
+                        pushkar.chorus.music.ui.screens.BlendStoryViewer(
+                            blend = cachedBlend,
+                            onPlayBlend = {
+                                playerConnection.playQueue(
+                                    ListQueue(
+                                        title = playlist.playlist.name,
+                                        items = songs.map { it.song.toMediaItem() },
+                                    )
+                                )
+                            },
+                            onClose = { showBlendStory = false },
+                        )
+                    }
+                }
+            }
+        }
+
         val staticDescription = remember(songCount, playlistLength, playlist.playlist.id, playlist.playlist.name) {
             val name = playlist.playlist.name
             val trackCountText = context.resources.getQuantityString(R.plurals.n_song, songCount, songCount)

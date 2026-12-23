@@ -74,7 +74,7 @@ async function openRoomSocket(env: Env, key: string, roomCodeHint = ""): Promise
 const BLEND_CORS_HEADERS: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization",
 };
 
 function withBlendCors(res: Response): Response {
@@ -123,24 +123,37 @@ export default {
       return withBlendCors(res);
     }
 
-    // Android App Links verification endpoint
+    // Android App Links verification endpoint (supports both release & debug packages)
     if (url.pathname === "/.well-known/assetlinks.json" && request.method === "GET") {
-      const wEnv = env as Env & { ANDROID_APP_PACKAGE?: string; ANDROID_CERT_SHA256?: string };
-      const pkg = wEnv.ANDROID_APP_PACKAGE || "pushkar.chorus.music";
-      const certs = (wEnv.ANDROID_CERT_SHA256 || "")
-        .split(",")
-        .map((c) => c.trim())
-        .filter(Boolean);
-      const payload = certs.length > 0
-        ? [{
-            relation: ["delegate_permission/common.handle_all_urls"],
-            target: {
-              namespace: "android_app",
-              package_name: pkg,
-              sha256_cert_fingerprints: certs,
-            },
-          }]
-        : [];
+      const wEnv = env as Env & {
+        ANDROID_APP_PACKAGE?: string;
+        ANDROID_CERT_SHA256?: string;
+        ANDROID_APP_PACKAGE_RELEASE?: string;
+        ANDROID_CERT_SHA256_RELEASE?: string;
+        ANDROID_APP_PACKAGE_DEBUG?: string;
+        ANDROID_CERT_SHA256_DEBUG?: string;
+      };
+      const parseCerts = (raw?: string) =>
+        (raw || "").split(",").map((c) => c.trim()).filter(Boolean);
+
+      const targets: Array<{ pkg: string; certs: string[] }> = [];
+      const relCerts = parseCerts(wEnv.ANDROID_CERT_SHA256_RELEASE || wEnv.ANDROID_CERT_SHA256);
+      if (relCerts.length > 0) {
+        targets.push({ pkg: wEnv.ANDROID_APP_PACKAGE_RELEASE || wEnv.ANDROID_APP_PACKAGE || "pushkar.chorus.music", certs: relCerts });
+      }
+      const dbgCerts = parseCerts(wEnv.ANDROID_CERT_SHA256_DEBUG);
+      if (dbgCerts.length > 0) {
+        targets.push({ pkg: wEnv.ANDROID_APP_PACKAGE_DEBUG || "pushkar.chorus.music.debug", certs: dbgCerts });
+      }
+
+      const payload = targets.map((t) => ({
+        relation: ["delegate_permission/common.handle_all_urls"],
+        target: {
+          namespace: "android_app",
+          package_name: t.pkg,
+          sha256_cert_fingerprints: t.certs,
+        },
+      }));
       return new Response(JSON.stringify(payload, null, 2), {
         status: 200,
         headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=3600" },

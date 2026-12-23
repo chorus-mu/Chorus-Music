@@ -45,7 +45,6 @@ import pushkar.chorus.music.LocalDatabase
 import pushkar.chorus.music.blend.BlendApi
 import pushkar.chorus.music.blend.BlendResult
 import pushkar.chorus.music.blend.BlendStore
-import pushkar.chorus.music.blend.ChorusBlendEngine
 import pushkar.chorus.music.playback.queues.YouTubeQueue
 import pushkar.chorus.music.ui.component.ChorusBlendCard
 import pushkar.chorus.music.ui.screens.BlendStoryViewer
@@ -279,30 +278,31 @@ fun LibraryMixScreen(
             blend = blendResult,
             onPlayBlend = playBlendAction,
             onOpenStory = {
-                val active = blendResult ?: return@ChorusBlendCard
-                coroutineScope.launch {
-                    val plId = BlendApi.ensureLocalPlaylist(database, active)
-                    navController.navigate("my_playlist/$plId")
+                val active = blendResult
+                if (active == null || !active.isReady) {
+                    navController.navigate("create_blend")
+                } else {
+                    coroutineScope.launch {
+                        val plId = BlendApi.ensureLocalPlaylist(database, active)
+                        navController.navigate("my_playlist/$plId")
+                    }
                 }
             },
             onCreateAndShare = { enteredName ->
                 val snapshot = BlendApi.buildLocalSnapshot(context, database, enteredName)
                 val existingToken = BlendStore.getActiveToken(context)
-                val result = if (existingToken != null && blendResult?.token != "solo") {
+                val result = if (existingToken != null) {
                     BlendApi.syncBlend(context, existingToken, snapshot)
                         .recoverCatching { BlendApi.createBlend(context, snapshot).getOrThrow() }
                 } else {
                     BlendApi.createBlend(context, snapshot)
                 }
                 result.getOrNull()?.let { remote ->
-                    runCatching { BlendApi.ensureLocalPlaylist(database, remote) }
-                    blendResult = remote
+                    if (remote.isReady) {
+                        runCatching { BlendApi.ensureLocalPlaylist(database, remote) }
+                        blendResult = remote
+                    }
                     remote.inviteLink
-                } ?: run {
-                    // Graceful offline fallback keeps Solo card visible
-                    val solo = ChorusBlendEngine.compute("solo", listOf(snapshot))
-                    blendResult = solo
-                    null
                 }
             },
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -392,13 +392,6 @@ fun LibraryMixScreen(
                             topSize = topSize,
                             includeLocalAndArtists = true,
                         )
-                    }
-
-                    item(
-                        key = "chorus_blend_card",
-                        contentType = CONTENT_TYPE_HEADER,
-                    ) {
-                        blendCardContent()
                     }
 
                     item(
@@ -598,14 +591,6 @@ fun LibraryMixScreen(
                             topSize = topSize,
                             includeLocalAndArtists = true,
                         )
-                    }
-
-                    item(
-                        key = "chorus_blend_card",
-                        span = { GridItemSpan(maxLineSpan) },
-                        contentType = CONTENT_TYPE_HEADER,
-                    ) {
-                        blendCardContent()
                     }
 
                     item(

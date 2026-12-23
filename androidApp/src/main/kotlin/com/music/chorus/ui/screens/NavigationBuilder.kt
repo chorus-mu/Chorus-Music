@@ -108,6 +108,18 @@ fun NavGraphBuilder.navigationBuilder(
         AmbientModeScreen(navController)
     }
 
+    composable("create_blend") {
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val database = pushkar.chorus.music.LocalDatabase.current
+        CreateBlendScreen(
+            onBack = { navController.popBackStack() },
+            onCreateInviteLink = { enteredName ->
+                val snapshot = pushkar.chorus.music.blend.BlendApi.buildLocalSnapshot(context, database, enteredName)
+                pushkar.chorus.music.blend.BlendApi.createBlend(context, snapshot).getOrNull()?.inviteLink
+            },
+        )
+    }
+
     composable(
         route = "blend_story/{token}",
         arguments = listOf(navArgument("token") { type = NavType.StringType }),

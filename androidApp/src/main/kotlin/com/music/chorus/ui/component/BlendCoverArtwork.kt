@@ -1,6 +1,7 @@
 package pushkar.chorus.music.ui.component
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -262,6 +263,51 @@ fun BlendCoverArtwork(
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * Palette-matched circular Story Ring button for opening a Blend's story.
+ * Displays two luminous dots inside a dark ring; subtly highlights when unseen updates exist.
+ */
+@Composable
+fun BlendStoryRingButton(
+    token: String,
+    hasUnseen: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = rememberBlendPalette(token)
+    val ringColor = if (hasUnseen) palette.colors[0] else palette.colors[0].copy(alpha = 0.55f)
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .size(46.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick),
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val r = size.minDimension / 2f
+            drawCircle(color = palette.base)
+            drawCircle(
+                color = ringColor,
+                radius = r - 2.dp.toPx(),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(
+                    width = if (hasUnseen) 2.5.dp.toPx() else 1.5.dp.toPx(),
+                ),
+            )
+            // Two overlapping glowing dots representing blended tastes
+            drawCircle(
+                color = palette.colors[0],
+                radius = r * 0.24f,
+                center = Offset(center.x - r * 0.16f, center.y + r * 0.08f),
+            )
+            drawCircle(
+                color = palette.colors[1],
+                radius = r * 0.21f,
+                center = Offset(center.x + r * 0.17f, center.y - r * 0.10f),
+            )
         }
     }
 }

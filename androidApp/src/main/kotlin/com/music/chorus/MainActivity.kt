@@ -1051,8 +1051,9 @@ class MainActivity : ComponentActivity() {
                     topRefreshOverlayState.isRefreshing = false
                 }
 
-                // Non-blocking daily auto-sync for all cached Chorus Blends
+                // Non-blocking daily auto-sync for all cached Chorus Blends + periodic WorkManager sync
                 LaunchedEffect(Unit) {
+                    pushkar.chorus.music.blend.BlendSyncWorker.schedule(this@MainActivity)
                     kotlinx.coroutines.delay(2_000L)
                     pushkar.chorus.music.blend.BlendApi.syncAllStaleBlends(this@MainActivity, database)
                 }
@@ -1223,6 +1224,7 @@ class MainActivity : ComponentActivity() {
                                     onStatsClick = { navController.navigate("stats") },
                                     onSettingsClick = { navController.navigate("settings") },
                                     onCreatePlaylistClick = { showCreatePlaylistDialog = true },
+                                    onCreateBlendClick = { navController.navigate("create_blend") },
                                 )
                             }
                         },

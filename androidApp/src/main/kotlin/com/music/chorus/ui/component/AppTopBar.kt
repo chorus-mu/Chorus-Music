@@ -102,6 +102,7 @@ fun AppTopBar(
     onStatsClick: () -> Unit,
     onSettingsClick: () -> Unit,
     onCreatePlaylistClick: () -> Unit,
+    onCreateBlendClick: () -> Unit = {},
     modifier: Modifier = Modifier,
     hazeState: HazeState? = null,
 ) {
@@ -188,6 +189,21 @@ fun AppTopBar(
                                             onClick = {
                                                 showLibraryMenu = false
                                                 onCreatePlaylistClick()
+                                            }
+                                        )
+
+                                        DropdownMenuItem(
+                                            text = { Text("Create a Blend") },
+                                            leadingIcon = {
+                                                Icon(
+                                                    painter = painterResource(R.drawable.group),
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            },
+                                            onClick = {
+                                                showLibraryMenu = false
+                                                onCreateBlendClick()
                                             }
                                         )
 

@@ -58,21 +58,48 @@ import pushkar.chorus.music.ui.component.Material3SettingsItem
 import pushkar.chorus.music.ui.utils.backToMain
 import pushkar.chorus.music.ui.utils.formatFileSize
 import pushkar.chorus.music.utils.rememberPreference
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
-import okio.ByteString.Companion.encodeUtf8
-import kotlin.math.roundToInt
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.net.toUri
+import dagger.hilt.EntryPoint
+import dagger.hilt.InstallIn
+import dagger.hilt.android.EntryPointAccessors
+import dagger.hilt.components.SingletonComponent
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okio.ByteString.Companion.encodeUtf8
 import pushkar.chorus.music.constants.ExportDirectoryUriKey
+import pushkar.chorus.music.playback.CacheChangeBus
+import pushkar.chorus.music.playback.CacheQualityStore
+import pushkar.chorus.music.playback.OfflineBundleManager
+import pushkar.chorus.music.playback.SmartCacheEvictor
 import timber.log.Timber
+import java.io.File
+import kotlin.math.roundToInt
+
+@EntryPoint
+@InstallIn(SingletonComponent::class)
+interface StorageSettingsEntryPoint {
+    fun smartCacheEvictor(): SmartCacheEvictor
+    fun offlineBundleManager(): OfflineBundleManager
+    fun cacheChangeBus(): CacheChangeBus
+    fun cacheQualityStore(): CacheQualityStore
+}
+
+private fun directorySizeBytes(dir: File): Long {
+    if (!dir.exists()) return 0L
+    if (dir.isFile) return dir.length()
+    var sum = 0L
+    dir.walkTopDown().forEach { f ->
+        if (f.isFile) sum += f.length()
+    }
+    return sum
+}
 
 @Composable
 fun StorageSettings(
@@ -88,17 +115,27 @@ fun StorageSettings(
     val imageDiskCache = context.imageLoader.diskCache ?: return
     val playerCache = LocalPlayerConnection.current?.service?.playerCache ?: return
     val downloadCache = LocalPlayerConnection.current?.service?.downloadCache ?: return
+    val storageEntry = remember(context) {
+        EntryPointAccessors.fromApplication(
+            context.applicationContext,
+            StorageSettingsEntryPoint::class.java,
+        )
+    }
+    val smartCacheEvictor = remember(storageEntry) { storageEntry.smartCacheEvictor() }
+    val offlineBundleManager = remember(storageEntry) { storageEntry.offlineBundleManager() }
+    val cacheChangeBus = remember(storageEntry) { storageEntry.cacheChangeBus() }
+    val cacheQualityStore = remember(storageEntry) { storageEntry.cacheQualityStore() }
 
     val coroutineScope = rememberCoroutineScope()
     val songCacheString = stringResource(R.string.song_cache).lowercase()
     val imageCacheString = stringResource(R.string.image_cache).lowercase()
     val (maxImageCacheSize, onMaxImageCacheSizeChange) = rememberPreference(
         key = MaxImageCacheSizeKey,
-        defaultValue = 512
+        defaultValue = 256
     )
     val (maxSongCacheSize, onMaxSongCacheSizeChange) = rememberPreference(
         key = MaxSongCacheSizeKey,
-        defaultValue = 1024
+        defaultValue = 512
     )
     val (exportDirectoryUri, onExportDirectoryUriChange) = rememberPreference(
         key = ExportDirectoryUriKey,
@@ -185,63 +222,78 @@ fun StorageSettings(
     var onConfirmAction by remember { mutableStateOf<() -> Unit>({}) }
 
     var imageCacheSize by remember {
-        androidx.compose.runtime.mutableLongStateOf(imageDiskCache.size)
+        mutableLongStateOf(imageDiskCache.size)
     }
     var playerCacheSize by remember {
-        androidx.compose.runtime.mutableLongStateOf(tryOrNull { playerCache.cacheSpace } ?: 0)
+        mutableLongStateOf(tryOrNull { playerCache.cacheSpace } ?: 0)
     }
     var downloadCacheSize by remember {
         mutableLongStateOf(tryOrNull { downloadCache.cacheSpace } ?: 0)
     }
+    var offlineArtworkSize by remember {
+        mutableLongStateOf(offlineBundleManager.getOfflineArtworkBytes())
+    }
+    var canvasCacheSize by remember {
+        mutableLongStateOf(directorySizeBytes(File(context.cacheDir, "canvas_video_cache")))
+    }
+    var neuralModelSize by remember {
+        mutableLongStateOf(
+            File(context.filesDir, "models/lyrics_aligner/silero_vad.onnx")
+                .takeIf { it.exists() }
+                ?.length() ?: 0L,
+        )
+    }
+
+    suspend fun refreshStorageStats() = withContext(Dispatchers.IO) {
+        imageCacheSize = imageDiskCache.size
+        playerCacheSize = tryOrNull { playerCache.cacheSpace } ?: 0L
+        downloadCacheSize = tryOrNull { downloadCache.cacheSpace } ?: 0L
+        offlineArtworkSize = offlineBundleManager.getOfflineArtworkBytes()
+        canvasCacheSize = directorySizeBytes(File(context.cacheDir, "canvas_video_cache"))
+        neuralModelSize = File(context.filesDir, "models/lyrics_aligner/silero_vad.onnx")
+            .takeIf { it.exists() }
+            ?.length() ?: 0L
+    }
+
     val imageCacheProgress by animateFloatAsState(
-        targetValue = (imageCacheSize.toFloat() / (maxImageCacheSize * 1024 * 1024L)).coerceIn(
-            0f,
-            1f
-        ),
+        targetValue = if (maxImageCacheSize <= 0) 0f else (imageCacheSize.toFloat() / (maxImageCacheSize * 1024 * 1024L)).coerceIn(0f, 1f),
         label = "imageCacheProgress",
     )
     val playerCacheProgress by animateFloatAsState(
-        targetValue = (playerCacheSize.toFloat() / (maxSongCacheSize * 1024 * 1024L)).coerceIn(
-            0f,
-            1f
-        ),
+        targetValue = if (maxSongCacheSize <= 0) 0f else (playerCacheSize.toFloat() / (maxSongCacheSize * 1024 * 1024L)).coerceIn(0f, 1f),
         label = "playerCacheProgress",
     )
 
     LaunchedEffect(maxImageCacheSize) {
         SingletonImageLoader.reset()
         if (maxImageCacheSize == 0) {
-            coroutineScope.launch(Dispatchers.IO) {
+            withContext(Dispatchers.IO) {
                 imageDiskCache.clear()
+                refreshStorageStats()
             }
         }
     }
     LaunchedEffect(maxSongCacheSize) {
-        if (maxSongCacheSize == 0) {
-            coroutineScope.launch(Dispatchers.IO) {
-                playerCache.keys.forEach { key ->
-                    playerCache.removeResource(key)
+        withContext(Dispatchers.IO) {
+            val newBytes = if (maxSongCacheSize < 0) Long.MAX_VALUE else maxSongCacheSize * 1024L * 1024L
+            smartCacheEvictor.updateMaxBytes(newBytes)
+            if (maxSongCacheSize == 0) {
+                val downloadKeys = runCatching { downloadCache.keys.toSet() }.getOrDefault(emptySet())
+                playerCache.keys.toList().forEach { key ->
+                    if (key !in downloadKeys) {
+                        playerCache.removeResource(key)
+                        cacheQualityStore.remove(key)
+                    }
                 }
             }
+            refreshStorageStats()
         }
     }
 
-    LaunchedEffect(imageDiskCache) {
-        while (isActive) {
-            delay(500)
-            imageCacheSize = imageDiskCache.size
-        }
-    }
-    LaunchedEffect(playerCache) {
-        while (isActive) {
-            delay(500)
-            playerCacheSize = tryOrNull { playerCache.cacheSpace } ?: 0
-        }
-    }
-    LaunchedEffect(downloadCache) {
-        while (isActive) {
-            delay(500)
-            downloadCacheSize = tryOrNull { downloadCache.cacheSpace } ?: 0
+    LaunchedEffect(Unit) {
+        refreshStorageStats()
+        cacheChangeBus.events.collect {
+            refreshStorageStats()
         }
     }
 
@@ -255,6 +307,10 @@ fun StorageSettings(
                     pushkar.chorus.music.playback.ExoDownloadService::class.java,
                     false
                 )
+                coroutineScope.launch(Dispatchers.IO) {
+                    offlineBundleManager.clearAllArtworkBundles()
+                    refreshStorageStats()
+                }
                 clearDownloads = false
             },
             onCancel = { clearDownloads = false },
@@ -269,9 +325,15 @@ fun StorageSettings(
             onDismiss = { clearCacheDialog = false },
             onConfirm = {
                 coroutineScope.launch(Dispatchers.IO) {
-                    playerCache.keys.forEach { key ->
-                        playerCache.removeResource(key)
+                    val downloadKeys = runCatching { downloadCache.keys.toSet() }.getOrDefault(emptySet())
+                    playerCache.keys.toList().forEach { key ->
+                        if (key !in downloadKeys) {
+                            playerCache.removeResource(key)
+                            cacheQualityStore.remove(key)
+                        }
                     }
+                    cacheChangeBus.notifyChanged()
+                    refreshStorageStats()
                 }
                 clearCacheDialog = false
             },
@@ -308,6 +370,7 @@ fun StorageSettings(
                             }
                         }
                     }
+                    refreshStorageStats()
                 }
                 clearImageCacheDialog = false
             },
@@ -382,39 +445,74 @@ fun StorageSettings(
         Material3SettingsGroup(
             scrollState = scrollState,
             title = stringResource(R.string.storage),
-            items = listOf(
-                Material3SettingsItem(
-                    isHighlighted = (highlightKey == stringResource(R.string.downloaded_songs)),
-                    icon = painterResource(R.drawable.storage),
-                    title = { Text(stringResource(R.string.downloaded_songs)) },
-                    description = {
-                        Text(text = formatFileSize(downloadCacheSize))
-                    }
-                ),
-                Material3SettingsItem(
-                    isHighlighted = (highlightKey == stringResource(R.string.clear_all_downloads)),
-                    icon = painterResource(R.drawable.clear_all),
-                    title = { Text(stringResource(R.string.clear_all_downloads)) },
-                    onClick = {
-                        clearDownloads = true
-                    }
-                ),
-                Material3SettingsItem(
-                    isHighlighted = (highlightKey == stringResource(R.string.export_directory)),
-                    icon = painterResource(R.drawable.folder_managed),
-                    title = { Text(stringResource(R.string.export_directory)) },
-                    description = {
-                        Text(
-                            text = if (exportDirectoryUri.isBlank()) {
-                                stringResource(R.string.not_set)
-                            } else {
-                                exportDirectoryUri
+            items = buildList {
+                add(
+                    Material3SettingsItem(
+                        isHighlighted = (highlightKey == stringResource(R.string.downloaded_songs)),
+                        icon = painterResource(R.drawable.storage),
+                        title = { Text(stringResource(R.string.downloaded_songs)) },
+                        description = {
+                            Text(text = formatFileSize(downloadCacheSize))
+                        }
+                    )
+                )
+                add(
+                    Material3SettingsItem(
+                        icon = painterResource(R.drawable.image),
+                        title = { Text("Offline Artwork") },
+                        description = {
+                            Text(text = formatFileSize(offlineArtworkSize))
+                        }
+                    )
+                )
+                add(
+                    Material3SettingsItem(
+                        icon = painterResource(R.drawable.slow_motion_video),
+                        title = { Text("Canvas Video Cache") },
+                        description = {
+                            Text(text = formatFileSize(canvasCacheSize))
+                        }
+                    )
+                )
+                if (neuralModelSize > 0L) {
+                    add(
+                        Material3SettingsItem(
+                            icon = painterResource(R.drawable.graphic_eq),
+                            title = { Text("Neural Vocal Model") },
+                            description = {
+                                Text(text = formatFileSize(neuralModelSize))
                             }
                         )
-                    },
-                    onClick = { launchExportPicker() }
+                    )
+                }
+                add(
+                    Material3SettingsItem(
+                        isHighlighted = (highlightKey == stringResource(R.string.clear_all_downloads)),
+                        icon = painterResource(R.drawable.clear_all),
+                        title = { Text(stringResource(R.string.clear_all_downloads)) },
+                        onClick = {
+                            clearDownloads = true
+                        }
+                    )
                 )
-            )
+                add(
+                    Material3SettingsItem(
+                        isHighlighted = (highlightKey == stringResource(R.string.export_directory)),
+                        icon = painterResource(R.drawable.folder_managed),
+                        title = { Text(stringResource(R.string.export_directory)) },
+                        description = {
+                            Text(
+                                text = if (exportDirectoryUri.isBlank()) {
+                                    stringResource(R.string.not_set)
+                                } else {
+                                    exportDirectoryUri
+                                }
+                            )
+                        },
+                        onClick = { launchExportPicker() }
+                    )
+                )
+            }
         )
 
         Material3SettingsGroup(
@@ -437,7 +535,7 @@ fun StorageSettings(
                                 }
                             )
                             ChorusSlider(
-                                value = songCacheValues.indexOf(maxSongCacheSize).toFloat(),
+                                value = songCacheValues.indexOf(maxSongCacheSize).coerceAtLeast(0).toFloat(),
                                 onValueChange = {
                                     val newValue = songCacheValues[it.roundToInt()]
                                     val newLimitInBytes = if (newValue == -1) {
@@ -465,7 +563,7 @@ fun StorageSettings(
                             Spacer(modifier = Modifier.padding(2.dp))
                             Text(
                                 text = if (maxSongCacheSize == -1) {
-                                    formatFileSize(playerCacheSize)
+                                    "${formatFileSize(playerCacheSize)} (auto-LRU)"
                                 } else {
                                     "${formatFileSize(playerCacheSize)} / ${
                                         formatFileSize(
@@ -475,6 +573,25 @@ fun StorageSettings(
                                 },
                                 style = MaterialTheme.typography.bodyMedium,
                             )
+                        }
+                    }
+                ),
+                Material3SettingsItem(
+                    icon = painterResource(R.drawable.delete_history),
+                    title = { Text("Clean incomplete cache") },
+                    description = { Text("Remove partial/corrupted streaming fragments") },
+                    onClick = {
+                        coroutineScope.launch {
+                            val removed = withContext(Dispatchers.IO) {
+                                smartCacheEvictor.purgeIncompleteEntries(database, downloadCache)
+                            }
+                            refreshStorageStats()
+                            val msg = if (removed > 0) {
+                                "Cleaned $removed incomplete cached ${if (removed == 1) "entry" else "entries"}"
+                            } else {
+                                "No incomplete cache entries found"
+                            }
+                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                         }
                     }
                 ),
@@ -508,7 +625,7 @@ fun StorageSettings(
                                 }
                             )
                             ChorusSlider(
-                                value = imageCacheValues.indexOf(maxImageCacheSize).toFloat(),
+                                value = imageCacheValues.indexOf(maxImageCacheSize).coerceAtLeast(0).toFloat(),
                                 onValueChange = {
                                     val newValue = imageCacheValues[it.roundToInt()]
                                     val newLimitInBytes = newValue * 1024 * 1024L

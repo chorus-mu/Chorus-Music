@@ -154,6 +154,17 @@ highlightKey: String? = null) {
                 }
             }
 
+            item {
+                AboutSectionCard(title = "Community") {
+                    AboutActionRow(
+                        icon = painterResource(R.drawable.ic_discord_new),
+                        title = "Join our community on Discord",
+                        subtitle = "discord.gg/Fe4NrW7M22",
+                        onClick = { uriHandler.openUri("https://discord.gg/Fe4NrW7M22") },
+                    )
+                }
+            }
+
         }
 
         pushkar.chorus.music.ui.component.TopBarHazeOverlay(

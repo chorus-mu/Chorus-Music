@@ -4,11 +4,12 @@ import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.util.UnstableApi
 import pushkar.chorus.music.eq.data.ParametricEQ
-import pushkar.chorus.music.eq.data.ParametricEQBand
 import timber.log.Timber
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.tanh
 
@@ -16,8 +17,9 @@ import kotlin.math.tanh
  * Click-free, thread-safe ExoPlayer [AudioProcessor] with:
  * - Lock-free `@Volatile` snapshot swaps (UI thread never races the audio thread)
  * - In-place biquad coefficient updates (no delay-line wipe pops while dragging sliders)
- * - Automatic headroom safety (never hard-clips into buzzing distortion)
- * - Gentle `tanh` soft limiter ceiling at 0.98
+ * - Loudness-preserving preamp compensation (avoids severe volume drops on bass/treble modulation)
+ * - Peak-aware envelope-following limiter (1 ms attack, 80 ms release) + `tanh` soft-knee safety ceiling
+ * - Clean unity bypass when disabled or when System EQ is active
  * - Support for both `PCM_16BIT` and `PCM_FLOAT` streams
  */
 @UnstableApi
@@ -39,6 +41,11 @@ class CustomEqualizerAudioProcessor : AudioProcessor {
     private var targetPreampGain: Double = 1.0
     private var smoothedPreampGain: Double = 1.0
 
+    // Peak-aware limiter state (audio thread only after configure/flush)
+    private var limiterGain: Double = 1.0
+    private var attackAlpha: Double = 0.02
+    private var releaseAlpha: Double = 0.0003
+
     @Volatile
     private var pendingProfile: ParametricEQ? = null
 
@@ -49,9 +56,13 @@ class CustomEqualizerAudioProcessor : AudioProcessor {
     companion object {
         private const val TAG = "CustomEqualizerAudioProcessor"
         private val EMPTY_BUFFER: ByteBuffer = ByteBuffer.allocateDirect(0).order(ByteOrder.nativeOrder())
-        private const val SOFT_CLIP_KNEE = 0.85
-        private const val SOFT_CLIP_HEADROOM = 1.0 - SOFT_CLIP_KNEE
+        private const val LIMITER_THRESHOLD = 0.92
+        private const val SOFT_CLIP_KNEE = 0.92
+        private const val SOFT_CLIP_CEILING = 0.985
+        private const val SOFT_CLIP_HEADROOM = SOFT_CLIP_CEILING - SOFT_CLIP_KNEE
         private const val GAIN_SMOOTH_ALPHA = 0.002
+        private const val LIMITER_ATTACK_SEC = 0.001
+        private const val LIMITER_RELEASE_SEC = 0.080
     }
 
     @Synchronized
@@ -63,10 +74,8 @@ class CustomEqualizerAudioProcessor : AudioProcessor {
         }
 
         val activeBands = parametricEQ.bands.filter { it.enabled && it.frequency < sampleRate * 0.45 }
-        val maxBoost = activeBands.maxOfOrNull { it.gain }?.coerceAtLeast(0.0) ?: 0.0
-        val overlapMargin = if (activeBands.count { it.gain > 1.0 } >= 2) 1.0 else 0.0
-        val safePreampDb = minOf(parametricEQ.preamp, -(maxBoost + overlapMargin)).coerceIn(-24.0, 12.0)
-        targetPreampGain = 10.0.pow(safePreampDb / 20.0)
+        val preampDb = parametricEQ.preamp.coerceIn(-24.0, 12.0)
+        targetPreampGain = 10.0.pow(preampDb / 20.0)
 
         val current = filters
         val canUpdateInPlace = current.size == activeBands.size &&
@@ -91,20 +100,21 @@ class CustomEqualizerAudioProcessor : AudioProcessor {
         }
 
         equalizerEnabled = true
-        Timber.tag(TAG).d("Applied EQ (${activeBands.size} bands, safePreamp=${safePreampDb}dB, inPlace=$canUpdateInPlace)")
+        Timber.tag(TAG).d("Applied App EQ (${activeBands.size} bands, preamp=${preampDb}dB, inPlace=$canUpdateInPlace)")
     }
 
     @Synchronized
     fun disable() {
         equalizerEnabled = false
         targetPreampGain = 1.0
+        limiterGain = 1.0
         pendingProfile = null
-        Timber.tag(TAG).d("Equalizer disabled")
+        Timber.tag(TAG).d("App EQ bypassed/disabled")
     }
 
     fun isEnabled(): Boolean = equalizerEnabled
 
-    /** Transparent soft limiter preventing harsh hard-clipping above [SOFT_CLIP_KNEE]. */
+    /** Transparent soft-knee safety ceiling preventing hard-clipping above [SOFT_CLIP_KNEE]. */
     private fun softLimit(x: Double): Double {
         if (!x.isFinite()) return 0.0
         val ax = abs(x)
@@ -112,6 +122,17 @@ class CustomEqualizerAudioProcessor : AudioProcessor {
         val excess = (ax - SOFT_CLIP_KNEE) / SOFT_CLIP_HEADROOM
         val limited = SOFT_CLIP_KNEE + SOFT_CLIP_HEADROOM * tanh(excess)
         return if (x >= 0.0) limited else -limited
+    }
+
+    private fun updateLimiterGain(peak: Double): Double {
+        val desiredGain = if (peak > LIMITER_THRESHOLD && peak.isFinite()) {
+            (LIMITER_THRESHOLD / peak).coerceIn(0.05, 1.0)
+        } else {
+            1.0
+        }
+        val alpha = if (desiredGain < limiterGain) attackAlpha else releaseAlpha
+        limiterGain += (desiredGain - limiterGain) * alpha
+        return limiterGain
     }
 
     override fun configure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
@@ -123,12 +144,18 @@ class CustomEqualizerAudioProcessor : AudioProcessor {
             throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat)
         }
 
+        if (sampleRate > 0) {
+            attackAlpha = 1.0 - exp(-1.0 / (LIMITER_ATTACK_SEC * sampleRate))
+            releaseAlpha = 1.0 - exp(-1.0 / (LIMITER_RELEASE_SEC * sampleRate))
+        }
+
         pendingProfile?.let { profile ->
             pendingProfile = null
             applyProfile(profile)
         }
 
         smoothedPreampGain = targetPreampGain
+        limiterGain = 1.0
         isActive = true
         return inputAudioFormat
     }
@@ -173,7 +200,8 @@ class CustomEqualizerAudioProcessor : AudioProcessor {
                 for (i in activeFilters.indices) {
                     s = activeFilters[i].processSample(s)
                 }
-                val outS = (softLimit(s) * 32767.0).coerceIn(-32768.0, 32767.0).toInt().toShort()
+                val lg = updateLimiterGain(abs(s))
+                val outS = (softLimit(s * lg) * 32767.0).coerceIn(-32768.0, 32767.0).toInt().toShort()
                 output.putShort(outS)
             } else {
                 var l = (input.getShort().toDouble() / 32768.0) * g
@@ -183,8 +211,9 @@ class CustomEqualizerAudioProcessor : AudioProcessor {
                     l = nl
                     r = nr
                 }
-                val outL = (softLimit(l) * 32767.0).coerceIn(-32768.0, 32767.0).toInt().toShort()
-                val outR = (softLimit(r) * 32767.0).coerceIn(-32768.0, 32767.0).toInt().toShort()
+                val lg = updateLimiterGain(max(abs(l), abs(r)))
+                val outL = (softLimit(l * lg) * 32767.0).coerceIn(-32768.0, 32767.0).toInt().toShort()
+                val outR = (softLimit(r * lg) * 32767.0).coerceIn(-32768.0, 32767.0).toInt().toShort()
                 output.putShort(outL)
                 output.putShort(outR)
             }
@@ -206,7 +235,8 @@ class CustomEqualizerAudioProcessor : AudioProcessor {
                 for (i in activeFilters.indices) {
                     s = activeFilters[i].processSample(s)
                 }
-                output.putFloat(softLimit(s).toFloat())
+                val lg = updateLimiterGain(abs(s))
+                output.putFloat(softLimit(s * lg).toFloat())
             } else {
                 var l = input.getFloat().toDouble() * g
                 var r = input.getFloat().toDouble() * g
@@ -215,8 +245,9 @@ class CustomEqualizerAudioProcessor : AudioProcessor {
                     l = nl
                     r = nr
                 }
-                output.putFloat(softLimit(l).toFloat())
-                output.putFloat(softLimit(r).toFloat())
+                val lg = updateLimiterGain(max(abs(l), abs(r)))
+                output.putFloat(softLimit(l * lg).toFloat())
+                output.putFloat(softLimit(r * lg).toFloat())
             }
         }
     }
@@ -233,6 +264,7 @@ class CustomEqualizerAudioProcessor : AudioProcessor {
     override fun flush() {
         outputBuffer = EMPTY_BUFFER
         inputEnded = false
+        limiterGain = 1.0
         filters.forEach { it.reset() }
     }
 

@@ -114,31 +114,26 @@ fun EqScreen(
 
     EqScreenContent(
         profiles = state.profiles,
-        activeProfileId = state.activeProfileId,
+        activeProfileId = if (state.eqEnabled && state.eqSource == pushkar.chorus.music.constants.EqSource.APP) state.activeProfileId else null,
+        isDisabled = !state.eqEnabled,
         onProfileSelected = { viewModel.selectProfile(it) },
         onImportCustomEQ = {
-
             filePickerLauncher.launch("text/plain")
         },
         onOpenSystemEqualizer = {
-            playerConnection?.let { connection ->
-                val intent = Intent(AudioEffect.ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL).apply {
-                    putExtra(
-                        AudioEffect.EXTRA_AUDIO_SESSION,
-                        connection.player.audioSessionId
-                    )
-                    putExtra(
-                        AudioEffect.EXTRA_PACKAGE_NAME,
-                        context.packageName
-                    )
-                    putExtra(
-                        AudioEffect.EXTRA_CONTENT_TYPE,
-                        AudioEffect.CONTENT_TYPE_MUSIC
-                    )
+            viewModel.activateSystemEqualizer()
+            val sessionId = runCatching { playerConnection?.player?.audioSessionId }
+                .getOrNull()
+                ?.takeIf { it > 0 }
+            val intent = Intent(AudioEffect.ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL).apply {
+                if (sessionId != null) {
+                    putExtra(AudioEffect.EXTRA_AUDIO_SESSION, sessionId)
                 }
-                if (intent.resolveActivity(context.packageManager) != null) {
-                    activityResultLauncher.launch(intent)
-                }
+                putExtra(AudioEffect.EXTRA_PACKAGE_NAME, context.packageName)
+                putExtra(AudioEffect.EXTRA_CONTENT_TYPE, AudioEffect.CONTENT_TYPE_MUSIC)
+            }
+            if (intent.resolveActivity(context.packageManager) != null) {
+                activityResultLauncher.launch(intent)
             }
         },
         onNavigateToAxion = {
@@ -186,6 +181,7 @@ fun EqScreen(
 private fun EqScreenContent(
     profiles: List<SavedEQProfile>,
     activeProfileId: String?,
+    isDisabled: Boolean,
     onProfileSelected: (String?) -> Unit,
     onImportCustomEQ: () -> Unit,
     onOpenSystemEqualizer: () -> Unit,
@@ -254,7 +250,7 @@ private fun EqScreenContent(
 
                 item {
                     NoEqualizationItem(
-                        isSelected = activeProfileId == null,
+                        isSelected = isDisabled,
                         onSelected = { onProfileSelected(null) }
                     )
                 }

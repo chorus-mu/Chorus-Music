@@ -6,12 +6,15 @@ import coil3.request.ErrorResult
 import coil3.request.ImageResult
 import coil3.request.SuccessResult
 import coil3.size.Dimension
+import pushkar.chorus.music.playback.OfflineBundleManager
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Size-aware artwork resolver with 404 negative caching (inspired by BitChord's
- * `YouTubeThumbnailFallback` + `artworkAt`).
+ * Size-aware artwork resolver with offline-pinned bundle fast path and 404 negative caching
+ * (inspired by BitChord's `YouTubeThumbnailFallback` + `artworkAt`).
  *
+ * - Pinned offline artwork (`filesDir/offline_art/<songId>.jpg`) short-circuits immediately
+ *   with zero network calls for instant airplane-mode rendering.
  * - List rows and grid cards (`<= 600px`) keep compact thumbnail sizes (`<= 544px`
  *   / `hqdefault.jpg`) instead of forcing 1920x1920 / `maxresdefault.jpg` downloads.
  * - Large hero/player surfaces (`> 600px` or unconstrained) upgrade to high-res.
@@ -24,6 +27,11 @@ class ArtworkQualityInterceptor : Interceptor {
         val request = chain.request
         val data = request.data as? String ?: return chain.proceed()
         if (data.isBlank()) return chain.proceed()
+
+        OfflineBundleManager.resolveOfflineArtworkByUrl(data)?.let { offlineFile ->
+            return chain.withRequest(request.newBuilder().data(offlineFile).build()).proceed()
+        }
+
         val isRemoteHttp = data.startsWith("http://", ignoreCase = true) ||
             data.startsWith("https://", ignoreCase = true)
         if (!isRemoteHttp) return chain.proceed()

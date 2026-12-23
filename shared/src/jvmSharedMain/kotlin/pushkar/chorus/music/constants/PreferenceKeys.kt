@@ -971,3 +971,22 @@ val CipherManualUpdate1Key = longPreferencesKey("CipherManualUpdate1Key")
 val CipherManualUpdate2Key = longPreferencesKey("CipherManualUpdate2Key")
 val CipherManualUpdate3Key = longPreferencesKey("CipherManualUpdate3Key")
 
+enum class EqBandMode(val displayName: String, val bandCount: Int) {
+    THREE_BAND("3-Band", 3),
+    FIVE_BAND("5-Band", 5),
+}
+
+enum class EqSource(val displayName: String) {
+    APP("App EQ"),
+    SYSTEM("System EQ"),
+}
+
+val EqEnabledKey = booleanPreferencesKey("eq_enabled")
+val EqBandModeKey = stringPreferencesKey("eq_band_mode")
+val EqSourceKey = stringPreferencesKey("eq_source")
+val EqAutoPreampKey = booleanPreferencesKey("eq_auto_preamp")
+val EqPreampDbKey = floatPreferencesKey("eq_preamp_db")
+val EqPresetIdKey = stringPreferencesKey("eq_preset_id")
+val EqThreeBandGainsKey = stringPreferencesKey("eq_three_band_gains")
+val EqFiveBandGainsKey = stringPreferencesKey("eq_five_band_gains")
+

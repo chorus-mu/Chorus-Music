@@ -221,8 +221,8 @@ fun AudioLabScreen(
             item(key = "stage_eq") {
                 SignalNodeCard(
                     icon = Icons.Rounded.Tune,
-                    title = "10-Band Parametric EQ",
-                    subtitle = "Auto-preamp headroom & soft limiter",
+                    title = "3 / 5-Band Equalizer",
+                    subtitle = "App EQ with anti-clipping or System EQ",
                     active = true,
                     trailing = {
                         TextButton(onClick = { navController.navigate("settings/equalizer") }) {

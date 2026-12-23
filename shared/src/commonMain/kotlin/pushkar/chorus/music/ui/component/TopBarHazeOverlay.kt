@@ -51,8 +51,8 @@ fun TopFadeBlur(
         if (pageColor == Color.Transparent) null
         else Brush.verticalGradient(
             colors = listOf(
-                pageColor.copy(alpha = 0.78f),
-                pageColor.copy(alpha = 0.42f),
+                pageColor.copy(alpha = 0.58f),
+                pageColor.copy(alpha = 0.28f),
                 Color.Transparent,
             ),
         )
@@ -67,10 +67,10 @@ fun TopFadeBlur(
             }
             .hazeEffect(state = hazeState) {
                 backgroundColor = pageColor
-                tints = listOf(HazeTint(pageColor.copy(alpha = 0.55f)))
-                blurRadius = 24.dp
+                tints = listOf(HazeTint(pageColor.copy(alpha = 0.36f)))
+                blurRadius = 26.dp
                 noiseFactor = 0f
-                inputScale = HazeInputScale.Fixed(0.33f)
+                inputScale = HazeInputScale.Fixed(0.35f)
                 progressive = HazeProgressive.verticalGradient(
                     easing = EaseInOut,
                     startIntensity = 1f,

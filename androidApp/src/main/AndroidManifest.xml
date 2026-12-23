@@ -180,6 +180,21 @@
             <meta-data
                 android:name="android.app.shortcuts"
                 android:resource="@xml/shortcuts" />
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="chorus" android:host="blend" />
+            </intent-filter>
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="https"
+                    android:host="chorus-sync.chorus-music.workers.dev"
+                    android:pathPrefix="/b/" />
+            </intent-filter>
         </activity>
 
         <activity-alias
@@ -245,20 +260,6 @@
             android:icon="@mipmap/ic_launcher_new_year"
             android:label="@string/app_name"
             android:roundIcon="@mipmap/ic_launcher_new_year_round"
-            android:targetActivity=".MainActivity">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:name=".MainActivityLucent"
-            android:enabled="false"
-            android:exported="true"
-            android:icon="@mipmap/ic_launcher_lucent"
-            android:label="@string/app_name"
-            android:roundIcon="@mipmap/ic_launcher_lucent_round"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

@@ -69,6 +69,8 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import pushkar.chorus.music.ui.screens.Screens
+import pushkar.chorus.music.ui.theme.isNothingTheme
+import pushkar.chorus.music.ui.theme.nothing
 
 @Composable
 fun FloatingNavigationToolbar(
@@ -88,13 +90,17 @@ fun FloatingNavigationToolbar(
     isSelected: (Screens) -> Boolean,
     onItemClick: (Screens, Boolean) -> Unit,
 ) {
-    val toolbarContainerColor = floatingToolbarContainerColor(pureBlack = pureBlack)
+    val isNothing = MaterialTheme.isNothingTheme
+    val nothingTokens = MaterialTheme.nothing
+    val toolbarContainerColor = if (isNothing) nothingTokens.surface1 else floatingToolbarContainerColor(pureBlack = pureBlack)
     val toolbarColors = FloatingToolbarDefaults.standardFloatingToolbarColors(
         toolbarContainerColor = toolbarContainerColor,
     )
     val hasFabAction = onFabClick != null && fabIconRes != null
     val toolbarShape = RoundedCornerShape(32.dp)
-    val toolbarBorderColor = if (pureBlack) {
+    val toolbarBorderColor = if (isNothing) {
+        nothingTokens.border
+    } else if (pureBlack) {
         Color.White.copy(alpha = 0.14f)
     } else {
         MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
@@ -102,7 +108,7 @@ fun FloatingNavigationToolbar(
     val toolbarModifier = Modifier
         .widthIn(max = 420.dp)
         .fillMaxWidth()
-        .border(width = 0.75.dp, color = toolbarBorderColor, shape = toolbarShape)
+        .border(width = if (isNothing) nothingTokens.borderWidth else 0.75.dp, color = toolbarBorderColor, shape = toolbarShape)
 
     BoxWithConstraints(
         modifier = modifier.fillMaxWidth(),
@@ -435,12 +441,20 @@ private fun floatingToolbarFabContentColor(pureBlack: Boolean): Color {
 
 @Composable
 private fun floatingToolbarSelectedItemContainerColor(pureBlack: Boolean): Color {
-    return MaterialTheme.colorScheme.secondaryContainer
+    return if (MaterialTheme.isNothingTheme) {
+        MaterialTheme.colorScheme.secondary
+    } else {
+        MaterialTheme.colorScheme.secondaryContainer
+    }
 }
 
 @Composable
 private fun floatingToolbarSelectedItemContentColor(pureBlack: Boolean): Color {
-    return MaterialTheme.colorScheme.onSecondaryContainer
+    return if (MaterialTheme.isNothingTheme) {
+        if (MaterialTheme.nothing.isDark) MaterialTheme.colorScheme.primary else Color.White
+    } else {
+        MaterialTheme.colorScheme.onSecondaryContainer
+    }
 }
 
 @Composable

@@ -3,6 +3,7 @@
 package pushkar.chorus.music.ui.screens
 import pushkar.chorus.music.ui.utils.navigateToAlbum
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -30,12 +31,15 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SecondaryTabRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import pushkar.chorus.music.ui.theme.isNothingTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -222,51 +226,84 @@ private fun ExploreTabContent(
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     row.forEach { item ->
+                        val isNothing = MaterialTheme.isNothingTheme
                         val baseColor = Color(item.stripeColor).takeOrElse {
-                            MaterialTheme.colorScheme.surfaceContainer
+                            MaterialTheme.colorScheme.surfaceContainerHigh
                         }
-                        val cardShape = RoundedCornerShape(8.dp)
+                        val cardShape = RoundedCornerShape(16.dp)
+                        val cardBorder = if (isNothing) {
+                            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        } else {
+                            BorderStroke(1.dp, Color.White.copy(alpha = 0.12f))
+                        }
 
-                        Box(
+                        Surface(
+                            shape = cardShape,
+                            color = Color.Transparent,
+                            border = cardBorder,
                             modifier = Modifier
                                 .weight(1f)
-                                .aspectRatio(1.5f)
+                                .aspectRatio(1.55f)
                                 .clip(cardShape)
-                                .background(
-                                    brush = Brush.linearGradient(
-                                        colors = listOf(
-                                            baseColor,
-                                            baseColor.copy(alpha = 0.5f)
-                                        )
-                                    )
-                                )
                                 .clickable {
                                     navController.navigate(
                                         "youtube_browse/${item.endpoint.browseId}?params=${item.endpoint.params}"
                                     )
                                 }
                         ) {
-                            Text(
-                                text = item.title,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
+                            Box(
                                 modifier = Modifier
-                                    .padding(16.dp)
-                                    .align(Alignment.TopStart)
-                            )
-                            MoodThumbnail(
-                                endpoint = item.endpoint,
-                                modifier = Modifier
-                                    .align(Alignment.BottomEnd)
-                                    .offset(x = 16.dp, y = 16.dp)
-                                    .size(64.dp)
-                                    .graphicsLayer { rotationZ = 25f }
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(Color.Black.copy(alpha = 0.3f))
-                            )
+                                    .fillMaxSize()
+                                    .background(
+                                        if (isNothing) {
+                                            Brush.linearGradient(
+                                                colors = listOf(
+                                                    MaterialTheme.colorScheme.surfaceContainerLow,
+                                                    MaterialTheme.colorScheme.surfaceContainer,
+                                                )
+                                            )
+                                        } else {
+                                            Brush.linearGradient(
+                                                colors = listOf(
+                                                    baseColor.copy(alpha = 0.92f),
+                                                    baseColor.copy(alpha = 0.58f),
+                                                )
+                                            )
+                                        }
+                                    )
+                            ) {
+                                if (isNothing) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(14.dp)
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.primary)
+                                    )
+                                }
+                                Text(
+                                    text = item.title,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isNothing) MaterialTheme.colorScheme.onSurface else Color.White,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier
+                                        .padding(start = 16.dp, top = 16.dp, end = 52.dp)
+                                        .align(Alignment.TopStart)
+                                )
+                                MoodThumbnail(
+                                    endpoint = item.endpoint,
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .offset(x = 10.dp, y = 10.dp)
+                                        .size(68.dp)
+                                        .graphicsLayer { rotationZ = 10f }
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(Color.Black.copy(alpha = if (isNothing) 0.18f else 0.25f))
+                                )
+                            }
                         }
                     }
 

@@ -41,6 +41,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import pushkar.chorus.music.R
+import pushkar.chorus.music.ui.theme.isNothingTheme
+import pushkar.chorus.music.ui.theme.nothing
 import pushkar.chorus.music.ui.utils.backToMain
 
 @Composable
@@ -185,9 +187,11 @@ fun TopBarActionGroup(
     colors: IconButtonColors? = null,
     content: @Composable RowScope.() -> Unit,
 ) {
+    val isNothing = MaterialTheme.isNothingTheme
+    val nothingTokens = MaterialTheme.nothing
     val defaultColors = colors ?: IconButtonDefaults.filledTonalIconButtonColors(
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
-        contentColor = MaterialTheme.colorScheme.onSurface,
+        containerColor = if (isNothing) nothingTokens.surface1 else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
+        contentColor = if (isNothing) nothingTokens.textPrimary else MaterialTheme.colorScheme.onSurface,
     )
 
     Row(
@@ -196,8 +200,8 @@ fun TopBarActionGroup(
             .clip(CircleShape)
             .background(color = defaultColors.containerColor)
             .border(
-                width = 0.5.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                width = if (isNothing) nothingTokens.borderWidth else 0.5.dp,
+                color = if (isNothing) nothingTokens.border else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
                 shape = CircleShape,
             )
             .padding(horizontal = 4.dp),

@@ -3,6 +3,7 @@
 package pushkar.chorus.music.ui.component
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -40,6 +41,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import pushkar.chorus.music.R
 import pushkar.chorus.music.constants.PlaylistSongSortType
+import pushkar.chorus.music.ui.theme.isNothingTheme
+import pushkar.chorus.music.ui.theme.nothing
 
 @Composable
 inline fun <reified T : Enum<T>> SortHeader(
@@ -53,6 +56,8 @@ inline fun <reified T : Enum<T>> SortHeader(
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
 
+    val isNothing = MaterialTheme.isNothingTheme
+    val nothingTokens = MaterialTheme.nothing
     val displayDescending = showDescending == true && sortType != PlaylistSongSortType.CUSTOM
 
     SplitButtonLayout(
@@ -60,14 +65,15 @@ inline fun <reified T : Enum<T>> SortHeader(
             SplitButtonDefaults.LeadingButton(
                 onClick = { menuExpanded = !menuExpanded },
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    containerColor = if (isNothing) nothingTokens.surface1 else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                    contentColor = if (isNothing) nothingTokens.textPrimary else MaterialTheme.colorScheme.onSurfaceVariant
                 ),
+                border = if (isNothing) BorderStroke(nothingTokens.borderWidth, nothingTokens.border) else null,
                 modifier = Modifier
                     .widthIn(min = 120.dp)
             ) {
                 Text(
-                    text = stringResource(sortTypeText(sortType)),
+                    text = if (isNothing) stringResource(sortTypeText(sortType)).uppercase() else stringResource(sortTypeText(sortType)),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.labelLarge,
@@ -82,21 +88,129 @@ inline fun <reified T : Enum<T>> SortHeader(
                     tooltip = { PlainTooltip { Text(description) } },
                     state = rememberTooltipState(),
                 ) {
+                    if (isNothing) {
+                        val fixedTrailingShape = RoundedCornerShape(
+                            topStart = 4.dp,
+                            bottomStart = 4.dp,
+                            topEnd = 12.dp,
+                            bottomEnd = 12.dp,
+                        )
+                        androidx.compose.material3.Surface(
+                            onClick = { onSortDescendingChange(!sortDescending) },
+                            shape = fixedTrailingShape,
+                            color = nothingTokens.surface1,
+                            contentColor = nothingTokens.textPrimary,
+                            border = BorderStroke(nothingTokens.borderWidth, nothingTokens.border),
+                            modifier = Modifier
+                                .size(width = 40.dp, height = 40.dp)
+                                .semantics {
+                                    stateDescription = if (sortDescending) "Descending" else "Ascending"
+                                    contentDescription = description
+                                },
+                        ) {
+                            androidx.compose.foundation.layout.Box(
+                                contentAlignment = androidx.compose.ui.Alignment.Center,
+                            ) {
+                                val rotation: Float by animateFloatAsState(
+                                    targetValue = if (sortDescending) 180f else 0f,
+                                    label = "Trailing Icon Rotation",
+                                )
+                                Icon(
+                                    imageVector = Icons.Filled.KeyboardArrowDown,
+                                    modifier = Modifier
+                                        .size(SplitButtonDefaults.TrailingIconSize)
+                                        .graphicsLayer {
+                                            this.rotationZ = rotation
+                                        },
+                                    contentDescription = null,
+                                )
+                            }
+                        }
+                    } else {
+                        SplitButtonDefaults.TrailingButton(
+                            checked = sortDescending,
+                            onCheckedChange = { onSortDescendingChange(it) },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            ),
+                            modifier = Modifier
+                                .semantics {
+                                    stateDescription = if (sortDescending) "Descending" else "Ascending"
+                                    contentDescription = description
+                                },
+                        ) {
+                            val rotation: Float by animateFloatAsState(
+                                targetValue = if (sortDescending) 180f else 0f,
+                                label = "Trailing Icon Rotation",
+                            )
+                            Icon(
+                                imageVector = Icons.Filled.KeyboardArrowDown,
+                                modifier = Modifier
+                                    .size(SplitButtonDefaults.TrailingIconSize)
+                                    .graphicsLayer {
+                                        this.rotationZ = rotation
+                                    },
+                                contentDescription = null,
+                            )
+                        }
+                    }
+                }
+            } else {
+                if (isNothing) {
+                    val fixedMenuShape = RoundedCornerShape(
+                        topStart = 4.dp,
+                        bottomStart = 4.dp,
+                        topEnd = 12.dp,
+                        bottomEnd = 12.dp,
+                    )
+                    androidx.compose.material3.Surface(
+                        onClick = { menuExpanded = !menuExpanded },
+                        shape = fixedMenuShape,
+                        color = nothingTokens.surface1,
+                        contentColor = nothingTokens.textPrimary,
+                        border = BorderStroke(nothingTokens.borderWidth, nothingTokens.border),
+                        modifier = Modifier
+                            .size(width = 40.dp, height = 40.dp)
+                            .semantics {
+                                stateDescription = if (menuExpanded) "Expanded" else "Collapsed"
+                                contentDescription = "Show sort options"
+                            },
+                    ) {
+                        androidx.compose.foundation.layout.Box(
+                            contentAlignment = androidx.compose.ui.Alignment.Center,
+                        ) {
+                            val rotation: Float by animateFloatAsState(
+                                targetValue = if (menuExpanded) 180f else 0f,
+                                label = "Trailing Icon Rotation",
+                            )
+                            Icon(
+                                imageVector = Icons.Filled.KeyboardArrowDown,
+                                modifier = Modifier
+                                    .size(SplitButtonDefaults.TrailingIconSize)
+                                    .graphicsLayer {
+                                        this.rotationZ = rotation
+                                    },
+                                contentDescription = null,
+                            )
+                        }
+                    }
+                } else {
                     SplitButtonDefaults.TrailingButton(
-                        checked = sortDescending,
-                        onCheckedChange = { onSortDescendingChange(it) },
+                        checked = menuExpanded,
+                        onCheckedChange = { menuExpanded = it },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                         ),
                         modifier = Modifier
                             .semantics {
-                                stateDescription = if (sortDescending) "Descending" else "Ascending"
-                                contentDescription = description
+                                stateDescription = if (menuExpanded) "Expanded" else "Collapsed"
+                                contentDescription = "Show sort options"
                             },
                     ) {
                         val rotation: Float by animateFloatAsState(
-                            targetValue = if (sortDescending) 180f else 0f,
+                            targetValue = if (menuExpanded) 180f else 0f,
                             label = "Trailing Icon Rotation",
                         )
                         Icon(
@@ -109,34 +223,6 @@ inline fun <reified T : Enum<T>> SortHeader(
                             contentDescription = null,
                         )
                     }
-                }
-            } else {
-                SplitButtonDefaults.TrailingButton(
-                    checked = menuExpanded,
-                    onCheckedChange = { menuExpanded = it },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                    ),
-                    modifier = Modifier
-                        .semantics {
-                            stateDescription = if (menuExpanded) "Expanded" else "Collapsed"
-                            contentDescription = "Show sort options"
-                        },
-                ) {
-                    val rotation: Float by animateFloatAsState(
-                        targetValue = if (menuExpanded) 180f else 0f,
-                        label = "Trailing Icon Rotation",
-                    )
-                    Icon(
-                        imageVector = Icons.Filled.KeyboardArrowDown,
-                        modifier = Modifier
-                            .size(SplitButtonDefaults.TrailingIconSize)
-                            .graphicsLayer {
-                                this.rotationZ = rotation
-                            },
-                        contentDescription = null,
-                    )
                 }
             }
         },

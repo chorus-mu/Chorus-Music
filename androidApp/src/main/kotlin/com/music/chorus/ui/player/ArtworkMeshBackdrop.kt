@@ -62,12 +62,12 @@ import kotlin.random.Random
 
 internal val FallbackBackdropColor = Color(0xFF121212)
 
-private const val MESH_PX = 120
-private const val MESH_GRID = 6
-private const val MESH_SAMPLE = 128
-private const val MESH_TEX = 32
-private const val MESH_BLUR_PASSES = 3
-private const val MESH_BLUR_RADIUS = 1
+private const val MESH_PX = 160
+private const val MESH_GRID = 8
+private const val MESH_SAMPLE = 160
+private const val MESH_TEX = 128
+private const val MESH_BLUR_PASSES = 4
+private const val MESH_BLUR_RADIUS = 2
 private const val MESH_DEFAULT_VIBRANCE = 1.12f
 private const val MESH_FLOOR = 0.045f
 private const val MESH_ATTEMPTS = 4
@@ -77,15 +77,10 @@ const val HERO_FADE_FRACTION = 0.42f
 
 private val meshCache = LruCache<String, ImageBitmap>(64)
 
-/**
- * Loads and caches a 32x32 [ArtworkMesh] [ImageBitmap] for [artworkUrl].
- * Row 0 corresponds to the bottom edge (seam) of the cover artwork.
- */
 @Composable
 fun rememberArtworkMesh(
     artworkUrl: String?,
     vibranceMultiplier: Float = 1.0f,
-    canvasFrame: Bitmap? = null,
 ): ImageBitmap? {
     val context = LocalContext.current
     val vibrance = (MESH_DEFAULT_VIBRANCE * vibranceMultiplier).coerceIn(0.5f, 1.8f)
@@ -94,9 +89,6 @@ fun rememberArtworkMesh(
     }
     var stillMesh by remember(cacheKey) {
         mutableStateOf(cacheKey?.let { meshCache.get(it) })
-    }
-    var liveMesh by remember(cacheKey) {
-        mutableStateOf<ImageBitmap?>(null)
     }
 
     LaunchedEffect(cacheKey, artworkUrl, vibrance) {
@@ -138,24 +130,7 @@ fun rememberArtworkMesh(
         }
     }
 
-    LaunchedEffect(cacheKey, canvasFrame, vibrance) {
-        val frame = canvasFrame
-        if (frame == null || frame.isRecycled) {
-            liveMesh = null
-            return@LaunchedEffect
-        }
-        val computed = withContext(Dispatchers.Default) {
-            runCatching {
-                if (isLikelyBlackFrame(frame)) null
-                else meshOf(frame, artworkUrl?.hashCode() ?: 0, vibrance, scrambleRows = true)
-            }.getOrNull()
-        }
-        if (computed != null) {
-            liveMesh = computed
-        }
-    }
-
-    return liveMesh ?: stillMesh
+    return stillMesh
 }
 
 private fun isLikelyBlackFrame(bitmap: Bitmap): Boolean {
@@ -207,7 +182,6 @@ private const val AMBIENT_MESH_AGSL = """
         float t = uTime;
         float beat = clamp(uBeat, 0.0, 1.0) * uMotion;
 
-        // Subtle beat-driven breathing zoom below the seam
         p = float2(0.5, 0.5) + (p - float2(0.5, 0.5)) * (1.0 - beat * 0.045 * seamMask);
 
         float2 c1 = float2(0.32 + 0.14 * sin(t * 0.27), 0.36 + 0.14 * cos(t * 0.23));
@@ -244,18 +218,17 @@ private const val AMBIENT_MESH_AGSL = """
 """
 
 /**
- * Renders the [ArtworkMesh] backdrop with continuous ambient fluid motion:
+ * Renders the artwork mesh backdrop with continuous ambient fluid motion:
  * - Row 0 (the artwork's bottom edge) is stretched from `y = 0` down to [seamY]
  *   so the background emerges seamlessly from the cover's bottom edge.
- * - Below [seamY], the 32x32 mesh drifts and swirls organically.
- * - Smoothly blends between still artwork and Live Canvas / Video frames without stepping.
+ * - Below [seamY], the high-resolution mesh drifts and swirls organically.
+ * - Smoothly crossfades between artwork meshes as the track changes.
  */
 @Composable
 fun ArtworkMeshBackdrop(
     mesh: ImageBitmap?,
     seamY: () -> Float,
     fadeDurationMs: Int = 900,
-    isLiveCanvas: Boolean = false,
     reduceMotion: Boolean = false,
     alpha: () -> Float = { 1f },
     modifier: Modifier = Modifier,
@@ -263,7 +236,7 @@ fun ArtworkMeshBackdrop(
     var shown by remember { mutableStateOf<ImageBitmap?>(mesh) }
     var incoming by remember { mutableStateOf<ImageBitmap?>(null) }
     val fade = remember { Animatable(0f) }
-    val effectiveFadeMs = if (isLiveCanvas) minOf(fadeDurationMs, 360).coerceAtLeast(240) else fadeDurationMs
+    val effectiveFadeMs = minOf(fadeDurationMs, 360).coerceAtLeast(240)
 
     var ambientTime by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(reduceMotion) {
@@ -353,7 +326,7 @@ private fun DrawScope.drawMeshImage(
             dstOffset = IntOffset.Zero,
             dstSize = IntSize(w, seamPx),
             alpha = alpha,
-            filterQuality = FilterQuality.Medium,
+            filterQuality = FilterQuality.High,
         )
     }
     val bodyH = (h - seamPx).coerceAtLeast(0)
@@ -365,15 +338,11 @@ private fun DrawScope.drawMeshImage(
             dstOffset = IntOffset(0, seamPx),
             dstSize = IntSize(w, bodyH),
             alpha = alpha,
-            filterQuality = FilterQuality.Medium,
+            filterQuality = FilterQuality.High,
         )
     }
 }
 
-/**
- * Pre-blurred full-cover backdrop with 3-stop legibility scrim
- * and smooth 320ms track crossfade.
- */
 @Composable
 fun FullArtworkBlurBackdrop(
     blurredCover: ImageBitmap?,
@@ -425,6 +394,7 @@ fun FullArtworkBlurBackdrop(
                 bitmap = it,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
+                filterQuality = FilterQuality.High,
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -433,6 +403,7 @@ fun FullArtworkBlurBackdrop(
                 bitmap = it,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
+                filterQuality = FilterQuality.High,
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer { this.alpha = fade.value },
@@ -452,10 +423,6 @@ fun FullArtworkBlurBackdrop(
     }
 }
 
-/**
- * Feathers the bottom [fraction] of an artwork layer into the backdrop using
- * a smoothstep alpha mask ([BlendMode.DstIn]) for the hero cover fade.
- */
 fun Modifier.artworkBottomFade(fraction: () -> Float): Modifier =
     this
         .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
@@ -519,7 +486,6 @@ internal fun meshOfPixels(
 
     var y = 0
     while (y < height) {
-        // Flip Y so row 0 is the bottom edge of the artwork (seam row).
         val rowBase = ((height - 1 - y) * rows / height) * cols
         val lineOffset = y * width
         var x = 0

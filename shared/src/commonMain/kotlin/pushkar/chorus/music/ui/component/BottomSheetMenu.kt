@@ -3,6 +3,7 @@
 package pushkar.chorus.music.ui.component
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -35,6 +36,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import pushkar.chorus.music.ui.theme.LocalNothingBorderSpec
 
 val LocalMenuState = compositionLocalOf { MenuState() }
 
@@ -118,8 +120,9 @@ fun BottomSheetMenu(
 ) {
     val focusManager = LocalFocusManager.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
+    val nothingBorder = LocalNothingBorderSpec.current
 
-    val sheetShape = BottomSheetDefaults.ExpandedShape
+    val sheetShape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp, bottomStart = 0.dp, bottomEnd = 0.dp)
     val sheetColor = background
 
     AnimatedBottomSheet(
@@ -129,11 +132,12 @@ fun BottomSheetMenu(
             state.isVisible = false
         },
         sheetState = sheetState,
+        sheetMaxWidth = Dp.Unspecified,
         shape = sheetShape,
         containerColor = sheetColor,
         contentColor = MaterialTheme.colorScheme.onSurface,
         dragHandle = {
-            val handleColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+            val handleColor = nothingBorder?.color ?: MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
             Box(
                 modifier = Modifier
                     .padding(vertical = 12.dp)
@@ -145,11 +149,18 @@ fun BottomSheetMenu(
         modifier = modifier
             .fillMaxHeight()
             .clip(sheetShape)
+            .then(
+                if (nothingBorder != null) {
+                    Modifier.border(width = nothingBorder.width, color = nothingBorder.color, shape = sheetShape)
+                } else {
+                    Modifier
+                }
+            )
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp)
+                .padding(horizontal = 12.dp)
         ) {
             state.content(this)
         }

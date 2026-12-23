@@ -52,6 +52,8 @@ import pushkar.chorus.music.LocalPlayerConnection
 import pushkar.chorus.music.constants.DarkModeKey
 import pushkar.chorus.music.constants.DynamicThemeKey
 import pushkar.chorus.music.constants.LockscreenPlayerEnabledKey
+import pushkar.chorus.music.constants.MonochromeModeKey
+import pushkar.chorus.music.constants.NothingThemeKey
 import pushkar.chorus.music.constants.PureBlackKey
 import pushkar.chorus.music.constants.SelectedThemeColorKey
 import pushkar.chorus.music.db.MusicDatabase
@@ -218,8 +220,10 @@ class LockscreenActivity : ComponentActivity() {
                 if (darkTheme == DarkMode.AUTO) systemDark else darkTheme == DarkMode.ON
             }
             val pureBlackEnabled by rememberPreference(PureBlackKey, defaultValue = true)
-            val pureBlack = remember(useDarkTheme, pureBlackEnabled) {
-                useDarkTheme && pureBlackEnabled
+            val monochromeMode by rememberPreference(MonochromeModeKey, defaultValue = false)
+            val nothingTheme by rememberPreference(NothingThemeKey, defaultValue = false)
+            val pureBlack = remember(useDarkTheme, pureBlackEnabled, monochromeMode, nothingTheme) {
+                useDarkTheme && (pureBlackEnabled || monochromeMode || nothingTheme)
             }
             val (selectedThemeColorInt) = rememberPreference(
                 SelectedThemeColorKey,
@@ -259,8 +263,10 @@ class LockscreenActivity : ComponentActivity() {
             chorusmusicTheme(
                 darkTheme = useDarkTheme,
                 pureBlack = pureBlack,
+                isMonochrome = monochromeMode,
+                isNothingTheme = nothingTheme,
                 themeColor = selectedThemeColor,
-                coverPalette = if (enableDynamicTheme) coverPalette else null,
+                coverPalette = if (enableDynamicTheme && !monochromeMode && !nothingTheme) coverPalette else null,
             ) {
                 if (currentConnection != null) {
                     CompositionLocalProvider(

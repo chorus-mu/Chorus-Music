@@ -20,6 +20,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import pushkar.chorus.music.ui.component.ChorusProgressBar
 import pushkar.chorus.music.ui.component.ChorusSlider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -457,10 +458,9 @@ fun StorageSettings(
                                 steps = songCacheValues.size - 2,
                                 valueRange = 0f..(songCacheValues.size - 1).toFloat()
                             )
-                            LinearProgressIndicator(
-                                progress = { playerCacheProgress },
+                            ChorusProgressBar(
+                                progress = playerCacheProgress,
                                 modifier = Modifier.fillMaxWidth(),
-                                strokeCap = StrokeCap.Round
                             )
                             Spacer(modifier = Modifier.padding(2.dp))
                             Text(
@@ -525,10 +525,9 @@ fun StorageSettings(
                                 steps = imageCacheValues.size - 2,
                                 valueRange = 0f..(imageCacheValues.size - 1).toFloat()
                             )
-                            LinearProgressIndicator(
-                                progress = { imageCacheProgress },
+                            ChorusProgressBar(
+                                progress = imageCacheProgress,
                                 modifier = Modifier.fillMaxWidth(),
-                                strokeCap = StrokeCap.Round
                             )
                             Spacer(modifier = Modifier.padding(2.dp))
                             Text(

@@ -194,6 +194,8 @@ import pushkar.chorus.music.ui.screens.lockscreen.LockscreenPlayerTemplateCard
 import pushkar.chorus.music.ui.screens.lockscreen.PureAmoledAodPlaybar
 import pushkar.chorus.music.ui.screens.lockscreen.computeIosAodDimMetrics
 import pushkar.chorus.music.ui.screens.lockscreen.rememberLockscreenPalette
+import pushkar.chorus.music.ui.theme.isNothingTheme
+import pushkar.chorus.music.ui.theme.nothing
 import pushkar.chorus.music.utils.dataStore
 import pushkar.chorus.music.utils.rememberEnumPreference
 import pushkar.chorus.music.utils.rememberPreference
@@ -794,9 +796,9 @@ fun LockscreenSettings(
                         previewRepeat = nextMode
                     }
                 },
-                trackTitle = mediaMetadata?.title ?: "Midnight Echoes",
+                trackTitle = mediaMetadata?.title ?: "Nothing playing",
                 trackArtist = mediaMetadata?.artists?.joinToString(", ") { it.name }
-                    ?.takeIf { it.isNotBlank() } ?: "Chorus Audio",
+                    ?.takeIf { it.isNotBlank() } ?: "Play a song to preview live",
                 artworkUrl = mediaMetadata?.thumbnailUrl,
                 palette = lockscreenPalette,
                 clockStyle = clockStyle,
@@ -918,14 +920,16 @@ fun LockscreenSettings(
                             )
                         }
 
-                        // Mode switch capsule: lets Clock adjustment mode show ONLY clock controls cleanly
+                        // Mode switch capsule: matches ChipsRow spring morph & Nothing OS styling
+                        val modeIsNothing = MaterialTheme.isNothingTheme
+                        val modeNothingTokens = MaterialTheme.nothing
                         Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (modeIsNothing) modeNothingTokens.surface1 else MaterialTheme.colorScheme.surfaceContainer,
                             modifier = Modifier.border(
                                 1.dp,
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-                                CircleShape,
+                                if (modeIsNothing) modeNothingTokens.border else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                                RoundedCornerShape(14.dp),
                             ),
                         ) {
                             Row(
@@ -1587,19 +1591,47 @@ private fun FocusPillTab(
     label: String,
     onClick: () -> Unit,
 ) {
+    val isNothing = MaterialTheme.isNothingTheme
+    val nothingTokens = MaterialTheme.nothing
+    val cornerRadius by animateDpAsState(
+        targetValue = if (selected) 20.dp else 8.dp,
+        animationSpec = androidx.compose.animation.core.spring(
+            dampingRatio = androidx.compose.animation.core.Spring.DampingRatioMediumBouncy,
+            stiffness = androidx.compose.animation.core.Spring.StiffnessMedium,
+        ),
+        label = "focusPillCorner",
+    )
+    val pillShape = RoundedCornerShape(cornerRadius)
     Surface(
-        shape = CircleShape,
-        color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.24f) else Color.Transparent,
+        shape = pillShape,
+        color = when {
+            isNothing && selected -> nothingTokens.textPrimary
+            isNothing -> nothingTokens.surface1
+            selected -> MaterialTheme.colorScheme.primaryContainer
+            else -> Color.Transparent
+        },
+        border = if (isNothing) {
+            BorderStroke(1.dp, if (selected) nothingTokens.textPrimary else nothingTokens.border)
+        } else {
+            null
+        },
         modifier = Modifier
-            .clip(CircleShape)
+            .clip(pillShape)
             .clickable(onClick = onClick),
     ) {
         Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium.copy(
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            ),
-            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            text = if (isNothing) label.uppercase() else label,
+            style = if (isNothing) {
+                pushkar.chorus.music.ui.theme.NothingTextStyles.monoBadge
+            } else {
+                MaterialTheme.typography.labelLarge
+            },
+            color = when {
+                isNothing && selected -> nothingTokens.canvas
+                isNothing -> nothingTokens.textPrimary
+                selected -> MaterialTheme.colorScheme.onPrimaryContainer
+                else -> MaterialTheme.colorScheme.onSurfaceVariant
+            },
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
         )
     }
@@ -1851,9 +1883,6 @@ private fun LockscreenCustomiserCanvas(
     val previewPlayerConnection = LocalPlayerConnection.current
     val previewDatabase = pushkar.chorus.music.LocalDatabase.current
     val previewMediaMetadata = previewPlayerConnection?.mediaMetadata?.collectAsState()?.value
-    var previewCanvasFrame by remember(artworkUrl, previewMediaMetadata?.id) {
-        mutableStateOf<android.graphics.Bitmap?>(null)
-    }
     val previewDimmedFilter = remember(isDimmedWallpaperAod) {
         if (isDimmedWallpaperAod) {
             androidx.compose.ui.graphics.ColorFilter.colorMatrix(
@@ -1951,7 +1980,6 @@ private fun LockscreenCustomiserCanvas(
                     fadeDurationMs = previewCrossfadeMs,
                     reduceMotion = previewReduceBlur || isDimmedWallpaperAod,
                     trackKey = previewMediaMetadata?.id ?: artworkUrl,
-                    canvasFrame = if (isDimmedWallpaperAod) null else previewCanvasFrame,
                     modifier = bgModifier,
                 )
                 if (previewFullBleed && artworkUrl != null) {
@@ -2463,11 +2491,38 @@ private fun CanvasModeChip(
     label: String,
     onClick: () -> Unit,
 ) {
+    val isNothing = MaterialTheme.isNothingTheme
+    val nothingTokens = MaterialTheme.nothing
+    val cornerRadius by animateDpAsState(
+        targetValue = if (selected) 20.dp else 8.dp,
+        animationSpec = androidx.compose.animation.core.spring(
+            dampingRatio = androidx.compose.animation.core.Spring.DampingRatioMediumBouncy,
+            stiffness = androidx.compose.animation.core.Spring.StiffnessMedium,
+        ),
+        label = "canvasChipCorner",
+    )
+    val chipShape = RoundedCornerShape(cornerRadius)
+    val contentTint = when {
+        isNothing && selected -> nothingTokens.canvas
+        isNothing -> nothingTokens.textPrimary
+        selected -> MaterialTheme.colorScheme.onPrimaryContainer
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
     Surface(
-        shape = CircleShape,
-        color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.24f) else Color.Transparent,
+        shape = chipShape,
+        color = when {
+            isNothing && selected -> nothingTokens.textPrimary
+            isNothing -> nothingTokens.surface1
+            selected -> MaterialTheme.colorScheme.primaryContainer
+            else -> Color.Transparent
+        },
+        border = if (isNothing) {
+            BorderStroke(1.dp, if (selected) nothingTokens.textPrimary else nothingTokens.border)
+        } else {
+            null
+        },
         modifier = Modifier
-            .clip(CircleShape)
+            .clip(chipShape)
             .clickable(onClick = onClick),
     ) {
         Row(
@@ -2477,16 +2532,20 @@ private fun CanvasModeChip(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
+                tint = contentTint,
                 modifier = Modifier.size(13.dp),
             )
             Spacer(Modifier.width(4.dp))
             Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                ),
-                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
+                text = if (isNothing) label.uppercase() else label,
+                style = if (isNothing) {
+                    pushkar.chorus.music.ui.theme.NothingTextStyles.monoBadge
+                } else {
+                    MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    )
+                },
+                color = contentTint,
             )
         }
     }
@@ -2560,7 +2619,9 @@ private fun ClockThemeThumbnailRow(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(54.dp),
+                        .height(54.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFF141418)),
                 ) {
                     when (style) {
                         LockscreenClockStyle.IOS -> {

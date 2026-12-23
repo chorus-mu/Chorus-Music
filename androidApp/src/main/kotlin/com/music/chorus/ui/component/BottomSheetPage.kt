@@ -2,7 +2,9 @@
 
 package pushkar.chorus.music.ui.component
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -26,6 +28,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
+import pushkar.chorus.music.ui.theme.isNothingTheme
+import pushkar.chorus.music.ui.theme.nothing
 
 val LocalBottomSheetPageState = compositionLocalOf { BottomSheetPageState() }
 
@@ -56,8 +60,15 @@ fun BottomSheetPage(
     val focusManager = LocalFocusManager.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
 
-    val sheetShape = androidx.compose.material3.BottomSheetDefaults.ExpandedShape
-    val containerColor = background
+    val isNothing = MaterialTheme.isNothingTheme
+    val tokens = MaterialTheme.nothing
+    val sheetShape = RoundedCornerShape(
+        topStart = if (isNothing) tokens.sheetRadius else 26.dp,
+        topEnd = if (isNothing) tokens.sheetRadius else 26.dp,
+        bottomStart = 0.dp,
+        bottomEnd = 0.dp,
+    )
+    val containerColor = if (isNothing) tokens.surface1 else background
 
     AnimatedBottomSheet(
         isVisible = state.isVisible,
@@ -66,11 +77,12 @@ fun BottomSheetPage(
             state.isVisible = false
         },
         sheetState = sheetState,
+        sheetMaxWidth = androidx.compose.ui.unit.Dp.Unspecified,
         shape = sheetShape,
         containerColor = containerColor,
-        contentColor = MaterialTheme.colorScheme.onSurface,
+        contentColor = if (isNothing) tokens.textPrimary else MaterialTheme.colorScheme.onSurface,
         dragHandle = {
-            val handleColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+            val handleColor = if (isNothing) tokens.border else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
             Box(
                 modifier = Modifier
                     .padding(vertical = 12.dp)
@@ -82,11 +94,12 @@ fun BottomSheetPage(
         modifier = modifier
             .fillMaxHeight()
             .clip(sheetShape)
+            .then(if (isNothing) Modifier.border(BorderStroke(tokens.borderWidth, tokens.border), sheetShape) else Modifier)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp)
+                .padding(horizontal = 12.dp)
                 .padding(bottom = 16.dp)
         ) {
             state.content(this)

@@ -7,6 +7,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -17,6 +18,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
+import androidx.core.graphics.ColorUtils
 import com.materialkolor.PaletteStyle
 import com.materialkolor.dynamiccolor.ColorSpec
 import com.materialkolor.rememberDynamicColorScheme
@@ -30,12 +32,16 @@ private val ThemeFadeEasing = CubicBezierEasing(0.33f, 1f, 0.68f, 1f)
 fun chorusmusicTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     pureBlack: Boolean = true,
+    isMonochrome: Boolean = false,
+    isNothingTheme: Boolean = false,
     themeColor: Color = DefaultThemeColor,
     coverPalette: CoverPalette? = null,
     content: @Composable () -> Unit,
 ) {
-    val (effectiveSeed, style) = remember(coverPalette, themeColor, darkTheme) {
-        if (coverPalette != null) {
+    val (effectiveSeed, style) = remember(coverPalette, themeColor, darkTheme, isMonochrome) {
+        if (isMonochrome) {
+            Color(0xFF808080) to PaletteStyle.Monochrome
+        } else if (coverPalette != null) {
             val extractedSeed = coverPalette.toThemeSeedColor(darkTheme)
             if (extractedSeed == null) {
                 Color.Black to PaletteStyle.Monochrome
@@ -52,28 +58,60 @@ fun chorusmusicTheme(
         }
     }
 
-    val baseColorScheme = rememberDynamicColorScheme(
-        seedColor = effectiveSeed,
-        isDark = darkTheme,
-        specVersion = ColorSpec.SpecVersion.SPEC_2025,
-        style = style,
-    )
+    val baseColorScheme = if (isNothingTheme) {
+        val dynamicAccent = coverPalette?.toThemeSeedColor(darkTheme)
+        val baseNothing = remember(darkTheme) { nothingColorScheme(darkTheme) }
+        remember(baseNothing, dynamicAccent) {
+            if (dynamicAccent != null) {
+                baseNothing.copy(
+                    primary = dynamicAccent,
+                    onPrimary = if (darkTheme) Color.Black else Color.White,
+                    primaryContainer = dynamicAccent.copy(alpha = 0.22f),
+                )
+            } else {
+                baseNothing
+            }
+        }
+    } else {
+        val dynamicScheme = rememberDynamicColorScheme(
+            seedColor = effectiveSeed,
+            isDark = darkTheme,
+            specVersion = ColorSpec.SpecVersion.SPEC_2025,
+            style = style,
+        )
+        remember(dynamicScheme, isMonochrome) {
+            if (isMonochrome) dynamicScheme.toGrayscaleColorScheme() else dynamicScheme
+        }
+    }
 
-    val targetColorScheme = remember(baseColorScheme, pureBlack, darkTheme) {
-        if (darkTheme && pureBlack) {
+    val targetColorScheme = remember(baseColorScheme, pureBlack, darkTheme, isMonochrome, isNothingTheme) {
+        if (!isNothingTheme && darkTheme && (pureBlack || isMonochrome)) {
             baseColorScheme.pureBlack(true)
         } else {
             baseColorScheme
         }
     }
 
-    val animatedColorScheme = rememberAnimatedColorScheme(targetColorScheme)
+    val nothingTokens = remember(darkTheme) {
+        if (darkTheme) NothingDarkTokens else NothingLightTokens
+    }
 
-    MaterialTheme(
-        colorScheme = animatedColorScheme,
-        typography = AppTypography,
-        content = content,
-    )
+    val nothingBorderSpec = remember(isNothingTheme, nothingTokens) {
+        if (isNothingTheme) NothingBorderSpec(nothingTokens.border, nothingTokens.borderWidth) else null
+    }
+
+    CompositionLocalProvider(
+        LocalIsNothingTheme provides isNothingTheme,
+        LocalNothingTokens provides nothingTokens,
+        LocalNothingBorderSpec provides nothingBorderSpec,
+    ) {
+        MaterialTheme(
+            colorScheme = targetColorScheme,
+            typography = if (isNothingTheme) nothingTypography() else AppTypography,
+            shapes = if (isNothingTheme) nothingShapes() else MaterialTheme.shapes,
+            content = content,
+        )
+    }
 }
 
 @Composable
@@ -144,7 +182,54 @@ fun ColorScheme.pureBlack(apply: Boolean) =
     if (apply) copy(
         surface = Color.Black,
         background = Color.Black,
+        surfaceContainerLowest = Color.Black,
+        surfaceContainerLow = Color(0xFF0C0C0C),
+        surfaceContainer = Color(0xFF141414),
+        surfaceContainerHigh = Color(0xFF1B1B1B),
+        surfaceContainerHighest = Color(0xFF222222),
     ) else this
+
+fun ColorScheme.toGrayscaleColorScheme(): ColorScheme {
+    fun desaturate(color: Color): Color {
+        val hsl = FloatArray(3)
+        ColorUtils.colorToHSL(color.toArgb(), hsl)
+        hsl[1] = 0f
+        return Color(ColorUtils.HSLToColor(hsl)).copy(alpha = color.alpha)
+    }
+    return copy(
+        primary = desaturate(primary),
+        onPrimary = desaturate(onPrimary),
+        primaryContainer = desaturate(primaryContainer),
+        onPrimaryContainer = desaturate(onPrimaryContainer),
+        inversePrimary = desaturate(inversePrimary),
+        secondary = desaturate(secondary),
+        onSecondary = desaturate(onSecondary),
+        secondaryContainer = desaturate(secondaryContainer),
+        onSecondaryContainer = desaturate(onSecondaryContainer),
+        tertiary = desaturate(tertiary),
+        onTertiary = desaturate(onTertiary),
+        tertiaryContainer = desaturate(tertiaryContainer),
+        onTertiaryContainer = desaturate(onTertiaryContainer),
+        background = desaturate(background),
+        onBackground = desaturate(onBackground),
+        surface = desaturate(surface),
+        onSurface = desaturate(onSurface),
+        surfaceVariant = desaturate(surfaceVariant),
+        onSurfaceVariant = desaturate(onSurfaceVariant),
+        surfaceTint = desaturate(surfaceTint),
+        inverseSurface = desaturate(inverseSurface),
+        inverseOnSurface = desaturate(inverseOnSurface),
+        outline = desaturate(outline),
+        outlineVariant = desaturate(outlineVariant),
+        surfaceBright = desaturate(surfaceBright),
+        surfaceDim = desaturate(surfaceDim),
+        surfaceContainer = desaturate(surfaceContainer),
+        surfaceContainerHigh = desaturate(surfaceContainerHigh),
+        surfaceContainerHighest = desaturate(surfaceContainerHighest),
+        surfaceContainerLow = desaturate(surfaceContainerLow),
+        surfaceContainerLowest = desaturate(surfaceContainerLowest),
+    )
+}
 
 val ColorSaver = object : Saver<Color, Int> {
     override fun restore(value: Int): Color = Color(value)

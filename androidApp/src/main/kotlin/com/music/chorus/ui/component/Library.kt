@@ -267,10 +267,14 @@ fun LibraryPlaylistListItem(
     modifier = modifier
         .fillMaxWidth()
         .clickable {
-            if (!playlist.playlist.isEditable && playlist.songCount == 0 && playlist.playlist.remoteSongCount != 0)
+            if (!playlist.id.startsWith("chorus_blend_") &&
+                !playlist.playlist.isEditable &&
+                playlist.songCount == 0 &&
+                playlist.playlist.remoteSongCount != 0
+            )
                 navController.navigate("online_playlist/${playlist.playlist.browseId}")
             else
-                navController.navigate("local_playlist/${playlist.id}")
+                navController.navigate("my_playlist/${playlist.id}")
         }
 )
 
@@ -337,7 +341,7 @@ fun LibraryPlaylistGridItem(
                     if (!playlist.playlist.isEditable && playlist.songCount == 0 && playlist.playlist.remoteSongCount != 0)
                         navController.navigate("online_playlist/${playlist.playlist.browseId}")
                     else
-                        navController.navigate("local_playlist/${playlist.id}")
+                        navController.navigate("my_playlist/${playlist.id}")
                 },
                 onLongClick = showMenu,
             )

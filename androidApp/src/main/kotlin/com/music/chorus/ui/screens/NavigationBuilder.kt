@@ -32,7 +32,7 @@ import pushkar.chorus.music.ui.screens.library.LibraryScreen
 import pushkar.chorus.music.ui.screens.library.LocalSongScreen
 import pushkar.chorus.music.ui.screens.playlist.AutoPlaylistScreen
 import pushkar.chorus.music.ui.screens.playlist.CachePlaylistScreen
-import pushkar.chorus.music.ui.screens.playlist.LocalPlaylistScreen
+import pushkar.chorus.music.ui.screens.playlist.MyPlaylistScreen
 import pushkar.chorus.music.ui.screens.playlist.OnlinePlaylistScreen
 import pushkar.chorus.music.ui.screens.playlist.TopPlaylistScreen
 import pushkar.chorus.music.ui.screens.search.OnlineSearchResult
@@ -106,6 +106,42 @@ fun NavGraphBuilder.navigationBuilder(
 
     composable("ambient_mode") {
         AmbientModeScreen(navController)
+    }
+
+    composable(
+        route = "blend_story/{token}",
+        arguments = listOf(navArgument("token") { type = NavType.StringType }),
+        enterTransition = { fadeIn(tween(260)) + scaleIn(initialScale = 0.96f, animationSpec = tween(260)) },
+        exitTransition = { fadeOut(tween(220)) },
+        popEnterTransition = { fadeIn(tween(220)) },
+        popExitTransition = { fadeOut(tween(220)) },
+    ) { backStackEntry ->
+        val token = backStackEntry.arguments?.getString("token").orEmpty()
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val playerConnection = pushkar.chorus.music.LocalPlayerConnection.current
+        val blend = remember(token) {
+            pushkar.chorus.music.blend.BlendStore.loadCachedBlend(context, token)
+        }
+        if (blend != null) {
+            BlendStoryViewer(
+                blend = blend,
+                onPlayBlend = {
+                    val first = blend.tracks.firstOrNull()?.track
+                    if (first != null && playerConnection != null) {
+                        playerConnection.playQueue(
+                            pushkar.chorus.music.playback.queues.YouTubeQueue(
+                                endpoint = com.music.innertube.models.WatchEndpoint(videoId = first.id)
+                            )
+                        )
+                    }
+                },
+                onClose = { navController.popBackStack() },
+            )
+        } else {
+            androidx.compose.runtime.LaunchedEffect(Unit) {
+                navController.popBackStack()
+            }
+        }
     }
 
     composable("local_songs") {
@@ -401,14 +437,14 @@ fun NavGraphBuilder.navigationBuilder(
     }
 
     composable(
-        route = "local_playlist/{playlistId}",
+        route = "my_playlist/{playlistId}",
         arguments = listOf(
             navArgument("playlistId") {
                 type = NavType.StringType
             },
         ),
     ) {
-        LocalPlaylistScreen(navController, scrollBehavior)
+        MyPlaylistScreen(navController, scrollBehavior)
     }
 
     composable(
@@ -642,6 +678,22 @@ fun NavGraphBuilder.navigationBuilder(
         AxionEqScreen(onBackClick = { navController.navigateUp() })
     }
 
+    composable("settings/audio_lab") {
+        pushkar.chorus.music.ui.screens.settings.AudioLabScreen(navController)
+    }
+
+    composable("settings/music_flow") {
+        pushkar.chorus.music.ui.screens.settings.MusicFlowSettings(navController)
+    }
+
+    composable("settings/transitions") {
+        pushkar.chorus.music.ui.screens.settings.TransitionsSettings(navController)
+    }
+
+    composable("music_flow") {
+        pushkar.chorus.music.ui.screens.MusicFlowScreen(navController)
+    }
+
     composable(
         route = "settings/privacy?highlightKey={highlightKey}",
         arguments = listOf(navArgument("highlightKey") { type = NavType.StringType; nullable = true })
@@ -670,6 +722,10 @@ fun NavGraphBuilder.navigationBuilder(
 
     composable("settings/devices") {
         com.music.chorus.ui.screens.settings.DevicesSettingsScreen(navController)
+    }
+
+    composable("listen_together") {
+        pushkar.chorus.music.ui.screens.ListenTogetherScreen(navController)
     }
 
     composable("settings/lastfm") {

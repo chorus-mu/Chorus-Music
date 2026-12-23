@@ -515,7 +515,7 @@ fun LibrarySearchScreen(
                             modifier = Modifier.combinedClickable(
                                 onClick = {
                                     onDismiss()
-                                    navController.navigate("local_playlist/${item.id}")
+                                    navController.navigate("my_playlist/${item.id}")
                                 },
                                 onLongClick = {
                                     menuState.show {

@@ -1,4 +1,7 @@
 package pushkar.chorus.music.ui.screens
+
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.Surface
 import pushkar.chorus.music.ui.utils.navigateToArtist
 import pushkar.chorus.music.ui.utils.navigateToAlbum
 import androidx.compose.foundation.rememberScrollState
@@ -144,6 +147,9 @@ import pushkar.chorus.music.playback.queues.YouTubeQueue
 import pushkar.chorus.music.R
 import pushkar.chorus.music.ui.component.AlbumGridItem
 import pushkar.chorus.music.ui.component.ArtistGridItem
+import pushkar.chorus.music.ui.theme.NothingRed
+import pushkar.chorus.music.ui.theme.isNothingTheme
+import pushkar.chorus.music.ui.theme.nothing
 import pushkar.chorus.music.ui.component.ChipsRow
 import pushkar.chorus.music.ui.component.HideOnScrollFAB
 import pushkar.chorus.music.ui.component.LocalBottomSheetPageState
@@ -1137,15 +1143,61 @@ fun HomeScreen(
                 }
                 if (!isOffline) {
                 item {
+                    val shuffleCandidates = remember(homePage, quickPicks) {
+                        val chipSongs = homePage?.sections
+                            ?.flatMap { it.items }
+                            ?.filterIsInstance<SongItem>()
+                            .orEmpty()
+                        if (selectedChip != null && chipSongs.isNotEmpty()) chipSongs else emptyList()
+                    }
+                    val isNothingHome = MaterialTheme.isNothingTheme
+                    val nothingHomeTokens = MaterialTheme.nothing
                     ChipsRow(
                         chips = homePage?.chips?.filter {
                             !it.title.equals("Podcasts", ignoreCase = true) &&
-                            !it.title.equals("Uploaded", ignoreCase = true)
+                                !it.title.equals("Uploaded", ignoreCase = true)
                         }?.map { it to it.title } ?: emptyList(),
                         currentValue = selectedChip,
                         onValueUpdate = {
                             viewModel.toggleChip(it)
-                        }
+                        },
+                        leadingContent = {
+                            IconButton(
+                                onClick = {
+                                    val pool = if (shuffleCandidates.isNotEmpty()) {
+                                        shuffleCandidates.shuffled().map { it.toMediaItem() }
+                                    } else {
+                                        quickPicks?.shuffled()?.map { it.toMediaItem() }.orEmpty()
+                                    }
+                                    if (pool.isNotEmpty()) {
+                                        playerConnection.playQueue(
+                                            ListQueue(
+                                                title = selectedChip?.title ?: "Home Shuffle",
+                                                items = pool,
+                                            ),
+                                        )
+                                    }
+                                },
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (isNothingHome) nothingHomeTokens.surface1
+                                        else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    )
+                                    .then(
+                                        if (isNothingHome) Modifier.border(nothingHomeTokens.borderWidth, nothingHomeTokens.border, CircleShape)
+                                        else Modifier,
+                                    ),
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.shuffle),
+                                    contentDescription = "Shuffle",
+                                    tint = if (isNothingHome) NothingRed else MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        },
                     )
                 }
 
@@ -1178,6 +1230,8 @@ fun HomeScreen(
                             it is HomeSection.KeepListening ||
                             it is HomeSection.ForgottenFavorites
                     }
+                } else if (selectedChip != null) {
+                    homeSections.filterIsInstance<HomeSection.HomePageSection>().ifEmpty { homeSections }
                 } else {
                     homeSections
                 }
@@ -2004,16 +2058,55 @@ fun HomeScreen(
                                         modifier = Modifier
                                             .height((MoodAndGenresButtonHeight + 12.dp) * 4 + 12.dp)
                                     ) {
-                                        items(moodAndGenres.distinctBy { it.title }, key = { it.title }) {
-                                            MoodAndGenresButton(
-                                                title = it.title,
-                                                onClick = {
-                                                    navController.navigate("youtube_browse/${it.endpoint.browseId}?params=${it.endpoint.params}")
-                                                },
-                                                modifier = Modifier
-                                                    .padding(6.dp)
-                                                    .width(180.dp)
-                                            )
+                                        items(moodAndGenres.distinctBy { it.title }, key = { it.title }) { mood ->
+                                            val isNothingMood = MaterialTheme.isNothingTheme
+                                            val moodTokens = MaterialTheme.nothing
+                                            if (isNothingMood) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(16.dp),
+                                                    color = moodTokens.surface1,
+                                                    border = BorderStroke(moodTokens.borderWidth, moodTokens.border),
+                                                    modifier = Modifier
+                                                        .padding(6.dp)
+                                                        .width(180.dp)
+                                                        .height(MoodAndGenresButtonHeight)
+                                                        .clip(RoundedCornerShape(16.dp))
+                                                        .clickable {
+                                                            navController.navigate("youtube_browse/${mood.endpoint.browseId}?params=${mood.endpoint.params}")
+                                                        },
+                                                ) {
+                                                    Box(modifier = Modifier.fillMaxSize()) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .align(Alignment.TopEnd)
+                                                                .padding(8.dp)
+                                                                .size(5.dp)
+                                                                .clip(CircleShape)
+                                                                .background(moodTokens.accentRed),
+                                                        )
+                                                        Text(
+                                                            text = mood.title,
+                                                            style = MaterialTheme.typography.titleSmall,
+                                                            color = moodTokens.textPrimary,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            modifier = Modifier
+                                                                .align(Alignment.Center)
+                                                                .padding(horizontal = 14.dp),
+                                                        )
+                                                    }
+                                                }
+                                            } else {
+                                                MoodAndGenresButton(
+                                                    title = mood.title,
+                                                    onClick = {
+                                                        navController.navigate("youtube_browse/${mood.endpoint.browseId}?params=${mood.endpoint.params}")
+                                                    },
+                                                    modifier = Modifier
+                                                        .padding(6.dp)
+                                                        .width(180.dp),
+                                                )
+                                            }
                                         }
                                     }
                                 }

@@ -310,43 +310,8 @@ fun OnlineSearchScreen(
             }
         }
 
-        if (viewState.history.isNotEmpty() && viewState.suggestions.isNotEmpty()) {
+        if (viewState.history.isNotEmpty() && (viewState.items.isNotEmpty() || viewState.suggestions.isNotEmpty())) {
             item(key = "history_suggestion_spacer") {
-                Spacer(modifier = Modifier.height(16.dp))
-            }
-        }
-
-        if (viewState.suggestions.isNotEmpty()) {
-            item(key = "suggestions_header") {
-                Text(
-                    text = stringResource(R.string.suggestions),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp)
-                )
-            }
-        }
-
-        itemsIndexed(viewState.suggestions, key = { index, it -> "suggestion_${index}_$it" }) { index, query ->
-            SuggestionItem(
-                query = query,
-                online = true,
-                shape = getGroupedShape(index, viewState.suggestions.size),
-                onClick = {
-                    onSearch(query)
-                    onDismiss()
-                },
-                onFillTextField = {
-                    onQueryChange(TextFieldValue(query, TextRange(query.length)))
-                },
-                modifier = Modifier,
-                pureBlack = pureBlack
-            )
-        }
-
-        if (viewState.suggestions.isNotEmpty()) {
-            item(key = "suggestions_bottom_spacer") {
                 Spacer(modifier = Modifier.height(16.dp))
             }
         }
@@ -495,6 +460,41 @@ fun OnlineSearchScreen(
                         }
                     )
                     .background(if (pureBlack) Color.Black else MaterialTheme.colorScheme.surface)
+            )
+        }
+
+        if (viewState.items.isNotEmpty() && viewState.suggestions.isNotEmpty()) {
+            item(key = "suggestions_top_spacer") {
+                Spacer(modifier = Modifier.height(16.dp))
+            }
+        }
+
+        if (viewState.suggestions.isNotEmpty()) {
+            item(key = "suggestions_header") {
+                Text(
+                    text = stringResource(R.string.suggestions),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp)
+                )
+            }
+        }
+
+        itemsIndexed(viewState.suggestions, key = { index, it -> "suggestion_${index}_$it" }) { index, query ->
+            SuggestionItem(
+                query = query,
+                online = true,
+                shape = getGroupedShape(index, viewState.suggestions.size),
+                onClick = {
+                    onSearch(query)
+                    onDismiss()
+                },
+                onFillTextField = {
+                    onQueryChange(TextFieldValue(query, TextRange(query.length)))
+                },
+                modifier = Modifier,
+                pureBlack = pureBlack
             )
         }
     }

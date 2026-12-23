@@ -182,6 +182,7 @@ sealed interface ClientMessage {
     @Serializable @SerialName("suggest") data class Suggest(val track: SyncTrack) : ClientMessage
     @Serializable @SerialName("approve_suggestion") data class ApproveSuggestion(val id: String) : ClientMessage
     @Serializable @SerialName("reject_suggestion") data class RejectSuggestion(val id: String) : ClientMessage
+    @Serializable @SerialName("chat") data class Chat(val text: String) : ClientMessage
     @Serializable @SerialName("request_sync") data object RequestSync : ClientMessage
     @Serializable @SerialName("ping") data object Ping : ClientMessage
 
@@ -259,6 +260,15 @@ sealed interface ServerMessage {
     @Serializable @SerialName("suggestion_received") data class SuggestionReceived(val suggestion: SyncSuggestion) : ServerMessage
     @Serializable @SerialName("suggestion_approved") data class SuggestionApproved(val id: String) : ServerMessage
     @Serializable @SerialName("suggestion_rejected") data class SuggestionRejected(val id: String, val reason: String = "") : ServerMessage
+    @Serializable @SerialName("chat_message")
+    data class ChatMessage(
+        val id: String,
+        @SerialName("user_id") val userId: String,
+        val username: String,
+        val avatar: String? = null,
+        val text: String,
+        @SerialName("sent_at_ms") val sentAtMs: Long = 0L,
+    ) : ServerMessage
     @Serializable @SerialName("kicked") data class Kicked(val reason: String) : ServerMessage
     @Serializable @SerialName("error") data class Error(val code: String, val message: String) : ServerMessage
     @Serializable @SerialName("pong") data object Pong : ServerMessage

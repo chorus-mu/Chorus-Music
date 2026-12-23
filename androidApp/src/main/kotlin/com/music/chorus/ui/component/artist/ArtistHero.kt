@@ -58,6 +58,9 @@ fun ArtistHero(
     onShuffle: () -> Unit,
     onToggleFollow: () -> Unit,
     onPlayVideo: () -> Unit,
+    isPinned: Boolean = false,
+    onStartRadio: (() -> Unit)? = null,
+    onTogglePin: (() -> Unit)? = null,
     monthlyListenerCount: String? = null,
     showMonthlyListeners: Boolean = true,
     modifier: Modifier = Modifier
@@ -168,8 +171,8 @@ fun ArtistHero(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    .padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 androidx.compose.material3.Surface(
@@ -199,6 +202,29 @@ fun ArtistHero(
                             }
                         )
                     }
+                }
+
+                if (onStartRadio != null) {
+                    androidx.compose.material3.Surface(
+                        onClick = onStartRadio,
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.radio),
+                                contentDescription = stringResource(R.string.start_an_radio),
+                                modifier = Modifier.size(20.dp),
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
+                    }
+                } else {
+                    Spacer(modifier = Modifier.size(48.dp))
                 }
 
                 Button(
@@ -265,6 +291,37 @@ fun ArtistHero(
                             }
                         )
                     }
+                }
+
+                if (onTogglePin != null) {
+                    androidx.compose.material3.Surface(
+                        onClick = onTogglePin,
+                        shape = CircleShape,
+                        color = if (isPinned) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.secondaryContainer
+                        },
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_push_pin),
+                                contentDescription = if (isPinned) "Unpin" else "Pin",
+                                modifier = Modifier.size(20.dp),
+                                tint = if (isPinned) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSecondaryContainer
+                                }
+                            )
+                        }
+                    }
+                } else {
+                    Spacer(modifier = Modifier.size(48.dp))
                 }
             }
         }

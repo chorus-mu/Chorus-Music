@@ -16,6 +16,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -24,6 +26,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import pushkar.chorus.music.ui.screens.Screens
+import pushkar.chorus.music.ui.theme.isNothingTheme
+import pushkar.chorus.music.ui.theme.nothing
 
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -50,12 +54,35 @@ fun AppNavigationRail(
     modifier: Modifier = Modifier,
     pureBlack: Boolean = false
 ) {
-    val containerColor = if (pureBlack) Color.Black else MaterialTheme.colorScheme.surfaceContainer
+    val isNothing = MaterialTheme.isNothingTheme
+    val nothingTokens = MaterialTheme.nothing
+    val containerColor = when {
+        isNothing -> nothingTokens.surface1
+        pureBlack -> Color.Black
+        else -> MaterialTheme.colorScheme.surfaceContainer
+    }
     val haptics = LocalHapticFeedback.current
     val viewConfiguration = LocalViewConfiguration.current
 
+    val railModifier = if (isNothing) {
+        val borderColor = nothingTokens.border
+        val borderWidth = nothingTokens.borderWidth
+        modifier.drawBehind {
+            val stroke = borderWidth.toPx()
+            val x = size.width - stroke / 2f
+            drawLine(
+                color = borderColor,
+                start = Offset(x, 0f),
+                end = Offset(x, size.height),
+                strokeWidth = stroke,
+            )
+        }
+    } else {
+        modifier
+    }
+
     NavigationRail(
-        modifier = modifier,
+        modifier = railModifier,
         containerColor = containerColor
     ) {
         Spacer(modifier = Modifier.weight(1f))
@@ -99,12 +126,37 @@ fun AppNavigationBar(
     slimNav: Boolean = false,
     glassEnabled: Boolean = false
 ) {
-    val containerColor = if (pureBlack) Color.Black else MaterialTheme.colorScheme.surfaceContainer
-    val contentColor = if (pureBlack) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+    val isNothing = MaterialTheme.isNothingTheme
+    val nothingTokens = MaterialTheme.nothing
+    val containerColor = when {
+        isNothing -> nothingTokens.surface1
+        pureBlack -> Color.Black
+        else -> MaterialTheme.colorScheme.surfaceContainer
+    }
+    val contentColor = when {
+        isNothing -> nothingTokens.textPrimary
+        pureBlack -> Color.White
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
     val haptics = LocalHapticFeedback.current
     val viewConfiguration = LocalViewConfiguration.current
 
-    val navModifier = modifier
+    val navModifier = if (isNothing) {
+        val borderColor = nothingTokens.border
+        val borderWidth = nothingTokens.borderWidth
+        modifier.drawBehind {
+            val stroke = borderWidth.toPx()
+            val y = stroke / 2f
+            drawLine(
+                color = borderColor,
+                start = Offset(0f, y),
+                end = Offset(size.width, y),
+                strokeWidth = stroke,
+            )
+        }
+    } else {
+        modifier
+    }
 
     NavigationBar(
         modifier = navModifier,

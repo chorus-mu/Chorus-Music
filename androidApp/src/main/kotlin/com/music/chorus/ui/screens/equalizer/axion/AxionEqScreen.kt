@@ -2,7 +2,9 @@
 
 package pushkar.chorus.music.ui.screens.equalizer.axion
 
+import pushkar.chorus.music.ui.component.ChorusSlider
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,11 +13,16 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -53,8 +60,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import dev.chrisbanes.haze.hazeSource
+import pushkar.chorus.music.LocalPlayerAwareWindowInsets
 import pushkar.chorus.music.R
+import pushkar.chorus.music.constants.AppBarHeight
 import pushkar.chorus.music.eq.EqPresets
+import pushkar.chorus.music.ui.theme.NothingRed
+import pushkar.chorus.music.ui.theme.isNothingTheme
+import pushkar.chorus.music.ui.theme.nothing
 import pushkar.chorus.music.ui.component.AppTopBarTitle
 import pushkar.chorus.music.ui.component.Material3SettingsGroup
 import pushkar.chorus.music.ui.component.Material3SettingsItem
@@ -86,30 +98,9 @@ fun AxionEqScreen(
 
     var showSaveDialog by remember { mutableStateOf(false) }
     val hazeState = remember { dev.chrisbanes.haze.HazeState() }
+    val statusBarTop = WindowInsets.systemBars.only(WindowInsetsSides.Top).asPaddingValues().calculateTopPadding()
 
-    Scaffold(
-        topBar = {
-            Box(modifier = Modifier.fillMaxWidth()) {
-                TopBarHazeOverlay(hazeState = hazeState)
-                CenterAlignedTopAppBar(
-                    title = { AppTopBarTitle(text = stringResource(R.string.chorus_equalizer)) },
-                    navigationIcon = {
-                        TopBarIconButton(onClick = onBackClick) {
-                            Icon(
-                                painter = painterResource(R.drawable.arrow_back),
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = Color.Transparent,
-                        scrolledContainerColor = Color.Transparent,
-                    ),
-                )
-            }
-        },
-    ) { innerPadding ->
+    Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -118,7 +109,7 @@ fun AxionEqScreen(
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Spacer(Modifier.height(innerPadding.calculateTopPadding()))
+            Spacer(Modifier.height(statusBarTop + AppBarHeight + 8.dp))
 
             // Enable toggle
             Material3SettingsGroup(
@@ -201,7 +192,7 @@ fun AxionEqScreen(
                         Text("Manual Preamp", style = MaterialTheme.typography.bodySmall)
                         Text(formatDb(preampDb.toDouble()), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
                     }
-                    Slider(
+                    ChorusSlider(
                         value = preampDb,
                         onValueChange = { viewModel.setPreampDb(it) },
                         valueRange = -18f..12f,
@@ -271,7 +262,7 @@ fun AxionEqScreen(
                                 style = MaterialTheme.typography.labelMedium,
                                 modifier = Modifier.width(38.dp),
                             )
-                            Slider(
+                            ChorusSlider(
                                 value = db,
                                 onValueChange = { viewModel.setBandGainDb(idx, it) },
                                 valueRange = -12f..12f,
@@ -289,8 +280,33 @@ fun AxionEqScreen(
                 }
             }
 
-            Spacer(Modifier.height(60.dp))
+            Spacer(
+                Modifier.height(
+                    LocalPlayerAwareWindowInsets.current
+                        .only(WindowInsetsSides.Bottom)
+                        .asPaddingValues()
+                        .calculateBottomPadding() + 24.dp,
+                ),
+            )
         }
+
+        TopBarHazeOverlay(hazeState = hazeState, pageColor = MaterialTheme.colorScheme.background)
+        CenterAlignedTopAppBar(
+            title = { AppTopBarTitle(text = stringResource(R.string.chorus_equalizer)) },
+            navigationIcon = {
+                TopBarIconButton(onClick = onBackClick) {
+                    Icon(
+                        painter = painterResource(R.drawable.arrow_back),
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            },
+            colors = TopAppBarDefaults.topAppBarColors(
+                containerColor = Color.Transparent,
+                scrolledContainerColor = Color.Transparent,
+            ),
+        )
     }
 
     if (showSaveDialog) {
@@ -329,7 +345,10 @@ private fun EqResponseCurve(
     enabled: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val lineColor = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+    val isNothing = MaterialTheme.isNothingTheme
+    val lineColor = if (enabled) {
+        if (isNothing) NothingRed else MaterialTheme.colorScheme.primary
+    } else MaterialTheme.colorScheme.outlineVariant
     val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
 
     Canvas(modifier = modifier) {

@@ -1,6 +1,11 @@
 package pushkar.chorus.music.ui.component
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.EaseInOut
@@ -101,6 +106,7 @@ fun AppTopBar(
     hazeState: HazeState? = null,
 ) {
     var showLibraryMenu by remember { mutableStateOf(false) }
+    var showJammingSheet by remember { mutableStateOf(false) }
     val statusBarTop = WindowInsets.systemBars.only(WindowInsetsSides.Top).asPaddingValues().calculateTopPadding()
 
     Box(modifier = modifier.fillMaxWidth()) {
@@ -123,105 +129,103 @@ fun AppTopBar(
             Row(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .padding(end = 12.dp)
-                    .animateContentSize(
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioNoBouncy,
-                            stiffness = Spring.StiffnessMediumLow,
-                        ),
-                    )
+                modifier = Modifier.padding(end = 12.dp),
             ) {
-                AnimatedVisibility(
-                    visible = currentRoute == Screens.Library.route,
-                    enter = slideInHorizontally(
-                        initialOffsetX = { it },
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioNoBouncy,
-                            stiffness = Spring.StiffnessMedium,
-                        ),
-                    ) + scaleIn(
-                        initialScale = 0.2f,
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioNoBouncy,
-                            stiffness = Spring.StiffnessMedium,
-                        ),
-                    ),
-                    exit = slideOutHorizontally(
-                        targetOffsetX = { it },
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioNoBouncy,
-                            stiffness = Spring.StiffnessMedium,
-                        ),
-                    ) + scaleOut(
-                        targetScale = 0.2f,
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioNoBouncy,
-                            stiffness = Spring.StiffnessMedium,
-                        ),
-                    ),
+                val activeActionKey = when (currentRoute) {
+                    Screens.Home.route -> "home"
+                    Screens.Library.route -> "library"
+                    else -> "none"
+                }
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.size(48.dp),
                 ) {
-                    Box {
-                        TopBarIconButton(onClick = { showLibraryMenu = true }) {
-                            Icon(
-                                painter = painterResource(R.drawable.more_vert),
-                                contentDescription = stringResource(R.string.more_options),
-                                modifier = Modifier.size(28.dp)
-                            )
-                        }
-
-                        DropdownMenu(
-                            expanded = showLibraryMenu,
-                            onDismissRequest = { showLibraryMenu = false },
-                            shape = RoundedCornerShape(16.dp),
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.create_playlist)) },
-                                leadingIcon = {
+                    AnimatedContent(
+                        targetState = activeActionKey,
+                        transitionSpec = {
+                            (fadeIn(tween(180)) + scaleIn(initialScale = 0.85f, animationSpec = tween(180)))
+                                .togetherWith(fadeOut(tween(120)) + scaleOut(targetScale = 0.85f, animationSpec = tween(120)))
+                        },
+                        label = "topBarContextAction",
+                    ) { key ->
+                        when (key) {
+                            "home" -> {
+                                TopBarIconButton(
+                                    onClick = { showJammingSheet = true },
+                                ) {
                                     Icon(
-                                        painter = painterResource(R.drawable.add),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(20.dp)
+                                        painter = painterResource(R.drawable.group),
+                                        contentDescription = "Jamming",
+                                        modifier = Modifier.size(24.dp),
                                     )
-                                },
-                                onClick = {
-                                    showLibraryMenu = false
-                                    onCreatePlaylistClick()
                                 }
-                            )
-
-                            if (showHistoryButton) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.history)) },
-                                    leadingIcon = {
-                                        Icon(
-                                            painter = painterResource(R.drawable.music_history),
-                                            contentDescription = null,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    },
-                                    onClick = {
-                                        showLibraryMenu = false
-                                        onHistoryClick()
-                                    }
-                                )
                             }
+                            "library" -> {
+                                Box {
+                                    TopBarIconButton(onClick = { showLibraryMenu = true }) {
+                                        Icon(
+                                            painter = painterResource(R.drawable.more_vert),
+                                            contentDescription = stringResource(R.string.more_options),
+                                            modifier = Modifier.size(28.dp)
+                                        )
+                                    }
 
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.stats)) },
-                                leadingIcon = {
-                                    Icon(
-                                        painter = painterResource(R.drawable.stats),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                },
-                                onClick = {
-                                    showLibraryMenu = false
-                                    onStatsClick()
+                                    DropdownMenu(
+                                        expanded = showLibraryMenu,
+                                        onDismissRequest = { showLibraryMenu = false },
+                                        shape = RoundedCornerShape(16.dp),
+                                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                                    ) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.create_playlist)) },
+                                            leadingIcon = {
+                                                Icon(
+                                                    painter = painterResource(R.drawable.add),
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            },
+                                            onClick = {
+                                                showLibraryMenu = false
+                                                onCreatePlaylistClick()
+                                            }
+                                        )
+
+                                        if (showHistoryButton) {
+                                            DropdownMenuItem(
+                                                text = { Text(stringResource(R.string.history)) },
+                                                leadingIcon = {
+                                                    Icon(
+                                                        painter = painterResource(R.drawable.music_history),
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(20.dp)
+                                                    )
+                                                },
+                                                onClick = {
+                                                    showLibraryMenu = false
+                                                    onHistoryClick()
+                                                }
+                                            )
+                                        }
+
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.stats)) },
+                                            leadingIcon = {
+                                                Icon(
+                                                    painter = painterResource(R.drawable.stats),
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            },
+                                            onClick = {
+                                                showLibraryMenu = false
+                                                onStatsClick()
+                                            }
+                                        )
+                                    }
                                 }
-                            )
+                            }
+                            else -> Spacer(Modifier.size(48.dp))
                         }
                     }
                 }
@@ -247,6 +251,11 @@ fun AppTopBar(
                 }
             )
     )
+        if (showJammingSheet) {
+            com.music.chorus.ui.components.ListenTogetherSheet(
+                onDismiss = { showJammingSheet = false },
+            )
+        }
     }
 }
 

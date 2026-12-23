@@ -182,6 +182,7 @@ fun ArtistScreen(
     val libraryAlbums by viewModel.libraryAlbums.collectAsState()
     val artistVideoUrl by viewModel.artistVideoUrl.collectAsState()
     val artistVideoSong by viewModel.artistVideoSong.collectAsState()
+    val isPinned by database.speedDialDao.isPinned(viewModel.artistId).collectAsState(initial = false)
     val hideExplicit by rememberPreference(key = HideExplicitKey, defaultValue = false)
     val showArtistDescription by rememberPreference(key = ShowArtistDescriptionKey, defaultValue = true)
     val showArtistSubscriberCount by rememberPreference(key = ShowArtistSubscriberCountKey, defaultValue = true)
@@ -588,6 +589,38 @@ fun ArtistScreen(
                                 playerConnection.playQueue(YouTubeQueue(it))
                             }
                         },
+                        isPinned = isPinned,
+                        onStartRadio = artistPage?.artist?.radioEndpoint?.let { radioEndpoint ->
+                            {
+                                playerConnection.playQueue(YouTubeQueue(radioEndpoint))
+                            }
+                        },
+                        onTogglePin = {
+                            coroutineScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                                if (isPinned) {
+                                    database.speedDialDao.delete(viewModel.artistId)
+                                } else {
+                                    val ytArtist = artistPage?.artist
+                                    if (ytArtist != null) {
+                                        database.speedDialDao.insert(
+                                            pushkar.chorus.music.db.entities.SpeedDialItem.fromYTItem(ytArtist)
+                                        )
+                                    } else {
+                                        libraryArtist?.let { la ->
+                                            database.speedDialDao.insert(
+                                                pushkar.chorus.music.db.entities.SpeedDialItem(
+                                                    id = la.id,
+                                                    title = la.artist.name,
+                                                    subtitle = null,
+                                                    thumbnailUrl = la.artist.thumbnailUrl,
+                                                    type = "ARTIST"
+                                                )
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        },
                         monthlyListenerCount = artistPage?.monthlyListenerCount,
                         showMonthlyListeners = showMonthlyListeners
                     )
@@ -775,7 +808,7 @@ fun ArtistScreen(
                                                 if (song.id == mediaMetadata?.id) {
                                                     playerConnection.togglePlayPause()
                                                 } else {
-                                                    val topSongsSection = artistPage?.sections?.find { sec ->
+                                                    val topSongsSection = artistPage.sections.find { sec ->
                                                         (sec.items.firstOrNull() as? SongItem)?.album != null
                                                     } ?: section
                                                     val topSongItems = topSongsSection.items
@@ -785,7 +818,7 @@ fun ArtistScreen(
                                                     if (tappedIndex >= 0 && topSongItems.isNotEmpty()) {
                                                         playerConnection.playQueue(
                                                             ArtistTopSongsQueue(
-                                                                title = artistPage?.artist?.title,
+                                                                title = artistPage.artist.title,
                                                                 topSongs = topSongItems.map { it.toMediaItem() },
                                                                 startIndex = tappedIndex,
                                                             )
@@ -796,7 +829,7 @@ fun ArtistScreen(
                                                             .map { it.toMediaItem() }
                                                         playerConnection.playQueue(
                                                             ArtistTopSongsQueue(
-                                                                title = artistPage?.artist?.title,
+                                                                title = artistPage.artist.title,
                                                                 topSongs = fallbackSongs,
                                                                 startIndex = 0,
                                                             )
@@ -1002,35 +1035,6 @@ fun ArtistScreen(
                     Icon(
                         painter = painterResource(R.drawable.ios_share),
                         contentDescription = stringResource(R.string.share),
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-
-                TopBarActionGroupItem(
-                    onClick = {
-                        menuState.show {
-                            if (showLocal) {
-                                libraryArtist?.let { la ->
-                                    pushkar.chorus.music.ui.menu.ArtistMenu(
-                                        originalArtist = la,
-                                        coroutineScope = coroutineScope,
-                                        onDismiss = menuState::dismiss
-                                    )
-                                }
-                            } else {
-                                artistPage?.artist?.let { artist ->
-                                    YouTubeArtistMenu(
-                                        artist = artist,
-                                        onDismiss = menuState::dismiss
-                                    )
-                                }
-                            }
-                        }
-                    }
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.more_vert),
-                        contentDescription = stringResource(R.string.more_options),
                         modifier = Modifier.size(20.dp)
                     )
                 }

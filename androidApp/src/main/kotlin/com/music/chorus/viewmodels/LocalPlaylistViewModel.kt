@@ -40,7 +40,7 @@ import javax.inject.Inject
 class LocalPlaylistViewModel
 @Inject
 constructor(
-    @ApplicationContext context: Context,
+    @ApplicationContext private val context: Context,
     private val database: MusicDatabase,
     private val syncUtils: SyncUtils,
     private val importRepository: pushkar.chorus.music.spotifyimport.SpotifyImportRepository,
@@ -97,8 +97,21 @@ constructor(
 
     init {
         viewModelScope.launch {
-
-            playlist.first { it != null }?.playlist?.browseId?.let { browseId ->
+            val loaded = playlist.first { it != null }?.playlist ?: return@launch
+            val browseId = loaded.browseId
+            val isBlend = playlistId.startsWith("chorus_blend_") || browseId?.startsWith("BLEND:") == true
+            if (isBlend) {
+                val token = playlistId.removePrefix("chorus_blend_")
+                withContext(Dispatchers.IO) {
+                    val cached = pushkar.chorus.music.blend.BlendStore.loadCachedBlend(context, token)
+                    if (cached != null) {
+                        runCatching { pushkar.chorus.music.blend.BlendApi.ensureLocalPlaylist(database, cached) }
+                    }
+                    runCatching {
+                        pushkar.chorus.music.blend.BlendApi.syncIfStale(context, database, token)
+                    }
+                }
+            } else if (browseId != null) {
                 syncUtils.syncPlaylist(browseId, playlistId)
             }
         }
@@ -157,6 +170,15 @@ constructor(
         viewModelScope.launch(Dispatchers.IO) {
             val p = playlist.value?.playlist ?: return@launch
             try {
+                if (p.id.startsWith("chorus_blend_") || p.browseId?.startsWith("BLEND:") == true) {
+                    val token = p.id.removePrefix("chorus_blend_")
+                    val snapshot = pushkar.chorus.music.blend.BlendApi.buildLocalSnapshot(context, database)
+                    pushkar.chorus.music.blend.BlendApi.syncBlend(context, token, snapshot)
+                        .onSuccess { fresh ->
+                            pushkar.chorus.music.blend.BlendApi.ensureLocalPlaylist(database, fresh)
+                        }
+                    return@launch
+                }
                 val syncUrl = p.syncUrl
                 val remoteBrowseId = p.browseId
                 if (syncUrl != null) {

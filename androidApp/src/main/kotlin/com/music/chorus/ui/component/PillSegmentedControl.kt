@@ -4,7 +4,9 @@ import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
@@ -32,7 +34,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import pushkar.chorus.music.ui.theme.isNothingTheme
+import pushkar.chorus.music.ui.theme.nothing
 import kotlinx.coroutines.flow.first
 import kotlin.math.roundToInt
 
@@ -50,17 +55,27 @@ fun PillSegmentedControl(
     val density = LocalDensity.current
     val style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
     val measurer = rememberTextMeasurer()
-    val trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
-    val pillColor = MaterialTheme.colorScheme.secondaryContainer
-    val activeLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
-    val inactiveLabelColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val isNothing = MaterialTheme.isNothingTheme
+    val nothingTokens = MaterialTheme.nothing
+    val trackColor = if (isNothing) nothingTokens.surface1 else MaterialTheme.colorScheme.surfaceContainerHigh
+    val pillColor = if (isNothing) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.secondaryContainer
+    val activeLabelColor = if (isNothing) {
+        if (nothingTokens.isDark) MaterialTheme.colorScheme.primary else Color.White
+    } else {
+        MaterialTheme.colorScheme.onSecondaryContainer
+    }
+    val inactiveLabelColor = if (isNothing) nothingTokens.textSecondary else MaterialTheme.colorScheme.onSurfaceVariant
     val selected = selectedIndex.takeIf { it in options.indices }
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .clip(TrackShape)
-            .background(trackColor),
+            .background(trackColor)
+            .then(
+                if (isNothing) Modifier.border(BorderStroke(nothingTokens.borderWidth, nothingTokens.border), TrackShape)
+                else Modifier
+            ),
     ) {
         val inset = with(density) { TRACK_PADDING.toPx() }
         val labelPadding = with(density) { LABEL_PADDING.toPx() }

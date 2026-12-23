@@ -63,7 +63,7 @@ class PlayerConnection(
         private const val TAG = "PlayerConnection"
         private const val PLAYER_INIT_TIMEOUT_MS = 5000L
         private const val VIDEO_STREAM_CHECK_TIMEOUT_MS = 5_000L
-        private const val VIDEO_COUNTERPART_LOOKUP_TIMEOUT_MS = 3_000L
+        private const val VIDEO_COUNTERPART_LOOKUP_TIMEOUT_MS = 6_500L
         private const val VIDEO_SEARCH_TIMEOUT_MS = 4_000L
         private const val VIDEO_SWITCH_LOOKUP_TIMEOUT_MS = 12_000L
         private const val MAX_VIDEO_COUNTERPART_CANDIDATES = 3
@@ -93,6 +93,7 @@ class PlayerConnection(
 
     val playbackState: MutableStateFlow<Int>
     private val playWhenReady: MutableStateFlow<Boolean>
+    val isPlayWhenReady: kotlinx.coroutines.flow.StateFlow<Boolean> get() = playWhenReady
     val isPlaying: kotlinx.coroutines.flow.StateFlow<Boolean>
 
     init {
@@ -618,10 +619,10 @@ class PlayerConnection(
         }
         val originalVolume = player.volume.coerceIn(0f, 1f)
         try {
-            // Micro fade-out before swapping so there is no abrupt click/cut
-            for (step in 5 downTo 0) {
-                player.volume = originalVolume * (step / 6f)
-                delay(20L)
+            // Ultra-short micro-fade to prevent clicks without leaving a noticeable audio cut
+            for (step in 3 downTo 1) {
+                player.volume = originalVolume * (step / 4f)
+                delay(8L)
             }
             if (player.currentMediaItem?.mediaId != expectedCurrentId) return
             val currentIndex = player.currentMediaItemIndex
@@ -639,16 +640,19 @@ class PlayerConnection(
             player.playWhenReady = wasPlaying
             if (enableVideo) {
                 MusicVideoEngine.allowVideo(targetMeta.id)
+            } else {
+                // Disallow video only AFTER swapping so the video album art never flashes first
+                MusicVideoEngine.disallowVideo(expectedCurrentId)
             }
-            // Wait briefly for the pre-warmed stream to enter STATE_READY before fading back in
+            // Wait briefly for the pre-warmed stream to enter STATE_READY with tight 10ms polling
             var waited = 0L
-            while (waited < 1_500L && player.playbackState == Player.STATE_BUFFERING) {
-                delay(30L)
-                waited += 30L
+            while (waited < 800L && player.playbackState == Player.STATE_BUFFERING) {
+                delay(10L)
+                waited += 10L
             }
-            for (step in 1..8) {
-                player.volume = originalVolume * (step / 8f)
-                delay(20L)
+            for (step in 1..4) {
+                player.volume = originalVolume * (step / 4f)
+                delay(10L)
             }
         } finally {
             player.volume = originalVolume
@@ -723,7 +727,11 @@ class PlayerConnection(
             .orEmpty()
             .flatMap { it.items }
             .filterIsInstance<SongItem>()
-            .filter { it.id != source.id && it.id != counterpart?.id }
+            .filter {
+                it.id != source.id &&
+                    it.id != counterpart?.id &&
+                    it.musicVideoType == com.music.innertube.models.WatchEndpoint.WatchEndpointMusicSupportedConfigs.WatchEndpointMusicConfig.MUSIC_VIDEO_TYPE_OMV
+            }
             .map { it to MusicVideoMatcher.scoreCandidate(it, source) }
             .filter { (_, score) -> score >= MusicVideoMatcher.MIN_ACCEPT_SCORE }
             .maxByOrNull { (_, score) -> score }
@@ -813,8 +821,10 @@ class PlayerConnection(
     fun switchToAudioOnly() {
         val currentMeta = mediaMetadata.value ?: return
         val currentId = currentMeta.id
-        MusicVideoEngine.disallowVideo(currentId)
-        if (switchingVideoMode || currentId.isLocalMediaId()) return
+        if (switchingVideoMode || currentId.isLocalMediaId()) {
+            MusicVideoEngine.disallowVideo(currentId)
+            return
+        }
         switchingVideoMode = true
         _isSwitchingVideo.value = true
         scope.launch {
@@ -842,6 +852,9 @@ class PlayerConnection(
                             offsetMs = streamOffsetMs,
                         )
                     }
+                } else {
+                    // No distinct audio counterpart: fall back to hiding video on current item
+                    MusicVideoEngine.disallowVideo(currentId)
                 }
             } finally {
                 switchingVideoMode = false

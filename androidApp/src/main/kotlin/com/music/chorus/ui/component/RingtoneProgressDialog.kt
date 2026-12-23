@@ -46,8 +46,8 @@ fun RingtoneProgressDialog(
                 Spacer(modifier = Modifier.height(16.dp))
 
                 if (!isComplete) {
-                    LinearProgressIndicator(
-                        progress = { progress },
+                    ChorusProgressBar(
+                        progress = progress,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }

@@ -1,7 +1,7 @@
 package pushkar.chorus.music.ui.component
 
 import androidx.activity.ComponentActivity
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -27,10 +27,11 @@ fun AppNavHost(
     snackbarHostState: SnackbarHostState,
     modifier: Modifier = Modifier,
 ) {
-    val tabFadeSpec = tween<Float>(durationMillis = 160, easing = FastOutSlowInEasing)
-    val tabSlideSpec = tween<IntOffset>(durationMillis = 180, easing = FastOutSlowInEasing)
-    val detailFadeSpec = tween<Float>(durationMillis = 220, easing = FastOutSlowInEasing)
-    val detailSlideSpec = tween<IntOffset>(durationMillis = 220, easing = FastOutSlowInEasing)
+    val emphasizedEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+    val tabFadeSpec = tween<Float>(durationMillis = 200, easing = emphasizedEasing)
+    val tabSlideSpec = tween<IntOffset>(durationMillis = 240, easing = emphasizedEasing)
+    val detailFadeSpec = tween<Float>(durationMillis = 240, easing = emphasizedEasing)
+    val detailSlideSpec = tween<IntOffset>(durationMillis = 260, easing = emphasizedEasing)
 
     NavHost(
         navController = navController,

@@ -3,14 +3,17 @@ package pushkar.chorus.music.ui.screens.settings
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -29,6 +32,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -38,10 +42,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.withStyle
 import androidx.navigation.NavController
+import coil3.compose.AsyncImage
 import pushkar.chorus.music.BuildConfig
 import pushkar.chorus.music.LocalPlayerAwareWindowInsets
+import pushkar.chorus.music.constants.AppBarHeight
 import dev.chrisbanes.haze.hazeSource
 import pushkar.chorus.music.R
+import pushkar.chorus.music.ui.theme.isNothingTheme
+import pushkar.chorus.music.ui.theme.nothing
 import pushkar.chorus.music.ui.component.IconButton
 import pushkar.chorus.music.ui.utils.backToMain
 
@@ -62,35 +70,9 @@ highlightKey: String? = null) {
     val uriHandler = LocalUriHandler.current
     val context = LocalContext.current
     val hazeState = remember { dev.chrisbanes.haze.HazeState() }
+    val statusBarTop = WindowInsets.systemBars.only(WindowInsetsSides.Top).asPaddingValues().calculateTopPadding()
 
-    Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.surface,
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        topBar = {
-            Box(modifier = Modifier.fillMaxWidth()) {
-                pushkar.chorus.music.ui.component.TopBarHazeOverlay(
-                    hazeState = hazeState,
-                    pageColor = MaterialTheme.colorScheme.surface,
-                )
-                androidx.compose.material3.CenterAlignedTopAppBar(
-                    title = {
-                        pushkar.chorus.music.ui.component.AppTopBarTitle(
-                            text = stringResource(R.string.about),
-                        )
-                    },
-                    navigationIcon = {
-                        pushkar.chorus.music.ui.component.TopBarBackButton(navController)
-                    },
-                    actions = {},
-                    colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
-                        containerColor = androidx.compose.ui.graphics.Color.Transparent,
-                        scrolledContainerColor = androidx.compose.ui.graphics.Color.Transparent,
-                    ),
-                )
-            }
-        },
-    ) { innerPadding ->
+    Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -102,37 +84,70 @@ highlightKey: String? = null) {
                 ),
             contentPadding = PaddingValues(
                 start = 16.dp,
-                top = innerPadding.calculateTopPadding() + 8.dp,
+                top = statusBarTop + AppBarHeight + 8.dp,
                 end = 16.dp,
-                bottom = androidx.compose.foundation.layout.WindowInsets.systemBars.asPaddingValues().calculateBottomPadding() + 32.dp,
+                bottom = LocalPlayerAwareWindowInsets.current
+                    .only(WindowInsetsSides.Bottom)
+                    .asPaddingValues()
+                    .calculateBottomPadding() + 24.dp,
             ),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             item { AboutAppCard() }
 
             item {
-                AboutSectionCard(title = "Developer") {
-                    AboutActionRow(
-                        icon = painterResource(R.drawable.github),
-                        title = "GitHub",
-                        subtitle = "pushkar",
-                        onClick = { uriHandler.openUri("https://github.com/pushkarverse") },
+                val contributors = remember {
+                    listOf(
+                        Triple("pushkar", "https://github.com/pushkarverse.png", "https://github.com/pushkarverse"),
+                        Triple("Shubhrajit", "https://github.com/gamessparky998.png", "https://github.com/gamessparky998/"),
                     )
-                    AboutDivider()
-                    AboutActionRow(
-                        icon = painterResource(R.drawable.github),
-                        title = "GitHub",
-                        subtitle = "Shubhrajit",
-                        onClick = { uriHandler.openUri("https://github.com/gamessparky998/") },
+                }
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = "Contributors",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
                     )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        contributors.forEach { (name, avatarUrl, profileUrl) ->
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.clickable { uriHandler.openUri(profileUrl) },
+                            ) {
+                                AsyncImage(
+                                    model = avatarUrl,
+                                    contentDescription = name,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(56.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                                )
+                                Text(
+                                    text = name,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
             item {
-                AboutSectionCard(title = "App") {
+                AboutSectionCard(title = "Developer") {
                     AboutActionRow(
                         icon = painterResource(R.drawable.github),
-                        title = "GitHub",
+                        title = "GitHub Repository",
                         subtitle = "chorus-mu/Chorus-Music",
                         onClick = { uriHandler.openUri("https://github.com/chorus-mu/Chorus-Music") },
                     )
@@ -140,17 +155,40 @@ highlightKey: String? = null) {
             }
 
         }
+
+        pushkar.chorus.music.ui.component.TopBarHazeOverlay(
+            hazeState = hazeState,
+            pageColor = MaterialTheme.colorScheme.background,
+        )
+        androidx.compose.material3.CenterAlignedTopAppBar(
+            title = {
+                pushkar.chorus.music.ui.component.AppTopBarTitle(
+                    text = stringResource(R.string.about),
+                )
+            },
+            navigationIcon = {
+                pushkar.chorus.music.ui.component.TopBarBackButton(navController)
+            },
+            actions = {},
+            colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
+                containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                scrolledContainerColor = androidx.compose.ui.graphics.Color.Transparent,
+            ),
+        )
     }
 }
 
 @Composable
 private fun AboutAppCard() {
+    val isNothing = MaterialTheme.isNothingTheme
+    val nothingTokens = MaterialTheme.nothing
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(28.dp),
+        shape = RoundedCornerShape(if (isNothing) nothingTokens.cardRadius else 28.dp),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            containerColor = if (isNothing) nothingTokens.surface1 else MaterialTheme.colorScheme.surfaceContainerLow,
         ),
+        border = if (isNothing) BorderStroke(nothingTokens.borderWidth, nothingTokens.border) else null,
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
     ) {
         Column(

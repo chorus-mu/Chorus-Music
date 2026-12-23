@@ -138,7 +138,10 @@ import pushkar.chorus.music.ui.player.rememberCoverRotation
 import pushkar.chorus.music.ui.player.rememberTrackCanvasArtwork
 import pushkar.chorus.music.ui.player.rememberVinylAccentColor
 import pushkar.chorus.music.ui.player.vibrantChrome
+import pushkar.chorus.music.ui.theme.NothingFonts
 import pushkar.chorus.music.ui.theme.SFProDisplay
+import pushkar.chorus.music.ui.theme.isNothingTheme
+import pushkar.chorus.music.ui.theme.nothing
 import pushkar.chorus.music.constants.LockscreenAodColorMode
 import pushkar.chorus.music.constants.LockscreenAodColorModeKey
 import pushkar.chorus.music.constants.LockscreenAodEnabledKey
@@ -905,35 +908,51 @@ internal fun LockscreenStyledArtwork(
         }
         val shape = coverStyle.shape(cornerRadiusDp.dp)
         val shapeSpins = artworkStyle != PlayerArtworkStyle.VINYL_SLEEVE
-        Box(
-            modifier = Modifier
-                .offset(x = sleeveOffsetX)
-                .size(sleeveSize)
-                .graphicsLayer {
-                    rotationZ = if (!shapeSpins || !coverStyle.spins) 0f else rotation.value
-                }
-                .clip(shape)
-                .graphicsLayer {
-                    rotationZ = if (coverStyle.artSpinsWithShape || !shapeSpins || !coverStyle.spins) 0f else -rotation.value
-                },
-        ) {
-            AsyncImage(
-                model = artworkUrl,
-                contentDescription = null,
-                contentScale = if (cropAlbumArt) ContentScale.Crop else ContentScale.Fit,
-                colorFilter = dimmedColorFilter,
-                modifier = Modifier.fillMaxSize(),
-            )
-            if (canvasArtwork != null) {
-                CanvasArtworkPlayer(
-                    primaryUrl = canvasArtwork.animated,
-                    fallbackUrl = canvasArtwork.videoUrl,
-                    isPlaying = isPlaying,
-                    surfaceTag = "lockscreen",
+        val isNothing = MaterialTheme.isNothingTheme
+        val artContent: @Composable () -> Unit = {
+            Box(
+                modifier = Modifier
+                    .size(if (isNothing) (sleeveSize - 12.dp).coerceAtLeast(80.dp) else sleeveSize)
+                    .graphicsLayer {
+                        rotationZ = if (!shapeSpins || !coverStyle.spins) 0f else rotation.value
+                    }
+                    .clip(shape)
+                    .graphicsLayer {
+                        rotationZ = if (coverStyle.artSpinsWithShape || !shapeSpins || !coverStyle.spins) 0f else -rotation.value
+                    },
+            ) {
+                AsyncImage(
+                    model = artworkUrl,
+                    contentDescription = null,
+                    contentScale = if (cropAlbumArt) ContentScale.Crop else ContentScale.Fit,
+                    colorFilter = dimmedColorFilter,
                     modifier = Modifier.fillMaxSize(),
                 )
+                if (canvasArtwork != null) {
+                    CanvasArtworkPlayer(
+                        primaryUrl = canvasArtwork.animated,
+                        fallbackUrl = canvasArtwork.videoUrl,
+                        isPlaying = isPlaying,
+                        surfaceTag = "lockscreen",
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                coverStyle.Decoration(Modifier.fillMaxSize(), accentColor = vinylAccentColor)
             }
-            coverStyle.Decoration(Modifier.fillMaxSize(), accentColor = vinylAccentColor)
+        }
+        if (isNothing) {
+            pushkar.chorus.music.ui.player.NothingArtworkFrame(
+                cornerRadius = cornerRadiusDp.dp,
+                showInnerBorder = false,
+                outset = 6.dp,
+                modifier = Modifier.offset(x = sleeveOffsetX),
+            ) {
+                artContent()
+            }
+        } else {
+            Box(modifier = Modifier.offset(x = sleeveOffsetX)) {
+                artContent()
+            }
         }
         coverStyle.OverlayDecoration(
             modifier = Modifier.size(sleeveSize),
@@ -971,15 +990,48 @@ internal fun LockscreenPlayerTemplateCard(
     onCycleRepeat: () -> Unit,
     compactPreview: Boolean = false,
 ) {
-    val useChrome = !isDimmedAod
+    val isNothing = MaterialTheme.isNothingTheme
+    val nothingTokens = MaterialTheme.nothing
+    val useChrome = !isDimmedAod && !isNothing
     val contentAlpha = if (isDimmedAod) 0.72f else 1f
     val sliderStyle by rememberEnumPreference(SliderStyleKey, SliderStyle.DEFAULT)
     val squigglySlider by rememberPreference(SquigglySliderKey, true)
-    val chromeTint = if (useChrome) defaultSliderInk() else Color.White.copy(alpha = contentAlpha)
-    val rowInk = if (useChrome) defaultBrightRowInk() else Color.White.copy(alpha = contentAlpha)
-    val timeColor = if (useChrome) defaultBrightRowInk() else Color.White.copy(alpha = 0.75f * contentAlpha)
+    val chromeTint = when {
+        isNothing && !isDimmedAod -> nothingTokens.textPrimary
+        isNothing -> Color.White.copy(alpha = contentAlpha)
+        useChrome -> defaultSliderInk()
+        else -> Color.White.copy(alpha = contentAlpha)
+    }
+    val rowInk = when {
+        isNothing && !isDimmedAod -> nothingTokens.textPrimary
+        isNothing -> Color.White.copy(alpha = contentAlpha)
+        useChrome -> defaultBrightRowInk()
+        else -> Color.White.copy(alpha = contentAlpha)
+    }
+    val timeColor = when {
+        isNothing && !isDimmedAod -> nothingTokens.textSecondary
+        isNothing -> Color.White.copy(alpha = 0.75f * contentAlpha)
+        useChrome -> defaultBrightRowInk()
+        else -> Color.White.copy(alpha = 0.75f * contentAlpha)
+    }
 
-    val containerModifier = if (!isDimmedAod) {
+    val containerModifier = if (isNothing && !isDimmedAod) {
+        val cardShape = RoundedCornerShape(12.dp)
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp)
+            .clip(cardShape)
+            .background(nothingTokens.surface1)
+            .border(
+                width = 1.dp,
+                color = nothingTokens.border,
+                shape = cardShape,
+            )
+            .padding(
+                horizontal = if (compactPreview) 12.dp else 16.dp,
+                vertical = if (compactPreview) 10.dp else 14.dp,
+            )
+    } else if (!isDimmedAod) {
         val cardShape = RoundedCornerShape(24.dp)
         val glassTintBase = androidx.compose.ui.graphics.lerp(Color(0xFF141418), palette.dominant, 0.28f)
         Modifier
@@ -1049,7 +1101,7 @@ internal fun LockscreenPlayerTemplateCard(
                 Text(
                     text = trackTitle,
                     style = MaterialTheme.typography.titleMedium.copy(
-                        fontFamily = SFProDisplay,
+                        fontFamily = if (MaterialTheme.isNothingTheme) NothingFonts.DotMatrix else SFProDisplay,
                         fontWeight = FontWeight.Bold,
                         fontSize = titleFontSize
                     ),
@@ -1063,7 +1115,7 @@ internal fun LockscreenPlayerTemplateCard(
                     Text(
                         text = trackArtist,
                         style = MaterialTheme.typography.bodySmall.copy(
-                            fontFamily = SFProDisplay,
+                            fontFamily = if (MaterialTheme.isNothingTheme) NothingFonts.Sans else SFProDisplay,
                             fontSize = artistFontSize
                         ),
                         color = Color.White.copy(alpha = 0.74f * contentAlpha),
@@ -1115,7 +1167,18 @@ internal fun LockscreenPlayerTemplateCard(
         val onValueChangeFloat: (Float) -> Unit = { onSeekChange(it.toLong()) }
 
         Box(modifier = Modifier.vibrantChrome(useChrome)) {
-            when (sliderStyle) {
+            if (isNothing) {
+                pushkar.chorus.music.ui.player.NothingDottedSeekbar(
+                    value = seekValue,
+                    valueRange = seekRange,
+                    onValueChange = onValueChangeFloat,
+                    onValueChangeFinished = onSeekFinish,
+                    activeColor = if (isDimmedAod) Color.White else nothingTokens.textPrimary,
+                    inactiveColor = if (isDimmedAod) Color.White.copy(alpha = 0.4f) else nothingTokens.textMuted,
+                    thumbColor = pushkar.chorus.music.ui.theme.NothingRed,
+                    trackHeight = 24.dp,
+                )
+            } else when (sliderStyle) {
                 SliderStyle.DEFAULT -> {
                     Slider(
                         value = seekValue,

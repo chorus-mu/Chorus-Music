@@ -30,7 +30,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
+import pushkar.chorus.music.LocalDatabase
+import pushkar.chorus.music.generate.SoundprintEngine
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
@@ -98,7 +104,7 @@ enum class LibraryCardStyle(
     FOLLOWED_ARTISTS(
         gradientStart = Color(0xFF880E4F),
         gradientEnd = Color(0xFFEC407A),
-        defaultSubtitle = "Subscribed",
+        defaultSubtitle = "Following",
     ),
 }
 
@@ -129,7 +135,7 @@ fun AutoPlaylistButton(
         label = "LibraryCardScale",
     )
 
-    val cardShape = RoundedCornerShape(18.dp)
+    val cardShape = RoundedCornerShape(12.dp)
     val backgroundBrush = remember(resolvedStyle) {
         Brush.linearGradient(
             colors = listOf(resolvedStyle.gradientStart, resolvedStyle.gradientEnd),
@@ -439,13 +445,55 @@ fun LibraryQuickCardsGrid(
                 modifier = itemModifier,
             )
         }
+        val database = LocalDatabase.current
+        val scope = rememberCoroutineScope()
+        val context = androidx.compose.ui.platform.LocalContext.current
+        var generatingSoundprint by remember { mutableStateOf(false) }
+
         AutoPlaylistButton(
-            title = stringResource(R.string.action_import),
-            icon = R.drawable.playlist_add,
+            title = "Soundprint Mix",
+            subtitle = "Built from your listening",
+            icon = R.drawable.sparks,
             style = LibraryCardStyle.IMPORT,
-            onClick = { navController.navigate("settings/spotify_import") },
+            onClick = {
+                if (generatingSoundprint) return@AutoPlaylistButton
+                scope.launch {
+                    generatingSoundprint = true
+                    SoundprintEngine.generate(database)
+                        .onSuccess { playlistId ->
+                            generatingSoundprint = false
+                            navController.navigate("my_playlist/$playlistId")
+                        }
+                        .onFailure { err ->
+                            generatingSoundprint = false
+                            android.widget.Toast.makeText(
+                                context,
+                                err.message ?: "Could not generate Soundprint Mix",
+                                android.widget.Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                }
+            },
             modifier = itemModifier,
         )
+
+        if (generatingSoundprint) {
+            androidx.compose.ui.window.Dialog(onDismissRequest = {}) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        modifier = Modifier.padding(20.dp),
+                    ) {
+                        androidx.compose.material3.CircularProgressIndicator(modifier = Modifier.size(22.dp))
+                        Text("Building your Soundprint Mix...", style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+        }
         if (showCached) {
             AutoPlaylistButton(
                 title = stringResource(R.string.cached_playlist),
@@ -489,7 +537,7 @@ fun LibraryPlaylistHeroCard(
     @DrawableRes icon: Int,
     modifier: Modifier = Modifier,
 ) {
-    val cardShape = RoundedCornerShape(24.dp)
+    val cardShape = RoundedCornerShape(14.dp)
     val backgroundBrush = remember(style) {
         Brush.linearGradient(
             colors = listOf(style.gradientStart, style.gradientEnd),
@@ -525,12 +573,12 @@ fun LibraryPlaylistHeroCard(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .size(88.dp)
-                    .clip(RoundedCornerShape(24.dp))
+                    .clip(RoundedCornerShape(14.dp))
                     .background(Color.White.copy(alpha = 0.24f))
                     .border(
                         width = 1.dp,
                         color = Color.White.copy(alpha = 0.35f),
-                        shape = RoundedCornerShape(24.dp),
+                        shape = RoundedCornerShape(14.dp),
                     ),
             ) {
                 Icon(

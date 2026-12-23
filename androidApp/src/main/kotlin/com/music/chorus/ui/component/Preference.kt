@@ -37,6 +37,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import pushkar.chorus.music.R
+import pushkar.chorus.music.ui.theme.isNothingTheme
 import kotlin.math.roundToInt
 
 @Composable
@@ -334,10 +335,17 @@ fun PreferenceGroupTitle(
     title: String,
     modifier: Modifier = Modifier,
 ) {
-    Text(
-        text = title.uppercase(),
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = modifier.padding(16.dp),
-    )
+    if (MaterialTheme.isNothingTheme) {
+        NothingSectionHeader(
+            title = title,
+            modifier = modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+        )
+    } else {
+        Text(
+            text = title.uppercase(),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = modifier.padding(16.dp),
+        )
+    }
 }

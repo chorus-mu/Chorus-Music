@@ -3,6 +3,12 @@ package pushkar.chorus.music.ui.screens.library
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import pushkar.chorus.music.ui.component.PillSegmentedControl
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -61,36 +67,50 @@ fun LibraryScreen(
     viewModel: LibraryViewModel = hiltViewModel<HiltLibraryViewModel>(),
 ) {
     var filterType by rememberEnumPreference(ChipSortTypeKey, LibraryFilter.LIBRARY)
-    var showImportMenu by remember { mutableStateOf(false) }
-    var showYoutubeImportDialog by remember { mutableStateOf(false) }
     var showCreatePlaylistDialog by rememberSaveable { mutableStateOf(false) }
-    val context = LocalContext.current
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
+    val scope = rememberCoroutineScope()
 
-    BackHandler(enabled = filterType != LibraryFilter.LIBRARY) {
-        filterType = LibraryFilter.LIBRARY
+    BackHandler(enabled = pagerState.currentPage == 1 || filterType != LibraryFilter.LIBRARY) {
+        if (pagerState.currentPage == 1) {
+            scope.launch { pagerState.animateScrollToPage(0) }
+        } else {
+            filterType = LibraryFilter.LIBRARY
+        }
     }
 
     val filterContent = @Composable {
-        Row {
-            ChipsRow(
-                chips =
-                listOf(
-                    LibraryFilter.PLAYLISTS to stringResource(R.string.filter_playlists),
-                    LibraryFilter.SONGS to stringResource(R.string.filter_songs),
-                    LibraryFilter.ALBUMS to stringResource(R.string.filter_albums),
-                    LibraryFilter.ARTISTS to stringResource(R.string.filter_artists),
-                    LibraryFilter.LOCAL to stringResource(R.string.filter_local),
-                ),
-                currentValue = filterType,
-                onValueUpdate = {
-                    filterType =
-                        if (filterType == it) {
-                            LibraryFilter.LIBRARY
-                        } else {
-                            it
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row {
+                ChipsRow(
+                    chips =
+                    listOf(
+                        LibraryFilter.PLAYLISTS to stringResource(R.string.filter_playlists),
+                        LibraryFilter.SONGS to stringResource(R.string.filter_songs),
+                        LibraryFilter.ALBUMS to stringResource(R.string.filter_albums),
+                        LibraryFilter.ARTISTS to stringResource(R.string.filter_artists),
+                        LibraryFilter.LOCAL to stringResource(R.string.filter_local),
+                    ),
+                    currentValue = filterType,
+                    onValueUpdate = {
+                        filterType =
+                            if (filterType == it) {
+                                LibraryFilter.LIBRARY
+                            } else {
+                                it
+                            }
+                        if (pagerState.currentPage != 0) {
+                            scope.launch { pagerState.animateScrollToPage(0) }
                         }
-                },
-                modifier = Modifier.weight(1f),
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            PillSegmentedControl(
+                options = listOf("My Library", "Imports"),
+                selectedIndex = pagerState.currentPage,
+                onSelect = { idx -> scope.launch { pagerState.animateScrollToPage(idx) } },
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
             )
         }
     }
@@ -119,29 +139,39 @@ fun LibraryScreen(
             onRefresh = viewModel::refresh,
             indicator = {},
         ) {
-            Box(
+            HorizontalPager(
+                state = pagerState,
                 modifier = Modifier.fillMaxSize(),
-            ) {
-                when (filterType) {
-                    LibraryFilter.LIBRARY -> LibraryMixScreen(navController, filterContent)
-                    LibraryFilter.PLAYLISTS -> LibraryPlaylistsScreen(navController, filterContent)
-                    LibraryFilter.SONGS -> LibrarySongsScreen(
-                        navController,
-                        { filterType = LibraryFilter.LIBRARY })
-
-                    LibraryFilter.ALBUMS -> LibraryAlbumsScreen(
-                        navController,
-                        { filterType = LibraryFilter.LIBRARY })
-
-                    LibraryFilter.ARTISTS -> LibraryArtistsScreen(
-                        navController,
-                        { filterType = LibraryFilter.LIBRARY })
-
-                    LibraryFilter.LOCAL -> LocalSongScreen(
-                        navController,
-                        { filterType = LibraryFilter.LIBRARY },
-                        isEmbedded = true
+            ) { page ->
+                if (page == 1) {
+                    LibraryImportsScreen(
+                        navController = navController,
+                        headerContent = filterContent,
                     )
+                } else {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        when (filterType) {
+                            LibraryFilter.LIBRARY -> LibraryMixScreen(navController, filterContent)
+                            LibraryFilter.PLAYLISTS -> LibraryPlaylistsScreen(navController, filterContent)
+                            LibraryFilter.SONGS -> LibrarySongsScreen(
+                                navController,
+                                { filterType = LibraryFilter.LIBRARY })
+
+                            LibraryFilter.ALBUMS -> LibraryAlbumsScreen(
+                                navController,
+                                { filterType = LibraryFilter.LIBRARY })
+
+                            LibraryFilter.ARTISTS -> LibraryArtistsScreen(
+                                navController,
+                                { filterType = LibraryFilter.LIBRARY })
+
+                            LibraryFilter.LOCAL -> LocalSongScreen(
+                                navController,
+                                { filterType = LibraryFilter.LIBRARY },
+                                isEmbedded = true
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -170,69 +200,8 @@ fun LibraryScreen(
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                 )
-
-                Box {
-                    ExtendedFloatingActionButton(
-                        text = { Text(stringResource(R.string.action_import)) },
-                        icon = { Icon(painter = painterResource(R.drawable.download), contentDescription = "Import playlist") },
-                        onClick = { showImportMenu = true },
-                        shape = androidx.compose.foundation.shape.CircleShape,
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                    )
-
-                    DropdownMenu(
-                        expanded = showImportMenu,
-                        onDismissRequest = { showImportMenu = false }
-                    ) {
-                        androidx.compose.material3.DropdownMenuItem(
-                            text = { Text("Import from Spotify") },
-                            onClick = {
-                                showImportMenu = false
-                                navController.navigate("settings/spotify_import")
-                            }
-                        )
-                        androidx.compose.material3.DropdownMenuItem(
-                            text = { Text("Import from YouTube Music") },
-                            onClick = {
-                                showImportMenu = false
-                                showYoutubeImportDialog = true
-                            }
-                        )
-                    }
-                }
             }
         }
-    }
-
-    if (showYoutubeImportDialog) {
-        var url by remember { mutableStateOf(TextFieldValue("")) }
-        pushkar.chorus.music.ui.component.TextFieldDialog(
-            icon = { Icon(painter = painterResource(R.drawable.link), contentDescription = null) },
-            title = {
-                Column {
-                    Text(text = "Import playlist from YouTube Music")
-                    Text(
-                        text = "Paste the public YouTube Music playlist link below",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 4.dp)
-                    )
-                }
-            },
-            initialTextFieldValue = url,
-            autoFocus = true,
-            onDismiss = { showYoutubeImportDialog = false },
-            onDone = { finalUrl ->
-                val listId = Regex("[?&]list=([a-zA-Z0-9_-]+)").find(finalUrl)?.groupValues?.get(1)
-                if (listId != null) {
-                    navController.navigate("online_playlist/$listId")
-                } else {
-                    android.widget.Toast.makeText(context, "Invalid playlist URL", android.widget.Toast.LENGTH_SHORT).show()
-                }
-                showYoutubeImportDialog = false
-            }
-        )
     }
 
     if (showCreatePlaylistDialog) {
@@ -242,7 +211,7 @@ fun LibraryScreen(
             allowSyncing = true,
             onPlaylistCreated = { playlistId ->
                 showCreatePlaylistDialog = false
-                navController.navigate("local_playlist/$playlistId")
+                navController.navigate("my_playlist/$playlistId")
             }
         )
     }

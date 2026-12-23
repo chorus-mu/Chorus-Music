@@ -1,7 +1,11 @@
 package pushkar.chorus.music.ui.screens.lockscreen
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
+import pushkar.chorus.music.ui.theme.NothingFonts
+import pushkar.chorus.music.ui.theme.NothingRed
+import pushkar.chorus.music.ui.theme.isNothingTheme
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -151,10 +155,12 @@ fun PureAmoledAodOverlay(
     onWakeFromAod: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val elementColor = remember(aodColorMode, palette.aodAccent) {
-        when (aodColorMode) {
-            LockscreenAodColorMode.ALBUM_COLORED -> palette.aodAccent
-            LockscreenAodColorMode.WHITE -> Color.White.copy(alpha = 0.85f)
+    val isNothing = MaterialTheme.isNothingTheme
+    val elementColor = remember(aodColorMode, palette.aodAccent, isNothing) {
+        when {
+            isNothing -> Color.White.copy(alpha = 0.86f)
+            aodColorMode == LockscreenAodColorMode.ALBUM_COLORED -> palette.aodAccent
+            else -> Color.White.copy(alpha = 0.85f)
         }
     }
     val secondaryElementColor = remember(elementColor) {
@@ -261,6 +267,7 @@ internal fun PureAmoledAodPlaybar(
     val centerIconSize = if (compact) 22.dp else 30.dp
     val centerBorderWidth = if (compact) 1.5.dp else 1.75.dp
 
+    val isNothing = MaterialTheme.isNothingTheme
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier.fillMaxWidth(),
@@ -268,6 +275,7 @@ internal fun PureAmoledAodPlaybar(
         Text(
             text = trackTitle,
             style = MaterialTheme.typography.titleLarge.copy(
+                fontFamily = if (isNothing) NothingFonts.DotMatrix else null,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = titleSize,
             ),
@@ -275,20 +283,25 @@ internal fun PureAmoledAodPlaybar(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 2000, velocity = 30.dp),
         )
         if (trackArtist.isNotEmpty()) {
             Spacer(Modifier.height(if (compact) 2.dp else 4.dp))
             Text(
                 text = trackArtist,
                 style = MaterialTheme.typography.bodyMedium.copy(
+                    fontFamily = if (isNothing) NothingFonts.Sans else null,
                     fontSize = artistSize,
                 ),
                 color = secondaryElementColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 2000, velocity = 30.dp),
             )
         }
 
@@ -318,7 +331,11 @@ internal fun PureAmoledAodPlaybar(
                 modifier = Modifier
                     .size(centerButtonSize)
                     .clip(CircleShape)
-                    .border(centerBorderWidth, elementColor.copy(alpha = 0.78f), CircleShape)
+                    .border(
+                        width = if (isNothing && isPlaying) 2.dp else centerBorderWidth,
+                        color = if (isNothing && isPlaying) NothingRed else elementColor.copy(alpha = 0.78f),
+                        shape = CircleShape,
+                    )
             ) {
                 Icon(
                     painter = painterResource(

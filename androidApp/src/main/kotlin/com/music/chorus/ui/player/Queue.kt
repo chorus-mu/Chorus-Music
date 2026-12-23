@@ -111,6 +111,10 @@ import androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder
 import androidx.navigation.NavController
 import pushkar.chorus.music.LocalPlayerConnection
 import pushkar.chorus.music.R
+import pushkar.chorus.music.constants.DjMixEnabledKey
+import pushkar.chorus.music.ui.theme.NothingRed
+import pushkar.chorus.music.ui.theme.isNothingTheme
+import pushkar.chorus.music.ui.theme.nothing
 import pushkar.chorus.music.constants.ListItemHeight
 import pushkar.chorus.music.constants.PlayerBackgroundStyle
 import pushkar.chorus.music.constants.QueueEditLockKey
@@ -234,6 +238,7 @@ fun Queue(
     val currentWindowIndex by playerConnection.currentWindowIndex.collectAsState()
     val mediaMetadata by playerConnection.mediaMetadata.collectAsState()
     val currentSong by playerConnection.currentSong.collectAsState(initial = null)
+    val (djMixEnabled, onDjMixEnabledChange) = rememberPreference(DjMixEnabledKey, defaultValue = false)
     val shuffleModeEnabled by playerConnection.shuffleModeEnabled.collectAsState()
 
     val currentFormat by playerConnection.currentFormat.collectAsState(initial = null)
@@ -666,10 +671,10 @@ fun Queue(
                 }
 
                 val queueToggleColors = ToggleButtonDefaults.toggleButtonColors(
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                    checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    containerColor = if (MaterialTheme.isNothingTheme) MaterialTheme.nothing.surface1 else MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = if (MaterialTheme.isNothingTheme) MaterialTheme.nothing.textPrimary else MaterialTheme.colorScheme.onSecondaryContainer,
+                    checkedContainerColor = if (MaterialTheme.isNothingTheme) NothingRed else MaterialTheme.colorScheme.primaryContainer,
+                    checkedContentColor = if (MaterialTheme.isNothingTheme) Color.White else MaterialTheme.colorScheme.onPrimaryContainer,
                 )
 
                 FlowRow(
@@ -744,7 +749,7 @@ fun Queue(
                             playerConnection.startRadioSeamlessly()
                         },
                         enabled = true,
-                        shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
+                        shapes = ButtonGroupDefaults.connectedMiddleButtonShapes(),
                         colors = queueToggleColors,
                         modifier = Modifier
                             .weight(1f)
@@ -764,6 +769,47 @@ fun Queue(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
+                    }
+
+                    var showMixDialog by remember { mutableStateOf(false) }
+                    val (_, onDjMixPickBestChange) = rememberPreference(
+                        pushkar.chorus.music.constants.DjMixPickBestKey,
+                        defaultValue = true,
+                    )
+                    ToggleButton(
+                        checked = djMixEnabled,
+                        onCheckedChange = { checked ->
+                            if (checked) showMixDialog = true else onDjMixEnabledChange(false)
+                        },
+                        enabled = true,
+                        shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
+                        colors = queueToggleColors,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(56.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.equalizer),
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(Modifier.size(ToggleButtonDefaults.IconSpacing))
+                        Text(
+                            text = if (MaterialTheme.isNothingTheme) "MIX" else "Mix",
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (showMixDialog) {
+                        pushkar.chorus.music.ui.component.MixStartDialog(
+                            onDismiss = { showMixDialog = false },
+                            onStart = { best ->
+                                showMixDialog = false
+                                onDjMixPickBestChange(best)
+                                onDjMixEnabledChange(true)
+                            },
+                        )
                     }
                 }
 

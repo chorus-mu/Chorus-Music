@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import pushkar.chorus.music.ui.theme.isNothingTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -74,6 +75,22 @@ fun VolumeSlider(
     )
 
     val stopIndicatorColor = MaterialTheme.colorScheme.onSurfaceVariant
+
+    if (MaterialTheme.isNothingTheme) {
+        pushkar.chorus.music.ui.player.NothingDottedSeekbar(
+            value = value,
+            valueRange = 0f..1f,
+            onValueChange = onValueChange,
+            onValueChangeFinished = onValueChangeFinished,
+            enabled = enabled,
+            interactionSource = interactionSource,
+            activeColor = effectiveAccent,
+            inactiveColor = effectiveInactiveTick.copy(alpha = 0.45f),
+            thumbColor = pushkar.chorus.music.ui.theme.NothingRed,
+            modifier = modifier,
+        )
+        return
+    }
 
     Slider(
         value = value,

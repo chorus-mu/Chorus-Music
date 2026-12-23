@@ -35,8 +35,11 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -76,6 +79,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
@@ -126,6 +130,7 @@ import pushkar.chorus.music.R
 import pushkar.chorus.music.constants.LyricsConvertedSyllableKey
 import pushkar.chorus.music.constants.LyricsConvertedSyncedKey
 import pushkar.chorus.music.constants.LyricsRomanizeEnabledKey
+import pushkar.chorus.music.constants.DjMixEnabledKey
 import pushkar.chorus.music.constants.PlayerHorizontalPadding
 import pushkar.chorus.music.db.entities.LyricsEntity
 import pushkar.chorus.music.db.entities.Song
@@ -149,6 +154,9 @@ import pushkar.chorus.music.ui.component.parseChorusLyricsToSynced
 import pushkar.chorus.music.ui.component.LyricClock
 import pushkar.chorus.music.ui.component.LyricClockReading
 import pushkar.chorus.music.utils.rememberPreference
+import pushkar.chorus.music.ui.theme.NothingRed
+import pushkar.chorus.music.ui.theme.isNothingTheme
+import pushkar.chorus.music.ui.theme.nothing
 import pushkar.chorus.music.ui.menu.QueueMenu
 import pushkar.chorus.music.ui.menu.SelectionMediaMetadataMenu
 import pushkar.chorus.music.ui.utils.ShowMediaInfo
@@ -181,10 +189,22 @@ internal fun DefaultPlayPauseButton(
         animationSpec = tween(durationMillis = 100),
         label = "defaultPlayPausePress"
     )
+    val isNothing = MaterialTheme.isNothingTheme
+    val nothingTokens = MaterialTheme.nothing
+    val iconTint = if (isNothing) nothingTokens.textPrimary else Color.White
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .size(84.dp)
+            .then(
+                if (isNothing && effectiveIsPlaying) {
+                    Modifier
+                        .border(2.dp, NothingRed, CircleShape)
+                        .padding(3.dp)
+                } else {
+                    Modifier
+                }
+            )
             .graphicsLayer {
                 scaleX = defaultPressScale
                 scaleY = defaultPressScale
@@ -197,7 +217,7 @@ internal fun DefaultPlayPauseButton(
     ) {
         if (isBuffering && effectiveIsPlaying) {
             CircularProgressIndicator(
-                color = Color.White,
+                color = iconTint,
                 modifier = Modifier.size(36.dp),
                 strokeWidth = 3.dp
             )
@@ -211,7 +231,7 @@ internal fun DefaultPlayPauseButton(
                     Icon(
                         painter = painterResource(if (isPauseIcon) R.drawable.pause else R.drawable.play),
                         contentDescription = if (isPauseIcon) stringResource(R.string.pause) else stringResource(R.string.play),
-                        tint = Color.White,
+                        tint = iconTint,
                         modifier = Modifier
                             .size(44.dp)
                             .graphicsLayer {
@@ -234,12 +254,21 @@ internal fun DefaultPlayerBottomBar(
     onToggleLyrics: () -> Unit,
     onToggleQueue: () -> Unit,
     onOpenAudioOutput: () -> Unit,
+    sleepTimerEnabled: Boolean = false,
+    sleepTimerTimeLeft: Long = 0L,
+    onOpenSleepTimer: () -> Unit = {},
 ) {
     val playerConnection = LocalPlayerConnection.current ?: return
     val context = LocalContext.current
 
     val useChrome = LocalDefaultChrome.current
-    val rowInk = if (useChrome) defaultBrightRowInk() else Color.White
+    val isNothing = MaterialTheme.isNothingTheme
+    val nothingTokens = MaterialTheme.nothing
+    val rowInk = when {
+        isNothing -> nothingTokens.textPrimary
+        useChrome -> defaultBrightRowInk()
+        else -> Color.White
+    }
 
     Row(
         modifier = Modifier
@@ -279,7 +308,12 @@ internal fun DefaultPlayerBottomBar(
                         Icon(
                             painter = painterResource(R.drawable.shuffle),
                             contentDescription = null,
-                            tint = if (playerConnection.player.shuffleModeEnabled) Color.White else Color.White.copy(alpha = 0.6f),
+                            tint = when {
+                                isNothing && playerConnection.player.shuffleModeEnabled -> NothingRed
+                                isNothing -> rowInk.copy(alpha = 0.72f)
+                                playerConnection.player.shuffleModeEnabled -> Color.White
+                                else -> Color.White.copy(alpha = 0.6f)
+                            },
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -292,7 +326,12 @@ internal fun DefaultPlayerBottomBar(
                                 if (repeatMode == Player.REPEAT_MODE_ONE) R.drawable.repeat_one else R.drawable.repeat
                             ),
                             contentDescription = null,
-                            tint = if (repeatMode != Player.REPEAT_MODE_OFF) Color.White else Color.White.copy(alpha = 0.6f),
+                            tint = when {
+                                isNothing && repeatMode != Player.REPEAT_MODE_OFF -> NothingRed
+                                isNothing -> rowInk.copy(alpha = 0.72f)
+                                repeatMode != Player.REPEAT_MODE_OFF -> Color.White
+                                else -> Color.White.copy(alpha = 0.6f)
+                            },
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -313,26 +352,85 @@ internal fun DefaultPlayerBottomBar(
                 }
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable(onClick = onOpenAudioOutput)
-                        .padding(horizontal = 12.dp, vertical = 4.dp)
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Headphones,
-                        contentDescription = null,
-                        tint = if (useChrome) rowInk else Color.White.copy(alpha = 0.88f),
-                        modifier = Modifier.size(22.dp).vibrantChrome(useChrome)
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = activeDeviceName,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (useChrome) rowInk else Color.White.copy(alpha = 0.65f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.vibrantChrome(useChrome)
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Headphones,
+                            contentDescription = null,
+                            tint = if (isNothing || useChrome) rowInk.copy(alpha = 0.78f) else Color.White.copy(alpha = 0.72f),
+                            modifier = Modifier.size(13.dp).vibrantChrome(useChrome),
+                        )
+                        Text(
+                            text = activeDeviceName,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isNothing || useChrome) rowInk.copy(alpha = 0.78f) else Color.White.copy(alpha = 0.72f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.vibrantChrome(useChrome),
+                        )
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(18.dp),
+                    ) {
+                        IconButton(
+                            onClick = onOpenAudioOutput,
+                            modifier = Modifier.size(36.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Headphones,
+                                contentDescription = "Audio output",
+                                tint = if (isNothing || useChrome) rowInk else Color.White.copy(alpha = 0.88f),
+                                modifier = Modifier.size(22.dp).vibrantChrome(useChrome),
+                            )
+                        }
+                        if (sleepTimerEnabled && sleepTimerTimeLeft > 0L) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable(onClick = onOpenSleepTimer)
+                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.bedtime),
+                                    contentDescription = stringResource(R.string.sleep_timer),
+                                    tint = if (MaterialTheme.isNothingTheme) NothingRed else Color.White,
+                                    modifier = Modifier.size(18.dp).vibrantChrome(useChrome),
+                                )
+                                Text(
+                                    text = pushkar.chorus.music.utils.makeTimeString(sleepTimerTimeLeft),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                    color = if (MaterialTheme.isNothingTheme) NothingRed else Color.White,
+                                    maxLines = 1,
+                                    modifier = Modifier.vibrantChrome(useChrome),
+                                )
+                            }
+                        } else {
+                            IconButton(
+                                onClick = onOpenSleepTimer,
+                                modifier = Modifier.size(36.dp),
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.bedtime),
+                                    contentDescription = stringResource(R.string.sleep_timer),
+                                    tint = when {
+                                        sleepTimerEnabled && isNothing -> NothingRed
+                                        sleepTimerEnabled -> Color.White
+                                        isNothing || useChrome -> rowInk
+                                        else -> Color.White.copy(alpha = 0.88f)
+                                    },
+                                    modifier = Modifier.size(22.dp).vibrantChrome(useChrome),
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -416,6 +514,7 @@ internal fun DefaultInlineQueue(
     }
 
     var locked by rememberSaveable { mutableStateOf(false) }
+    val (djMixEnabled, onDjMixEnabledChange) = rememberPreference(DjMixEnabledKey, defaultValue = false)
     var inSelectMode by rememberSaveable { mutableStateOf(false) }
     val selection = rememberSaveable(
         saver = listSaver<androidx.compose.runtime.snapshots.SnapshotStateList<String>, String>(
@@ -509,6 +608,13 @@ internal fun DefaultInlineQueue(
     val coroutineScope = rememberCoroutineScope()
     var dismissJob by remember { mutableStateOf<Job?>(null) }
 
+    val queueIsNothing = MaterialTheme.isNothingTheme
+    val queueNothingTokens = MaterialTheme.nothing
+    val queueInk = if (queueIsNothing) queueNothingTokens.textPrimary else Color.White
+    val queueSubInk = if (queueIsNothing) queueNothingTokens.textSecondary else Color.White.copy(alpha = 0.68f)
+    val queueCheckMark = if (queueIsNothing) queueNothingTokens.canvas else Color.Black
+    val queueHighlight = if (queueIsNothing) queueNothingTokens.surface2 else Color.White.copy(alpha = 0.16f)
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -526,7 +632,7 @@ internal fun DefaultInlineQueue(
                         Icon(
                             painter = painterResource(R.drawable.close),
                             contentDescription = null,
-                            tint = Color.White,
+                            tint = queueInk,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -534,7 +640,7 @@ internal fun DefaultInlineQueue(
                     Text(
                         text = pluralStringResource(R.plurals.n_selected, selection.size, selection.size),
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = Color.White,
+                        color = queueInk,
                         modifier = Modifier.weight(1f)
                     )
                     Checkbox(
@@ -546,9 +652,9 @@ internal fun DefaultInlineQueue(
                             }
                         },
                         colors = CheckboxDefaults.colors(
-                            checkedColor = Color.White,
-                            checkmarkColor = Color.Black,
-                            uncheckedColor = Color.White.copy(alpha = 0.7f)
+                            checkedColor = queueInk,
+                            checkmarkColor = queueCheckMark,
+                            uncheckedColor = queueSubInk
                         )
                     )
                     IconButton(
@@ -573,7 +679,7 @@ internal fun DefaultInlineQueue(
                         Icon(
                             painter = painterResource(R.drawable.more_vert),
                             contentDescription = null,
-                            tint = if (selection.isNotEmpty()) Color.White else Color.White.copy(alpha = 0.4f),
+                            tint = if (selection.isNotEmpty()) queueInk else queueInk.copy(alpha = 0.4f),
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -582,7 +688,7 @@ internal fun DefaultInlineQueue(
                         Text(
                             text = queueTitle?.takeIf { it.isNotBlank() } ?: stringResource(R.string.queue),
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = Color.White,
+                            color = queueInk,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -590,11 +696,71 @@ internal fun DefaultInlineQueue(
                             Text(
                                 text = "${pluralStringResource(R.plurals.n_song, queueWindows.size, queueWindows.size)} • ${makeTimeString(queueLength * 1000L)}",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = Color.White.copy(alpha = 0.65f),
+                                color = queueSubInk,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
+                    }
+                    var showMixDialog by remember { mutableStateOf(false) }
+                    val (_, onDjMixPickBestChange) = rememberPreference(
+                        pushkar.chorus.music.constants.DjMixPickBestKey,
+                        defaultValue = true,
+                    )
+                    Surface(
+                        onClick = {
+                            if (djMixEnabled) onDjMixEnabledChange(false) else showMixDialog = true
+                        },
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (djMixEnabled) {
+                            if (queueIsNothing) NothingRed else Color.White
+                        } else if (queueIsNothing) {
+                            queueNothingTokens.surface1
+                        } else {
+                            Color.White.copy(alpha = 0.14f)
+                        },
+                        modifier = Modifier.padding(end = 6.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.equalizer),
+                                contentDescription = null,
+                                tint = when {
+                                    djMixEnabled && queueIsNothing -> Color.White
+                                    djMixEnabled -> Color.Black
+                                    else -> queueInk
+                                },
+                                modifier = Modifier.size(13.dp),
+                            )
+                            Text(
+                                text = if (queueIsNothing) {
+                                    if (djMixEnabled) "MIX · ON" else "MIX"
+                                } else {
+                                    if (djMixEnabled) "Mix · On" else "Mix"
+                                },
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = when {
+                                    djMixEnabled && queueIsNothing -> Color.White
+                                    djMixEnabled -> Color.Black
+                                    else -> queueInk
+                                },
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                    if (showMixDialog) {
+                        pushkar.chorus.music.ui.component.MixStartDialog(
+                            onDismiss = { showMixDialog = false },
+                            onStart = { best ->
+                                showMixDialog = false
+                                onDjMixPickBestChange(best)
+                                onDjMixEnabledChange(true)
+                            },
+                        )
                     }
                     IconButton(
                         onClick = { locked = !locked },
@@ -603,7 +769,7 @@ internal fun DefaultInlineQueue(
                         Icon(
                             painter = painterResource(if (locked) R.drawable.lock else R.drawable.lock_open),
                             contentDescription = null,
-                            tint = Color.White.copy(alpha = if (locked) 0.95f else 0.65f),
+                            tint = if (locked) queueInk else queueSubInk,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -676,7 +842,7 @@ internal fun DefaultInlineQueue(
                         }
 
                         val rowBgColor by animateColorAsState(
-                            targetValue = if (isCurrent) Color.White.copy(alpha = 0.16f) else Color.Transparent,
+                            targetValue = if (isCurrent) queueHighlight else Color.Transparent,
                             animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
                             label = "queueRowHighlight",
                         )
@@ -723,14 +889,14 @@ internal fun DefaultInlineQueue(
                                         style = MaterialTheme.typography.bodyMedium.copy(
                                             fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Medium
                                         ),
-                                        color = Color.White,
+                                        color = queueInk,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
                                         text = meta?.artists?.joinToString { it.name }.orEmpty(),
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = Color.White.copy(alpha = 0.68f),
+                                        color = queueSubInk,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -743,9 +909,9 @@ internal fun DefaultInlineQueue(
                                             if (checked) selection.add(id) else selection.remove(id)
                                         },
                                         colors = CheckboxDefaults.colors(
-                                            checkedColor = Color.White,
-                                            checkmarkColor = Color.Black,
-                                            uncheckedColor = Color.White.copy(alpha = 0.7f)
+                                            checkedColor = queueInk,
+                                            checkmarkColor = queueCheckMark,
+                                            uncheckedColor = queueSubInk
                                         )
                                     )
                                 } else {
@@ -771,7 +937,7 @@ internal fun DefaultInlineQueue(
                                             Icon(
                                                 painter = painterResource(R.drawable.more_vert),
                                                 contentDescription = null,
-                                                tint = Color.White.copy(alpha = 0.75f),
+                                                tint = queueSubInk,
                                                 modifier = Modifier.size(18.dp)
                                             )
                                         }
@@ -786,7 +952,7 @@ internal fun DefaultInlineQueue(
                                             Icon(
                                                 painter = painterResource(R.drawable.drag_handle),
                                                 contentDescription = null,
-                                                tint = Color.White.copy(alpha = 0.65f),
+                                                tint = queueSubInk,
                                                 modifier = Modifier.size(18.dp)
                                             )
                                         }
@@ -813,7 +979,7 @@ internal fun DefaultInlineQueue(
                         Text(
                             text = stringResource(R.string.automix),
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = Color.White.copy(alpha = 0.85f),
+                            color = queueInk,
                             modifier = Modifier.padding(top = 12.dp, bottom = 4.dp, start = 4.dp)
                         )
                     }
@@ -845,14 +1011,14 @@ internal fun DefaultInlineQueue(
                                 Text(
                                     text = meta?.title ?: item.mediaMetadata.title?.toString().orEmpty(),
                                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                                    color = Color.White,
+                                    color = queueInk,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = meta?.artists?.joinToString { it.name }.orEmpty(),
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = Color.White.copy(alpha = 0.68f),
+                                    color = queueSubInk,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -879,7 +1045,7 @@ internal fun DefaultInlineQueue(
                                     Icon(
                                         painter = painterResource(R.drawable.more_vert),
                                         contentDescription = null,
-                                        tint = Color.White.copy(alpha = 0.75f),
+                                        tint = queueSubInk,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
@@ -1061,64 +1227,99 @@ internal fun MorphingTrackHeaderRow(
                         color = textColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = if (!isOverlayOpen) {
-                            Modifier.clickable {
-                                pushkar.chorus.music.ui.utils.MediaMetadataResolver.navigateToAlbum(
-                                    navController = navController,
-                                    bottomSheetState = state,
-                                    mediaMetadata = trackMeta,
-                                    coroutineScope = metadataScope,
+                        modifier = Modifier
+                            .basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 2000, velocity = 30.dp)
+                            .then(
+                                if (!isOverlayOpen) {
+                                    Modifier.clickable {
+                                        pushkar.chorus.music.ui.utils.MediaMetadataResolver.navigateToAlbum(
+                                            navController = navController,
+                                            bottomSheetState = state,
+                                            mediaMetadata = trackMeta,
+                                            coroutineScope = metadataScope,
+                                        )
+                                    }
+                                } else Modifier,
+                            ),
+                    )
+                    val headerArtists = remember(trackMeta.artists) {
+                        trackMeta.artists.filter { it.name.isNotBlank() }
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 2000, velocity = 30.dp),
+                    ) {
+                        headerArtists.forEachIndexed { index, artist ->
+                            Text(
+                                text = artist.name,
+                                style = MaterialTheme.typography.titleLarge.copy(
+                                    fontWeight = FontWeight.W500,
+                                    fontSize = 20.sp,
+                                ),
+                                color = textColor.copy(alpha = 0.55f),
+                                maxLines = 1,
+                                modifier = if (!isOverlayOpen) {
+                                    Modifier.clickable {
+                                        pushkar.chorus.music.ui.utils.MediaMetadataResolver.navigateToArtist(
+                                            navController = navController,
+                                            bottomSheetState = state,
+                                            artistName = artist.name,
+                                            artistId = artist.id,
+                                            mediaMetadata = trackMeta,
+                                            coroutineScope = metadataScope,
+                                        )
+                                    }
+                                } else Modifier,
+                            )
+                            if (index != headerArtists.lastIndex) {
+                                Text(
+                                    text = ", ",
+                                    style = MaterialTheme.typography.titleLarge.copy(
+                                        fontWeight = FontWeight.W500,
+                                        fontSize = 20.sp,
+                                    ),
+                                    color = textColor.copy(alpha = 0.55f),
+                                    maxLines = 1,
                                 )
                             }
-                        } else Modifier,
-                    )
-                    Text(
-                        text = trackMeta.artists.joinToString { it.name },
-                        style = MaterialTheme.typography.titleLarge.copy(
-                            fontWeight = FontWeight.W500,
-                            fontSize = 20.sp,
-                        ),
-                        color = textColor.copy(alpha = 0.55f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = if (!isOverlayOpen && (primaryArtist != null || trackMeta.title.isNotBlank())) {
-                            Modifier.clickable {
-                                pushkar.chorus.music.ui.utils.MediaMetadataResolver.navigateToArtist(
-                                    navController = navController,
-                                    bottomSheetState = state,
-                                    artistName = primaryArtist?.name.orEmpty(),
-                                    artistId = primaryArtist?.id,
-                                    mediaMetadata = trackMeta,
-                                    coroutineScope = metadataScope,
-                                )
-                            }
-                        } else Modifier,
-                    )
+                        }
+                    }
                 }
             }
         }
         Spacer(Modifier.width(8.dp))
         if (isClassic) {
-            FilledIconButton(
-                onClick = playerConnection::toggleLike,
-                shape = CircleShape,
-                colors = IconButtonDefaults.filledIconButtonColors(
-                    containerColor = buttonBg,
-                    contentColor = buttonTint,
-                ),
-                modifier = Modifier.size(40.dp),
+            val isNothing = MaterialTheme.isNothingTheme
+            val nothingTokens = MaterialTheme.nothing
+            val liked = currentSong?.song?.liked == true
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(if (isNothing) nothingTokens.surface1 else buttonBg)
+                    .then(
+                        if (isNothing) Modifier.border(nothingTokens.borderWidth, nothingTokens.border, CircleShape)
+                        else Modifier
+                    )
+                    .clickable(onClick = playerConnection::toggleLike),
             ) {
                 Icon(
                     painter = painterResource(
-                        if (currentSong?.song?.liked == true) R.drawable.favorite else R.drawable.favorite_border
+                        if (liked) R.drawable.favorite else R.drawable.favorite_border
                     ),
                     contentDescription = null,
-                    modifier = Modifier.size(22.dp)
+                    tint = if (isNothing) {
+                        if (liked) nothingTokens.accentRed else nothingTokens.textPrimary
+                    } else buttonTint,
+                    modifier = Modifier.size(20.dp)
                 )
             }
         } else {
             val useChrome = LocalDefaultChrome.current
             val liked = currentSong?.song?.liked == true
+            val isNothing = MaterialTheme.isNothingTheme
+            val nothingTokens = MaterialTheme.nothing
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
@@ -1129,23 +1330,114 @@ internal fun MorphingTrackHeaderRow(
                 Box(
                     Modifier
                         .matchParentSize()
-                        .vibrantChrome(useChrome)
-                        .background(defaultDiscFill(useChrome, if (liked) 0.34f else 0.18f)),
+                        .vibrantChrome(useChrome && !isNothing)
+                        .background(
+                            if (isNothing) {
+                                if (liked) nothingTokens.accentRed.copy(alpha = 0.14f) else nothingTokens.surface1
+                            } else {
+                                defaultDiscFill(useChrome, if (liked) 0.34f else 0.18f)
+                            },
+                        ),
                 )
                 Box(
                     Modifier
                         .matchParentSize()
-                        .border(0.5.dp, Color.White.copy(alpha = 0.18f), CircleShape),
+                        .border(
+                            width = if (isNothing) nothingTokens.borderWidth else 0.5.dp,
+                            color = if (isNothing) {
+                                if (liked) nothingTokens.accentRed else nothingTokens.border
+                            } else {
+                                Color.White.copy(alpha = 0.18f)
+                            },
+                            shape = CircleShape,
+                        ),
                 )
                 Icon(
                     imageVector = if (liked) Icons.Rounded.Star else Icons.Rounded.StarOutline,
                     contentDescription = null,
-                    tint = Color.White,
+                    tint = if (isNothing) {
+                        if (liked) nothingTokens.accentRed else nothingTokens.textPrimary
+                    } else {
+                        Color.White
+                    },
                     modifier = Modifier.size(22.dp)
                 )
             }
         }
-        Spacer(Modifier.width(6.dp))
+        Spacer(Modifier.width(8.dp))
+        val flowManualAudioIds by MusicVideoEngine.manualAudioIds.collectAsState()
+        val flowManualVideoIds by MusicVideoEngine.manualVideoIds.collectAsState()
+        val flowHasVideo by MusicVideoEngine.hasVideo.collectAsState()
+        val flowShownVideoId by MusicVideoEngine.shownVideoId.collectAsState()
+        val isFlowVideoActive = mediaMetadata.id !in flowManualAudioIds &&
+            ((flowHasVideo && flowShownVideoId == mediaMetadata.id) || mediaMetadata.id in flowManualVideoIds)
+        if (!isFlowVideoActive) {
+            if (isClassic) {
+                val isNothing = MaterialTheme.isNothingTheme
+                val nothingTokens = MaterialTheme.nothing
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(if (isNothing) nothingTokens.surface1 else buttonBg)
+                        .then(
+                            if (isNothing) Modifier.border(nothingTokens.borderWidth, nothingTokens.border, CircleShape)
+                            else Modifier
+                        )
+                        .clickable {
+                            state.collapseSoft()
+                            navController.navigate("music_flow")
+                        },
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.swipe),
+                        contentDescription = "Music Flow",
+                        tint = if (isNothing) nothingTokens.textPrimary else buttonTint,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            } else {
+                val useChrome = LocalDefaultChrome.current
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .clickable {
+                            state.collapseSoft()
+                            navController.navigate("music_flow")
+                        },
+                ) {
+                    Box(
+                        Modifier
+                            .matchParentSize()
+                            .vibrantChrome(useChrome)
+                            .background(
+                                if (MaterialTheme.isNothingTheme) MaterialTheme.nothing.surface1
+                                else defaultDiscFill(useChrome, 0.18f),
+                            ),
+                    )
+                    Box(
+                        Modifier
+                            .matchParentSize()
+                            .border(
+                                0.5.dp,
+                                if (MaterialTheme.isNothingTheme) MaterialTheme.nothing.border
+                                else Color.White.copy(alpha = 0.18f),
+                                CircleShape,
+                            ),
+                    )
+                    Icon(
+                        painter = painterResource(R.drawable.swipe),
+                        contentDescription = "Music Flow",
+                        tint = if (MaterialTheme.isNothingTheme) MaterialTheme.nothing.textPrimary else Color.White,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+        }
         PlayerMoreMenuButton(
             mediaMetadata = mediaMetadata,
             navController = navController,
@@ -1460,7 +1752,11 @@ internal fun DefaultLyricPreviewStrip(
             }
 
             val stripStyle = MaterialTheme.typography.bodyMedium.copy(
-                fontFamily = pushkar.chorus.music.ui.theme.SFProDisplay,
+                fontFamily = if (MaterialTheme.isNothingTheme) {
+                    pushkar.chorus.music.ui.theme.NothingFonts.DotMatrix
+                } else {
+                    pushkar.chorus.music.ui.theme.SFProDisplay
+                },
                 fontWeight = FontWeight.SemiBold,
                 lineHeight = 22.sp,
                 lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(

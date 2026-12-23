@@ -10,6 +10,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import pushkar.chorus.music.constants.MonochromeModeKey
+import pushkar.chorus.music.ui.theme.isNothingTheme
+import pushkar.chorus.music.utils.rememberPreference
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -147,16 +150,35 @@ fun rememberLockscreenPalette(
 ): LockscreenArtworkPalette {
     val context = LocalContext.current
     val colorScheme = MaterialTheme.colorScheme
-    val fallbackPalette = remember(colorScheme) {
-        LockscreenArtworkPalette(
-            vibrant = colorScheme.primary,
-            lightVibrant = colorScheme.primary,
-            muted = colorScheme.secondary,
-            dominant = colorScheme.surfaceContainer,
-            darkBase = colorScheme.surface,
-            aodAccent = colorScheme.primary,
-            backdropKey = null,
-        )
+    val isNothing = MaterialTheme.isNothingTheme
+    val monochromeMode by rememberPreference(MonochromeModeKey, defaultValue = false)
+    val disableDynamicExtraction = isNothing || monochromeMode
+    val fallbackPalette = remember(colorScheme, isNothing) {
+        if (isNothing) {
+            LockscreenArtworkPalette(
+                vibrant = Color.White,
+                lightVibrant = Color.White,
+                muted = Color(0xFF9A9AA4),
+                dominant = Color(0xFF141416),
+                darkBase = Color.Black,
+                aodAccent = Color.White.copy(alpha = 0.86f),
+                backdropKey = null,
+            )
+        } else {
+            LockscreenArtworkPalette(
+                vibrant = colorScheme.primary,
+                lightVibrant = colorScheme.primary,
+                muted = colorScheme.secondary,
+                dominant = colorScheme.surfaceContainer,
+                darkBase = colorScheme.surface,
+                aodAccent = colorScheme.primary,
+                backdropKey = null,
+            )
+        }
+    }
+
+    if (disableDynamicExtraction) {
+        return fallbackPalette
     }
 
     val key = remember(trackId, artworkUrl) { cacheKey(trackId, artworkUrl) }

@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import pushkar.chorus.music.ui.component.TopBarBackButton
 import androidx.navigation.NavController
 import dev.chrisbanes.haze.hazeSource
+import pushkar.chorus.music.LocalPlayerAwareWindowInsets
 import pushkar.chorus.music.R
 import pushkar.chorus.music.constants.DiscordActivityButton1CustomUrlKey
 import pushkar.chorus.music.constants.DiscordActivityButton1EnabledKey
@@ -90,7 +91,9 @@ fun DiscordButtonSettings(navController: NavController) {
 
     val hazeState = remember { dev.chrisbanes.haze.HazeState() }
 
-    Scaffold { inner ->
+    Scaffold(
+        contentWindowInsets = LocalPlayerAwareWindowInsets.current,
+    ) { inner ->
         Box(Modifier.fillMaxSize()) {
             LazyColumn(
                 modifier = Modifier
@@ -99,7 +102,7 @@ fun DiscordButtonSettings(navController: NavController) {
                 contentPadding =
                     PaddingValues(
                         top = inner.calculateTopPadding() + 56.dp,
-                        bottom = inner.calculateBottomPadding() + 80.dp,
+                        bottom = inner.calculateBottomPadding() + 16.dp,
                     ),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {

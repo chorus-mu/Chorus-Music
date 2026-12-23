@@ -15,7 +15,7 @@ import kotlin.math.abs
  */
 object MusicVideoMatcher {
     const val REJECT_SCORE = -10_000
-    const val MIN_ACCEPT_SCORE = 100
+    const val MIN_ACCEPT_SCORE = 175
 
     private const val BASE = 100
     private const val ARTIST_EXACT = 120
@@ -120,6 +120,9 @@ object MusicVideoMatcher {
         "version", "mix", "dub", "vip", "session", "sessions",
         "sped", "slowed", "reverb", "nightcore", "lofi", "orchestral", "symphonic",
         "part", "pt", "chapter",
+        "female", "male", "duet", "solo", "sad", "happy", "club", "party", "film", "movie",
+        "hindi", "tamil", "telugu", "malayalam", "kannada", "punjabi", "bengali",
+        "marathi", "english", "japanese", "korean", "spanish",
         "カバー", "カラオケ", "リミックス", "ライブ", "アコースティック",
         "インスト", "バージョン", "歌ってみた", "踊ってみた", "弾いてみた",
         "翻唱", "现场", "混音",
@@ -580,7 +583,7 @@ object MusicVideoMatcher {
         var score = BASE + artistPoints + duration
         score += when (candidate.musicVideoType) {
             MUSIC_VIDEO_TYPE_OMV -> 150
-            MUSIC_VIDEO_TYPE_UGC -> -25
+            MUSIC_VIDEO_TYPE_UGC -> -40
             else -> 0
         }
         if (candLower.contains("official music video") ||

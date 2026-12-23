@@ -291,12 +291,10 @@ fun CsvImportProgressDialog(
                 color = MaterialTheme.colorScheme.onSurface,
             )
 
-            LinearProgressIndicator(
-                progress = { progress / 100f },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(8.dp)
-                    .clip(RoundedCornerShape(4.dp)),
+            pushkar.chorus.music.ui.component.ChorusProgressBar(
+                progress = progress / 100f,
+                height = 8.dp,
+                modifier = Modifier.fillMaxWidth(),
             )
 
             Text(

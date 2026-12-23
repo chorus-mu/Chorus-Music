@@ -81,15 +81,15 @@ object CanvasArtworkResolver {
                         for (art in albumArtistCandidates) {
                             result = when (canvasSource) {
                                 CanvasSource.TIDAL ->
-                                    TidalCanvasProvider.getByAlbumArtist(album = alb, artist = art)
+                                    runCatching { TidalCanvasProvider.getByAlbumArtist(album = alb, artist = art) }.getOrNull()
                                         ?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() }
                                 CanvasSource.APPLE_MUSIC ->
-                                    AppleMusicCanvasProvider.getByAlbumArtist(album = alb, artist = art, storefront = storefront)
+                                    runCatching { AppleMusicCanvasProvider.getByAlbumArtist(album = alb, artist = art, storefront = storefront) }.getOrNull()
                                         ?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() }
                                 else ->
-                                    AppleMusicCanvasProvider.getByAlbumArtist(album = alb, artist = art, storefront = storefront)
+                                    runCatching { AppleMusicCanvasProvider.getByAlbumArtist(album = alb, artist = art, storefront = storefront) }.getOrNull()
                                         ?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() }
-                                        ?: TidalCanvasProvider.getByAlbumArtist(album = alb, artist = art)
+                                        ?: runCatching { TidalCanvasProvider.getByAlbumArtist(album = alb, artist = art) }.getOrNull()
                                             ?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() }
                             }
                             if (result != null) break
@@ -98,31 +98,31 @@ object CanvasArtworkResolver {
                     }
                 }
 
-                // 2. Fallback to track-level lookup across providers
+                // 2. Fallback to track-level lookup across providers (isolated per-provider so one error never aborts fallbacks)
                 if (result == null) {
                     result = trackCandidates.firstNotNullOfOrNull { (s, a) ->
                         when (canvasSource) {
                             CanvasSource.APPLE_MUSIC ->
-                                AppleMusicCanvasProvider.getBySongArtist(song = s, artist = a, album = albumName, storefront = storefront)
+                                runCatching { AppleMusicCanvasProvider.getBySongArtist(song = s, artist = a, album = albumName, storefront = storefront) }.getOrNull()
                                     ?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() }
-                                    ?: BoiduCanvasProvider.getAppleFallback(song = s, artist = a, album = albumName)
+                                    ?: runCatching { BoiduCanvasProvider.getAppleFallback(song = s, artist = a, album = albumName) }.getOrNull()
                                         ?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() }
                             CanvasSource.TIDAL ->
-                                TidalCanvasProvider.getBySongArtist(song = s, artist = a, album = albumName)
+                                runCatching { TidalCanvasProvider.getBySongArtist(song = s, artist = a, album = albumName) }.getOrNull()
                                     ?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() }
                             CanvasSource.SPOTIFY ->
-                                BoiduCanvasProvider.getSpotifyCanvas(song = s, artist = a, album = albumName)
+                                runCatching { BoiduCanvasProvider.getSpotifyCanvas(song = s, artist = a, album = albumName) }.getOrNull()
                                     ?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() }
                             else ->
-                                AppleMusicCanvasProvider.getBySongArtist(song = s, artist = a, album = albumName, storefront = storefront)
+                                runCatching { AppleMusicCanvasProvider.getBySongArtist(song = s, artist = a, album = albumName, storefront = storefront) }.getOrNull()
                                     ?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() }
-                                    ?: TidalCanvasProvider.getBySongArtist(song = s, artist = a, album = albumName)
+                                    ?: runCatching { TidalCanvasProvider.getBySongArtist(song = s, artist = a, album = albumName) }.getOrNull()
                                         ?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() }
-                                    ?: BoiduCanvasProvider.getSpotifyCanvas(song = s, artist = a, album = albumName)
+                                    ?: runCatching { BoiduCanvasProvider.getSpotifyCanvas(song = s, artist = a, album = albumName) }.getOrNull()
                                         ?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() }
-                                    ?: BoiduCanvasProvider.getAppleFallback(song = s, artist = a, album = albumName)
+                                    ?: runCatching { BoiduCanvasProvider.getAppleFallback(song = s, artist = a, album = albumName) }.getOrNull()
                                         ?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() }
-                                    ?: chorusmusicCanvasProvider.getBySongArtist(song = s, artist = a)
+                                    ?: runCatching { chorusmusicCanvasProvider.getBySongArtist(song = s, artist = a) }.getOrNull()
                                         ?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() }
                         }
                     }

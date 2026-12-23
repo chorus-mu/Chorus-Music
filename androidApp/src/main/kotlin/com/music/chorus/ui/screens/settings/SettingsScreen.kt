@@ -1,91 +1,112 @@
 package pushkar.chorus.music.ui.screens.settings
 
-import pushkar.chorus.music.R
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
-import android.net.Uri
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.windowInsetsPadding
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeSource
-import pushkar.chorus.music.constants.AppBarHeight
-import pushkar.chorus.music.ui.component.TopFadeBlur
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.*
+import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asComposeRenderEffect
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.remember
-
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.core.net.toUri
 import androidx.navigation.NavController
-import pushkar.chorus.music.BuildConfig
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
 import pushkar.chorus.music.LocalPlayerAwareWindowInsets
-import pushkar.chorus.music.ui.component.IconButton
+import pushkar.chorus.music.R
+import pushkar.chorus.music.chorusmusic.updater.getAutoUpdateCheckSetting
+import pushkar.chorus.music.chorusmusic.updater.getUpdateAvailableState
+import pushkar.chorus.music.constants.AccountEmailKey
+import pushkar.chorus.music.constants.AccountNameKey
+import pushkar.chorus.music.constants.AppBarHeight
+import pushkar.chorus.music.constants.InnerTubeCookieKey
+import pushkar.chorus.music.ui.component.AppTopBarTitle
 import pushkar.chorus.music.ui.component.Material3SettingsGroup
 import pushkar.chorus.music.ui.component.Material3SettingsItem
-import pushkar.chorus.music.ui.screens.Screens
-import pushkar.chorus.music.ui.utils.backToMain
-import pushkar.chorus.music.chorusmusic.updater.getUpdateAvailableState
+import pushkar.chorus.music.ui.component.TopBarBackButton
+import pushkar.chorus.music.ui.component.TopFadeBlur
+import pushkar.chorus.music.ui.theme.NothingTextStyles
+import pushkar.chorus.music.ui.theme.isNothingTheme
+import pushkar.chorus.music.ui.theme.nothing
+import pushkar.chorus.music.utils.rememberPreference
+import com.music.innertube.utils.parseCookieString
 
+private enum class SettingsCategory(val label: String) {
+    ALL("All"),
+    AUDIO("Audio & DSP"),
+    ACCOUNT("Account"),
+    PERSONALIZE("Personalize"),
+    LIBRARY("Library"),
+    SYSTEM("System"),
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     navController: NavController,
     scrollBehavior: TopAppBarScrollBehavior,
-highlightKey: String? = null) {
-    val uriHandler = LocalUriHandler.current
+    highlightKey: String? = null,
+) {
     val context = LocalContext.current
-    val isAndroid12OrLater = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    val isUpdateAvailable = getUpdateAvailableState(context) && pushkar.chorus.music.chorusmusic.updater.getAutoUpdateCheckSetting(context)
+    val isUpdateAvailable = getUpdateAvailableState(context) && getAutoUpdateCheckSetting(context)
 
     var searchQuery by rememberSaveable { mutableStateOf("") }
+    var selectedCategory by rememberSaveable { mutableStateOf(SettingsCategory.ALL) }
     val searchLower = searchQuery.lowercase()
+
+    fun matches(vararg terms: String): Boolean =
+        searchLower.isBlank() || terms.any { it.lowercase().contains(searchLower) }
 
     val accountText = stringResource(R.string.account)
     val appearanceText = stringResource(R.string.appearance)
-    val lockscreenAodText = "Lock Screen & AOD"
     val playerText = stringResource(R.string.player_and_audio)
     val contentText = stringResource(R.string.content)
     val privacyText = stringResource(R.string.privacy)
@@ -94,288 +115,414 @@ highlightKey: String? = null) {
     val systemUpdateText = stringResource(R.string.system_update)
     val aboutText = stringResource(R.string.about)
 
+    val (innerTubeCookie) = rememberPreference(InnerTubeCookieKey, "")
+    val (accountName) = rememberPreference(AccountNameKey, "")
+    val (accountEmail) = rememberPreference(AccountEmailKey, "")
+    val isLoggedIn = remember(innerTubeCookie) {
+        innerTubeCookie.isNotEmpty() && "SAPISID" in parseCookieString(innerTubeCookie)
+    }
+
+    val accountItems = buildList {
+        if (matches(accountText, "login", "google", "youtube", "profile")) {
+            add(
+                Material3SettingsItem(
+                    isHighlighted = (highlightKey == accountText),
+                    icon = painterResource(R.drawable.account),
+                    title = { Text(if (isLoggedIn) accountName.ifEmpty { accountText } else accountText) },
+                    description = {
+                        Text(if (isLoggedIn) accountEmail.ifEmpty { "Signed in" } else "Sign in & sync your YouTube Music library")
+                    },
+                    onClick = { navController.navigate("settings/account") },
+                ),
+            )
+        }
+        if (com.music.chorus.sync.ChorusSyncManager.SHOW_DEVICE_LINK_UI &&
+            matches("chorus connect", "linked devices", "device link", "devices", "handoff", "desktop", "pair")
+        ) {
+            add(
+                Material3SettingsItem(
+                    isHighlighted = (highlightKey == "Chorus Connect"),
+                    icon = painterResource(R.drawable.cast),
+                    title = { Text("Chorus Connect") },
+                    description = { Text("Control & hand off playback across your Chorus devices") },
+                    onClick = { navController.navigate("settings/devices") },
+                ),
+            )
+        }
+        if (matches("jamming", "jam together", "listen together", "room", "friends", "chat")) {
+            add(
+                Material3SettingsItem(
+                    isHighlighted = (highlightKey == "Jamming"),
+                    icon = painterResource(R.drawable.group),
+                    title = { Text("Jamming") },
+                    description = { Text("Jam with your friends.") },
+                    onClick = { navController.navigate("listen_together") },
+                ),
+            )
+        }
+    }
+
+    val audioItems = buildList {
+        if (matches(playerText, "audio", "playback", "crossfade", "automix", "quality")) {
+            add(
+                Material3SettingsItem(
+                    isHighlighted = (highlightKey == playerText),
+                    icon = painterResource(R.drawable.play),
+                    title = { Text(playerText) },
+                    description = { Text("Playback quality, crossfade, gapless & controls") },
+                    onClick = { navController.navigate("settings/player") },
+                ),
+            )
+        }
+        if (matches("equalizer", "eq", "autoeq", "bass", "treble")) {
+            add(
+                Material3SettingsItem(
+                    isHighlighted = (highlightKey == "Equalizer"),
+                    icon = painterResource(R.drawable.equalizer),
+                    title = { Text(stringResource(R.string.chorus_equalizer)) },
+                    description = { Text("10-band EQ, presets & anti-clipping auto-preamp") },
+                    onClick = { navController.navigate("settings/equalizer") },
+                ),
+            )
+        }
+        if (matches("audio lab", "signal path", "reverb", "8d", "spatial", "dsp", "slowed", "nightcore")) {
+            add(
+                Material3SettingsItem(
+                    isHighlighted = (highlightKey == "Audio Lab"),
+                    icon = painterResource(R.drawable.tune),
+                    title = { Text("Audio Lab & Signal Path") },
+                    description = { Text("6-room reverb, tempo/pitch, Spatial 8D orbit & stereo widener") },
+                    onClick = { navController.navigate("settings/audio_lab") },
+                ),
+            )
+        }
+        if (matches("transitions", "dj mix", "crossmix", "crossfade", "automix", "blend")) {
+            add(
+                Material3SettingsItem(
+                    icon = painterResource(R.drawable.equalizer),
+                    title = { Text("Transitions & DJ Mix") },
+                    description = { Text("Transition styles, length presets & expressive Auto mix") },
+                    onClick = { navController.navigate("settings/transitions") },
+                ),
+            )
+        }
+        if (matches("music flow settings", "flow settings", "auto advance")) {
+            add(
+                Material3SettingsItem(
+                    icon = painterResource(R.drawable.swipe),
+                    title = { Text("Music Flow Settings") },
+                    description = { Text("Full player tab, auto-advance & reset discovery feed") },
+                    onClick = { navController.navigate("settings/music_flow") },
+                ),
+            )
+        }
+        if (matches("music flow", "flow", "discover", "swipe")) {
+            add(
+                Material3SettingsItem(
+                    isHighlighted = (highlightKey == "Music Flow"),
+                    icon = painterResource(R.drawable.radio),
+                    title = { Text("Music Flow") },
+                    description = { Text("Full-screen swipeable song discovery feed") },
+                    onClick = { navController.navigate("music_flow") },
+                ),
+            )
+        }
+    }
+
+    val personalizeItems = buildList {
+        if (matches(appearanceText, "theme", "oled", "monochrome", "nothing", "colors", "dark", "light")) {
+            add(
+                Material3SettingsItem(
+                    isHighlighted = (highlightKey == appearanceText),
+                    icon = painterResource(R.drawable.palette),
+                    title = { Text(appearanceText) },
+                    description = { Text("Themes, Monochrome, Nothing OS & layout") },
+                    onClick = { navController.navigate("settings/appearance") },
+                ),
+            )
+        }
+        if (matches("lock screen", "aod", "always on", "clock")) {
+            add(
+                Material3SettingsItem(
+                    isHighlighted = (highlightKey == "Lock Screen & AOD"),
+                    icon = painterResource(R.drawable.lock),
+                    title = { Text("Lock Screen & AOD") },
+                    description = { Text("Clock templates, AMOLED Always-On Display & burn-in shift") },
+                    onClick = { navController.navigate("settings/lockscreen") },
+                ),
+            )
+        }
+    }
+
+    val libraryItems = buildList {
+        if (matches(contentText, "language", "country", "lyrics", "region")) {
+            add(
+                Material3SettingsItem(
+                    isHighlighted = (highlightKey == contentText),
+                    icon = painterResource(R.drawable.language),
+                    title = { Text(contentText) },
+                    description = { Text("Content language, region & lyrics preferences") },
+                    onClick = { navController.navigate("settings/content") },
+                ),
+            )
+        }
+        if (matches(storageText, "cache", "downloads", "space")) {
+            add(
+                Material3SettingsItem(
+                    isHighlighted = (highlightKey == storageText),
+                    icon = painterResource(R.drawable.storage),
+                    title = { Text(storageText) },
+                    description = { Text("Manage cache, downloaded songs & storage limits") },
+                    onClick = { navController.navigate("settings/storage") },
+                ),
+            )
+        }
+        if (matches(backupText, "backup", "restore", "export", "import")) {
+            add(
+                Material3SettingsItem(
+                    isHighlighted = (highlightKey == backupText),
+                    icon = painterResource(R.drawable.restore),
+                    title = { Text(backupText) },
+                    description = { Text("Back up and restore your playlists, history & settings") },
+                    onClick = { navController.navigate("settings/backup_restore") },
+                ),
+            )
+        }
+        if (matches(privacyText, "history", "pause", "incognito")) {
+            add(
+                Material3SettingsItem(
+                    isHighlighted = (highlightKey == privacyText),
+                    icon = painterResource(R.drawable.security),
+                    title = { Text(privacyText) },
+                    description = { Text("Listening history, search privacy & diagnostics") },
+                    onClick = { navController.navigate("settings/privacy") },
+                ),
+            )
+        }
+    }
+
+    val systemItems = buildList {
+        if (matches(systemUpdateText, "update", "version", "release")) {
+            add(
+                Material3SettingsItem(
+                    isHighlighted = (highlightKey == systemUpdateText),
+                    icon = painterResource(R.drawable.update),
+                    title = { Text(systemUpdateText) },
+                    description = if (isUpdateAvailable) {
+                        { Text(stringResource(R.string.update_available), color = MaterialTheme.colorScheme.error) }
+                    } else {
+                        { Text("Check for updates & release notes") }
+                    },
+                    onClick = { navController.navigate("settings/update") },
+                ),
+            )
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && matches("supported links", "app linking", "open by default")) {
+            add(
+                Material3SettingsItem(
+                    isHighlighted = (highlightKey == "supported links"),
+                    icon = painterResource(R.drawable.link),
+                    title = { Text("Supported Links") },
+                    description = { Text("Open YouTube & music links in Chorus by default") },
+                    onClick = {
+                        try {
+                            val intent = Intent(
+                                Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS,
+                                Uri.parse("package:${context.packageName}"),
+                            )
+                            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            context.startActivity(intent)
+                        } catch (e: Exception) {
+                            when (e) {
+                                is ActivityNotFoundException, is SecurityException -> {
+                                    Toast.makeText(context, "Cannot open settings", Toast.LENGTH_SHORT).show()
+                                }
+                                else -> {
+                                    Toast.makeText(context, "An error occurred", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }
+                    },
+                ),
+            )
+        }
+        if (matches(aboutText, "github", "contributors", "developer", "version")) {
+            add(
+                Material3SettingsItem(
+                    isHighlighted = (highlightKey == aboutText),
+                    icon = painterResource(R.drawable.info),
+                    title = { Text(aboutText) },
+                    description = { Text("App version, contributors & GitHub repository") },
+                    onClick = { navController.navigate("settings/about") },
+                ),
+            )
+        }
+    }
+
+    val allTopLevelItems = accountItems + audioItems + personalizeItems + libraryItems + systemItems
     val scrollState = rememberScrollState()
     val hazeState = remember { HazeState() }
     val statusBarTop = WindowInsets.systemBars.only(WindowInsetsSides.Top).asPaddingValues().calculateTopPadding()
+    val isNothing = MaterialTheme.isNothingTheme
+    val tokens = MaterialTheme.nothing
 
-    Box(
-        modifier = Modifier.fillMaxSize()
-    ) {
+    Box(modifier = Modifier.fillMaxSize()) {
         Column(
-            Modifier
+            modifier = Modifier
                 .fillMaxSize()
                 .hazeSource(state = hazeState)
                 .windowInsetsPadding(LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Horizontal))
                 .verticalScroll(scrollState)
-                .padding(horizontal = 16.dp)
+                .padding(horizontal = 16.dp),
         ) {
+            Spacer(modifier = Modifier.height(statusBarTop + AppBarHeight + 8.dp))
+
+            // Pill search bar
+            TextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                placeholder = {
+                    Text(
+                        text = if (isNothing) stringResource(R.string.search).uppercase() else stringResource(R.string.search),
+                        style = if (isNothing) NothingTextStyles.monoTimer else MaterialTheme.typography.bodyLarge,
+                        color = if (isNothing) tokens.textSecondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = stringResource(R.string.search),
+                    )
+                },
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { searchQuery = "" }) {
+                            Icon(imageVector = Icons.Rounded.Clear, contentDescription = "Clear")
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = if (isNothing) CircleShape else RoundedCornerShape(28.dp),
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = if (isNothing) tokens.surface2 else TextFieldDefaults.colors().focusedContainerColor,
+                    unfocusedContainerColor = if (isNothing) tokens.surface1 else TextFieldDefaults.colors().unfocusedContainerColor,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                    disabledIndicatorColor = Color.Transparent,
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp, vertical = 4.dp)
+                    .then(if (isNothing) Modifier.border(1.dp, tokens.border, CircleShape) else Modifier),
+            )
+
+            // Horizontal category filter chips
+            if (searchQuery.isEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 4.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    SettingsCategory.entries.forEach { category ->
+                        val isSelected = selectedCategory == category
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = { selectedCategory = category },
+                            shape = if (isNothing) CircleShape else FilterChipDefaults.shape,
+                            border = if (isNothing) {
+                                BorderStroke(1.dp, if (isSelected) tokens.textPrimary else tokens.border)
+                            } else {
+                                FilterChipDefaults.filterChipBorder(enabled = true, selected = isSelected)
+                            },
+                            colors = if (isNothing) {
+                                FilterChipDefaults.filterChipColors(
+                                    containerColor = tokens.surface1,
+                                    labelColor = tokens.textSecondary,
+                                    selectedContainerColor = tokens.textPrimary,
+                                    selectedLabelColor = tokens.canvas,
+                                )
+                            } else {
+                                FilterChipDefaults.filterChipColors()
+                            },
+                            label = {
+                                Text(
+                                    text = if (isNothing) category.label.uppercase() else category.label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
+                            },
+                        )
+                    }
+                }
+            } else {
+                Spacer(modifier = Modifier.height(10.dp))
+            }
+
+            if (searchQuery.isNotEmpty()) {
+                val matchedSubSettings = getAllSearchableSettings()
+                    .filter { it.first.lowercase().contains(searchLower) }
+                    .map { (title, parentTitle, route) ->
+                        Material3SettingsItem(
+                            icon = painterResource(R.drawable.search),
+                            title = { Text(title) },
+                            description = { Text(parentTitle) },
+                            onClick = {
+                                val encodedTitle = Uri.encode(title)
+                                val finalRoute = if (route.contains("?")) "$route&highlightKey=$encodedTitle"
+                                else "$route?highlightKey=$encodedTitle"
+                                navController.navigate(finalRoute)
+                            },
+                        )
+                    }
+                val results = allTopLevelItems + matchedSubSettings
+                if (results.isEmpty()) {
+                    Spacer(modifier = Modifier.height(32.dp))
+                    Text(
+                        text = "No settings found for \"$searchQuery\"",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    )
+                } else {
+                    Material3SettingsGroup(
+                        title = "Search Results (${results.size})",
+                        scrollState = scrollState,
+                        items = results,
+                    )
+                }
+            } else {
+                if ((selectedCategory == SettingsCategory.ALL || selectedCategory == SettingsCategory.ACCOUNT) && accountItems.isNotEmpty()) {
+                    Material3SettingsGroup(title = "Account & Sync", scrollState = scrollState, items = accountItems)
+                    Spacer(modifier = Modifier.height(14.dp))
+                }
+                if ((selectedCategory == SettingsCategory.ALL || selectedCategory == SettingsCategory.AUDIO) && audioItems.isNotEmpty()) {
+                    Material3SettingsGroup(title = "Audio & DSP", scrollState = scrollState, items = audioItems)
+                    Spacer(modifier = Modifier.height(14.dp))
+                }
+                if ((selectedCategory == SettingsCategory.ALL || selectedCategory == SettingsCategory.PERSONALIZE) && personalizeItems.isNotEmpty()) {
+                    Material3SettingsGroup(title = "Personalize", scrollState = scrollState, items = personalizeItems)
+                    Spacer(modifier = Modifier.height(14.dp))
+                }
+                if ((selectedCategory == SettingsCategory.ALL || selectedCategory == SettingsCategory.LIBRARY) && libraryItems.isNotEmpty()) {
+                    Material3SettingsGroup(title = "Library & Privacy", scrollState = scrollState, items = libraryItems)
+                    Spacer(modifier = Modifier.height(14.dp))
+                }
+                if ((selectedCategory == SettingsCategory.ALL || selectedCategory == SettingsCategory.SYSTEM) && systemItems.isNotEmpty()) {
+                    Material3SettingsGroup(title = "System", scrollState = scrollState, items = systemItems)
+                }
+            }
+
+            Spacer(modifier = Modifier.height(28.dp))
             Spacer(
                 Modifier.windowInsetsPadding(
-                    LocalPlayerAwareWindowInsets.current.only(
-                        WindowInsetsSides.Top
-                    )
-                )
+                    LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Bottom),
+                ),
             )
-            Spacer(Modifier.height(8.dp))
-
-        val searchBarShape = RoundedCornerShape(24.dp)
-        Surface(
-            shape = searchBarShape,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f),
-            border = androidx.compose.foundation.BorderStroke(
-                width = 1.dp,
-                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 8.dp, end = 8.dp, bottom = 16.dp)
-                .height(52.dp)
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Search,
-                    contentDescription = stringResource(R.string.search),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.width(12.dp))
-                Box(
-                    modifier = Modifier.weight(1f),
-                    contentAlignment = Alignment.CenterStart
-                ) {
-                    if (searchQuery.isEmpty()) {
-                        Text(
-                            text = stringResource(R.string.search),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                        )
-                    }
-                    androidx.compose.foundation.text.BasicTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        singleLine = true,
-                        textStyle = MaterialTheme.typography.bodyLarge.copy(
-                            color = MaterialTheme.colorScheme.onSurface
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                if (searchQuery.isNotEmpty()) {
-                    IconButton(
-                        onClick = { searchQuery = "" },
-                        modifier = Modifier.size(36.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Clear,
-                            contentDescription = "Clear",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
         }
 
-        val itemsList = buildList {
-            if (accountText.lowercase().contains(searchLower)) {
-                add(
-                    Material3SettingsItem(
-    isHighlighted = (highlightKey == accountText),
-                        icon = painterResource(R.drawable.account),
-                        title = { Text(accountText) },
-                        onClick = { navController.navigate("settings/account") }
-                    )
-                )
-            }
-            if ("devices & listen together".contains(searchLower) || "device link".contains(searchLower) || "sync".contains(searchLower)) {
-                add(
-                    Material3SettingsItem(
-                        icon = painterResource(R.drawable.cast),
-                        title = { Text("Devices & Listen Together") },
-                        onClick = { navController.navigate("settings/devices") }
-                    )
-                )
-            }
-
-            if (appearanceText.lowercase().contains(searchLower)) {
-                add(
-                    Material3SettingsItem(
-    isHighlighted = (highlightKey == appearanceText),
-                        icon = painterResource(R.drawable.palette),
-                        title = { Text(appearanceText) },
-                        onClick = { navController.navigate("settings/appearance") }
-                    )
-                )
-            }
-            if (lockscreenAodText.lowercase().contains(searchLower)) {
-                add(
-                    Material3SettingsItem(
-                        isHighlighted = (highlightKey == lockscreenAodText),
-                        icon = painterResource(R.drawable.aod),
-                        title = { Text(lockscreenAodText) },
-                        onClick = { navController.navigate("settings/lockscreen") }
-                    )
-                )
-            }
-            if (playerText.lowercase().contains(searchLower)) {
-                add(
-                    Material3SettingsItem(
-    isHighlighted = (highlightKey == playerText),
-                        icon = painterResource(R.drawable.play),
-                        title = { Text(playerText) },
-                        onClick = { navController.navigate("settings/player") }
-                    )
-                )
-            }
-
-            if (contentText.lowercase().contains(searchLower)) {
-                add(
-                    Material3SettingsItem(
-    isHighlighted = (highlightKey == contentText),
-                        icon = painterResource(R.drawable.language),
-                        title = { Text(contentText) },
-                        onClick = { navController.navigate("settings/content") }
-                    )
-                )
-            }
-
-            if (privacyText.lowercase().contains(searchLower)) {
-                add(
-                    Material3SettingsItem(
-    isHighlighted = (highlightKey == privacyText),
-                        icon = painterResource(R.drawable.security),
-                        title = { Text(privacyText) },
-                        onClick = { navController.navigate("settings/privacy") }
-                    )
-                )
-            }
-            if (storageText.lowercase().contains(searchLower)) {
-                add(
-                    Material3SettingsItem(
-    isHighlighted = (highlightKey == storageText),
-                        icon = painterResource(R.drawable.storage),
-                        title = { Text(storageText) },
-                        onClick = { navController.navigate("settings/storage") }
-                    )
-                )
-            }
-            if (backupText.lowercase().contains(searchLower)) {
-                add(
-                    Material3SettingsItem(
-    isHighlighted = (highlightKey == backupText),
-                        icon = painterResource(R.drawable.restore),
-                        title = { Text(backupText) },
-                        onClick = { navController.navigate("settings/backup_restore") }
-                    )
-                )
-            }
-            if (systemUpdateText.lowercase().contains(searchLower)) {
-                add(
-                    Material3SettingsItem(
-    isHighlighted = (highlightKey == systemUpdateText),
-                        icon = painterResource(if (isUpdateAvailable) R.drawable.ic_launcher_nobg else R.drawable.update),
-                        title = { Text(systemUpdateText) },
-                        description = if (isUpdateAvailable) {
-                            {
-                                Text(
-                                    text = stringResource(R.string.update_available),
-                                    color = MaterialTheme.colorScheme.error
-                                )
-                            }
-                        } else null,
-                        onClick = { navController.navigate("settings/update") }
-                    )
-                )
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                if ("supported links".contains(searchLower)) {
-                    add(
-                        Material3SettingsItem(
-                            isHighlighted = (highlightKey == "supported links"),
-                            icon = painterResource(R.drawable.link),
-                            title = { Text("Supported Links") },
-                            onClick = {
-                                try {
-                                    val intent = Intent(
-                                        Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS,
-                                        Uri.parse("package:${context.packageName}")
-                                    )
-                                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    context.startActivity(intent)
-                                } catch (e: Exception) {
-                                    when (e) {
-                                        is ActivityNotFoundException, is SecurityException -> {
-                                            Toast.makeText(context, "Cannot open settings", Toast.LENGTH_SHORT).show()
-                                        }
-                                        else -> {
-                                            Toast.makeText(context, "An error occurred", Toast.LENGTH_SHORT).show()
-                                        }
-                                    }
-                                }
-                            }
-                        )
-                    )
-                }
-            }
-            if (aboutText.lowercase().contains(searchLower)) {
-                add(
-                    Material3SettingsItem(
-    isHighlighted = (highlightKey == aboutText),
-                        icon = painterResource(R.drawable.info),
-                        title = { Text(aboutText) },
-                        onClick = { navController.navigate("settings/about") }
-                    )
-                )
-            }
-        }
-
-        val finalItemsList = if (searchQuery.isNotEmpty()) {
-            val subSettings = getAllSearchableSettings()
-
-            val matchedSubSettings = subSettings
-                .filter { it.first.lowercase().contains(searchLower) }
-                .map { (title, parentTitle, route) ->
-                    Material3SettingsItem(
-                        icon = painterResource(R.drawable.search),
-                        title = { Text(title) },
-                        description = { Text(parentTitle) },
-                        onClick = {
-                            val encodedTitle = android.net.Uri.encode(title)
-                            val finalRoute = if (route.contains("?")) "$route&highlightKey=$encodedTitle" else "$route?highlightKey=$encodedTitle"
-                            navController.navigate(finalRoute)
-                        }
-                    )
-                }
-
-            itemsList + matchedSubSettings
-        } else {
-            itemsList
-        }
-
-        if (finalItemsList.isEmpty() && searchQuery.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(32.dp))
-            Text(
-                text = "No settings found for \"$searchQuery\"",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
-            )
-        } else {
-            Material3SettingsGroup(scrollState = scrollState, items = finalItemsList)
-        }
-
-        Spacer(modifier = Modifier.height(50.dp))
-        Spacer(
-            Modifier.windowInsetsPadding(
-                LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Bottom)
-            )
-        )
-    }
-
+        // Preserved Chorus haze blur overlay & centered title bar
         TopFadeBlur(
             hazeState = hazeState,
             pageColor = MaterialTheme.colorScheme.background,
@@ -386,20 +533,15 @@ highlightKey: String? = null) {
 
         CenterAlignedTopAppBar(
             title = {
-                pushkar.chorus.music.ui.component.AppTopBarTitle(
-                    text = stringResource(R.string.settings),
-                )
+                AppTopBarTitle(text = stringResource(R.string.settings))
             },
             navigationIcon = {
-                pushkar.chorus.music.ui.component.TopBarBackButton(navController)
+                TopBarBackButton(navController = navController)
             },
-            actions = {},
-            scrollBehavior = scrollBehavior,
             colors = TopAppBarDefaults.topAppBarColors(
                 containerColor = Color.Transparent,
                 scrolledContainerColor = Color.Transparent,
             ),
-            modifier = Modifier
         )
     }
 }

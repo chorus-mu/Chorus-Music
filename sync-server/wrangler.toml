@@ -13,6 +13,22 @@ class_name = "RoomDO"
 name = "PAIR_DO"
 class_name = "PairDO"
 
+[[durable_objects.bindings]]
+name = "BLEND_DO"
+class_name = "BlendDO"
+
+[[durable_objects.bindings]]
+name = "AVATAR_DO"
+class_name = "AvatarDO"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["RoomDO", "PairDO"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["BlendDO"]
+
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["AvatarDO"]

@@ -260,6 +260,10 @@ object MusicVideoEngine {
         _manualVideoIds.value = _manualVideoIds.value - audioId
         _manualAudioIds.value = _manualAudioIds.value + audioId
         _isFullscreen.value = false
+        if (_shownVideoId.value == audioId) {
+            _hasVideo.value = false
+            _frameOn.value = null
+        }
         refresh()
     }
 

@@ -212,7 +212,7 @@ fun getAllSearchableSettings(): List<Triple<String, String, String>> {
             Triple(stringResource(R.string.player_background_blur), "Appearance → Player", "settings/appearance/player"),
             Triple(stringResource(R.string.player_background_style), "Appearance → Player", "settings/appearance/player"),
             Triple(stringResource(R.string.player_buttons_style), "Appearance → Player", "settings/appearance/player"),
-            Triple(stringResource(R.string.player_slider_style), "Appearance → Player", "settings/appearance/player"),
+            Triple(stringResource(R.string.player_slider_style), "Appearance", "settings/appearance"),
             Triple(stringResource(R.string.playlists), "Appearance", "settings/appearance"),
             Triple(stringResource(R.string.primary_color_style), "Appearance", "settings/appearance"),
             Triple(stringResource(R.string.privacy), "Privacy", "settings/privacy"),

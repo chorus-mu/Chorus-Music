@@ -186,7 +186,12 @@ import pushkar.chorus.music.extensions.SwipeGesture
 import pushkar.chorus.music.extensions.togglePlayPause
 import pushkar.chorus.music.extensions.toggleRepeatMode
 import pushkar.chorus.music.models.MediaMetadata
+import pushkar.chorus.music.constants.ShowBestPartKey
+import pushkar.chorus.music.playback.BestPartDetector
 import pushkar.chorus.music.playback.ExoDownloadService
+import pushkar.chorus.music.ui.theme.NothingTextStyles
+import pushkar.chorus.music.ui.theme.isNothingTheme
+import pushkar.chorus.music.ui.theme.nothing
 import pushkar.chorus.music.chorusmusic.getConnectedBluetoothDeviceName
 import pushkar.chorus.music.chorusmusic.isBuds
 import pushkar.chorus.music.chorusmusic.isSpeaker
@@ -406,7 +411,7 @@ internal fun ColumnScope.PlayerControls(
                                                     .show()
                                             }
                                         )
-                                        .basicMarquee(iterations = 1, initialDelayMillis = 3000, velocity = 30.dp),
+                                        .basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 2000, velocity = 30.dp),
                             )
                         }
 
@@ -443,7 +448,7 @@ internal fun ColumnScope.PlayerControls(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(end = 12.dp)
-                                        .horizontalScroll(rememberScrollState()),
+                                        .basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 2000, velocity = 30.dp),
                                 ) {
                                     visibleArtists.forEachIndexed { index, artist ->
                                         Text(
@@ -453,22 +458,24 @@ internal fun ColumnScope.PlayerControls(
                                                 fontSize = 16.sp,
                                             ),
                                             maxLines = 1,
-                                            modifier = Modifier.combinedClickable(
-                                                enabled = true,
-                                                indication = null,
-                                                interactionSource = remember(artist.id, artist.name) { MutableInteractionSource() },
-                                                onClick = {
-                                                    pushkar.chorus.music.ui.utils.MediaMetadataResolver.navigateToArtist(
-                                                        navController = navController,
-                                                        bottomSheetState = state,
-                                                        artistName = artist.name,
-                                                        artistId = artist.id,
-                                                        mediaMetadata = mediaMetadata,
-                                                        coroutineScope = playerScope,
-                                                    )
-                                                },
-                                                onLongClick = copyAllArtists,
-                                            ),
+                                            modifier = Modifier
+                                                .combinedClickable(
+                                                    enabled = true,
+                                                    indication = null,
+                                                    interactionSource = remember(artist.id, artist.name) { MutableInteractionSource() },
+                                                    onClick = {
+                                                        pushkar.chorus.music.ui.utils.MediaMetadataResolver.navigateToArtist(
+                                                            navController = navController,
+                                                            bottomSheetState = state,
+                                                            artistName = artist.name,
+                                                            artistId = artist.id,
+                                                            mediaMetadata = mediaMetadata,
+                                                            coroutineScope = playerScope,
+                                                        )
+                                                    },
+                                                    onLongClick = copyAllArtists,
+                                                )
+                                                .padding(vertical = 2.dp),
                                         )
                                         if (index != visibleArtists.lastIndex) {
                                             Text(
@@ -507,8 +514,8 @@ internal fun ColumnScope.PlayerControls(
                         if (playerStyle == PlayerStyle.DEFAULT) {
                             val useChrome = LocalDefaultChrome.current
                             val liked = currentSong?.song?.liked == true
-                            val defaultBtnTint = Color.White
-                            val defaultBtnBg = Color.White.copy(alpha = 0.16f)
+                            val defaultBtnTint = if (MaterialTheme.isNothingTheme) MaterialTheme.nothing.textPrimary else Color.White
+                            val defaultBtnBg = if (MaterialTheme.isNothingTheme) MaterialTheme.nothing.surface1 else Color.White.copy(alpha = 0.16f)
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
@@ -540,6 +547,36 @@ internal fun ColumnScope.PlayerControls(
                                     tint = defaultBtnTint,
                                     modifier = Modifier.size(22.dp)
                                 )
+                            }
+                            val flowManualAudioIds by MusicVideoEngine.manualAudioIds.collectAsState()
+                            val flowManualVideoIds by MusicVideoEngine.manualVideoIds.collectAsState()
+                            val flowHasVideo by MusicVideoEngine.hasVideo.collectAsState()
+                            val flowShownVideoId by MusicVideoEngine.shownVideoId.collectAsState()
+                            val isFlowVideoActive = mediaMetadata.id !in flowManualAudioIds &&
+                                ((flowHasVideo && flowShownVideoId == mediaMetadata.id) || mediaMetadata.id in flowManualVideoIds)
+                            if (!isFlowVideoActive) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(CircleShape)
+                                        .clickable {
+                                            state.collapseSoft()
+                                            navController.navigate("music_flow")
+                                        },
+                                ) {
+                                    Box(
+                                        Modifier
+                                            .matchParentSize()
+                                            .background(defaultBtnBg),
+                                    )
+                                    Icon(
+                                        painter = painterResource(R.drawable.swipe),
+                                        contentDescription = "Music Flow",
+                                        tint = defaultBtnTint,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
                             }
                             PlayerMoreMenuButton(
                                 mediaMetadata = mediaMetadata,
@@ -586,9 +623,58 @@ internal fun ColumnScope.PlayerControls(
                                         if (liked) R.drawable.favorite else R.drawable.favorite_border
                                     ),
                                     contentDescription = null,
-                                    tint = Color.White,
+                                    tint = if (MaterialTheme.isNothingTheme) {
+                                        if (liked) pushkar.chorus.music.ui.theme.NothingRed else MaterialTheme.nothing.textPrimary
+                                    } else Color.White,
                                     modifier = Modifier.size(22.dp)
                                 )
+                            }
+
+                            val flowManualAudioIds by MusicVideoEngine.manualAudioIds.collectAsState()
+                            val flowManualVideoIds by MusicVideoEngine.manualVideoIds.collectAsState()
+                            val flowHasVideo by MusicVideoEngine.hasVideo.collectAsState()
+                            val flowShownVideoId by MusicVideoEngine.shownVideoId.collectAsState()
+                            val isFlowVideoActive = mediaMetadata.id !in flowManualAudioIds &&
+                                ((flowHasVideo && flowShownVideoId == mediaMetadata.id) || mediaMetadata.id in flowManualVideoIds)
+                            if (!isFlowVideoActive) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(CircleShape)
+                                        .clickable {
+                                            state.collapseSoft()
+                                            navController.navigate("music_flow")
+                                        },
+                                ) {
+                                    Box(
+                                        Modifier
+                                            .matchParentSize()
+                                            .vibrantChrome(useChrome)
+                                            .background(
+                                                if (MaterialTheme.isNothingTheme) MaterialTheme.nothing.surface1
+                                                else defaultDiscFill(useChrome, 0.18f),
+                                            ),
+                                    )
+                                    Box(
+                                        Modifier
+                                            .matchParentSize()
+                                            .border(
+                                                width = 0.8.dp,
+                                                brush = Brush.verticalGradient(
+                                                    0f to Color.White.copy(alpha = 0.42f),
+                                                    1f to Color.White.copy(alpha = 0.14f),
+                                                ),
+                                                shape = CircleShape,
+                                            ),
+                                    )
+                                    Icon(
+                                        painter = painterResource(R.drawable.swipe),
+                                        contentDescription = "Music Flow",
+                                        tint = if (MaterialTheme.isNothingTheme) MaterialTheme.nothing.textPrimary else Color.White,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
                             }
 
                             val currentLyrics by playerConnection.currentLyrics.collectAsState(initial = null)
@@ -596,8 +682,8 @@ internal fun ColumnScope.PlayerControls(
                                 mediaMetadata = mediaMetadata,
                                 navController = navController,
                                 state = state,
-                                textButtonColor = Color.White.copy(alpha = 0.16f),
-                                iconButtonColor = Color.White,
+                                textButtonColor = if (MaterialTheme.isNothingTheme) MaterialTheme.nothing.surface1 else Color.White.copy(alpha = 0.16f),
+                                iconButtonColor = if (MaterialTheme.isNothingTheme) MaterialTheme.nothing.textPrimary else Color.White,
                                 usePopover = true,
                                 popoverSurfaceColor = popoverSurfaceColor,
                                 popoverContentColor = popoverContentColor,
@@ -645,24 +731,32 @@ internal fun ColumnScope.PlayerControls(
                 if (isSwitchingVideo || (playbackState == Player.STATE_BUFFERING && effectiveIsPlaying && (sliderPosition
                         ?: effectivePosition) <= 0L)
                 ) {
-                    val useBufferingChrome = LocalDefaultChrome.current
-                    val bufferingColor = if (useBufferingChrome) defaultSliderInk() else textButtonColor
-                    androidx.compose.foundation.layout.Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .padding(horizontal = PlayerHorizontalPadding + 14.dp)
-                            .vibrantChrome(useBufferingChrome),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        androidx.compose.material3.LinearProgressIndicator(
+                    if (MaterialTheme.isNothingTheme) {
+                        NothingDottedBufferingBar(
+                            activeColor = pushkar.chorus.music.ui.theme.NothingRed,
+                            inactiveColor = MaterialTheme.nothing.textMuted,
+                            modifier = Modifier.padding(horizontal = PlayerHorizontalPadding),
+                        )
+                    } else {
+                        val useBufferingChrome = LocalDefaultChrome.current
+                        val bufferingColor = if (useBufferingChrome) defaultSliderInk() else textButtonColor
+                        androidx.compose.foundation.layout.Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(10.dp)
-                                .clip(RoundedCornerShape(5.dp)),
-                            color = bufferingColor,
-                            trackColor = bufferingColor.copy(alpha = 0.2f)
-                        )
+                                .height(48.dp)
+                                .padding(horizontal = PlayerHorizontalPadding + 14.dp)
+                                .vibrantChrome(useBufferingChrome),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            androidx.compose.material3.LinearProgressIndicator(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(10.dp)
+                                    .clip(RoundedCornerShape(5.dp)),
+                                color = bufferingColor,
+                                trackColor = bufferingColor.copy(alpha = 0.2f)
+                            )
+                        }
                     }
                 } else {
                     val useChrome = LocalDefaultChrome.current
@@ -696,7 +790,19 @@ internal fun ColumnScope.PlayerControls(
                     }
 
                     Box(modifier = Modifier.vibrantChrome(useChrome)) {
-                    when (sliderStyle) {
+                    if (MaterialTheme.isNothingTheme) {
+                        // Exclusive hardware-style dotted seekbar — ONLY active when Nothing OS is ON
+                        NothingDottedSeekbar(
+                            value = seekValue,
+                            valueRange = seekRange,
+                            onValueChange = onSeekChange,
+                            onValueChangeFinished = onSeekFinished,
+                            activeColor = MaterialTheme.nothing.textPrimary,
+                            inactiveColor = MaterialTheme.nothing.textMuted,
+                            thumbColor = pushkar.chorus.music.ui.theme.NothingRed,
+                            modifier = Modifier.padding(horizontal = PlayerHorizontalPadding),
+                        )
+                    } else when (sliderStyle) {
                         SliderStyle.DEFAULT -> {
                             Slider(
                                 value = seekValue,
@@ -973,11 +1079,45 @@ internal fun ColumnScope.PlayerControls(
                                 }
                             }
                         }
+                        val (showBestPart) = rememberPreference(ShowBestPartKey, defaultValue = true)
+                        val lyricsForBestPart by playerConnection.currentLyrics.collectAsState(initial = null)
+                        var heatmapForBestPart by remember(mediaMetadata.id) {
+                            mutableStateOf<pushkar.chorus.music.playback.ReplayHeatmap?>(null)
+                        }
+                        LaunchedEffect(mediaMetadata.id, showBestPart) {
+                            if (showBestPart && mediaMetadata.id.isNotBlank()) {
+                                heatmapForBestPart = BestPartDetector.fetchHeatmap(mediaMetadata.id)
+                            }
+                        }
+                        val bestPartStartMs = remember(mediaMetadata.id, heatmapForBestPart, lyricsForBestPart?.lyrics, duration) {
+                            if (duration <= 0L || duration == C.TIME_UNSET) null
+                            else {
+                                val parsedLines = BestPartDetector.parseLrcLines(lyricsForBestPart?.lyrics)
+                                BestPartDetector.pick(heatmapForBestPart, parsedLines, duration).startMs
+                            }
+                        }
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.height(34.dp),
+                        ) {
+                            BestPartPill(
+                                songId = mediaMetadata.id,
+                                bestPartMs = bestPartStartMs,
+                                enabled = showBestPart,
+                                contentColor = TextBackgroundColor,
+                                positionProvider = { sliderPosition ?: effectivePosition },
+                                onSeek = { targetMs ->
+                                    onLastManualSeekTimeChange(System.currentTimeMillis())
+                                    onPositionChange(targetMs)
+                                    playerConnection.player.seekTo(targetMs)
+                                },
+                            )
+                        }
                     }
 
                     Text(
                         text = if (duration != C.TIME_UNSET) makeTimeString(duration) else "",
-                        style = MaterialTheme.typography.labelMedium,
+                        style = if (MaterialTheme.isNothingTheme) NothingTextStyles.monoTimer else MaterialTheme.typography.labelMedium,
                         color = TextBackgroundColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -1029,6 +1169,7 @@ internal fun ColumnScope.PlayerControls(
                             )
 
                             if (playerStyle == PlayerStyle.DEFAULT) {
+                                val skipTint = if (MaterialTheme.isNothingTheme) MaterialTheme.nothing.textPrimary else Color.White
                                 IconButton(
                                     onClick = playerConnection::seekToPrevious,
                                     enabled = canSkipPrevious,
@@ -1040,20 +1181,25 @@ internal fun ColumnScope.PlayerControls(
                                     Icon(
                                         painter = painterResource(R.drawable.skip_previous),
                                         contentDescription = null,
-                                        tint = Color.White.copy(alpha = if (canSkipPrevious) 1f else 0.4f),
+                                        tint = skipTint.copy(alpha = if (canSkipPrevious) 1f else 0.4f),
                                         modifier = Modifier.size(36.dp)
                                     )
                                 }
                             } else {
-                                val useSideChrome = LocalDefaultChrome.current && sideButtonContentColor == Color.White
+                                val isNothingSkip = MaterialTheme.isNothingTheme
+                                val useSideChrome = LocalDefaultChrome.current && sideButtonContentColor == Color.White && !isNothingSkip
                                 FilledIconButton(
                                     onClick = playerConnection::seekToPrevious,
                                     enabled = canSkipPrevious,
                                     shape = CircleShape,
                                     interactionSource = backInteractionSource,
                                     colors = IconButtonDefaults.filledIconButtonColors(
-                                        containerColor = if (useSideChrome) defaultDiscFill(true, 0.18f) else sideButtonContainerColor,
-                                        contentColor = sideButtonContentColor,
+                                        containerColor = when {
+                                            isNothingSkip -> MaterialTheme.nothing.surface1
+                                            useSideChrome -> defaultDiscFill(true, 0.18f)
+                                            else -> sideButtonContainerColor
+                                        },
+                                        contentColor = if (isNothingSkip) MaterialTheme.nothing.textPrimary else sideButtonContentColor,
                                     ),
                                     modifier = Modifier
                                         .size(68.dp)
@@ -1124,6 +1270,15 @@ internal fun ColumnScope.PlayerControls(
                                     ),
                                     modifier = Modifier
                                         .size(84.dp)
+                                        .then(
+                                            if (MaterialTheme.isNothingTheme && effectiveIsPlaying && cookieShape == null) {
+                                                Modifier
+                                                    .border(2.dp, pushkar.chorus.music.ui.theme.NothingRed, CircleShape)
+                                                    .padding(3.dp)
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
                                         .graphicsLayer { scaleX = playPauseScale; scaleY = playPauseScale }
                                 ) {
                                     Row(
@@ -1154,6 +1309,7 @@ internal fun ColumnScope.PlayerControls(
                             Spacer(modifier = Modifier.width(24.dp))
 
                             if (playerStyle == PlayerStyle.DEFAULT) {
+                                val skipTint = if (MaterialTheme.isNothingTheme) MaterialTheme.nothing.textPrimary else Color.White
                                 IconButton(
                                     onClick = playerConnection::seekToNext,
                                     enabled = canSkipNext,
@@ -1165,20 +1321,25 @@ internal fun ColumnScope.PlayerControls(
                                     Icon(
                                         painter = painterResource(R.drawable.skip_next),
                                         contentDescription = null,
-                                        tint = Color.White.copy(alpha = if (canSkipNext) 1f else 0.4f),
+                                        tint = skipTint.copy(alpha = if (canSkipNext) 1f else 0.4f),
                                         modifier = Modifier.size(36.dp)
                                     )
                                 }
                             } else {
-                                val useSideChrome = LocalDefaultChrome.current && sideButtonContentColor == Color.White
+                                val isNothingSkip = MaterialTheme.isNothingTheme
+                                val useSideChrome = LocalDefaultChrome.current && sideButtonContentColor == Color.White && !isNothingSkip
                                 FilledIconButton(
                                     onClick = playerConnection::seekToNext,
                                     enabled = canSkipNext,
                                     shape = CircleShape,
                                     interactionSource = nextInteractionSource,
                                     colors = IconButtonDefaults.filledIconButtonColors(
-                                        containerColor = if (useSideChrome) defaultDiscFill(true, 0.18f) else sideButtonContainerColor,
-                                        contentColor = sideButtonContentColor,
+                                        containerColor = when {
+                                            isNothingSkip -> MaterialTheme.nothing.surface1
+                                            useSideChrome -> defaultDiscFill(true, 0.18f)
+                                            else -> sideButtonContainerColor
+                                        },
+                                        contentColor = if (isNothingSkip) MaterialTheme.nothing.textPrimary else sideButtonContentColor,
                                     ),
                                     modifier = Modifier
                                         .size(68.dp)
@@ -1202,7 +1363,10 @@ internal fun ColumnScope.PlayerControls(
                                 repeatMode = repeatMode,
                                 onToggleLyrics = onToggleInlineLyrics,
                                 onToggleQueue = onToggleInlineQueue,
-                                onOpenAudioOutput = onOpenAudioOutput
+                                onOpenAudioOutput = onOpenAudioOutput,
+                                sleepTimerEnabled = sleepTimerEnabled,
+                                sleepTimerTimeLeft = sleepTimerTimeLeft,
+                                onOpenSleepTimer = onOpenSleepTimer,
                             )
                         }
                     }

@@ -1,6 +1,7 @@
 package pushkar.chorus.music.ui.component
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -31,6 +32,7 @@ import pushkar.chorus.music.constants.ThumbnailCornerRadius
 import pushkar.chorus.music.shared.resources.Res
 import pushkar.chorus.music.shared.resources.offline
 import pushkar.chorus.music.ui.resources.appPainter
+import pushkar.chorus.music.ui.theme.LocalNothingBorderSpec
 
 @Composable
 fun ListItem(
@@ -47,6 +49,7 @@ fun ListItem(
     horizontalPadding: Dp = 16.dp,
     color: Color = MaterialTheme.colorScheme.surfaceContainer,
 ) {
+    val nothingBorder = LocalNothingBorderSpec.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -58,6 +61,17 @@ fun ListItem(
                     isActive -> MaterialTheme.colorScheme.secondaryContainer
                     isSelected == true && drawHighlight -> MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
                     else -> color
+                }
+            )
+            .then(
+                if (nothingBorder != null) {
+                    Modifier.border(
+                        width = nothingBorder.width,
+                        color = nothingBorder.color,
+                        shape = shape,
+                    )
+                } else {
+                    Modifier
                 }
             )
             .then(modifier)

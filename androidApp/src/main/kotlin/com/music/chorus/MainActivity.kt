@@ -192,6 +192,8 @@ import android.util.Log
 import androidx.compose.ui.platform.LocalContext
 import pushkar.chorus.music.constants.PauseListenHistoryKey
 import pushkar.chorus.music.constants.PauseSearchHistoryKey
+import pushkar.chorus.music.constants.MonochromeModeKey
+import pushkar.chorus.music.constants.NothingThemeKey
 import pushkar.chorus.music.constants.PureBlackKey
 import pushkar.chorus.music.constants.SYSTEM_DEFAULT
 import pushkar.chorus.music.constants.SelectedThemeColorKey
@@ -214,6 +216,9 @@ import pushkar.chorus.music.ui.player.BottomSheetPlayer
 import pushkar.chorus.music.ui.player.FullscreenVideoPlayer
 import pushkar.chorus.music.ui.player.MusicVideoEngine
 import pushkar.chorus.music.ui.player.VideoQualitySheet
+import pushkar.chorus.music.ui.player.VideoSubtitleLine
+import pushkar.chorus.music.db.entities.LyricsEntity
+import pushkar.chorus.music.lyrics.LyricsUtils
 import pushkar.chorus.music.ui.screens.Screens
 import pushkar.chorus.music.ui.screens.SettingDialoge
 import pushkar.chorus.music.ui.screens.WelcomeDialog
@@ -229,7 +234,6 @@ import pushkar.chorus.music.ui.theme.chorusmusicTheme
 import pushkar.chorus.music.ui.utils.appBarScrollBehavior
 import pushkar.chorus.music.ui.utils.resetHeightOffset
 import pushkar.chorus.music.constants.EnableDynamicIconKey
-import pushkar.chorus.music.constants.EnableLucentIconKey
 import pushkar.chorus.music.utils.CrashHandler
 import pushkar.chorus.music.utils.IconUtils
 import pushkar.chorus.music.utils.SeasonalIcon
@@ -301,6 +305,10 @@ class MainActivity : ComponentActivity() {
                         try {
                             playerConnection?.dispose()
                             playerConnection = PlayerConnection(this@MainActivity, service, database, lifecycleScope)
+                            playerConnection?.let {
+                                com.music.chorus.sync.ChorusSyncManager.ensureInitialized(this@MainActivity)
+                                com.music.chorus.sync.ChorusSyncManager.attachPlayer(it)
+                            }
                         } catch (e2: Exception) {
                             Timber.tag("MainActivity").e(e2, "Failed to create PlayerConnection on retry")
                         }
@@ -342,8 +350,7 @@ class MainActivity : ComponentActivity() {
         IconUtils.syncSeasonalIconIfNeeded(
             context = applicationContext,
             isDynamic = dataStore.get(EnableDynamicIconKey, true),
-            isLegacy = false,
-            isLucent = dataStore.get(EnableLucentIconKey, false)
+            isLegacy = false
         )
         super.onStop()
     }
@@ -635,8 +642,10 @@ class MainActivity : ComponentActivity() {
         }
 
         val pureBlackEnabled by rememberPreference(PureBlackKey, defaultValue = true)
-        val pureBlack = remember(useDarkTheme, pureBlackEnabled) {
-            useDarkTheme && pureBlackEnabled
+        val monochromeMode by rememberPreference(MonochromeModeKey, defaultValue = false)
+        val nothingTheme by rememberPreference(NothingThemeKey, defaultValue = false)
+        val pureBlack = remember(useDarkTheme, pureBlackEnabled, monochromeMode, nothingTheme) {
+            useDarkTheme && (pureBlackEnabled || monochromeMode || nothingTheme)
         }
 
         val (selectedThemeColorInt) = rememberPreference(SelectedThemeColorKey, defaultValue = DefaultThemeColor.toArgb())
@@ -690,8 +699,10 @@ class MainActivity : ComponentActivity() {
         chorusmusicTheme(
             darkTheme = useDarkTheme,
             pureBlack = pureBlack,
+            isMonochrome = monochromeMode,
+            isNothingTheme = nothingTheme,
             themeColor = selectedThemeColor,
-            coverPalette = if (enableDynamicTheme) coverPalette else null,
+            coverPalette = if (enableDynamicTheme && !monochromeMode && !nothingTheme) coverPalette else null,
         ) {
             BoxWithConstraints(
                 modifier = Modifier
@@ -778,7 +789,9 @@ class MainActivity : ComponentActivity() {
 
                 val inSearchScreen = currentRoute?.startsWith("search/") == true
                 val inLockscreenSettings = currentRoute?.startsWith("settings/lockscreen") == true
-                val inAmbientMode = currentRoute == "ambient_mode"
+                val inAmbientMode = currentRoute == "ambient_mode" ||
+                    currentRoute == "music_flow" ||
+                    currentRoute?.startsWith("blend_story/") == true
                 val inUpdateScreen = currentRoute == "update"
                 val inAuthOrWebViewRoute =
                     currentRoute == "login" ||
@@ -789,12 +802,19 @@ class MainActivity : ComponentActivity() {
                     navigationItems.map { it.route }.toSet()
                 }
 
-                // Keep navigation bar and mini-player height bounds stable so AnimatedVisibility
-                // fades bottom chrome out smoothly in place on settings/lockscreen without jumping.
+                // Keep navigation bar and mini-player visible on settings and nested pages
+                // (scrolled safely via LocalPlayerAwareWindowInsets); only hide on fullscreen
+                // ambient/music-flow, update, and auth/webview routes.
                 val shouldShowNavigationBar =
-                    currentRoute != null && !inAmbientMode && !inAuthOrWebViewRoute && !inUpdateScreen
+                    currentRoute != null &&
+                        !inAmbientMode &&
+                        !inAuthOrWebViewRoute &&
+                        !inUpdateScreen
 
-                val shouldShowMiniPlayer = !inAmbientMode && !inAuthOrWebViewRoute && !inUpdateScreen
+                val shouldShowMiniPlayer =
+                    !inAmbientMode &&
+                        !inAuthOrWebViewRoute &&
+                        !inUpdateScreen
 
                 val isLandscape = configuration.containerDpSize.width > configuration.containerDpSize.height
 
@@ -819,12 +839,10 @@ class MainActivity : ComponentActivity() {
                 }
                 val playerBottomSheetState = rememberBottomSheetState(
                     dismissedBound = 0.dp,
-                    collapsedBound = if (!showRail && shouldShowNavigationBar) {
-                        bottomInset +
-                            (if (!showRail && shouldShowNavigationBar) navPadding else 0.dp) +
-                            (if (useNewMiniPlayerDesign) MiniPlayerBottomSpacing else 0.dp) +
-                            MiniPlayerHeight
-                    } else if (!showRail && inLockscreenSettings) {
+                    collapsedBound = if (!showRail) {
+                        // Keep collapsedBound stable on portrait routes so hiding bottom chrome
+                        // (Import, Login, Discord, Last.fm, Ambient, Music Flow, Update, Lockscreen)
+                        // never drops collapsedBound below animatable.value and triggers a fake expand.
                         bottomInset +
                             NavigationBarHeight +
                             FloatingToolbarBottomPadding +
@@ -867,7 +885,7 @@ class MainActivity : ComponentActivity() {
                         bottom += NavigationBarHeight + FloatingToolbarBottomPadding
                     }
                     if (!playerBottomSheetState.isDismissed && shouldShowMiniPlayer && !inLockscreenSettings) {
-                        bottom += MiniPlayerHeight
+                        bottom += MiniPlayerHeight + (if (useNewMiniPlayerDesign) MiniPlayerBottomSpacing else 0.dp)
                     }
                     windowsInsets
                         .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)
@@ -1033,9 +1051,114 @@ class MainActivity : ComponentActivity() {
                     topRefreshOverlayState.isRefreshing = false
                 }
 
+                // Non-blocking daily auto-sync for all cached Chorus Blends
+                LaunchedEffect(Unit) {
+                    kotlinx.coroutines.delay(2_000L)
+                    pushkar.chorus.music.blend.BlendApi.syncAllStaleBlends(this@MainActivity, database)
+                }
+
+                // Incoming Chorus Blend invite dialog (works for both logged-in & non-login users)
+                val expandPlayerFromFlow by pushkar.chorus.music.musicflow.MusicFlowSession.expandPlayerRequest.collectAsState()
+                LaunchedEffect(expandPlayerFromFlow) {
+                    if (expandPlayerFromFlow) {
+                        pushkar.chorus.music.musicflow.MusicFlowSession.expandPlayerRequest.value = false
+                        androidx.compose.runtime.snapshotFlow {
+                            navController.currentBackStackEntry?.destination?.route
+                        }.first { it != "music_flow" }
+                        kotlinx.coroutines.delay(140L)
+                        if (playerMediaMetadata != null) {
+                            playerBottomSheetState.expandSoft()
+                        }
+                    }
+                }
+                val pendingBlendToken by pushkar.chorus.music.blend.BlendEventBus.pendingInviteToken.collectAsState()
+                var pendingBlendInviter by remember { mutableStateOf<String?>(null) }
+                var pendingBlendError by remember { mutableStateOf<String?>(null) }
+                var pendingBlendJoining by remember { mutableStateOf(false) }
+                val blendJoinScope = rememberCoroutineScope()
+                val blendCtx = LocalContext.current
+                LaunchedEffect(pendingBlendToken) {
+                    val tok = pendingBlendToken ?: return@LaunchedEffect
+                    pendingBlendError = null
+                    pendingBlendJoining = false
+                    pendingBlendInviter = null
+                    pushkar.chorus.music.blend.BlendApi.getBlend(tok)
+                        .onSuccess { fetched ->
+                            pendingBlendInviter = fetched.members.firstOrNull()?.displayName ?: "a friend"
+                        }
+                        .onFailure { err ->
+                            android.widget.Toast.makeText(
+                                blendCtx,
+                                err.message ?: "Could not open Blend invite.",
+                                android.widget.Toast.LENGTH_LONG,
+                            ).show()
+                            pushkar.chorus.music.blend.BlendEventBus.pendingInviteToken.value = null
+                        }
+                }
+                if (pendingBlendToken != null && pendingBlendInviter != null) {
+                    val tok = pendingBlendToken!!
+                    val inviter = pendingBlendInviter!!
+                    pushkar.chorus.music.ui.component.BlendNameDialog(
+                        inviterName = inviter,
+                        initialName = remember(tok) { pushkar.chorus.music.blend.BlendStore.getDisplayName(blendCtx) },
+                        isSubmitting = pendingBlendJoining,
+                        errorMessage = pendingBlendError,
+                        onDismiss = {
+                            if (!pendingBlendJoining) {
+                                pendingBlendInviter = null
+                                pendingBlendError = null
+                                pushkar.chorus.music.blend.BlendEventBus.pendingInviteToken.value = null
+                            }
+                        },
+                        onConfirm = { enteredName ->
+                            if (pendingBlendJoining) return@BlendNameDialog
+                            pushkar.chorus.music.blend.BlendStore.setDisplayName(blendCtx, enteredName)
+                            pendingBlendJoining = true
+                            pendingBlendError = null
+                            blendJoinScope.launch {
+                                val snapshot = pushkar.chorus.music.blend.BlendApi.buildLocalSnapshot(blendCtx, database, enteredName)
+                                pushkar.chorus.music.blend.BlendApi.joinBlend(blendCtx, tok, snapshot)
+                                    .onSuccess { joined ->
+                                        val plId = runCatching {
+                                            pushkar.chorus.music.blend.BlendApi.ensureLocalPlaylist(database, joined)
+                                        }.getOrNull()
+                                        pendingBlendJoining = false
+                                        pendingBlendInviter = null
+                                        pendingBlendError = null
+                                        pushkar.chorus.music.blend.BlendEventBus.pendingInviteToken.value = null
+                                        android.widget.Toast.makeText(
+                                            blendCtx,
+                                            "Joined ${joined.playlistTitle}!",
+                                            android.widget.Toast.LENGTH_SHORT,
+                                        ).show()
+                                        if (plId != null) {
+                                            navController.navigate("my_playlist/$plId") {
+                                                launchSingleTop = true
+                                            }
+                                        } else {
+                                            navController.navigate(Screens.Library.route) {
+                                                launchSingleTop = true
+                                            }
+                                        }
+                                    }
+                                    .onFailure { err ->
+                                        pendingBlendJoining = false
+                                        pendingBlendError = err.message ?: "Could not join Blend."
+                                        android.widget.Toast.makeText(
+                                            blendCtx,
+                                            pendingBlendError,
+                                            android.widget.Toast.LENGTH_LONG,
+                                        ).show()
+                                    }
+                            }
+                        },
+                    )
+                }
+
                 CompositionLocalProvider(
                     LocalRingtoneViewModel provides ringtoneViewModel,
                     LocalDatabase provides database,
+                    pushkar.chorus.music.ui.screens.LocalNothingMoodCards provides nothingTheme,
                     LocalContentColor provides if (pureBlack) Color.White else contentColorFor(MaterialTheme.colorScheme.surface),
                     LocalPlayerConnection provides playerConnection,
                     LocalPlayerController provides playerConnection?.let(::PlayerConnectionController),
@@ -1341,7 +1464,7 @@ class MainActivity : ComponentActivity() {
                             allowSyncing = true,
                             onPlaylistCreated = { playlistId ->
                                 showCreatePlaylistDialog = false
-                                navController.navigate("local_playlist/$playlistId")
+                                navController.navigate("my_playlist/$playlistId")
                             }
                         )
                     }
@@ -1383,6 +1506,24 @@ class MainActivity : ComponentActivity() {
                         val fsShuffle by activePlayerConnection.shuffleModeEnabled.collectAsState()
                         val fsRepeat by activePlayerConnection.repeatMode.collectAsState()
                         val fsCurrentSong by activePlayerConnection.currentSong.collectAsState(initial = null)
+                        val fsCurrentLyrics by activePlayerConnection.currentLyrics.collectAsState(initial = null)
+                        val fsSubtitleLines = remember(fsCurrentLyrics?.lyrics) {
+                            val raw = fsCurrentLyrics?.lyrics
+                            if (raw.isNullOrBlank() || raw == LyricsEntity.LYRICS_NOT_FOUND) {
+                                emptyList()
+                            } else {
+                                val entries = LyricsUtils.parseLyrics(raw)
+                                entries.mapIndexedNotNull { index, entry ->
+                                    val text = entry.text.trim()
+                                    if (text.isEmpty()) null
+                                    else VideoSubtitleLine(
+                                        startMs = entry.time,
+                                        endMs = entries.getOrNull(index + 1)?.time,
+                                        text = text,
+                                    )
+                                }
+                            }
+                        }
                         val fsShowFullscreen by MusicVideoEngine.isFullscreen.collectAsState()
                         val fsHasVideo by MusicVideoEngine.hasVideo.collectAsState()
                         val fsManualVideoIds by MusicVideoEngine.manualVideoIds.collectAsState()
@@ -1399,6 +1540,9 @@ class MainActivity : ComponentActivity() {
                             if (!isLandscape || fsShowFullscreen) {
                                 suppressLandscapeFullscreen = false
                             }
+                        }
+                        LaunchedEffect(fsMediaId) {
+                            suppressLandscapeFullscreen = false
                         }
                         val fsLandscapeVideo =
                             isLandscape &&
@@ -1449,6 +1593,7 @@ class MainActivity : ComponentActivity() {
                                 onExitFullscreen = onDismissFullscreen,
                                 onOpenQuality = { fsQualityOpen = true },
                                 manageOrientation = fsShowFullscreen,
+                                subtitleLines = fsSubtitleLines,
                                 isLiked = fsCurrentSong?.song?.liked == true,
                                 onToggleLike = { activePlayerConnection.toggleLike() },
                                 onShare = {
@@ -1480,7 +1625,7 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onSwitchToAudio = {
                                     MusicVideoEngine.disallowVideo(meta.id)
-                                    onDismissFullscreen()
+                                    MusicVideoEngine.setFullscreen(false)
                                 },
                                 modifier = Modifier.fillMaxSize(),
                             )
@@ -1514,6 +1659,14 @@ class MainActivity : ComponentActivity() {
 
         intent.data = null
         intent.removeExtra(Intent.EXTRA_TEXT)
+
+        // Incoming Chorus Blend invite link (https://.../b/<code> or chorus://blend/<code>)
+        val blendCode = pushkar.chorus.music.blend.BlendApi.extractInviteCode(uri.toString())
+        if (blendCode != null) {
+            pushkar.chorus.music.blend.BlendEventBus.pendingInviteToken.value = blendCode
+            return
+        }
+
         val coroutineScope = lifecycle.coroutineScope
 
         when (val path = uri.pathSegments.firstOrNull()) {
@@ -1708,7 +1861,7 @@ class MainActivity : ComponentActivity() {
                 "downloaded" -> "auto_playlist/downloaded"
                 "offline" -> "cache_playlist/cached"
                 "top" -> "top_playlist"
-                "local" -> "local_playlist/$targetId"
+                "local" -> "my_playlist/$targetId"
                 "online" -> "online_playlist/$targetId"
                 else -> ""
             }

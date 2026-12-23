@@ -67,6 +67,8 @@ import pushkar.chorus.music.ui.component.BottomSheetState
 import pushkar.chorus.music.ui.component.LocalBottomSheetPageState
 import pushkar.chorus.music.ui.component.LocalMenuState
 import pushkar.chorus.music.ui.menu.PlayerMenu
+import pushkar.chorus.music.ui.theme.isNothingTheme
+import pushkar.chorus.music.ui.theme.nothing
 import pushkar.chorus.music.ui.utils.ShowMediaInfo
 import pushkar.chorus.music.ui.utils.ShowOffsetDialog
 import pushkar.chorus.music.utils.rememberPreference
@@ -171,6 +173,8 @@ internal fun PlayerMoreMenuButton(
     }
 
     val useButtonChrome = LocalDefaultChrome.current
+    val isNothing = MaterialTheme.isNothingTheme
+    val nothingTokens = MaterialTheme.nothing
     Box(
         contentAlignment = Alignment.Center,
         modifier =
@@ -179,7 +183,18 @@ internal fun PlayerMoreMenuButton(
                 .clip(RoundedCornerShape(24.dp))
                 .clickable(onClick = onMenuClick),
     ) {
-        if (useButtonChrome) {
+        if (isNothing) {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .background(nothingTokens.surface1)
+                    .border(
+                        width = nothingTokens.borderWidth,
+                        color = nothingTokens.border,
+                        shape = RoundedCornerShape(24.dp),
+                    )
+            )
+        } else if (useButtonChrome) {
             Box(
                 Modifier
                     .matchParentSize()
@@ -208,7 +223,13 @@ internal fun PlayerMoreMenuButton(
         Image(
             painter = painterResource(R.drawable.more_horiz),
             contentDescription = null,
-            colorFilter = ColorFilter.tint(if (useButtonChrome) Color.White else iconButtonColor),
+            colorFilter = ColorFilter.tint(
+                when {
+                    isNothing -> nothingTokens.textPrimary
+                    useButtonChrome -> Color.White
+                    else -> iconButtonColor
+                },
+            ),
             modifier = Modifier.size(22.dp),
         )
         var popoverMounted by remember { mutableStateOf(false) }

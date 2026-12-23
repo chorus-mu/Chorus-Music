@@ -66,11 +66,23 @@ import com.materialkolor.rememberDynamicColorScheme
 import dev.chrisbanes.haze.hazeSource
 import pushkar.chorus.music.R
 import pushkar.chorus.music.constants.DarkModeKey
+import pushkar.chorus.music.LocalPlayerAwareWindowInsets
 import pushkar.chorus.music.constants.DynamicThemeKey
+import pushkar.chorus.music.constants.MonochromeModeKey
+import pushkar.chorus.music.constants.NothingThemeKey
 import pushkar.chorus.music.constants.PureBlackKey
 import pushkar.chorus.music.constants.PureBlackMiniPlayerKey
 import pushkar.chorus.music.constants.SelectedThemeColorKey
 import pushkar.chorus.music.ui.theme.DefaultThemeColor
+import pushkar.chorus.music.ui.theme.NothingRed
+import pushkar.chorus.music.ui.theme.isNothingTheme
+import pushkar.chorus.music.ui.theme.nothing
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.systemBars
+import pushkar.chorus.music.constants.AppBarHeight
 import pushkar.chorus.music.LocalPlayerAwareWindowInsets
 import pushkar.chorus.music.utils.rememberEnumPreference
 import pushkar.chorus.music.utils.rememberPreference
@@ -109,6 +121,8 @@ fun ThemeScreen(
 highlightKey: String? = null) {
     val (darkMode, onDarkModeChange) = rememberEnumPreference(DarkModeKey, DarkMode.AUTO)
     val (pureBlack, onPureBlackChangeRaw) = rememberPreference(PureBlackKey, defaultValue = true)
+    val (monochromeMode, onMonochromeModeChange) = rememberPreference(MonochromeModeKey, defaultValue = false)
+    val (nothingTheme, onNothingThemeChange) = rememberPreference(NothingThemeKey, defaultValue = false)
     val (_, onPureBlackMiniPlayerChange) = rememberPreference(
         PureBlackMiniPlayerKey,
         defaultValue = true
@@ -122,33 +136,20 @@ highlightKey: String? = null) {
         SelectedThemeColorKey,
         DefaultThemeColor.toArgb()
     )
-    val (_, onDynamicThemeChange) = rememberPreference(DynamicThemeKey, defaultValue = true)
+    val (dynamicTheme, onDynamicThemeChange) = rememberPreference(DynamicThemeKey, defaultValue = true)
 
     val selectedThemeColor = Color(selectedThemeColorInt)
 
     val handleColorSelection: (Color) -> Unit = { color ->
+        onMonochromeModeChange(false)
+        onNothingThemeChange(false)
         onSelectedThemeColorChange(color.toArgb())
         onDynamicThemeChange(color == DefaultThemeColor)
     }
     val hazeState = remember { dev.chrisbanes.haze.HazeState() }
+    val statusBarTop = WindowInsets.systemBars.only(WindowInsetsSides.Top).asPaddingValues().calculateTopPadding()
 
-    Scaffold(
-        topBar = {
-            Box(modifier = Modifier.fillMaxWidth()) {
-                pushkar.chorus.music.ui.component.TopBarHazeOverlay(hazeState = hazeState)
-                CenterAlignedTopAppBar(
-                    title = { pushkar.chorus.music.ui.component.AppTopBarTitle(stringResource(R.string.theme_colors)) },
-                    navigationIcon = {
-                        TopBarBackButton(navController = navController)
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = Color.Transparent,
-                        scrolledContainerColor = Color.Transparent,
-                    )
-                )
-            }
-        }
-    ) { innerPadding ->
+    Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -163,9 +164,12 @@ highlightKey: String? = null) {
                 ),
             contentPadding = PaddingValues(
                 start = 16.dp,
-                top = innerPadding.calculateTopPadding() + 16.dp,
+                top = statusBarTop + AppBarHeight + 16.dp,
                 end = 16.dp,
-                bottom = innerPadding.calculateBottomPadding() + 120.dp,
+                bottom = LocalPlayerAwareWindowInsets.current
+                    .only(WindowInsetsSides.Bottom)
+                    .asPaddingValues()
+                    .calculateBottomPadding() + 24.dp,
             ),
             verticalArrangement = Arrangement.spacedBy(24.dp)
         ) {
@@ -205,62 +209,191 @@ highlightKey: String? = null) {
                             onClick = { onDarkModeChange(DarkMode.ON); onPureBlackChange(true) }
                         )
                     }
+                    pushkar.chorus.music.ui.component.Material3SettingsGroup(
+                        title = "Styles",
+                        items = listOf(
+                            pushkar.chorus.music.ui.component.Material3SettingsItem(
+                                icon = painterResource(R.drawable.contrast),
+                                title = { Text("Monochrome") },
+                                description = { Text("Pure black in Dark mode and greyscale in Light mode") },
+                                trailingContent = {
+                                    androidx.compose.material3.Switch(
+                                        checked = monochromeMode,
+                                        onCheckedChange = { next ->
+                                            onMonochromeModeChange(next)
+                                            if (next) {
+                                                onNothingThemeChange(false)
+                                                onPureBlackChange(true)
+                                            }
+                                        },
+                                    )
+                                },
+                                onClick = {
+                                    val next = !monochromeMode
+                                    onMonochromeModeChange(next)
+                                    if (next) {
+                                        onNothingThemeChange(false)
+                                        onPureBlackChange(true)
+                                    }
+                                },
+                            ),
+                            pushkar.chorus.music.ui.component.Material3SettingsItem(
+                                icon = painterResource(R.drawable.palette),
+                                title = { Text("Nothing OS") },
+                                description = { Text("Applies DotGothic16, bordered cards, and Nothing accents in both Light and Dark mode") },
+                                trailingContent = {
+                                    androidx.compose.material3.Switch(
+                                        checked = nothingTheme,
+                                        onCheckedChange = { next ->
+                                            onNothingThemeChange(next)
+                                            if (next) {
+                                                onMonochromeModeChange(false)
+                                            }
+                                        },
+                                    )
+                                },
+                                onClick = {
+                                    val next = !nothingTheme
+                                    onNothingThemeChange(next)
+                                    if (next) {
+                                        onMonochromeModeChange(false)
+                                    }
+                                },
+                            ),
+                        ),
+                    )
                 }
             }
 
-            item {
-                HorizontalDivider(
-                    modifier = Modifier.padding(vertical = 12.dp, horizontal = 16.dp),
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
-                )
+            if (nothingTheme) {
+                item {
+                    pushkar.chorus.music.ui.component.NothingDottedDivider(
+                        modifier = Modifier.padding(vertical = 8.dp),
+                    )
+                }
             }
+            if (!monochromeMode && !nothingTheme) {
+                item {
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 12.dp, horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
+                    )
+                }
 
-            item {
-                Text(
-                    text = stringResource(R.string.color_palette),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(bottom = 16.dp, start = 4.dp)
-                )
+                item {
+                    Text(
+                        text = stringResource(R.string.color_palette),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(bottom = 16.dp, start = 4.dp)
+                    )
 
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(32.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.6f)
-                    ),
-                    elevation = CardDefaults.cardElevation(0.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f))
-                ) {
-                    FlowRow(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(24.dp),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
-                        verticalArrangement = Arrangement.spacedBy(20.dp)
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.6f)
+                        ),
+                        elevation = CardDefaults.cardElevation(0.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f))
                     ) {
-                        PaletteColors.forEach { palette ->
-                            val isDynamicPalette = palette.seedColor == Color.Transparent
-                            val isSelected = if (isDynamicPalette) {
-                                selectedThemeColor == DefaultThemeColor
-                            } else {
-                                selectedThemeColor == palette.seedColor
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(24.dp),
+                            verticalArrangement = Arrangement.spacedBy(20.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .clickable {
+                                        val next = !dynamicTheme
+                                        onDynamicThemeChange(next)
+                                        if (next) {
+                                            onSelectedThemeColorChange(DefaultThemeColor.toArgb())
+                                        }
+                                    }
+                                    .padding(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(40.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(MaterialTheme.colorScheme.primaryContainer),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            painter = painterResource(R.drawable.palette),
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.size(24.dp),
+                                        )
+                                    }
+                                    Text(
+                                        text = stringResource(R.string.palette_dynamic),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                }
+                                androidx.compose.material3.Switch(
+                                    checked = dynamicTheme,
+                                    onCheckedChange = { next ->
+                                        onDynamicThemeChange(next)
+                                        if (next) {
+                                            onSelectedThemeColorChange(DefaultThemeColor.toArgb())
+                                        }
+                                    },
+                                )
                             }
 
-                            PaletteItem(
-                                palette = palette,
-                                isSelected = isSelected,
-                                onClick = {
-                                    val colorToSave = if (isDynamicPalette) DefaultThemeColor else palette.seedColor
-                                    handleColorSelection(colorToSave)
+                            if (!dynamicTheme) {
+                                HorizontalDivider(
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
+                                )
+                                FlowRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
+                                    verticalArrangement = Arrangement.spacedBy(20.dp)
+                                ) {
+                                    PaletteColors
+                                        .filter { it.seedColor != Color.Transparent }
+                                        .forEach { palette ->
+                                            PaletteItem(
+                                                palette = palette,
+                                                isSelected = selectedThemeColor == palette.seedColor,
+                                                onClick = { handleColorSelection(palette.seedColor) },
+                                            )
+                                        }
                                 }
-                            )
+                            }
                         }
                     }
                 }
             }
         }
+
+        pushkar.chorus.music.ui.component.TopBarHazeOverlay(
+            hazeState = hazeState,
+            pageColor = MaterialTheme.colorScheme.background,
+        )
+        CenterAlignedTopAppBar(
+            title = { pushkar.chorus.music.ui.component.AppTopBarTitle(stringResource(R.string.theme_colors)) },
+            navigationIcon = {
+                TopBarBackButton(navController = navController)
+            },
+            colors = TopAppBarDefaults.topAppBarColors(
+                containerColor = Color.Transparent,
+                scrolledContainerColor = Color.Transparent,
+            )
+        )
     }
 }
 
@@ -283,13 +416,24 @@ fun ThemeModeCard(
         label = "borderWidth"
     )
 
-    val borderColor = if (isSelected) {
+    val isNothing = MaterialTheme.isNothingTheme
+    val nothingTokens = MaterialTheme.nothing
+    val borderColor = if (isNothing) {
+        if (isSelected) nothingTokens.accentRed else nothingTokens.border
+    } else if (isSelected) {
         MaterialTheme.colorScheme.primary
     } else {
         MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
     }
 
-    val backgroundBrush = if (isSelected) {
+    val backgroundBrush = if (isNothing) {
+        Brush.linearGradient(
+            colors = listOf(
+                if (isSelected) nothingTokens.surface2 else nothingTokens.surface1,
+                if (isSelected) nothingTokens.surface2 else nothingTokens.surface1,
+            ),
+        )
+    } else if (isSelected) {
         Brush.linearGradient(
             colors = listOf(
                 MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),

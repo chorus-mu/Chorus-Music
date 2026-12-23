@@ -56,6 +56,7 @@ import pushkar.chorus.music.constants.LockscreenClockFontStyle
 import pushkar.chorus.music.constants.LockscreenClockStyle
 import pushkar.chorus.music.ui.player.LocalDefaultChrome
 import pushkar.chorus.music.ui.player.additiveChrome
+import pushkar.chorus.music.ui.theme.isNothingTheme
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -95,8 +96,10 @@ fun LockscreenClock(
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
+    val isNothing = MaterialTheme.isNothingTheme
     val is24Hour = DateFormat.is24HourFormat(context)
-    val effectiveShowSeconds = !isAodMode && clockStyle == LockscreenClockStyle.CUSTOM && customShowSeconds
+    val effectiveClockStyle = if (isNothing) LockscreenClockStyle.NOTHING_OS else clockStyle
+    val effectiveShowSeconds = !isAodMode && effectiveClockStyle == LockscreenClockStyle.CUSTOM && customShowSeconds
 
     val currentTimeMillis by produceState(initialValue = System.currentTimeMillis(), effectiveShowSeconds) {
         while (isActive) {
@@ -129,19 +132,22 @@ fun LockscreenClock(
     }
     val dateText = remember(dateObj, dateFormat) { dateFormat.format(dateObj) }
 
-    val resolvedColor = colorOverride ?: when (clockStyle) {
-        LockscreenClockStyle.IOS -> Color.White
-        LockscreenClockStyle.ONE_UI -> palette.lightVibrant.copy(alpha = 0.96f)
-        LockscreenClockStyle.NOTHING_OS -> Color.White
-        LockscreenClockStyle.PIXEL -> palette.lightVibrant
-        LockscreenClockStyle.CUSTOM -> when (customColorMode) {
+    val resolvedColor = colorOverride ?: when {
+        effectiveClockStyle == LockscreenClockStyle.CUSTOM && customColorMode == LockscreenClockColorMode.CUSTOM -> customAccentColor
+        isNothing -> Color.White
+        effectiveClockStyle == LockscreenClockStyle.IOS -> Color.White
+        effectiveClockStyle == LockscreenClockStyle.ONE_UI -> palette.lightVibrant.copy(alpha = 0.96f)
+        effectiveClockStyle == LockscreenClockStyle.NOTHING_OS -> Color.White
+        effectiveClockStyle == LockscreenClockStyle.PIXEL -> palette.lightVibrant
+        effectiveClockStyle == LockscreenClockStyle.CUSTOM -> when (customColorMode) {
             LockscreenClockColorMode.ALBUM_ADAPTIVE -> palette.lightVibrant
             LockscreenClockColorMode.WHITE -> Color.White
             LockscreenClockColorMode.CUSTOM -> customAccentColor
         }
+        else -> Color.White
     }
 
-    val columnAlignment = when (clockStyle) {
+    val columnAlignment = when (effectiveClockStyle) {
         LockscreenClockStyle.ONE_UI -> Alignment.Start
         LockscreenClockStyle.CUSTOM -> when (customAlignment) {
             LockscreenClockAlignment.START -> Alignment.Start
@@ -158,7 +164,7 @@ fun LockscreenClock(
     }
 
     val verticalOffsetPx = remember(customVerticalOffsetDp, clockStyle, previewScaleFactor, density) {
-        if (clockStyle == LockscreenClockStyle.CUSTOM) {
+        if (effectiveClockStyle == LockscreenClockStyle.CUSTOM) {
             with(density) { (customVerticalOffsetDp * previewScaleFactor).dp.toPx().roundToInt() }
         } else {
             0
@@ -187,7 +193,7 @@ fun LockscreenClock(
             .offset { IntOffset(0, verticalOffsetPx) }
             .additiveChrome(LocalDefaultChrome.current && !isAodMode),
     ) {
-        when (clockStyle) {
+        when (effectiveClockStyle) {
             LockscreenClockStyle.IOS -> {
                 val iosFont = remember {
                     LockscreenFontRegistry.fontFamilyFor(LockscreenClockFontFamily.OUTFIT)

@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ClosedCaption
 import androidx.compose.material.icons.rounded.ClosedCaptionOff
@@ -48,7 +49,6 @@ import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Share
@@ -93,6 +93,7 @@ import pushkar.chorus.music.R
 import pushkar.chorus.music.constants.PlayerBackgroundStyle
 import pushkar.chorus.music.constants.SliderStyle
 import pushkar.chorus.music.constants.SliderStyleKey
+import pushkar.chorus.music.ui.theme.isNothingTheme
 import pushkar.chorus.music.constants.SquigglySliderKey
 import pushkar.chorus.music.ui.component.CapsuleSlider
 import pushkar.chorus.music.ui.component.DotMatrixSlider
@@ -329,12 +330,12 @@ internal fun FullscreenVideoPlayer(
 
     BackHandler(onBack = onExitFullscreen)
 
-    androidx.compose.runtime.DisposableEffect(manageOrientation) {
+    androidx.compose.runtime.DisposableEffect(manageOrientation, videoAspect >= 1f) {
         val activity = generateSequence(context) { (it as? ContextWrapper)?.baseContext }
             .filterIsInstance<Activity>()
             .firstOrNull()
         val prevOrientation = activity?.requestedOrientation
-        if (manageOrientation && activity != null && videoAspect >= 1f) {
+        if (manageOrientation && activity != null && (videoAspect <= 0f || videoAspect >= 1f)) {
             activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         }
         val window = activity?.window
@@ -345,8 +346,8 @@ internal fun FullscreenVideoPlayer(
         }
         onDispose {
             insetsController?.show(WindowInsetsCompat.Type.systemBars())
-            if (manageOrientation && activity != null && prevOrientation != null) {
-                activity.requestedOrientation = prevOrientation
+            if (manageOrientation && activity != null) {
+                activity.requestedOrientation = prevOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             }
         }
     }
@@ -375,7 +376,7 @@ internal fun FullscreenVideoPlayer(
 
         if (subtitlesEnabled && subtitleLines.isNotEmpty()) {
             val subtitleBottomPadding by animateDpAsState(
-                targetValue = if (controlsShown) 168.dp else 44.dp,
+                targetValue = if (controlsShown) 96.dp else 32.dp,
                 animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f),
                 label = "videoSubtitleBottomPadding",
             )
@@ -498,7 +499,7 @@ internal fun FullscreenVideoPlayer(
                         if (onOpenQueue != null) {
                             IconButton(onClick = onOpenQueue, modifier = Modifier.size(36.dp)) {
                                 Icon(
-                                    imageVector = Icons.Rounded.QueueMusic,
+                                    imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
                                     contentDescription = null,
                                     tint = Color.White,
                                     modifier = Modifier.size(20.dp),
@@ -613,7 +614,17 @@ internal fun FullscreenVideoPlayer(
                         scrubbingPositionMs = null
                     }
 
-                    when (sliderStyle) {
+                    if (MaterialTheme.isNothingTheme) {
+                        NothingDottedSeekbar(
+                            value = seekValue,
+                            valueRange = seekRange,
+                            onValueChange = onSeekChange,
+                            onValueChangeFinished = onSeekFinished,
+                            activeColor = Color.White,
+                            inactiveColor = Color.White.copy(alpha = 0.35f),
+                            thumbColor = pushkar.chorus.music.ui.theme.NothingRed,
+                        )
+                    } else when (sliderStyle) {
                         SliderStyle.DEFAULT -> {
                             Slider(
                                 value = seekValue,

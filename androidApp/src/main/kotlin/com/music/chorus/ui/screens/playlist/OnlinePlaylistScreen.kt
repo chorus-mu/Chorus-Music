@@ -138,6 +138,9 @@ import pushkar.chorus.music.ui.menu.YouTubeArtistMenu
 import pushkar.chorus.music.ui.menu.YouTubePlaylistMenu
 import pushkar.chorus.music.ui.menu.YouTubeSelectionSongMenu
 import pushkar.chorus.music.ui.menu.YouTubeSongMenu
+import pushkar.chorus.music.ui.theme.NothingRed
+import pushkar.chorus.music.ui.theme.isNothingTheme
+import pushkar.chorus.music.ui.theme.nothing
 import pushkar.chorus.music.ui.utils.backToMain
 import pushkar.chorus.music.utils.listItemShape
 import pushkar.chorus.music.utils.makeTimeString
@@ -890,8 +893,8 @@ private fun OnlinePlaylistHeader(
                     },
                     shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
+                        containerColor = if (MaterialTheme.isNothingTheme) NothingRed else MaterialTheme.colorScheme.primary,
+                        contentColor = if (MaterialTheme.isNothingTheme) Color.White else MaterialTheme.colorScheme.onPrimary
                     ),
                     contentPadding = PaddingValues(vertical = 12.dp, horizontal = 16.dp),
                     modifier = Modifier

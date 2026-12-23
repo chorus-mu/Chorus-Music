@@ -1,6 +1,7 @@
 package pushkar.chorus.music.ui.component
 
 import android.widget.Toast
+import pushkar.chorus.music.ui.theme.isNothingTheme
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
@@ -270,6 +271,7 @@ fun SongGridItem(
             color = MaterialTheme.colorScheme.secondary,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.basicMarquee().fillMaxWidth(),
         )
     },
     badges = badges,
@@ -524,7 +526,8 @@ fun AlbumGridItem(
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.secondary,
             maxLines = 2,
-            overflow = TextOverflow.Ellipsis
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.basicMarquee().fillMaxWidth(),
         )
     },
     badges = badges,
@@ -631,27 +634,40 @@ fun PlaylistListItem(
     },
     badges = badges,
     thumbnailContent = {
-        PlaylistThumbnail(
-            thumbnails = playlist.thumbnails,
-            size = ListThumbnailSize,
-            placeHolder = {
-                val painter = when (playlist.playlist.name) {
-                    stringResource(R.string.liked) -> R.drawable.favorite_border
-                    stringResource(R.string.offline) -> R.drawable.offline
-                    stringResource(R.string.cached_playlist) -> R.drawable.offline
+        if (playlist.id.startsWith("chorus_blend_")) {
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            val token = playlist.id.removePrefix("chorus_blend_")
+            val cachedBlend = remember(token) { pushkar.chorus.music.blend.BlendStore.loadCachedBlend(ctx, token) }
+            BlendCoverArtwork(
+                token = token,
+                memberCount = cachedBlend?.members?.size ?: 2,
+                showLabels = false,
+                cornerRadius = ThumbnailCornerRadius,
+                modifier = Modifier.size(ListThumbnailSize),
+            )
+        } else {
+            PlaylistThumbnail(
+                thumbnails = playlist.thumbnails,
+                size = ListThumbnailSize,
+                placeHolder = {
+                    val painter = when (playlist.playlist.name) {
+                        stringResource(R.string.liked) -> R.drawable.favorite_border
+                        stringResource(R.string.offline) -> R.drawable.offline
+                        stringResource(R.string.cached_playlist) -> R.drawable.offline
 
-                    stringResource(R.string.uploaded_playlist) -> R.drawable.backup
-                    else -> if (autoPlaylist) R.drawable.trending_up else R.drawable.ic_launcher_nobg
-                }
-                Icon(
-                    painter = painterResource(painter),
-                    contentDescription = null,
-                    tint = LocalContentColor.current.copy(alpha = 0.8f),
-                    modifier = Modifier.size(ListThumbnailSize / 2)
-                )
-            },
-            shape = RoundedCornerShape(ThumbnailCornerRadius)
-        )
+                        stringResource(R.string.uploaded_playlist) -> R.drawable.backup
+                        else -> if (autoPlaylist) R.drawable.trending_up else R.drawable.ic_launcher_nobg
+                    }
+                    Icon(
+                        painter = painterResource(painter),
+                        contentDescription = null,
+                        tint = LocalContentColor.current.copy(alpha = 0.8f),
+                        modifier = Modifier.size(ListThumbnailSize / 2)
+                    )
+                },
+                shape = RoundedCornerShape(ThumbnailCornerRadius)
+            )
+        }
     },
     trailingContent = trailingContent,
     modifier = modifier,
@@ -743,38 +759,55 @@ fun PlaylistGridItem(
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.secondary,
             maxLines = 2,
-            overflow = TextOverflow.Ellipsis
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.basicMarquee().fillMaxWidth(),
         )
     },
     badges = badges,
     thumbnailContent = {
         val width = maxWidth
-        PlaylistThumbnail(
-            thumbnails = playlist.thumbnails,
-            size = width,
-            placeHolder = {
-                val painter = when (playlist.playlist.name) {
-                    stringResource(R.string.liked) -> R.drawable.favorite_border
-                    stringResource(R.string.offline) -> R.drawable.offline
-                    stringResource(R.string.cached_playlist) -> R.drawable.offline
+        if (playlist.id.startsWith("chorus_blend_")) {
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            val token = playlist.id.removePrefix("chorus_blend_")
+            val cachedBlend = remember(token) { pushkar.chorus.music.blend.BlendStore.loadCachedBlend(ctx, token) }
+            val memberSubtitle = remember(cachedBlend) {
+                cachedBlend?.members?.joinToString(" + ") { it.displayName.substringBefore(' ') }.orEmpty()
+            }
+            BlendCoverArtwork(
+                token = token,
+                memberCount = cachedBlend?.members?.size ?: 2,
+                subtitle = memberSubtitle,
+                cornerRadius = ThumbnailCornerRadius,
+                modifier = Modifier.size(width),
+            )
+        } else {
+            PlaylistThumbnail(
+                thumbnails = playlist.thumbnails,
+                size = width,
+                placeHolder = {
+                    val painter = when (playlist.playlist.name) {
+                        stringResource(R.string.liked) -> R.drawable.favorite_border
+                        stringResource(R.string.offline) -> R.drawable.offline
+                        stringResource(R.string.cached_playlist) -> R.drawable.offline
 
-                    stringResource(R.string.uploaded_playlist) -> R.drawable.backup
-                    else -> if (autoPlaylist) R.drawable.trending_up else R.drawable.ic_launcher_nobg
-                }
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    Icon(
-                        painter = painterResource(painter),
-                        contentDescription = null,
-                        tint = LocalContentColor.current.copy(alpha = 0.8f),
-                        modifier = Modifier.size(width / 2)
-                    )
-                }
-            },
-            shape = RoundedCornerShape(ThumbnailCornerRadius)
-        )
+                        stringResource(R.string.uploaded_playlist) -> R.drawable.backup
+                        else -> if (autoPlaylist) R.drawable.trending_up else R.drawable.ic_launcher_nobg
+                    }
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        Icon(
+                            painter = painterResource(painter),
+                            contentDescription = null,
+                            tint = LocalContentColor.current.copy(alpha = 0.8f),
+                            modifier = Modifier.size(width / 2)
+                        )
+                    }
+                },
+                shape = RoundedCornerShape(ThumbnailCornerRadius)
+            )
+        }
     },
     fillMaxWidth = fillMaxWidth,
     trailingContent = trailingContent,
@@ -979,6 +1012,7 @@ fun YouTubeGridItem(
                 color = MaterialTheme.colorScheme.secondary,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.basicMarquee().fillMaxWidth(),
             )
         }
     },
@@ -1221,20 +1255,47 @@ fun ItemThumbnail(
             }
         }
 
-        PlayingIndicatorBox(
-            isActive = isActive,
-            playWhenReady = isPlaying,
-            color = if (albumIndex != null) MaterialTheme.colorScheme.onBackground else Color.White,
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    color = if (albumIndex != null)
-                        Color.Transparent
-                    else
-                        Color.Black.copy(alpha = ActiveBoxAlpha),
-                    shape = shape
-                )
-        )
+        AnimatedVisibility(
+            visible = isActive,
+            enter = fadeIn(tween(300)),
+            exit = fadeOut(tween(300)),
+        ) {
+            val indicatorColor = if (albumIndex != null) MaterialTheme.colorScheme.onBackground else Color.White
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        color = if (albumIndex != null) {
+                            Color.Transparent
+                        } else {
+                            Color.Black.copy(alpha = ActiveBoxAlpha)
+                        },
+                        shape = shape,
+                    ),
+            ) {
+                if (isPlaying) {
+                    if (MaterialTheme.isNothingTheme) {
+                        NothingDotEqualizer(
+                            isPlaying = true,
+                            activeColor = indicatorColor,
+                            modifier = Modifier.height(22.dp),
+                        )
+                    } else {
+                        PlayingIndicator(
+                            color = indicatorColor,
+                            modifier = Modifier.height(20.dp),
+                        )
+                    }
+                } else {
+                    Icon(
+                        painter = painterResource(R.drawable.play),
+                        contentDescription = null,
+                        tint = indicatorColor,
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -1309,10 +1370,18 @@ fun LocalThumbnail(
                     .background(Color.Black.copy(alpha = 0.4f), shape)
             ) {
                 if (isPlaying) {
-                    PlayingIndicator(
-                        color = Color.White,
-                        modifier = Modifier.height(24.dp)
-                    )
+                    if (MaterialTheme.isNothingTheme) {
+                        NothingDotEqualizer(
+                            isPlaying = true,
+                            activeColor = Color.White,
+                            modifier = Modifier.height(22.dp),
+                        )
+                    } else {
+                        PlayingIndicator(
+                            color = Color.White,
+                            modifier = Modifier.height(24.dp)
+                        )
+                    }
                 } else {
                     Icon(
                         painter = painterResource(R.drawable.play),

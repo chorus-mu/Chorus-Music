@@ -27,7 +27,7 @@ class NavControllerNavigator(
 
     override fun openOnlinePlaylist(playlistId: String) = navController.navigate("online_playlist/$playlistId")
 
-    override fun openLocalPlaylist(playlistId: String) = navController.navigate("local_playlist/$playlistId")
+    override fun openLocalPlaylist(playlistId: String) = navController.navigate("my_playlist/$playlistId")
 
     override fun openBrowse(browseId: String) = navController.navigate("browse/$browseId")
 

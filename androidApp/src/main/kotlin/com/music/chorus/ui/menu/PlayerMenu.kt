@@ -88,6 +88,7 @@ import pushkar.chorus.music.ui.component.Material3MenuItemData
 import pushkar.chorus.music.ui.component.NewAction
 import pushkar.chorus.music.ui.component.NewActionGrid
 import pushkar.chorus.music.ui.component.VolumeSlider
+import pushkar.chorus.music.ui.components.DevicePickerSheet
 import pushkar.chorus.music.utils.rememberPreference
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -253,10 +254,23 @@ fun PlayerMenu(
     var showPitchTempoDialog by rememberSaveable {
         mutableStateOf(false)
     }
+    var showDevicePicker by remember { mutableStateOf(false) }
 
     if (showPitchTempoDialog) {
         TempoPitchDialog(
             onDismiss = { showPitchTempoDialog = false },
+        )
+    }
+
+    if (showDevicePicker) {
+        DevicePickerSheet(
+            onDismiss = { showDevicePicker = false },
+            onOpenDevicesSettings = {
+                showDevicePicker = false
+                navController.navigate("settings/devices")
+                playerBottomSheetState.collapseSoft()
+                onDismiss()
+            },
         )
     }
 
@@ -365,6 +379,12 @@ fun PlayerMenu(
         }
 
         item {
+            val flowManualAudioIds by pushkar.chorus.music.ui.player.MusicVideoEngine.manualAudioIds.collectAsState()
+            val flowManualVideoIds by pushkar.chorus.music.ui.player.MusicVideoEngine.manualVideoIds.collectAsState()
+            val flowHasVideo by pushkar.chorus.music.ui.player.MusicVideoEngine.hasVideo.collectAsState()
+            val flowShownVideoId by pushkar.chorus.music.ui.player.MusicVideoEngine.shownVideoId.collectAsState()
+            val isFlowVideoActive = mediaMetadata.id !in flowManualAudioIds &&
+                ((flowHasVideo && flowShownVideoId == mediaMetadata.id) || mediaMetadata.id in flowManualVideoIds)
             Material3MenuGroup(
                 items = buildList {
                     if (artists.isNotEmpty()) {
@@ -490,6 +510,59 @@ fun PlayerMenu(
                             }
                         )
                     )
+                    if (com.music.chorus.sync.ChorusSyncManager.SHOW_DEVICE_LINK_UI) {
+                        add(
+                            Material3MenuItemData(
+                                title = { Text(text = "Connect a device") },
+                                icon = {
+                                    Icon(
+                                        painter = painterResource(R.drawable.cast),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(24.dp),
+                                    )
+                                },
+                                onClick = {
+                                    showDevicePicker = true
+                                },
+                            ),
+                        )
+                    }
+                    if (!isFlowVideoActive) {
+                        add(
+                            Material3MenuItemData(
+                                title = { Text(text = "Music Flow") },
+                                icon = {
+                                    Icon(
+                                        painter = painterResource(R.drawable.radio),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(24.dp),
+                                    )
+                                },
+                                onClick = {
+                                    navController.navigate("music_flow")
+                                    playerBottomSheetState.collapseSoft()
+                                    onDismiss()
+                                },
+                            ),
+                        )
+                    }
+                    add(
+                        Material3MenuItemData(
+                            title = { Text(text = "Audio Lab & Signal Path") },
+                            icon = {
+                                Icon(
+                                    painter = painterResource(R.drawable.tune),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(24.dp),
+                                )
+                            },
+                            onClick = {
+                                navController.navigate("settings/audio_lab")
+                                playerBottomSheetState.collapseSoft()
+                                onDismiss()
+                            },
+                        ),
+                    )
                     add(
                         Material3MenuItemData(
                             title = { Text(text = "Ambient Mode") },
@@ -507,197 +580,171 @@ fun PlayerMenu(
                             }
                         )
                     )
-                }
-            )
-        }
-
-        item { Spacer(modifier = Modifier.height(12.dp)) }
-
-        item {
-            Material3MenuGroup(
-                items = listOf(
-                    when (download?.state) {
-                        Download.STATE_COMPLETED -> {
-                            Material3MenuItemData(
-                                title = {
-                                    Text(
-                                        text = stringResource(R.string.remove_download)
-                                    )
-                                },
-                                icon = {
-                                    Icon(
-                                        painter = painterResource(R.drawable.offline),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                },
-                                onClick = {
-                                    DownloadService.sendRemoveDownload(
-                                        context,
-                                        ExoDownloadService::class.java,
-                                        mediaMetadata.id,
-                                        false,
-                                    )
-                                }
-                            )
-                        }
-
-                        Download.STATE_QUEUED, Download.STATE_DOWNLOADING -> {
-                            Material3MenuItemData(
-                                title = { Text(text = stringResource(R.string.downloading)) },
-                                icon = {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(24.dp),
-                                        strokeWidth = 2.dp
-                                    )
-                                },
-                                onClick = {
-                                    DownloadService.sendRemoveDownload(
-                                        context,
-                                        ExoDownloadService::class.java,
-                                        mediaMetadata.id,
-                                        false,
-                                    )
-                                }
-                            )
-                        }
-
-                        else -> {
-                            Material3MenuItemData(
-                                title = { Text(text = stringResource(R.string.action_download)) },
-                                icon = {
-                                    Icon(
-                                        painter = painterResource(R.drawable.download),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                },
-                                onClick = {
-                                    database.transaction {
-                                        insert(mediaMetadata)
-                                    }
-                                    val downloadRequest =
-                                        DownloadRequest
-                                            .Builder(mediaMetadata.id, mediaMetadata.id.toUri())
-                                            .setCustomCacheKey(mediaMetadata.id)
-                                            .setData(mediaMetadata.title.toByteArray())
-                                            .build()
-                                    DownloadService.sendAddDownload(
-                                        context,
-                                        ExoDownloadService::class.java,
-                                        downloadRequest,
-                                        false,
-                                    )
-                                }
-                            )
-                        }
-                    }
-                )
-            )
-        }
-
-        if (enableExportAsMp3) {
-            item { Spacer(modifier = Modifier.height(12.dp)) }
-            item {
-                Material3MenuGroup(
-                    items = listOf(
-                        when {
-                            isExporting -> Material3MenuItemData(
-                                title = { Text(text = stringResource(R.string.exporting)) },
-                                icon = {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(24.dp),
-                                        strokeWidth = 2.dp
-                                    )
-                                },
-                                onClick = {}
-                            )
-
-                            isExported -> Material3MenuItemData(
-                                title = { Text(text = stringResource(R.string.action_exported)) },
-                                icon = {
-                                    Icon(
-                                        painter = painterResource(R.drawable.folder_managed),
-                                        contentDescription = null
-                                    )
-                                },
-                                onClick = {}
-                            )
-
-                            else -> Material3MenuItemData(
-                                title = { Text(text = stringResource(R.string.action_export)) },
-                                description = { Text(text = stringResource(R.string.export_desc)) },
-                                icon = {
-                                    Icon(
-                                        painter = painterResource(R.drawable.file_export),
-                                        contentDescription = null,
-                                    )
-                                },
-                                onClick = {
-                                    if (exportDirectoryUri.isBlank()) {
-                                        android.widget.Toast.makeText(
+                    add(
+                        when (download?.state) {
+                            Download.STATE_COMPLETED -> {
+                                Material3MenuItemData(
+                                    title = {
+                                        Text(
+                                            text = stringResource(R.string.remove_download)
+                                        )
+                                    },
+                                    icon = {
+                                        Icon(
+                                            painter = painterResource(R.drawable.offline),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(24.dp)
+                                        )
+                                    },
+                                    onClick = {
+                                        DownloadService.sendRemoveDownload(
                                             context,
-                                            context.getString(R.string.export_directory_not_set),
-                                            android.widget.Toast.LENGTH_SHORT
-                                        ).show()
-                                        onDismiss()
-                                    } else {
-                                        onDismiss()
-                                        pushkar.chorus.music.playback.AudioExportService.start(
-                                            context = context,
-                                            songId = mediaMetadata.id,
-                                            songTitle = mediaMetadata.title,
-                                            songArtist = artists.joinToString(", ") { it.name },
-                                            songAlbum = mediaMetadata.album?.title ?: "",
-                                            artworkUrl = mediaMetadata.thumbnailUrl ?: "",
-                                            targetDirectoryUri = exportDirectoryUri
+                                            ExoDownloadService::class.java,
+                                            mediaMetadata.id,
+                                            false,
                                         )
                                     }
-                                }
-                            )
-                        }
-                    )
-                )
-            }
-        }
-
-        item { Spacer(modifier = Modifier.height(12.dp)) }
-
-        item {
-            Material3MenuGroup(
-                items = listOf(
-                    Material3MenuItemData(
-                        title = { Text(text = "Set as Ringtone") },
-                        icon = {
-                            Icon(
-                                painter = painterResource(R.drawable.notification),
-                                contentDescription = null,
-                                modifier = Modifier.size(24.dp)
-                            )
-                        },
-                        onClick = {
-                            if (ringtoneViewModel.hasSettingsPermission(context)) {
-                                ringtoneViewModel.showTrimmer(
-                                    mediaMetadata.id,
-                                    mediaMetadata.title,
-                                    mediaMetadata.artists.joinToString { it.name },
-                                    mediaMetadata.duration
                                 )
-                            } else {
-                                ringtoneViewModel.requestSettingsPermission(context)
                             }
-                            onDismiss()
+
+                            Download.STATE_QUEUED, Download.STATE_DOWNLOADING -> {
+                                Material3MenuItemData(
+                                    title = { Text(text = stringResource(R.string.downloading)) },
+                                    icon = {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(24.dp),
+                                            strokeWidth = 2.dp
+                                        )
+                                    },
+                                    onClick = {
+                                        DownloadService.sendRemoveDownload(
+                                            context,
+                                            ExoDownloadService::class.java,
+                                            mediaMetadata.id,
+                                            false,
+                                        )
+                                    }
+                                )
+                            }
+
+                            else -> {
+                                Material3MenuItemData(
+                                    title = { Text(text = stringResource(R.string.action_download)) },
+                                    icon = {
+                                        Icon(
+                                            painter = painterResource(R.drawable.download),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(24.dp)
+                                        )
+                                    },
+                                    onClick = {
+                                        database.transaction {
+                                            insert(mediaMetadata)
+                                        }
+                                        val downloadRequest =
+                                            DownloadRequest
+                                                .Builder(mediaMetadata.id, mediaMetadata.id.toUri())
+                                                .setCustomCacheKey(mediaMetadata.id)
+                                                .setData(mediaMetadata.title.toByteArray())
+                                                .build()
+                                        DownloadService.sendAddDownload(
+                                            context,
+                                            ExoDownloadService::class.java,
+                                            downloadRequest,
+                                            false,
+                                        )
+                                    }
+                                )
+                            }
                         }
                     )
-                )
-            )
-        }
 
-        item { Spacer(modifier = Modifier.height(12.dp)) }
+                    if (enableExportAsMp3) {
+                        add(
+                            when {
+                                isExporting -> Material3MenuItemData(
+                                    title = { Text(text = stringResource(R.string.exporting)) },
+                                    icon = {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(24.dp),
+                                            strokeWidth = 2.dp
+                                        )
+                                    },
+                                    onClick = {}
+                                )
 
-        item {
-            Material3MenuGroup(
-                items = buildList {
+                                isExported -> Material3MenuItemData(
+                                    title = { Text(text = stringResource(R.string.action_exported)) },
+                                    icon = {
+                                        Icon(
+                                            painter = painterResource(R.drawable.folder_managed),
+                                            contentDescription = null
+                                        )
+                                    },
+                                    onClick = {}
+                                )
+
+                                else -> Material3MenuItemData(
+                                    title = { Text(text = stringResource(R.string.action_export)) },
+                                    description = { Text(text = stringResource(R.string.export_desc)) },
+                                    icon = {
+                                        Icon(
+                                            painter = painterResource(R.drawable.file_export),
+                                            contentDescription = null,
+                                        )
+                                    },
+                                    onClick = {
+                                        if (exportDirectoryUri.isBlank()) {
+                                            android.widget.Toast.makeText(
+                                                context,
+                                                context.getString(R.string.export_directory_not_set),
+                                                android.widget.Toast.LENGTH_SHORT
+                                            ).show()
+                                            onDismiss()
+                                        } else {
+                                            onDismiss()
+                                            pushkar.chorus.music.playback.AudioExportService.start(
+                                                context = context,
+                                                songId = mediaMetadata.id,
+                                                songTitle = mediaMetadata.title,
+                                                songArtist = artists.joinToString(", ") { it.name },
+                                                songAlbum = mediaMetadata.album?.title ?: "",
+                                                artworkUrl = mediaMetadata.thumbnailUrl ?: "",
+                                                targetDirectoryUri = exportDirectoryUri
+                                            )
+                                        }
+                                    }
+                                )
+                            }
+                        )
+                    }
+
+                    add(
+                        Material3MenuItemData(
+                            title = { Text(text = "Set as Ringtone") },
+                            icon = {
+                                Icon(
+                                    painter = painterResource(R.drawable.notification),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            },
+                            onClick = {
+                                if (ringtoneViewModel.hasSettingsPermission(context)) {
+                                    ringtoneViewModel.showTrimmer(
+                                        mediaMetadata.id,
+                                        mediaMetadata.title,
+                                        mediaMetadata.artists.joinToString { it.name },
+                                        mediaMetadata.duration
+                                    )
+                                } else {
+                                    ringtoneViewModel.requestSettingsPermission(context)
+                                }
+                                onDismiss()
+                            }
+                        )
+                    )
+
                     add(
                         Material3MenuItemData(
                             title = { Text(text = stringResource(R.string.details)) },

@@ -689,8 +689,13 @@ fun YouTubeSongMenu(
                                     )
                                 },
                                 onClick = {
-                                    navController.navigateToAlbum(album.id)
-                                    onDismiss()
+                                    pushkar.chorus.music.ui.utils.MediaMetadataResolver.navigateToAlbum(
+                                        navController = navController,
+                                        bottomSheetState = null,
+                                        mediaMetadata = song.toMediaMetadata(),
+                                        coroutineScope = coroutineScope,
+                                        onBeforeNavigate = { onDismiss() },
+                                    )
                                 }
                             )
                         )

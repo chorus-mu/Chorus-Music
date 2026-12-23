@@ -101,6 +101,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
 import pushkar.chorus.music.ui.theme.AlbumThemeRepository
+import pushkar.chorus.music.ui.theme.NothingRed
+import pushkar.chorus.music.ui.theme.isNothingTheme
+import pushkar.chorus.music.ui.theme.nothing
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
@@ -301,12 +304,30 @@ private fun NewMiniPlayer(
         onGradientColorsChange = { gradientColors = it }
     )
 
-    val isDynamicBackground = playerStyle == PlayerStyle.CLASSIC && miniPlayerBackground != PlayerBackgroundStyle.DEFAULT
+    val isNothing = MaterialTheme.isNothingTheme
+    val nothingTokens = MaterialTheme.nothing
+    val isDynamicBackground = !isNothing && playerStyle == PlayerStyle.CLASSIC && miniPlayerBackground != PlayerBackgroundStyle.DEFAULT
 
-    val primaryColor = if (isDynamicBackground) Color.White else MaterialTheme.colorScheme.primary
-    val onPrimaryColor = if (isDynamicBackground) Color.Black else MaterialTheme.colorScheme.onPrimary
-    val outlineColor = if (isDynamicBackground) Color.White else MaterialTheme.colorScheme.outline
-    val onSurfaceColor = if (isDynamicBackground) Color.White else MaterialTheme.colorScheme.onSurface
+    val primaryColor = when {
+        isNothing -> NothingRed
+        isDynamicBackground -> Color.White
+        else -> MaterialTheme.colorScheme.primary
+    }
+    val onPrimaryColor = when {
+        isNothing -> Color.White
+        isDynamicBackground -> Color.Black
+        else -> MaterialTheme.colorScheme.onPrimary
+    }
+    val outlineColor = when {
+        isNothing -> nothingTokens.border
+        isDynamicBackground -> Color.White
+        else -> MaterialTheme.colorScheme.outline
+    }
+    val onSurfaceColor = when {
+        isNothing -> nothingTokens.textPrimary
+        isDynamicBackground -> Color.White
+        else -> MaterialTheme.colorScheme.onSurface
+    }
     val errorColor = MaterialTheme.colorScheme.error
 
     Box(
@@ -391,10 +412,15 @@ private fun NewMiniPlayer(
                 .height(MiniPlayerHeight)
                 .offset { IntOffset(offsetXAnimatable.value.roundToInt(), 0) }
                 .clip(miniPlayerShape)
-                .background(color = backgroundColor)
+                .background(
+                    color = if (isNothing) {
+                        if (nothingTokens.isDark) nothingTokens.canvas else nothingTokens.surface1
+                    } else backgroundColor
+                )
                 .border(
-                    width = 0.75.dp,
-                    color = if (useDarkTheme) Color.White.copy(alpha = 0.14f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                    width = if (isNothing) 1.dp else 0.75.dp,
+                    color = if (isNothing) nothingTokens.border
+                    else if (useDarkTheme) Color.White.copy(alpha = 0.14f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
                     shape = miniPlayerShape,
                 )
         ) {
@@ -476,6 +502,7 @@ private fun NewMiniPlayerThumbnail(
     playerStyle: PlayerStyle,
 ) {
     val trackColor = outlineColor.copy(alpha = 0.2f)
+    val dotColor = if (MaterialTheme.nothing.isDark) Color.White else Color.Black
     val strokeWidth = 3.dp
     val isDefaultStyle = playerStyle == PlayerStyle.DEFAULT
     val enableMusicVideo by rememberPreference(EnableMusicVideoKey, false)
@@ -531,6 +558,20 @@ private fun NewMiniPlayerThumbnail(
                             size = Size(diameter, diameter),
                             style = stroke
                         )
+
+                        val endAngleRad = Math.toRadians((startAngle + sweepAngle).toDouble())
+                        val radius = diameter / 2f
+                        val cx = topLeft.x + radius
+                        val cy = topLeft.y + radius
+                        val dotCenter = Offset(
+                            x = cx + (radius * kotlin.math.cos(endAngleRad)).toFloat(),
+                            y = cy + (radius * kotlin.math.sin(endAngleRad)).toFloat(),
+                        )
+                        drawCircle(
+                            color = dotColor,
+                            radius = strokeWidth.toPx() * 1.15f,
+                            center = dotCenter,
+                        )
                     }
                 }
             )
@@ -549,7 +590,14 @@ private fun NewMiniPlayerThumbnail(
                     )
                 .clip(artShape)
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                .then(if (videoMode || isDefaultStyle) Modifier else Modifier.border(1.dp, outlineColor.copy(alpha = 0.3f), artShape))
+                .then(
+                    if (videoMode || isDefaultStyle) Modifier
+                    else Modifier.border(
+                        width = if (MaterialTheme.isNothingTheme) MaterialTheme.nothing.borderWidth else 1.dp,
+                        color = if (MaterialTheme.isNothingTheme) MaterialTheme.nothing.border else outlineColor.copy(alpha = 0.3f),
+                        shape = artShape,
+                    )
+                )
         ) {
             if (mediaMetadata != null) {
                 var loadFailed by remember(mediaMetadata.id, mediaMetadata.thumbnailUrl) {
@@ -612,12 +660,13 @@ private fun NewMiniPlayerSongInfo(
         mediaMetadata?.let { metadata ->
             Text(
                 text = metadata.title,
+                style = MaterialTheme.typography.titleMedium,
                 color = onSurfaceColor,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.basicMarquee(iterations = 1, initialDelayMillis = 3000, velocity = 30.dp),
+                modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 2000, velocity = 30.dp),
             )
             Row(
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -631,7 +680,7 @@ private fun NewMiniPlayerSongInfo(
                         fontSize = 12.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.basicMarquee(iterations = 1, initialDelayMillis = 3000, velocity = 30.dp),
+                        modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 2000, velocity = 30.dp),
                     )
                 }
             }
@@ -667,8 +716,12 @@ private fun FavoriteButton(
             .size(40.dp)
             .clip(CircleShape)
             .border(
-                width = 1.dp,
-                color = if (isLiked) errorColor.copy(alpha = 0.5f) else outlineColor.copy(alpha = 0.3f),
+                width = if (MaterialTheme.isNothingTheme) MaterialTheme.nothing.borderWidth else 1.dp,
+                color = when {
+                    isLiked -> errorColor.copy(alpha = 0.5f)
+                    MaterialTheme.isNothingTheme -> MaterialTheme.nothing.border
+                    else -> outlineColor.copy(alpha = 0.3f)
+                },
                 shape = CircleShape
             )
             .background(

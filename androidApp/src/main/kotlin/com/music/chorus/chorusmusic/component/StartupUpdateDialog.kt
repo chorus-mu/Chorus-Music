@@ -384,12 +384,10 @@ fun StartupUpdateDialog(
                                         color = MaterialTheme.colorScheme.primary,
                                     )
                                 }
-                                LinearProgressIndicator(
-                                    progress = { downloadProgress.coerceIn(0f, 1f) },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(6.dp),
-                                    strokeCap = StrokeCap.Round,
+                                pushkar.chorus.music.ui.component.ChorusProgressBar(
+                                    progress = downloadProgress.coerceIn(0f, 1f),
+                                    height = 6.dp,
+                                    modifier = Modifier.fillMaxWidth(),
                                 )
                             }
                         }

@@ -1,6 +1,8 @@
 import { PairDO, RoomDO, randomCode, type Env } from "./room";
+import { BlendDO, parseInviteCode, randomBlendToken, renderBlendInviteHtml, type BlendResponse } from "./blend";
+import { AvatarDO } from "./avatar";
 
-export { PairDO, RoomDO };
+export { AvatarDO, BlendDO, PairDO, RoomDO };
 
 async function sha256Hex(input: string): Promise<string> {
   const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(input));
@@ -69,6 +71,24 @@ async function openRoomSocket(env: Env, key: string, roomCodeHint = ""): Promise
   return res.webSocket ?? null;
 }
 
+const BLEND_CORS_HEADERS: Record<string, string> = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type",
+};
+
+function withBlendCors(res: Response): Response {
+  const headers = new Headers(res.headers);
+  for (const [k, v] of Object.entries(BLEND_CORS_HEADERS)) {
+    headers.set(k, v);
+  }
+  return new Response(res.body, {
+    status: res.status,
+    statusText: res.statusText,
+    headers,
+  });
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
@@ -79,6 +99,136 @@ export default {
         service: "chorus-sync",
         ws: "/ws",
       });
+    }
+
+    // Chorus Blend & Avatar CORS preflight
+    if (request.method === "OPTIONS" && (url.pathname.startsWith("/blend") || url.pathname.startsWith("/avatar"))) {
+      return new Response(null, { status: 204, headers: BLEND_CORS_HEADERS });
+    }
+
+    // Unified server-backed avatar endpoints (shared across Blend, Jamming, and Chorus Connect)
+    const avatarMatch = url.pathname.match(/^\/avatar\/([A-Za-z0-9._-]{2,64})$/);
+    if (avatarMatch) {
+      const userId = avatarMatch[1];
+      const avatarEnv = env as Env & { AVATAR_DO: DurableObjectNamespace };
+      const id = avatarEnv.AVATAR_DO.idFromName(`avatar:${userId}`);
+      const res = await avatarEnv.AVATAR_DO.get(id).fetch(
+        `https://avatar/?userId=${encodeURIComponent(userId)}`,
+        {
+          method: request.method,
+          headers: request.headers,
+          body: request.method === "POST" ? request.body : undefined,
+        },
+      );
+      return withBlendCors(res);
+    }
+
+    // Android App Links verification endpoint
+    if (url.pathname === "/.well-known/assetlinks.json" && request.method === "GET") {
+      const wEnv = env as Env & { ANDROID_APP_PACKAGE?: string; ANDROID_CERT_SHA256?: string };
+      const pkg = wEnv.ANDROID_APP_PACKAGE || "pushkar.chorus.music";
+      const certs = (wEnv.ANDROID_CERT_SHA256 || "")
+        .split(",")
+        .map((c) => c.trim())
+        .filter(Boolean);
+      const payload = certs.length > 0
+        ? [{
+            relation: ["delegate_permission/common.handle_all_urls"],
+            target: {
+              namespace: "android_app",
+              package_name: pkg,
+              sha256_cert_fingerprints: certs,
+            },
+          }]
+        : [];
+      return new Response(JSON.stringify(payload, null, 2), {
+        status: 200,
+        headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=3600" },
+      });
+    }
+
+    const wEnv = env as Env & { BLEND_DO: DurableObjectNamespace; PUBLIC_INVITE_BASE_URL?: string };
+    const publicBaseUrl = (wEnv.PUBLIC_INVITE_BASE_URL || url.origin).replace(/\/+$/, "");
+
+    // Public clickable HTML invite landing page (/b/:code and /blend/invite/:code)
+    const landingMatch = url.pathname.match(/^\/(?:b|blend\/invite)\/([^/]+)$/i);
+    if (landingMatch && request.method === "GET") {
+      const rawCode = decodeURIComponent(landingMatch[1]);
+      const parsed = parseInviteCode(rawCode);
+      if (!parsed) {
+        return new Response(renderBlendInviteHtml({ status: "not_found", publicBaseUrl }), {
+          status: 404,
+          headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
+        });
+      }
+      const id = wEnv.BLEND_DO.idFromName(`blend:${parsed.token}`);
+      const qs = new URLSearchParams({ action: "landing" });
+      if (parsed.nonce) qs.set("nonce", parsed.nonce);
+      const res = await wEnv.BLEND_DO.get(id).fetch(`https://blend/?${qs.toString()}`, {
+        method: "GET",
+        headers: { "X-Public-Base-Url": publicBaseUrl },
+      });
+      if (!res.ok) {
+        return new Response(renderBlendInviteHtml({ status: "not_found", inviteCode: rawCode, publicBaseUrl }), {
+          status: 404,
+          headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
+        });
+      }
+      const data = (await res.json()) as { blend: BlendResponse; status: "ok" | "full" | "expired" };
+      return new Response(
+        renderBlendInviteHtml({
+          status: data.status,
+          inviteCode: data.blend.inviteCode || rawCode,
+          blend: data.blend,
+          publicBaseUrl,
+        }),
+        {
+          status: 200,
+          headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
+        },
+      );
+    }
+
+    // Chorus Blend REST endpoints (backed by BlendDO SQLite Durable Object)
+    if (url.pathname === "/blend/create" && request.method === "POST") {
+      const token = randomBlendToken();
+      const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+      const id = wEnv.BLEND_DO.idFromName(`blend:${token}`);
+      const res = await wEnv.BLEND_DO.get(id).fetch("https://blend/", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Public-Base-Url": publicBaseUrl,
+        },
+        body: JSON.stringify({ ...body, token }),
+      });
+      return withBlendCors(res);
+    }
+    const blendMatch = url.pathname.match(/^\/blend\/([a-f0-9]{16,32}(?:-[a-f0-9]{8})?)(\/(?:join|sync|leave|invite\/rotate|rename))?$/i);
+    if (blendMatch) {
+      const parsed = parseInviteCode(blendMatch[1]);
+      if (!parsed) {
+        return withBlendCors(Response.json({ error: "not_found" }, { status: 404 }));
+      }
+      const suffix = blendMatch[2] || "";
+      const id = wEnv.BLEND_DO.idFromName(`blend:${parsed.token}`);
+      const method = suffix === "/leave" ? "DELETE" : request.method;
+      const qs = new URLSearchParams(url.search);
+      if (parsed.nonce) qs.set("nonce", parsed.nonce);
+      if (suffix === "/join") qs.set("action", "join");
+      if (suffix === "/invite/rotate") qs.set("action", "rotate");
+      if (suffix === "/rename") qs.set("action", "rename");
+      const headers = new Headers(request.headers);
+      headers.set("X-Public-Base-Url", publicBaseUrl);
+      const res = await wEnv.BLEND_DO.get(id).fetch(
+        `https://blend/?${qs.toString()}`,
+        {
+          method,
+          headers,
+          body: method === "POST" ? request.body : undefined,
+        },
+      );
+      return withBlendCors(res);
     }
 
     if (url.pathname !== "/ws") {

@@ -2,6 +2,7 @@
 
 package pushkar.chorus.music.ui.component
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -46,6 +47,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
+import pushkar.chorus.music.ui.theme.isNothingTheme
+import pushkar.chorus.music.ui.theme.nothing
 
 @Composable
 fun NewActionButton(
@@ -78,16 +81,19 @@ fun NewActionButton(
         }
     }
 
-    val shape = RoundedCornerShape(16.dp)
+    val isNothing = MaterialTheme.isNothingTheme
+    val nothingTokens = MaterialTheme.nothing
+    val shape = RoundedCornerShape(if (isNothing) 18.dp else 16.dp)
 
     Card(
         modifier = modifier
             .clickable(enabled = enabled) { performAction = true },
         colors = CardDefaults.cardColors(
-            containerColor = animatedBackground
+            containerColor = if (isNothing) nothingTokens.surface1 else animatedBackground
         ),
+        border = if (isNothing) BorderStroke(nothingTokens.borderWidth, nothingTokens.border) else null,
         shape = shape,
-        elevation = CardDefaults.cardElevation()
+        elevation = CardDefaults.cardElevation(defaultElevation = if (isNothing) 0.dp else 0.dp)
     ) {
         Column(
             modifier = Modifier

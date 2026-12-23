@@ -51,24 +51,9 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
-/**
- * Enables additive / dodge chrome blending for Default player controls so the
- * underlying gradient colors shine through naturally.
- */
 val LocalDefaultChrome = compositionLocalOf { false }
-
-/**
- * Softens ColorDodge ink over bright mesh backdrops (main view) and steps it back up
- * when Lyrics or Queue crossfades to the darker pre-blurred cover backdrop.
- */
 val LocalChromeSoftened = compositionLocalOf { false }
-
 val LocalDefaultGradientColors = compositionLocalOf<List<Color>> { emptyList() }
-
-/**
- * Animated average relative luminance (0f..1f) of the active player backdrop,
- * used to dynamically scale lyric chrome brightness against dark vs. vibrant meshes.
- */
 val LocalBackdropLuminance = compositionLocalOf { 0.18f }
 
 const val DEFAULT_CHROME_FULL_ALPHA = 0.73f
@@ -134,12 +119,6 @@ fun Modifier.vibrantChrome(enabled: Boolean): Modifier =
         }
     }
 
-/**
- * Adaptive chrome blending for synced lyrics over dynamic artwork meshes.
- * Combines a luminance-scaled additive [BlendMode.Plus] floor with [BlendMode.ColorDodge]
- * so active lyrics stay crisp white on dark meshes (e.g. dark album covers) while still
- * blending naturally with brighter, colorful meshes.
- */
 fun Modifier.adaptiveLyricChrome(
     enabled: Boolean,
     backdropLuminance: () -> Float,
@@ -169,10 +148,6 @@ fun Modifier.adaptiveLyricChrome(
         }
     }
 
-/**
- * Computes average relative luminance (0f..1f) from a small [ImageBitmap] such as the
- * 32x32 artwork mesh, striding larger bitmaps to stay well within a single frame budget.
- */
 fun computeImageLuminance(bitmap: ImageBitmap?): Float? {
     val bmp = bitmap?.asAndroidBitmap() ?: return null
     val w = bmp.width
@@ -236,7 +211,7 @@ fun rememberPreBlurredArtworkBackdrop(
             runCatching {
                 val request = ImageRequest.Builder(context)
                     .data(artworkUrl)
-                    .size(128, 128)
+                    .size(256, 256)
                     .allowHardware(false)
                     .build()
                 val result = context.imageLoader.execute(request)
@@ -257,19 +232,6 @@ fun rememberPreBlurredArtworkBackdrop(
     return bitmap
 }
 
-/**
- * Unified player backdrop with smooth color & section transition rules across
- * both Default and Classic player styles, and both Full-Bleed and Card art modes:
- * - [DefaultPlayerTheme.MESH]: Seam-anchored 32x32 [ArtworkMeshBackdrop] on main view,
- *   crossfading (`360ms`) to [FullArtworkBlurBackdrop] when Lyrics or Queue opens
- *   (if [blurOnOverlay] is true), holding the mesh at `alpha = 1f` until the blur
- *   reaches `1f` so there is no dark dip.
- * - [DefaultPlayerTheme.LEGACY]: Four quantised drifting radial-gradient blobs across
- *   Main, Lyrics, and Queue (never crossfading to blurred cover).
- * - [DefaultPlayerTheme.SIMPLE]: Pre-blurred 128px [FullArtworkBlurBackdrop] across all views.
- * - Full-screen Spotify Canvas ([spotifyCanvasActive]): Canvas owns the main view, and
- *   crossfades to [FullArtworkBlurBackdrop] when Lyrics or Queue opens.
- */
 @Composable
 fun DefaultPlayerBackdrop(
     artworkUrl: String?,
@@ -283,8 +245,7 @@ fun DefaultPlayerBackdrop(
     fadeDurationMs: Int = 900,
     reduceMotion: Boolean = false,
     trackKey: Any? = artworkUrl,
-    canvasFrame: android.graphics.Bitmap? = null,
-    spotifyCanvasActive: Boolean = false,
+    canvasActive: Boolean = false,
     precomputedMesh: ImageBitmap? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -292,11 +253,10 @@ fun DefaultPlayerBackdrop(
         artworkUrl = artworkUrl,
     )
 
-    val legacyMeshBackdrop = !spotifyCanvasActive && theme == DefaultPlayerTheme.LEGACY
+    val legacyMeshBackdrop = theme == DefaultPlayerTheme.LEGACY
     val artworkMeshBackdrop = theme == DefaultPlayerTheme.MESH
     val shouldShowBlur = !legacyMeshBackdrop &&
         blurredCover != null &&
-        (!spotifyCanvasActive || overlayOpen) &&
         (!artworkMeshBackdrop || (overlayOpen && blurOnOverlay))
 
     val fullArtworkBackdropAlpha by animateFloatAsState(
@@ -324,16 +284,14 @@ fun DefaultPlayerBackdrop(
             val mesh = precomputedMesh ?: rememberArtworkMesh(
                 artworkUrl = artworkUrl,
                 vibranceMultiplier = vibranceMultiplier,
-                canvasFrame = canvasFrame,
             )
             ArtworkMeshBackdrop(
                 mesh = mesh,
                 seamY = seamY,
                 fadeDurationMs = fadeDurationMs,
-                isLiveCanvas = canvasFrame != null,
                 reduceMotion = reduceMotion,
                 alpha = {
-                    if (spotifyCanvasActive || fullArtworkBackdropAlpha >= 1f) 0f else 1f
+                    if (fullArtworkBackdropAlpha >= 1f) 0f else 1f
                 },
                 modifier = Modifier.fillMaxSize(),
             )
@@ -463,9 +421,6 @@ private fun Color.legacyDimmed(): Color {
     return Color(ColorUtils.HSLToColor(hsl))
 }
 
-/**
- * Clean-room 2-pass separable box blur for small (<= 128px) ARGB_8888 bitmaps.
- */
 private fun fastBoxBlurInPlace(bitmap: Bitmap, radius: Int) {
     val r = radius.coerceIn(1, 32)
     val w = bitmap.width
@@ -478,9 +433,7 @@ private fun fastBoxBlurInPlace(bitmap: Bitmap, radius: Int) {
 
     val window = r * 2 + 1
 
-    // Run two box-blur passes to approximate a smooth Gaussian blur
     repeat(2) {
-        // Horizontal pass: pixels -> temp
         for (y in 0 until h) {
             val rowOffset = y * w
             var aSum = 0
@@ -515,7 +468,6 @@ private fun fastBoxBlurInPlace(bitmap: Bitmap, radius: Int) {
             }
         }
 
-        // Vertical pass: temp -> pixels
         for (x in 0 until w) {
             var aSum = 0
             var rSum = 0

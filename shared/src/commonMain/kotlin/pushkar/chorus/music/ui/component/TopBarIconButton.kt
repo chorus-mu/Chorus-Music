@@ -26,6 +26,7 @@ import pushkar.chorus.music.navigation.AppNavigator
 import pushkar.chorus.music.shared.resources.Res
 import pushkar.chorus.music.shared.resources.arrow_back
 import pushkar.chorus.music.ui.resources.appPainter
+import pushkar.chorus.music.ui.theme.LocalNothingBorderSpec
 
 @Composable
 fun TopBarIconButton(
@@ -36,6 +37,7 @@ fun TopBarIconButton(
     colors: IconButtonColors? = null,
     content: @Composable () -> Unit,
 ) {
+    val nothingBorder = LocalNothingBorderSpec.current
     val defaultColors = colors ?: IconButtonDefaults.filledTonalIconButtonColors(
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
         contentColor = MaterialTheme.colorScheme.onSurface,
@@ -47,8 +49,8 @@ fun TopBarIconButton(
             .clip(CircleShape)
             .background(color = defaultColors.containerColor)
             .border(
-                width = 0.5.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                width = nothingBorder?.width ?: 0.5.dp,
+                color = nothingBorder?.color ?: MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
                 shape = CircleShape,
             )
             .combinedClickable(

@@ -285,8 +285,8 @@
     <string name="views">Views</string>
     <string name="likes">Likes</string>
     <string name="dislikes">Dislikes</string>
-    <string name="subscribe">Subscribe</string>
-    <string name="subscribed">Subed</string>
+    <string name="subscribe">Follow</string>
+    <string name="subscribed">Following</string>
     <string name="playlist_not_found">Playlist not found</string>
     <string name="playlist_not_found_desc">The requested playlist could not be loaded</string>
     <string name="empty_playlist">Empty Playlist</string>
@@ -937,8 +937,6 @@
     <string name="download_quality_title">Download Quality</string>
     <string name="legacy_icon">Legacy Icon</string>
     <string name="legacy_icon_desc">Revert the app icon back to the original legacy design</string>
-    <string name="lucent_icon">Lucent Icon</string>
-    <string name="lucent_icon_desc">Two-tone Material You adaptive icon inspired by Lucent</string>
     <string name="icon_update_failed">Couldn\'t update the app icon</string>
     <string name="library">Library</string>
     <string name="top_playlist">Top</string>

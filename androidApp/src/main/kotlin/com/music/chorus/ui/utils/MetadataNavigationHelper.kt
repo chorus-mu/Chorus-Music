@@ -276,7 +276,7 @@ object MediaMetadataResolver {
 
     fun navigateToAlbum(
         navController: NavController,
-        bottomSheetState: BottomSheetState,
+        bottomSheetState: BottomSheetState?,
         mediaMetadata: MediaMetadata,
         coroutineScope: CoroutineScope,
         onBeforeNavigate: () -> Unit = {},
@@ -284,19 +284,19 @@ object MediaMetadataResolver {
         val directAlbumId = mediaMetadata.album?.id?.takeIf { hasRealAlbumId(it) }
         if (directAlbumId != null) {
             onBeforeNavigate()
-            coroutineScope.launch {
-                bottomSheetState.collapseForNavigation()
+            navigationScope.launch {
+                bottomSheetState?.collapseForNavigation()
                 delay(90L)
                 navController.navigateToAlbum(directAlbumId)
             }
             return
         }
 
-        coroutineScope.launch {
+        navigationScope.launch {
             val resolved = resolveCompleteMetadata(mediaMetadata)
             val resolvedAlbumId = resolved.album?.id?.takeIf { hasRealAlbumId(it) }
             onBeforeNavigate()
-            bottomSheetState.collapseForNavigation()
+            bottomSheetState?.collapseForNavigation()
             delay(90L)
             if (resolvedAlbumId != null) {
                 navController.navigateToAlbum(resolvedAlbumId)
@@ -306,6 +306,8 @@ object MediaMetadataResolver {
             }
         }
     }
+
+    private val navigationScope = CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Main.immediate)
 
     fun navigateToArtist(
         navController: NavController,
@@ -319,7 +321,7 @@ object MediaMetadataResolver {
         val directId = artistId?.takeIf { hasRealArtistId(it) }
         if (directId != null) {
             onBeforeNavigate()
-            coroutineScope.launch {
+            navigationScope.launch {
                 bottomSheetState.collapseForNavigation()
                 delay(90L)
                 navController.navigateToArtist(directId)
@@ -327,19 +329,24 @@ object MediaMetadataResolver {
             return
         }
 
-        coroutineScope.launch {
+        // Launch on retained navigationScope so dismissing PlayerMenu/ListDialog never cancels navigation.
+        onBeforeNavigate()
+        navigationScope.launch {
             val resolved = resolveCompleteMetadata(mediaMetadata)
             val matchedId = resolved.artists.firstOrNull {
                 hasRealArtistId(it.id) && (
-                    artistName.isBlank() ||
+                    artistName.isNotBlank() && (
                         it.name.equals(artistName, ignoreCase = true) ||
-                        it.name.contains(artistName, ignoreCase = true) ||
-                        artistName.contains(it.name, ignoreCase = true)
+                            it.name.contains(artistName, ignoreCase = true) ||
+                            artistName.contains(it.name, ignoreCase = true)
+                        )
                     )
-            }?.id ?: resolved.artists.firstOrNull { hasRealArtistId(it.id) }?.id
-            ?: withContext(Dispatchers.IO) { resolveArtistIdByName(artistName) }
+            }?.id
+                ?: withContext(Dispatchers.IO) {
+                    if (artistName.isNotBlank()) resolveArtistIdByName(artistName) else null
+                }
+                ?: resolved.artists.firstOrNull { artistName.isBlank() && hasRealArtistId(it.id) }?.id
 
-            onBeforeNavigate()
             bottomSheetState.collapseForNavigation()
             delay(90L)
             if (matchedId != null) {

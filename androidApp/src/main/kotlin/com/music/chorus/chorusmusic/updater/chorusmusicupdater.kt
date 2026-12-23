@@ -97,6 +97,8 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.CircularProgressIndicator
+import pushkar.chorus.music.ui.theme.isNothingTheme
+import pushkar.chorus.music.ui.theme.nothing
 import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -488,14 +490,16 @@ fun UpdateScreen(navController: NavHostController) {
 
                                     if (isDownloading) {
                                         if (downloadProgress > 0f) {
-                                            androidx.compose.material3.LinearProgressIndicator(
-                                                progress = { downloadProgress },
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .height(8.dp)
-                                                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(4.dp)),
-                                                color = MaterialTheme.colorScheme.primary,
-                                                trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                                            pushkar.chorus.music.ui.component.ChorusProgressBar(
+                                                progress = downloadProgress,
+                                                height = 8.dp,
+                                                modifier = Modifier.fillMaxWidth(),
+                                            )
+                                        } else if (MaterialTheme.isNothingTheme) {
+                                            pushkar.chorus.music.ui.player.NothingDottedBufferingBar(
+                                                activeColor = pushkar.chorus.music.ui.theme.NothingRed,
+                                                inactiveColor = MaterialTheme.nothing.textMuted,
+                                                modifier = Modifier.fillMaxWidth(),
                                             )
                                         } else {
                                             androidx.compose.material3.LinearProgressIndicator(

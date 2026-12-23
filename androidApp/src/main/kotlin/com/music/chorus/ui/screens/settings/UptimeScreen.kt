@@ -5,6 +5,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -25,6 +26,8 @@ import pushkar.chorus.music.LocalPlayerAwareWindowInsets
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import pushkar.chorus.music.ui.component.TopBarBackButton
+import pushkar.chorus.music.ui.theme.isNothingTheme
+import pushkar.chorus.music.ui.theme.nothing
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -54,13 +57,16 @@ highlightKey: String? = null) {
     val client = remember { OkHttpClient() }
     val musicServices = remember {
         mutableStateListOf(
-            ServiceStatus("YouTube Music", { "https://music.youtube.com" })
+            ServiceStatus("YouTube Music", { "https://music.youtube.com" }),
+            ServiceStatus("JioSaavn", { "https://www.jiosaavn.com" }),
+            ServiceStatus("Spotify API", { "https://api.spotify.com" }),
         )
     }
 
     val canvasServices = remember {
         mutableStateListOf(
-            ServiceStatus("Tidal Canvas", { "https://api.tidal.com/v1/" })
+            ServiceStatus("Tidal Canvas", { "https://api.tidal.com/v1/" }),
+            ServiceStatus("Apple Music Canvas", { "https://amp-api.music.apple.com" }),
         )
     }
 
@@ -83,13 +89,22 @@ highlightKey: String? = null) {
                     )
                 }
             ),
-            ServiceStatus("SimpMusic", { "https://api-lyrics.simpmusic.org" })
+            ServiceStatus("SimpMusic", { "https://api-lyrics.simpmusic.org" }),
+            ServiceStatus("Musixmatch", { "https://apic.musixmatch.com" }),
+            ServiceStatus("LRC.red", { "https://lrc.red" }),
+            ServiceStatus("PetitLyrics", { "https://p1.petitlyrics.com" }),
+            ServiceStatus("Genius", { "https://genius.com" }),
+            ServiceStatus("Megalobiz", { "https://www.megalobiz.com" }),
         )
     }
 
     val otherServices = remember {
         mutableStateListOf(
-            ServiceStatus("Apple Music API", { "https://amp-api.music.apple.com" })
+            ServiceStatus("Last.fm", { "https://ws.audioscrobbler.com" }),
+            ServiceStatus("ListenBrainz", { "https://api.listenbrainz.org" }),
+            ServiceStatus("SponsorBlock", { "https://sponsor.ajay.app" }),
+            ServiceStatus("Google Translate", { "https://translate.googleapis.com" }),
+            ServiceStatus("Discord", { "https://discord.com" }),
         )
     }
 
@@ -159,7 +174,7 @@ highlightKey: String? = null) {
             }
         },
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        contentWindowInsets = WindowInsets.systemBars
+        contentWindowInsets = LocalPlayerAwareWindowInsets.current
     ) { innerPadding ->
         LazyColumn(
             modifier = Modifier
@@ -226,12 +241,16 @@ highlightKey: String? = null) {
 
 @Composable
 fun ServiceStatusCard(service: ServiceStatus) {
+    val isNothing = MaterialTheme.isNothingTheme
+    val tokens = MaterialTheme.nothing
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
+        shape = if (isNothing) androidx.compose.foundation.shape.RoundedCornerShape(tokens.cardRadius) else MaterialTheme.shapes.large,
+        border = if (isNothing) BorderStroke(tokens.borderWidth, tokens.border) else null,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant,
-        )
+            containerColor = if (isNothing) tokens.surface1 else MaterialTheme.colorScheme.surfaceVariant,
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
     ) {
         Column(
             modifier = Modifier

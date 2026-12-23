@@ -32,8 +32,23 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.music.innertube.models.WatchEndpoint
+import kotlinx.coroutines.launch
+import pushkar.chorus.music.LocalDatabase
+import pushkar.chorus.music.blend.BlendApi
+import pushkar.chorus.music.blend.BlendResult
+import pushkar.chorus.music.blend.BlendStore
+import pushkar.chorus.music.blend.ChorusBlendEngine
+import pushkar.chorus.music.playback.queues.YouTubeQueue
+import pushkar.chorus.music.ui.component.ChorusBlendCard
+import pushkar.chorus.music.ui.screens.BlendStoryViewer
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -119,6 +134,10 @@ fun LibraryMixScreen(
     val gridItemSize by rememberEnumPreference(GridItemsSizeKey, GridItemSize.BIG)
 
     val (ytmSync) = rememberPreference(YtmSyncKey, true)
+    val (innerTubeCookie) = rememberPreference(pushkar.chorus.music.constants.InnerTubeCookieKey, "")
+    val isLoggedIn = remember(innerTubeCookie) {
+        "SAPISID" in com.music.innertube.utils.parseCookieString(innerTubeCookie)
+    }
 
     val topSizeRaw by viewModel.topValue.collectAsState(initial = "50")
     val topSize = topSizeRaw.toIntOrNull() ?: 50
@@ -223,6 +242,72 @@ fun LibraryMixScreen(
     allItems = allItems.filter { it is Playlist && it.playlist.isPinned } + allItems.filterNot { it is Playlist && it.playlist.isPinned }
 
     val coroutineScope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val database = LocalDatabase.current
+
+    val blendVersion by BlendStore.version.collectAsState()
+    var blendResult by remember(blendVersion) {
+        mutableStateOf<BlendResult?>(
+            BlendStore.loadCachedBlend(context)?.takeIf { it.members.size >= 2 }
+        )
+    }
+    var showBlendStory by remember { mutableStateOf(false) }
+
+    LaunchedEffect(blendVersion) {
+        val snapshot = BlendApi.buildLocalSnapshot(context, database)
+        val activeToken = BlendStore.getActiveToken(context)
+        if (activeToken != null && snapshot.topTracks.isNotEmpty()) {
+            BlendApi.syncBlend(context, activeToken, snapshot)
+                .onSuccess { remote ->
+                    runCatching { BlendApi.ensureLocalPlaylist(database, remote) }
+                    blendResult = remote.takeIf { it.members.size >= 2 }
+                }
+        }
+    }
+
+    val playBlendAction: () -> Unit = {
+        val firstTrack = blendResult?.tracks?.firstOrNull()?.track
+        if (firstTrack != null) {
+            playerConnection.playQueue(
+                YouTubeQueue(endpoint = WatchEndpoint(videoId = firstTrack.id))
+            )
+        }
+    }
+
+    val blendCardContent: @Composable () -> Unit = {
+        ChorusBlendCard(
+            blend = blendResult,
+            onPlayBlend = playBlendAction,
+            onOpenStory = {
+                val active = blendResult ?: return@ChorusBlendCard
+                coroutineScope.launch {
+                    val plId = BlendApi.ensureLocalPlaylist(database, active)
+                    navController.navigate("my_playlist/$plId")
+                }
+            },
+            onCreateAndShare = { enteredName ->
+                val snapshot = BlendApi.buildLocalSnapshot(context, database, enteredName)
+                val existingToken = BlendStore.getActiveToken(context)
+                val result = if (existingToken != null && blendResult?.token != "solo") {
+                    BlendApi.syncBlend(context, existingToken, snapshot)
+                        .recoverCatching { BlendApi.createBlend(context, snapshot).getOrThrow() }
+                } else {
+                    BlendApi.createBlend(context, snapshot)
+                }
+                result.getOrNull()?.let { remote ->
+                    runCatching { BlendApi.ensureLocalPlaylist(database, remote) }
+                    blendResult = remote
+                    remote.inviteLink
+                } ?: run {
+                    // Graceful offline fallback keeps Solo card visible
+                    val solo = ChorusBlendEngine.compute("solo", listOf(snapshot))
+                    blendResult = solo
+                    null
+                }
+            },
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        )
+    }
 
     val lazyListState = rememberLazyListState()
     val lazyGridState = rememberLazyGridState()
@@ -310,6 +395,13 @@ fun LibraryMixScreen(
                     }
 
                     item(
+                        key = "chorus_blend_card",
+                        contentType = CONTENT_TYPE_HEADER,
+                    ) {
+                        blendCardContent()
+                    }
+
+                    item(
                         key = "playlists_header",
                         contentType = CONTENT_TYPE_HEADER,
                     ) {
@@ -354,7 +446,7 @@ fun LibraryMixScreen(
                                         .fillMaxWidth()
                                         .combinedClickable(
                                             onClick = {
-                                                navController.navigate("local_playlist/${item.id}")
+                                                navController.navigate("my_playlist/${item.id}")
                                             },
                                             onLongClick = {
                                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -509,6 +601,14 @@ fun LibraryMixScreen(
                     }
 
                     item(
+                        key = "chorus_blend_card",
+                        span = { GridItemSpan(maxLineSpan) },
+                        contentType = CONTENT_TYPE_HEADER,
+                    ) {
+                        blendCardContent()
+                    }
+
+                    item(
                         key = "playlists_header",
                         span = { GridItemSpan(maxLineSpan) },
                         contentType = CONTENT_TYPE_HEADER,
@@ -533,7 +633,7 @@ fun LibraryMixScreen(
                                         .fillMaxWidth()
                                         .combinedClickable(
                                             onClick = {
-                                                navController.navigate("local_playlist/${item.id}")
+                                                navController.navigate("my_playlist/${item.id}")
                                             },
                                             onLongClick = {
                                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -608,6 +708,28 @@ fun LibraryMixScreen(
                             else -> {}
                     }
                 }
+        }
+    }
+
+    val activeBlend = blendResult
+    if (showBlendStory && activeBlend != null) {
+        Dialog(
+            onDismissRequest = { showBlendStory = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+        ) {
+            BlendStoryViewer(
+                blend = activeBlend,
+                onPreviewTrack = { track ->
+                    playerConnection.playQueue(
+                        YouTubeQueue(endpoint = WatchEndpoint(videoId = track.id))
+                    )
+                },
+                onPlayBlend = {
+                    showBlendStory = false
+                    playBlendAction()
+                },
+                onClose = { showBlendStory = false },
+            )
         }
     }
 }

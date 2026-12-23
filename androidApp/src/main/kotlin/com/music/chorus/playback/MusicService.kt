@@ -135,8 +135,11 @@ import pushkar.chorus.music.db.entities.RelatedSongMap
 import pushkar.chorus.music.db.entities.Song
 import pushkar.chorus.music.di.DownloadCache
 import pushkar.chorus.music.di.PlayerCache
+import pushkar.chorus.music.eq.AudioLabController
 import pushkar.chorus.music.eq.EqualizerService
 import pushkar.chorus.music.eq.audio.CustomEqualizerAudioProcessor
+import pushkar.chorus.music.eq.audio.SpatialReverbAudioProcessor
+import pushkar.chorus.music.eq.audio.StereoWidenerAudioProcessor
 import pushkar.chorus.music.eq.data.EQProfileRepository
 import pushkar.chorus.music.extensions.SilentHandler
 import pushkar.chorus.music.extensions.collect
@@ -288,6 +291,7 @@ class MusicService :
         }
 
     lateinit var playerVolume: MutableStateFlow<Float>
+    private var crossmixController: CrossmixController? = null
     val isMuted = MutableStateFlow(false)
 
     private fun restorePlayerVolume(volume: Float): Float =
@@ -701,6 +705,14 @@ class MusicService :
             player.volume = it
         }
 
+        crossmixController = CrossmixController(
+            player = player,
+            dataStore = dataStore,
+            playerVolume = playerVolume,
+            isMuted = isMuted,
+            scope = scope,
+        ).also { it.start() }
+
         currentSong.debounce(1000).collect(scope) { song ->
             updateNotification()
             updateWidgetUI(player.isPlaying)
@@ -914,6 +926,11 @@ class MusicService :
         val eqProcessor = CustomEqualizerAudioProcessor()
         equalizerService.addAudioProcessor(eqProcessor)
 
+        val reverbProcessor = SpatialReverbAudioProcessor()
+        val widenerProcessor = StereoWidenerAudioProcessor()
+        AudioLabController.load(this)
+        AudioLabController.attachProcessors(reverbProcessor, widenerProcessor)
+
         val silenceProcessor = SilenceDetectorAudioProcessor { handleLongSilenceDetected() }
 
         runBlocking {
@@ -924,7 +941,7 @@ class MusicService :
 
         val player = ExoPlayer.Builder(this)
             .setMediaSourceFactory(createMediaSourceFactory())
-            .setRenderersFactory(createRenderersFactory(eqProcessor, silenceProcessor))
+            .setRenderersFactory(createRenderersFactory(eqProcessor, reverbProcessor, widenerProcessor, silenceProcessor))
             .setLoadControl(
                 DefaultLoadControl.Builder()
                     .setBufferDurationsMs(
@@ -1956,6 +1973,7 @@ class MusicService :
         previousMediaItemIndex = player.currentMediaItemIndex
 
         lastPlaybackSpeed = -1.0f
+        crossmixController?.onTrackTransition(reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
 
         preloadUpcomingItems()
         setupLoudnessEnhancer()
@@ -3144,6 +3162,8 @@ class MusicService :
 
     private fun createRenderersFactory(
         eqProcessor: CustomEqualizerAudioProcessor,
+        reverbProcessor: SpatialReverbAudioProcessor,
+        widenerProcessor: StereoWidenerAudioProcessor,
         silenceProcessor: SilenceDetectorAudioProcessor,
     ) =
         object : DefaultRenderersFactory(this) {
@@ -3166,6 +3186,8 @@ class MusicService :
 
                         arrayOf(
                             eqProcessor,
+                            reverbProcessor,
+                            widenerProcessor,
                             silenceProcessor,
                         ),
                         SilenceSkippingAudioProcessor(2_000_000, 20_000, 256),
@@ -3293,6 +3315,8 @@ class MusicService :
 
     override fun onDestroy() {
         isRunning = false
+        crossmixController?.release()
+        crossmixController = null
         lockscreenPlayerManager?.stop()
         lockscreenPlayerManager = null
 

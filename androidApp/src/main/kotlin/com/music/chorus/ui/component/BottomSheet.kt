@@ -57,7 +57,7 @@ import kotlin.math.pow
 
 val PlayerSheetMotionSpec: AnimationSpec<Dp> = spring(
     dampingRatio = Spring.DampingRatioNoBouncy,
-    stiffness = 125f,
+    stiffness = 180f,
     visibilityThreshold = 0.2.dp,
 )
 
@@ -103,14 +103,6 @@ fun BottomSheet(
                     .toPx()
                     .coerceAtLeast(0f)
                 translationY = y
-            }
-            .sheetVerticalDrag(
-                state = state,
-                isExpandable = isExpandable,
-                bottomSystemGesturePx = bottomSystemGesturePx,
-                onDismiss = onDismiss,
-            )
-            .graphicsLayer {
                 val isSliding = state.progress < 0.995f
                 if (isSliding) {
                     shape = sheetShape
@@ -119,6 +111,12 @@ fun BottomSheet(
                     clip = false
                 }
             }
+            .sheetVerticalDrag(
+                state = state,
+                isExpandable = isExpandable,
+                bottomSystemGesturePx = bottomSystemGesturePx,
+                onDismiss = onDismiss,
+            )
     ) {
         if (!state.isCollapsed && !state.isDismissed) {
             BackHandler(onBack = state::collapseSoft)

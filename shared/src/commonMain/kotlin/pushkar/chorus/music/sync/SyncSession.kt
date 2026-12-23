@@ -47,11 +47,13 @@ data class LtUiState(
     val queue: List<SyncTrack> = emptyList(),
     val pendingJoins: List<LtPendingJoin> = emptyList(),
     val suggestions: List<SyncSuggestion> = emptyList(),
+    val chatMessages: List<ServerMessage.ChatMessage> = emptyList(),
 )
 
 sealed interface LtSyncCommand {
     data class ApplyState(val state: SyncRoomState) : LtSyncCommand
     data class SyncPlayback(val playback: ServerMessage.SyncPlayback) : LtSyncCommand
+    data object Republish : LtSyncCommand
 }
 
 data class LinkDeviceInfo(
@@ -86,6 +88,15 @@ data class LinkUiState(
     val remoteStatus: LinkStatusPayload? = null,
 ) {
     val isPlayer: Boolean get() = playerId != null && playerId == selfDeviceId
+
+    fun livePositionMs(nowMs: Long): Long {
+        var p = positionMs
+        if (isPlaying && lastUpdateMs > 0L) {
+            val elapsed = nowMs - lastUpdateMs
+            if (elapsed > 0L) p += elapsed
+        }
+        return p.coerceAtLeast(0L)
+    }
 }
 
 sealed interface LinkSyncCommand {
@@ -200,15 +211,32 @@ class ListenTogetherSession(
     }
 
     fun send(msg: ClientMessage) {
-        val s = activeSession ?: return
+        val s = activeSession
+        if (s == null) {
+            if (msg is ClientMessage.Chat) {
+                _state.update { it.copy(error = "Not connected to room. Reconnecting…") }
+            }
+            return
+        }
         scope.launch {
             runCatching {
                 s.send(Frame.Text(SyncJson.codec.encodeToString<ClientMessage>(msg)))
+            }.onFailure { e ->
+                _state.update { it.copy(error = e.message ?: "Failed to send message.") }
             }
         }
     }
 
     fun setRequireApproval(on: Boolean) = send(ClientMessage.SetRequireApproval(on))
+    fun sendChat(text: String) {
+        val trimmed = text.trim().take(500)
+        if (trimmed.isEmpty()) return
+        if (_state.value.status != LtStatus.CONNECTED || activeSession == null) {
+            _state.update { it.copy(error = "Can't send message while disconnected.") }
+            return
+        }
+        send(ClientMessage.Chat(trimmed))
+    }
     fun approveJoin(userId: String) {
         _state.update { st -> st.copy(pendingJoins = st.pendingJoins.filterNot { it.userId == userId }) }
         send(ClientMessage.ApproveJoin(userId))
@@ -275,6 +303,7 @@ class ListenTogetherSession(
             is ServerMessage.RoomCreated -> {
                 sessionToken = msg.sessionToken
                 applyRoomState(msg.state, myId = msg.userId, status = LtStatus.CONNECTED, requesting = false)
+                _commands.tryEmit(LtSyncCommand.Republish)
             }
             is ServerMessage.JoinApproved -> {
                 sessionToken = msg.sessionToken
@@ -298,6 +327,9 @@ class ListenTogetherSession(
                 _state.update { st ->
                     st.copy(users = st.users.filterNot { it.userId == msg.user.userId } + msg.user)
                 }
+                if (_state.value.role == LtRole.HOST) {
+                    _commands.tryEmit(LtSyncCommand.Republish)
+                }
             }
             is ServerMessage.UserLeft -> {
                 _state.update { st ->
@@ -315,12 +347,16 @@ class ListenTogetherSession(
                 }
             }
             is ServerMessage.HostChanged -> {
+                val becameHost = _state.value.role != LtRole.HOST && _state.value.myId == msg.hostId
                 _state.update { st ->
                     val role = if (st.myId == msg.hostId) LtRole.HOST else LtRole.GUEST
                     st.copy(
                         role = role,
                         users = st.users.map { it.copy(isHost = it.userId == msg.hostId) },
                     )
+                }
+                if (becameHost) {
+                    _commands.tryEmit(LtSyncCommand.Republish)
                 }
             }
             is ServerMessage.SyncState -> {
@@ -351,6 +387,9 @@ class ListenTogetherSession(
             }
             is ServerMessage.SuggestionRejected -> {
                 _state.update { st -> st.copy(suggestions = st.suggestions.filterNot { it.id == msg.id }) }
+            }
+            is ServerMessage.ChatMessage -> {
+                _state.update { st -> st.copy(chatMessages = (st.chatMessages + msg).takeLast(100)) }
             }
             is ServerMessage.Kicked -> {
                 sessionToken = null

@@ -1,6 +1,12 @@
 package com.music.chorus.ui.components
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.Base64
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -37,11 +44,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import java.io.ByteArrayOutputStream
 import coil3.compose.AsyncImage
 import com.music.chorus.sync.ChorusSyncManager
 import com.music.chorus.sync.SyncPreferences
 import pushkar.chorus.music.sync.LtRole
 import pushkar.chorus.music.sync.initialsAndColorFor
+import pushkar.chorus.music.ui.theme.isNothingTheme
+import pushkar.chorus.music.ui.theme.nothing
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -59,7 +69,30 @@ fun ListenTogetherSheet(
     var codeInput by remember { mutableStateOf("") }
     var requireApproval by remember { mutableStateOf(true) }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    val imagePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        runCatching {
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                val raw = BitmapFactory.decodeStream(stream) ?: return@use
+                val scaled = Bitmap.createScaledBitmap(raw, 128, 128, true)
+                val out = ByteArrayOutputStream()
+                scaled.compress(Bitmap.CompressFormat.JPEG, 85, out)
+                val b64 = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+                avatarInput = "data:image/jpeg;base64,$b64"
+            }
+        }
+    }
+
+    val isNothing = MaterialTheme.isNothingTheme
+    val tokens = MaterialTheme.nothing
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        shape = if (isNothing) RoundedCornerShape(topStart = tokens.sheetRadius, topEnd = tokens.sheetRadius) else androidx.compose.material3.BottomSheetDefaults.ExpandedShape,
+        containerColor = if (isNothing) tokens.surface1 else androidx.compose.material3.BottomSheetDefaults.ContainerColor,
+        contentColor = if (isNothing) tokens.textPrimary else MaterialTheme.colorScheme.onSurface,
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -68,12 +101,12 @@ fun ListenTogetherSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                text = "Listen Together",
+                text = "Jamming",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.SemiBold,
             )
             Text(
-                text = "Listen in sync with friends — no login required.",
+                text = "Jam with your friends.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -87,20 +120,52 @@ fun ListenTogetherSheet(
             }
 
             if (ltState.role == LtRole.NONE) {
-                OutlinedTextField(
-                    value = nameInput,
-                    onValueChange = { nameInput = it },
-                    label = { Text("Display name") },
-                    singleLine = true,
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = avatarInput,
-                    onValueChange = { avatarInput = it },
-                    label = { Text("Avatar URL (optional)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .clickable { imagePicker.launch("image/*") },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (avatarInput.isNotBlank()) {
+                            AsyncImage(
+                                model = avatarInput,
+                                contentDescription = "Profile photo",
+                                modifier = Modifier.size(48.dp).clip(CircleShape),
+                            )
+                        } else {
+                            Text(
+                                text = "PF",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = nameInput,
+                        onValueChange = { nameInput = it },
+                        label = { Text("Display name") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { imagePicker.launch("image/*") }) {
+                        Text(if (avatarInput.isBlank()) "Choose photo (JPG/PNG)" else "Change photo")
+                    }
+                    if (avatarInput.isNotBlank()) {
+                        TextButton(onClick = { avatarInput = "" }) {
+                            Text("Remove")
+                        }
+                    }
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,

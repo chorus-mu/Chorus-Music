@@ -135,6 +135,9 @@ import pushkar.chorus.music.ui.menu.AlbumMenu
 import pushkar.chorus.music.ui.menu.SelectionSongMenu
 import pushkar.chorus.music.ui.menu.SongMenu
 import pushkar.chorus.music.ui.menu.YouTubeAlbumMenu
+import pushkar.chorus.music.ui.theme.NothingRed
+import pushkar.chorus.music.ui.theme.isNothingTheme
+import pushkar.chorus.music.ui.theme.nothing
 import pushkar.chorus.music.ui.utils.backToMain
 import pushkar.chorus.music.ui.utils.fadingEdge
 import pushkar.chorus.music.ui.player.CanvasArtworkPlayer
@@ -643,8 +646,8 @@ fun AlbumScreen(
                                     },
                                     shape = CircleShape,
                                     colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                                        containerColor = MaterialTheme.colorScheme.primary,
-                                        contentColor = MaterialTheme.colorScheme.onPrimary
+                                        containerColor = if (MaterialTheme.isNothingTheme) NothingRed else MaterialTheme.colorScheme.primary,
+                                        contentColor = if (MaterialTheme.isNothingTheme) Color.White else MaterialTheme.colorScheme.onPrimary
                                     ),
                                     contentPadding = androidx.compose.foundation.layout.PaddingValues(
                                         vertical = 12.dp,

@@ -1,5 +1,7 @@
 package pushkar.chorus.music.ui.player
 
+import pushkar.chorus.music.ui.theme.isNothingTheme
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -75,6 +77,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.sp
 import android.util.Size
 import androidx.activity.compose.BackHandler
@@ -652,7 +655,9 @@ private fun ThumbnailItem(
             label = "videoSurfaceFade"
         )
         val animatedAspect by animateFloatAsState(
-            targetValue = if (videoActive) videoAspect.coerceIn(16f / 9f, 2.4f) else 1f,
+            // Only morph to video aspect ratio when a video frame is actually rendered,
+            // so normal song cards always stay 1:1 square.
+            targetValue = if (videoRendered) videoAspect.coerceIn(1f, 2.4f) else 1f,
             animationSpec = tween(380, easing = FastOutSlowInEasing),
             label = "videoAspectMorph"
         )
@@ -684,31 +689,40 @@ private fun ThumbnailItem(
             )
         }
 
+        val isNothing = MaterialTheme.isNothingTheme
+        val nothingFrameOutset = 6.dp
+        val effectiveSleeveSize = if (isNothing) {
+            (sleeveSize - nothingFrameOutset * 2).coerceAtLeast(120.dp)
+        } else {
+            sleeveSize
+        }
+
         val shapeSpins = artworkStyle != PlayerArtworkStyle.VINYL_SLEEVE
         val dockCornerRadius = when (artworkStyle) {
-            PlayerArtworkStyle.VINYL -> sleeveSize / 2f
-            PlayerArtworkStyle.CLOVER -> sleeveSize * 0.22f
+            PlayerArtworkStyle.VINYL -> effectiveSleeveSize / 2f
+            PlayerArtworkStyle.CLOVER -> effectiveSleeveSize * 0.22f
             else -> dimensions.cornerRadius
         }
-        Box(
-            modifier = Modifier
-                .offset(x = sleeveOffsetX)
-                .width(sleeveSize)
-                .aspectRatio(animatedAspect)
-                .then(
-                    if (isCurrentItem) {
-                        Modifier.playerArtworkDockTarget(
-                            dock = artworkDock,
-                            cornerRadius = if (videoActive) 16.dp else dockCornerRadius,
-                        )
-                    } else {
-                        Modifier
+        val activeCardCornerRadius = if (videoActive) 10.dp else dockCornerRadius
+        val cardContent: @Composable () -> Unit = {
+            Box(
+                modifier = Modifier
+                    .width(effectiveSleeveSize)
+                    .aspectRatio(animatedAspect)
+                    .then(
+                        if (isCurrentItem) {
+                            Modifier.playerArtworkDockTarget(
+                                dock = artworkDock,
+                                cornerRadius = activeCardCornerRadius,
+                            )
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .graphicsLayer {
+                        rotationZ = if (videoActive || !shapeSpins || !coverStyle.spins) 0f else rotation.value
                     }
-                )
-                .graphicsLayer {
-                    rotationZ = if (videoActive || !shapeSpins || !coverStyle.spins) 0f else rotation.value
-                }
-                .clip(if (videoActive) RoundedCornerShape(16.dp) else coverStyle.shape(dimensions.cornerRadius))
+                    .clip(if (videoActive) RoundedCornerShape(10.dp) else coverStyle.shape(dimensions.cornerRadius))
                 .then(
                     if (isVinylSleeve) {
                         Modifier.border(
@@ -785,6 +799,22 @@ private fun ThumbnailItem(
                         onFrameSampled = onFrameSampled,
                     )
                 }
+            }
+            }
+        }
+
+        if (isNothing) {
+            NothingArtworkFrame(
+                cornerRadius = activeCardCornerRadius,
+                showInnerBorder = false,
+                outset = nothingFrameOutset,
+                modifier = Modifier.offset(x = sleeveOffsetX),
+            ) {
+                cardContent()
+            }
+        } else {
+            Box(modifier = Modifier.offset(x = sleeveOffsetX)) {
+                cardContent()
             }
         }
 

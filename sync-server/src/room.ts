@@ -118,8 +118,18 @@ function makeRoomState(roomCode = ""): RoomState {
 function sanitizeAvatar(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
   const trimmed = raw.trim();
-  if (!trimmed || trimmed.length > 512) return null;
-  if (trimmed.startsWith("https://") || trimmed.startsWith("http://")) return trimmed;
+  if (!trimmed) return null;
+  // Allow unified server-backed avatar paths served by AvatarDO.
+  if (/^\/avatar\/[A-Za-z0-9._-]{2,64}(\?v=\d+)?$/.test(trimmed)) {
+    return trimmed;
+  }
+  // Allow compact inline image data URIs from local file pickers (JPG/PNG/WebP/GIF, max ~64 KB).
+  if (/^data:image\/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(trimmed)) {
+    return trimmed.length <= 65_536 ? trimmed : null;
+  }
+  if (trimmed.length <= 512 && (trimmed.startsWith("https://") || trimmed.startsWith("http://"))) {
+    return trimmed;
+  }
   return null;
 }
 
@@ -641,6 +651,42 @@ export class RoomDO implements DurableObject {
       await this.save();
       this.sendTo(r.state.host_id, { type: "suggestion_received", suggestion });
       return;
+    }
+
+    // All connected Listen Together participants (host and guests) can update their avatar and chat.
+    if (r.mode === "lt") {
+      if (type === "update_avatar") {
+        const nextAvatar = sanitizeAvatar(msg.avatar);
+        const sender = r.state.users.find((u) => u.user_id === senderId);
+        if (!sender) return;
+        sender.avatar = nextAvatar;
+        for (const sess of Object.values(r.sessions)) {
+          if (sess.user_id === senderId) sess.avatar = nextAvatar;
+        }
+        await this.save();
+        this.broadcast({
+          type: "user_updated",
+          user_id: senderId,
+          avatar: nextAvatar,
+        });
+        return;
+      }
+
+      if (type === "chat") {
+        const text = typeof msg.text === "string" ? msg.text.trim().slice(0, 500) : "";
+        if (!text) return;
+        const sender = r.state.users.find((u) => u.user_id === senderId);
+        this.broadcast({
+          type: "chat_message",
+          id: crypto.randomUUID(),
+          user_id: senderId,
+          username: sender?.username ?? "Listener",
+          avatar: sender?.avatar ?? null,
+          text,
+          sent_at_ms: Date.now(),
+        });
+        return;
+      }
     }
 
     // Host-only Listen Together commands

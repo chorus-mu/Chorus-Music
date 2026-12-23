@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
@@ -42,6 +43,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarScrollBehavior
@@ -73,7 +75,6 @@ import pushkar.chorus.music.constants.DefaultOpenTabKey
 import pushkar.chorus.music.constants.DensityScale
 import pushkar.chorus.music.constants.DensityScaleKey
 import pushkar.chorus.music.constants.DynamicThemeKey
-import pushkar.chorus.music.constants.EnableLucentIconKey
 import pushkar.chorus.music.constants.EnableHighRefreshRateKey
 import pushkar.chorus.music.constants.EnableHapticsKey
 import pushkar.chorus.music.constants.EnableLyricsThumbnailPlayPauseKey
@@ -162,10 +163,15 @@ fun AppearanceSettings(
         DynamicThemeKey,
         defaultValue = true
     )
-    val (enableLucentIcon) = rememberPreference(
-        EnableLucentIconKey,
-        defaultValue = false
+    val (sliderStyle, onSliderStyleChange) = rememberEnumPreference(
+        SliderStyleKey,
+        defaultValue = SliderStyle.DEFAULT,
     )
+    val (squigglySlider, onSquigglySliderChange) = rememberPreference(
+        SquigglySliderKey,
+        defaultValue = false,
+    )
+    var showSliderOptionDialog by rememberSaveable { mutableStateOf(false) }
     val (enableHaptics, onEnableHapticsChange) = rememberPreference(
         pushkar.chorus.music.constants.EnableHapticsKey,
         defaultValue = false
@@ -188,24 +194,6 @@ fun AppearanceSettings(
     )
 
     val context = activity as Context
-    val onLucentIconChange: (Boolean) -> Unit = remember(activity, context, snackbarHostState, coroutineScope) {
-        { enabled ->
-            coroutineScope.launch {
-                try {
-                    IconUtils.setLucentIconEnabled(context, enabled)
-                } catch (e: IOException) {
-                    Timber.e(e, "Failed to persist Lucent icon preference")
-                    snackbarHostState.showSnackbar(context.getString(R.string.icon_update_failed))
-                } catch (e: IllegalArgumentException) {
-                    Timber.e(e, "Failed to apply Lucent launcher icon")
-                    snackbarHostState.showSnackbar(context.getString(R.string.icon_update_failed))
-                } catch (e: SecurityException) {
-                    Timber.e(e, "Permission denied while applying Lucent launcher icon")
-                    snackbarHostState.showSnackbar(context.getString(R.string.icon_update_failed))
-                }
-            }
-        }
-    }
     val sharedPreferences = remember { context.getSharedPreferences("chorusmusic_settings", Context.MODE_PRIVATE) }
     val prefDensityScale = remember(sharedPreferences) {
         sharedPreferences.getFloat("density_scale_factor", 1.0f)
@@ -258,6 +246,202 @@ fun AppearanceSettings(
         key = ChipSortTypeKey,
         defaultValue = LibraryFilter.LIBRARY
     )
+
+    if (showSliderOptionDialog) {
+        DefaultDialog(
+            buttons = {
+                TextButton(onClick = { showSliderOptionDialog = false }) {
+                    Text(text = stringResource(android.R.string.cancel))
+                }
+            },
+            onDismiss = { showSliderOptionDialog = false },
+        ) {
+            val sliderPreviewColors = PlayerSliderColors.getSliderColors(
+                MaterialTheme.colorScheme.primary,
+                PlayerBackgroundStyle.DEFAULT,
+                isSystemInDarkTheme(),
+            )
+            var previewProgress by remember { mutableFloatStateOf(0.45f) }
+            LaunchedEffect(Unit) {
+                var dir = 1f
+                var lastMs = androidx.compose.runtime.withFrameMillis { it }
+                while (true) {
+                    androidx.compose.runtime.withFrameMillis { frameMs ->
+                        val dt = ((frameMs - lastMs).coerceIn(0L, 64L)) / 1000f
+                        lastMs = frameMs
+                        previewProgress += dir * dt * 0.22f
+                        if (previewProgress >= 0.85f) {
+                            previewProgress = 0.85f
+                            dir = -1f
+                        } else if (previewProgress <= 0.22f) {
+                            previewProgress = 0.22f
+                            dir = 1f
+                        }
+                    }
+                }
+            }
+            val optionShape = RoundedCornerShape(16.dp)
+            val previewOptions = listOf(
+                Triple(SliderStyle.DEFAULT, false, stringResource(R.string.default_)),
+                Triple(SliderStyle.WAVY, false, stringResource(R.string.wavy)),
+                Triple(SliderStyle.WAVY, true, stringResource(R.string.squiggly)),
+                Triple(SliderStyle.SLIM, false, stringResource(R.string.slim)),
+                Triple(SliderStyle.CAPSULE, false, "Capsule"),
+                Triple(SliderStyle.WAVEFORM, false, "Waveform"),
+                Triple(SliderStyle.DOT_MATRIX, false, "Dot Matrix"),
+                Triple(SliderStyle.MINIMAL, false, "Minimal"),
+            )
+
+            Column(
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier
+                    .heightIn(max = 440.dp)
+                    .verticalScroll(androidx.compose.foundation.rememberScrollState()),
+            ) {
+                previewOptions.chunked(2).forEach { rowOptions ->
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        rowOptions.forEach { (style, useSquiggly, label) ->
+                            val selected = sliderStyle == style && (style != SliderStyle.WAVY || squigglySlider == useSquiggly)
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier
+                                    .aspectRatio(1.15f)
+                                    .weight(1f)
+                                    .clip(optionShape)
+                                    .border(
+                                        width = if (selected) 1.5.dp else 1.dp,
+                                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                        shape = optionShape,
+                                    )
+                                    .clickable {
+                                        onSliderStyleChange(style)
+                                        onSquigglySliderChange(useSquiggly)
+                                        showSliderOptionDialog = false
+                                    }
+                                    .padding(12.dp),
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxWidth(),
+                                ) {
+                                    when {
+                                        style == SliderStyle.DEFAULT -> {
+                                            androidx.compose.material3.Slider(
+                                                value = previewProgress,
+                                                valueRange = 0f..1f,
+                                                onValueChange = {},
+                                                colors = sliderPreviewColors,
+                                                enabled = false,
+                                                thumb = {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(14.dp)
+                                                            .background(MaterialTheme.colorScheme.primary, CircleShape)
+                                                    )
+                                                },
+                                                track = { sliderState ->
+                                                    PlayerSliderTrack(
+                                                        sliderState = sliderState,
+                                                        trackHeight = 8.dp,
+                                                        colors = sliderPreviewColors,
+                                                    )
+                                                },
+                                            )
+                                        }
+                                        style == SliderStyle.WAVY && useSquiggly -> {
+                                            SquigglySlider(
+                                                value = previewProgress,
+                                                valueRange = 0f..1f,
+                                                onValueChange = {},
+                                                colors = sliderPreviewColors,
+                                                isPlaying = true,
+                                                enabled = false,
+                                            )
+                                        }
+                                        style == SliderStyle.WAVY -> {
+                                            WavySlider(
+                                                value = previewProgress,
+                                                valueRange = 0f..1f,
+                                                onValueChange = {},
+                                                colors = sliderPreviewColors,
+                                                isPlaying = true,
+                                                enabled = false,
+                                            )
+                                        }
+                                        style == SliderStyle.SLIM -> {
+                                            androidx.compose.material3.Slider(
+                                                value = previewProgress,
+                                                valueRange = 0f..1f,
+                                                onValueChange = {},
+                                                colors = sliderPreviewColors,
+                                                enabled = false,
+                                                thumb = { Spacer(modifier = Modifier.size(0.dp)) },
+                                                track = { sliderState ->
+                                                    PlayerSliderTrack(
+                                                        sliderState = sliderState,
+                                                        trackHeight = 6.dp,
+                                                        colors = sliderPreviewColors,
+                                                    )
+                                                },
+                                            )
+                                        }
+                                        style == SliderStyle.CAPSULE -> {
+                                            CapsuleSlider(
+                                                value = previewProgress,
+                                                valueRange = 0f..1f,
+                                                onValueChange = {},
+                                                colors = sliderPreviewColors,
+                                                enabled = false,
+                                            )
+                                        }
+                                        style == SliderStyle.WAVEFORM -> {
+                                            WaveformSlider(
+                                                value = previewProgress,
+                                                valueRange = 0f..1f,
+                                                onValueChange = {},
+                                                colors = sliderPreviewColors,
+                                                enabled = false,
+                                            )
+                                        }
+                                        style == SliderStyle.DOT_MATRIX -> {
+                                            DotMatrixSlider(
+                                                value = previewProgress,
+                                                valueRange = 0f..1f,
+                                                onValueChange = {},
+                                                colors = sliderPreviewColors,
+                                                enabled = false,
+                                            )
+                                        }
+                                        style == SliderStyle.MINIMAL -> {
+                                            MinimalSlider(
+                                                value = previewProgress,
+                                                valueRange = 0f..1f,
+                                                onValueChange = {},
+                                                colors = sliderPreviewColors,
+                                                enabled = false,
+                                            )
+                                        }
+                                    }
+                                }
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     var showDefaultOpenTabDialog by rememberSaveable {
         mutableStateOf(false)
@@ -479,56 +663,28 @@ fun AppearanceSettings(
                     )
                 )
 
-                if (!isUsingCustomColor) {
-                    add(
-                        Material3SettingsItem(
-                            isHighlighted = (highlightKey == stringResource(R.string.enable_dynamic_theme)),
-                            icon = painterResource(R.drawable.palette),
-                            title = { Text(stringResource(R.string.enable_dynamic_theme)) },
-                            trailingContent = {
-                                Switch(
-                                    checked = dynamicTheme,
-                                    onCheckedChange = onDynamicThemeChange,
-                                    thumbContent = {
-                                        Icon(
-                                            painter = painterResource(
-                                                id = if (dynamicTheme) R.drawable.check else R.drawable.close
-                                            ),
-                                            contentDescription = null,
-                                            modifier = Modifier.size(SwitchDefaults.IconSize)
-                                        )
-                                    }
-                                )
-                            },
-                            onClick = { onDynamicThemeChange(!dynamicTheme) }
-                        )
-                    )
-                }
-
                 add(
                     Material3SettingsItem(
-                        isHighlighted = (highlightKey == stringResource(R.string.lucent_icon)),
-                        icon = painterResource(R.drawable.palette),
-                        title = { Text(stringResource(R.string.lucent_icon)) },
-                        description = { Text(stringResource(R.string.lucent_icon_desc)) },
-                        trailingContent = {
-                            Switch(
-                                checked = enableLucentIcon,
-                                onCheckedChange = onLucentIconChange,
-                                thumbContent = {
-                                    Icon(
-                                        painter = painterResource(
-                                            id = if (enableLucentIcon) R.drawable.check else R.drawable.close
-                                        ),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(SwitchDefaults.IconSize)
-                                    )
-                                }
+                        isHighlighted = (highlightKey == stringResource(R.string.player_slider_style)),
+                        icon = painterResource(R.drawable.sliders),
+                        title = { Text(stringResource(R.string.player_slider_style)) },
+                        description = {
+                            Text(
+                                when (sliderStyle) {
+                                    SliderStyle.DEFAULT -> stringResource(R.string.default_)
+                                    SliderStyle.WAVY -> if (squigglySlider) stringResource(R.string.squiggly) else stringResource(R.string.wavy)
+                                    SliderStyle.SLIM -> stringResource(R.string.slim)
+                                    SliderStyle.CAPSULE -> "Capsule"
+                                    SliderStyle.WAVEFORM -> "Waveform"
+                                    SliderStyle.DOT_MATRIX -> "Dot Matrix"
+                                    SliderStyle.MINIMAL -> "Minimal"
+                                },
                             )
                         },
-                        onClick = { onLucentIconChange(!enableLucentIcon) }
+                        onClick = { showSliderOptionDialog = true },
                     )
                 )
+
             }
         )
 

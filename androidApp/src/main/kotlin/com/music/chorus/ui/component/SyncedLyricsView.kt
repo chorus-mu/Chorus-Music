@@ -162,7 +162,10 @@ import pushkar.chorus.music.ui.player.LocalDefaultChrome
 import pushkar.chorus.music.ui.player.adaptiveLyricChrome
 import pushkar.chorus.music.ui.player.additiveChrome
 import pushkar.chorus.music.ui.player.defaultChromeWhite
+import pushkar.chorus.music.ui.theme.NothingFonts
 import pushkar.chorus.music.ui.theme.SFProDisplay
+import pushkar.chorus.music.ui.theme.isNothingTheme
+import pushkar.chorus.music.ui.theme.nothing
 import pushkar.chorus.music.utils.rememberPreference
 import kotlin.math.PI
 import kotlin.math.abs
@@ -435,6 +438,7 @@ fun SyncedLyricsView(
     controlsOpen: Boolean = true,
     onSetControlsOpen: ((Boolean) -> Unit)? = null,
     expectedVideoExtraMs: Long = 0L,
+    showActionButtons: Boolean = true,
 ) {
     val playerConnection = LocalPlayerConnection.current ?: return
     val database = LocalDatabase.current
@@ -788,13 +792,15 @@ fun SyncedLyricsView(
                     lastPos = rawPos
                     lastSampledAt = nowMs
                 }
+                val isActuallyPlaying = latestIsPlaying &&
+                    playerConnection.player.playbackState == androidx.media3.common.Player.STATE_READY
                 val newClock = lyricClock.frame(
                     nowMs = nowMs,
                     reading = LyricClockReading(
                         positionMs = lastPos,
                         sampledAtMs = lastSampledAt,
                         discontinuity = discontinuity,
-                        isPlaying = latestIsPlaying,
+                        isPlaying = isActuallyPlaying,
                     )
                 )
                 clock.longValue = newClock
@@ -893,7 +899,9 @@ fun SyncedLyricsView(
 
     val edgePx = with(density) { 28.dp.toPx() }
     val duet = remember(lines) { lines.any { it.alignment == LyricAlignment.End } }
-    val lyricColor = Color.White
+    val isNothing = MaterialTheme.isNothingTheme
+    val nothingTokens = MaterialTheme.nothing
+    val lyricColor = if (isNothing) nothingTokens.textPrimary else Color.White
     val backdropLuminance = LocalBackdropLuminance.current
     Box(modifier = modifier.fillMaxSize()) {
     val controlsOnScroll = rememberPlayerControlsOnScroll(
@@ -920,7 +928,7 @@ fun SyncedLyricsView(
             .nestedScroll(controlsOnScroll)
             .nestedScroll(userScrollConnection)
             .adaptiveLyricChrome(
-                enabled = true,
+                enabled = !isNothing,
                 backdropLuminance = { backdropLuminance },
             )
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
@@ -1033,7 +1041,7 @@ fun SyncedLyricsView(
                 animationSpec = tween(if (pressed) 120 else LYRIC_SETTLE_MS, easing = LYRIC_EASING),
                 label = "syncedLyricScale"
             )
-            val glowTarget = if (isActive && lyricsGlow && renderEffectSupported) GLOW_ALPHA else 0f
+            val glowTarget = if (isActive && lyricsGlow && renderEffectSupported && !isNothing) GLOW_ALPHA else 0f
             val glow by animateFloatAsState(
                 targetValue = glowTarget,
                 animationSpec = tween(260, easing = FastOutSlowInEasing),
@@ -1099,7 +1107,7 @@ fun SyncedLyricsView(
                     .padding(vertical = 4.dp)
             ) {
                 val style = TextStyle(
-                    fontFamily = SFProDisplay,
+                    fontFamily = if (MaterialTheme.isNothingTheme) NothingFonts.DotMatrix else SFProDisplay,
                     fontSize = 34.sp,
                     lineHeight = 41.sp,
                     fontWeight = FontWeight.ExtraBold,
@@ -1216,7 +1224,7 @@ fun SyncedLyricsView(
                     val showSub = subText != null || (shownSubMode.intValue != 0 && subRevealProgress.value > 0.01f)
                     if (subText != null && showSub) {
                         val subStyle = TextStyle(
-                            fontFamily = SFProDisplay,
+                            fontFamily = if (MaterialTheme.isNothingTheme) NothingFonts.DotMatrix else SFProDisplay,
                             fontSize = SUB_LYRIC_FONT_SIZE,
                             lineHeight = SUB_LYRIC_LINE_HEIGHT,
                             fontWeight = FontWeight.Bold,
@@ -1310,7 +1318,7 @@ fun SyncedLyricsView(
                                 }
                         ) {
                             val bStyle = TextStyle(
-                                fontFamily = SFProDisplay,
+                                fontFamily = if (MaterialTheme.isNothingTheme) NothingFonts.DotMatrix else SFProDisplay,
                                 fontSize = BACKING_FONT_SIZE,
                                 lineHeight = BACKING_LINE_HEIGHT,
                                 fontWeight = FontWeight.SemiBold,
@@ -1354,7 +1362,7 @@ fun SyncedLyricsView(
                                         text = romanizedBg,
                                         style = voiceStyle(
                                             TextStyle(
-                                                fontFamily = SFProDisplay,
+                                                fontFamily = if (MaterialTheme.isNothingTheme) NothingFonts.DotMatrix else SFProDisplay,
                                                 fontSize = SUB_BACKING_FONT_SIZE,
                                                 lineHeight = SUB_BACKING_LINE_HEIGHT,
                                                 fontWeight = FontWeight.Bold,
@@ -1381,7 +1389,7 @@ fun SyncedLyricsView(
         }
     }
 
-    if (hasNonLatin) {
+    if (showActionButtons && hasNonLatin) {
         Box(
             modifier = Modifier
                 .align(Alignment.BottomStart)
@@ -1409,6 +1417,7 @@ fun SyncedLyricsView(
             )
         }
     }
+    if (showActionButtons) {
     Row(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier
@@ -1457,6 +1466,7 @@ fun SyncedLyricsView(
         }
     }
     }
+    }
 }
 
 @Composable
@@ -1497,8 +1507,10 @@ private fun SyncedDiscToggleButton(
     contentDescription: String,
     onClick: () -> Unit,
 ) {
-    val chrome = LocalDefaultChrome.current
-    val contentTint = Color.White
+    val chrome = LocalDefaultChrome.current && !MaterialTheme.isNothingTheme
+    val isNothing = MaterialTheme.isNothingTheme
+    val nothingTokens = MaterialTheme.nothing
+    val contentTint = if (isNothing) nothingTokens.textPrimary else Color.White
     val tint = when {
         disabled -> if (chrome) defaultChromeWhite(0.42f) else contentTint.copy(alpha = 0.42f)
         chrome && active -> defaultChromeWhite(0.95f)
@@ -1508,16 +1520,16 @@ private fun SyncedDiscToggleButton(
     }
     val discAlpha by animateFloatAsState(
         targetValue = if (active) {
-            if (chrome) 0.34f else 0.28f
+            if (chrome) 0.34f else if (isNothing) 0.14f else 0.28f
         } else {
-            if (chrome) 0.18f else 0.14f
+            if (chrome) 0.18f else if (isNothing) 0.08f else 0.14f
         },
         label = "discAlpha",
     )
-    val bgColor = if (chrome) {
-        Color.White.copy(alpha = discAlpha)
-    } else {
-        contentTint.copy(alpha = discAlpha)
+    val bgColor = when {
+        chrome -> Color.White.copy(alpha = discAlpha)
+        isNothing && !active -> nothingTokens.surface1
+        else -> contentTint.copy(alpha = discAlpha)
     }
     Box(
         modifier = Modifier

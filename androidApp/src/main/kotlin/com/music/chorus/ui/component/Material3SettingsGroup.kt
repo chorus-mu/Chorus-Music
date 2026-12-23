@@ -1,6 +1,7 @@
 package pushkar.chorus.music.ui.component
 
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -33,6 +34,8 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 
+import pushkar.chorus.music.ui.theme.isNothingTheme
+import pushkar.chorus.music.ui.theme.nothing
 import pushkar.chorus.music.ui.utils.scrollToOnHighlight
 import androidx.compose.foundation.ScrollState
 
@@ -43,33 +46,51 @@ fun Material3SettingsGroup(
     scrollState: ScrollState? = null,
     items: List<Material3SettingsItem>
 ) {
+    val isNothing = MaterialTheme.isNothingTheme
+    val tokens = MaterialTheme.nothing
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
     ) {
 
         title?.let {
-            Text(
-                text = it,
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(bottom = if (compact) 4.dp else 8.dp, top = if (compact) 4.dp else 8.dp)
-            )
+            if (isNothing) {
+                NothingSectionHeader(
+                    title = it,
+                    modifier = Modifier.padding(
+                        start = 4.dp,
+                        bottom = if (compact) 6.dp else 10.dp,
+                        top = if (compact) 4.dp else 8.dp,
+                    ),
+                )
+            } else {
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(bottom = if (compact) 4.dp else 8.dp, top = if (compact) 4.dp else 8.dp)
+                )
+            }
         }
 
         Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            verticalArrangement = Arrangement.spacedBy(if (isNothing) 6.dp else 4.dp)
         ) {
             items.forEachIndexed { index, item ->
-                val shape = when {
+                val shape = if (isNothing) {
+                    RoundedCornerShape(tokens.cardRadius)
+                } else when {
                     items.size == 1 -> RoundedCornerShape(24.dp)
                     index == 0 -> RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = 6.dp, bottomEnd = 6.dp)
                     index == items.size - 1 -> RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 24.dp, bottomEnd = 24.dp)
                     else -> RoundedCornerShape(6.dp)
                 }
 
-                val cardContainerColor = if (item.isHighlighted) {
+                val cardContainerColor = if (isNothing) {
+                    if (item.isHighlighted) tokens.surface2 else tokens.surface1
+                } else if (item.isHighlighted) {
                     MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
                 } else {
                     MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
@@ -81,6 +102,7 @@ fun Material3SettingsGroup(
                         .animateContentSize(),
                     shape = shape,
                     colors = CardDefaults.cardColors(containerColor = cardContainerColor),
+                    border = if (isNothing) BorderStroke(tokens.borderWidth, tokens.border) else null,
                     elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
                 ) {
                     Material3SettingsItemRow(item = item, compact = compact, scrollState = scrollState)

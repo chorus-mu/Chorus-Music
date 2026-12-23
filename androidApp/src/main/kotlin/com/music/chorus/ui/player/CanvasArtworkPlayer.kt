@@ -158,7 +158,7 @@ internal object CanvasVideoEngine {
                         .build(),
                     false,
                 )
-                videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
+                videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT
                 videoChangeFrameRateStrategy = C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF
                 volume = 0f
                 repeatMode = Player.REPEAT_MODE_ONE

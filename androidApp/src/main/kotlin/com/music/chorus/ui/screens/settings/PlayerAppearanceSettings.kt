@@ -97,6 +97,7 @@ import pushkar.chorus.music.ui.component.EnumDialog
 import pushkar.chorus.music.ui.component.Material3SettingsGroup
 import pushkar.chorus.music.ui.component.Material3SettingsItem
 import pushkar.chorus.music.ui.component.MinimalSlider
+import pushkar.chorus.music.ui.component.ChorusSlider
 import pushkar.chorus.music.ui.component.PlayerSliderTrack
 import pushkar.chorus.music.ui.component.SquigglySlider
 import pushkar.chorus.music.ui.component.TopBarBackButton
@@ -384,202 +385,6 @@ fun PlayerAppearanceSettings(
         )
     }
 
-    if (showSliderOptionDialog) {
-        DefaultDialog(
-            buttons = {
-                TextButton(onClick = { showSliderOptionDialog = false }) {
-                    Text(text = stringResource(android.R.string.cancel))
-                }
-            },
-            onDismiss = { showSliderOptionDialog = false },
-        ) {
-            val sliderPreviewColors = PlayerSliderColors.getSliderColors(
-                MaterialTheme.colorScheme.primary,
-                PlayerBackgroundStyle.DEFAULT,
-                isSystemInDarkTheme(),
-            )
-            var previewProgress by remember { mutableFloatStateOf(0.45f) }
-            androidx.compose.runtime.LaunchedEffect(Unit) {
-                var dir = 1f
-                var lastMs = androidx.compose.runtime.withFrameMillis { it }
-                while (true) {
-                    androidx.compose.runtime.withFrameMillis { frameMs ->
-                        val dt = ((frameMs - lastMs).coerceIn(0L, 64L)) / 1000f
-                        lastMs = frameMs
-                        previewProgress += dir * dt * 0.22f
-                        if (previewProgress >= 0.85f) {
-                            previewProgress = 0.85f
-                            dir = -1f
-                        } else if (previewProgress <= 0.22f) {
-                            previewProgress = 0.22f
-                            dir = 1f
-                        }
-                    }
-                }
-            }
-            val optionShape = RoundedCornerShape(16.dp)
-            val previewOptions = listOf(
-                Triple(SliderStyle.DEFAULT, false, stringResource(R.string.default_)),
-                Triple(SliderStyle.WAVY, false, stringResource(R.string.wavy)),
-                Triple(SliderStyle.WAVY, true, stringResource(R.string.squiggly)),
-                Triple(SliderStyle.SLIM, false, stringResource(R.string.slim)),
-                Triple(SliderStyle.CAPSULE, false, "Capsule"),
-                Triple(SliderStyle.WAVEFORM, false, "Waveform"),
-                Triple(SliderStyle.DOT_MATRIX, false, "Dot Matrix"),
-                Triple(SliderStyle.MINIMAL, false, "Minimal"),
-            )
-
-            Column(
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier
-                    .heightIn(max = 440.dp)
-                    .verticalScroll(rememberScrollState()),
-            ) {
-                previewOptions.chunked(2).forEach { rowOptions ->
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        rowOptions.forEach { (style, useSquiggly, label) ->
-                            val selected = sliderStyle == style && (style != SliderStyle.WAVY || squigglySlider == useSquiggly)
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                                modifier = Modifier
-                                    .aspectRatio(1.15f)
-                                    .weight(1f)
-                                    .clip(optionShape)
-                                    .border(
-                                        width = if (selected) 1.5.dp else 1.dp,
-                                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                                        shape = optionShape,
-                                    )
-                                    .clickable {
-                                        onSliderStyleChange(style)
-                                        onSquigglySliderChange(useSquiggly)
-                                        showSliderOptionDialog = false
-                                    }
-                                    .padding(12.dp),
-                            ) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxWidth(),
-                                ) {
-                                    when {
-                                        style == SliderStyle.DEFAULT -> {
-                                            Slider(
-                                                value = previewProgress,
-                                                valueRange = 0f..1f,
-                                                onValueChange = {},
-                                                colors = sliderPreviewColors,
-                                                enabled = false,
-                                                thumb = {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .size(14.dp)
-                                                            .background(MaterialTheme.colorScheme.primary, CircleShape)
-                                                    )
-                                                },
-                                                track = { sliderState ->
-                                                    PlayerSliderTrack(
-                                                        sliderState = sliderState,
-                                                        trackHeight = 8.dp,
-                                                        colors = sliderPreviewColors,
-                                                    )
-                                                },
-                                            )
-                                        }
-                                        style == SliderStyle.WAVY && useSquiggly -> {
-                                            SquigglySlider(
-                                                value = previewProgress,
-                                                valueRange = 0f..1f,
-                                                onValueChange = {},
-                                                colors = sliderPreviewColors,
-                                                isPlaying = true,
-                                                enabled = false,
-                                            )
-                                        }
-                                        style == SliderStyle.WAVY -> {
-                                            WavySlider(
-                                                value = previewProgress,
-                                                valueRange = 0f..1f,
-                                                onValueChange = {},
-                                                colors = sliderPreviewColors,
-                                                isPlaying = true,
-                                                enabled = false,
-                                            )
-                                        }
-                                        style == SliderStyle.SLIM -> {
-                                            Slider(
-                                                value = previewProgress,
-                                                valueRange = 0f..1f,
-                                                onValueChange = {},
-                                                colors = sliderPreviewColors,
-                                                enabled = false,
-                                                thumb = { Spacer(modifier = Modifier.size(0.dp)) },
-                                                track = { sliderState ->
-                                                    PlayerSliderTrack(
-                                                        sliderState = sliderState,
-                                                        trackHeight = 6.dp,
-                                                        colors = sliderPreviewColors,
-                                                    )
-                                                },
-                                            )
-                                        }
-                                        style == SliderStyle.CAPSULE -> {
-                                            CapsuleSlider(
-                                                value = previewProgress,
-                                                valueRange = 0f..1f,
-                                                onValueChange = {},
-                                                colors = sliderPreviewColors,
-                                                enabled = false,
-                                            )
-                                        }
-                                        style == SliderStyle.WAVEFORM -> {
-                                            WaveformSlider(
-                                                value = previewProgress,
-                                                valueRange = 0f..1f,
-                                                onValueChange = {},
-                                                colors = sliderPreviewColors,
-                                                enabled = false,
-                                            )
-                                        }
-                                        style == SliderStyle.DOT_MATRIX -> {
-                                            DotMatrixSlider(
-                                                value = previewProgress,
-                                                valueRange = 0f..1f,
-                                                onValueChange = {},
-                                                colors = sliderPreviewColors,
-                                                enabled = false,
-                                            )
-                                        }
-                                        style == SliderStyle.MINIMAL -> {
-                                            MinimalSlider(
-                                                value = previewProgress,
-                                                valueRange = 0f..1f,
-                                                onValueChange = {},
-                                                colors = sliderPreviewColors,
-                                                enabled = false,
-                                            )
-                                        }
-                                    }
-                                }
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
     if (showCanvasSourceDialog) {
         EnumDialog(
             onDismiss = { showCanvasSourceDialog = false },
@@ -629,7 +434,7 @@ fun PlayerAppearanceSettings(
                     style = MaterialTheme.typography.bodyLarge,
                     modifier = Modifier.padding(bottom = 16.dp),
                 )
-                Slider(
+                ChorusSlider(
                     value = tempSensitivity,
                     onValueChange = { tempSensitivity = it },
                     valueRange = 0f..1f,
@@ -666,7 +471,7 @@ fun PlayerAppearanceSettings(
                     style = MaterialTheme.typography.bodyLarge,
                     modifier = Modifier.padding(bottom = 16.dp),
                 )
-                Slider(
+                ChorusSlider(
                     value = tempIntensity,
                     onValueChange = { tempIntensity = it },
                     valueRange = 0.6f..1.6f,
@@ -703,7 +508,7 @@ fun PlayerAppearanceSettings(
                     style = MaterialTheme.typography.bodyLarge,
                     modifier = Modifier.padding(bottom = 16.dp),
                 )
-                Slider(
+                ChorusSlider(
                     value = tempMs.toFloat(),
                     onValueChange = { tempMs = (it / 50f).roundToInt() * 50 },
                     valueRange = 300f..1500f,
@@ -970,25 +775,6 @@ fun PlayerAppearanceSettings(
                             onClick = { onVinylTonearmChange(!vinylTonearm) },
                         )
                     } else null,
-                    Material3SettingsItem(
-                        isHighlighted = (highlightKey == stringResource(R.string.player_slider_style)),
-                        icon = painterResource(R.drawable.sliders),
-                        title = { Text(stringResource(R.string.player_slider_style)) },
-                        description = {
-                            Text(
-                                when (sliderStyle) {
-                                    SliderStyle.DEFAULT -> stringResource(R.string.default_)
-                                    SliderStyle.WAVY -> if (squigglySlider) stringResource(R.string.squiggly) else stringResource(R.string.wavy)
-                                    SliderStyle.SLIM -> stringResource(R.string.slim)
-                                    SliderStyle.CAPSULE -> "Capsule"
-                                    SliderStyle.WAVEFORM -> "Waveform"
-                                    SliderStyle.DOT_MATRIX -> "Dot Matrix"
-                                    SliderStyle.MINIMAL -> "Minimal"
-                                },
-                            )
-                        },
-                        onClick = { showSliderOptionDialog = true },
-                    ),
                     Material3SettingsItem(
                         isHighlighted = (highlightKey == stringResource(R.string.swipe_sensitivity)),
                         icon = painterResource(R.drawable.tune),

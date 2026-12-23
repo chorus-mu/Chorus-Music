@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Done
@@ -55,6 +57,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import pushkar.chorus.music.R
 import pushkar.chorus.music.ui.screens.OptionStats
+import pushkar.chorus.music.ui.theme.NothingTextStyles
+import pushkar.chorus.music.ui.theme.isNothingTheme
+import pushkar.chorus.music.ui.theme.nothing
 
 @Composable
 fun <E> ChipsRow(
@@ -63,7 +68,11 @@ fun <E> ChipsRow(
     onValueUpdate: (E) -> Unit,
     modifier: Modifier = Modifier,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
+    leadingContent: (@Composable () -> Unit)? = null,
 ) {
+    val isNothing = MaterialTheme.isNothingTheme
+    val nothingTokens = MaterialTheme.nothing
+
     Row(
         modifier =
             modifier
@@ -73,6 +82,15 @@ fun <E> ChipsRow(
                 .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Horizontal)),
     ) {
         Spacer(Modifier.width(12.dp))
+
+        if (leadingContent != null) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.align(Alignment.CenterVertically).padding(end = 8.dp),
+            ) {
+                leadingContent()
+            }
+        }
 
         chips.forEach { (value, label) ->
             val isSelected = currentValue == value
@@ -85,21 +103,33 @@ fun <E> ChipsRow(
                 ),
                 label = "corner_radius"
             )
+            // Keep the exact same bouncy spring morph in Nothing OS as in Default mode
             val chipShape = RoundedCornerShape(cornerRadius)
 
             FilterChip(
                 label = {
                     Text(
-                        text = label,
+                        text = if (isNothing) label.uppercase() else label,
+                        style = if (isNothing) NothingTextStyles.monoBadge else MaterialTheme.typography.labelLarge,
                         fontWeight = androidx.compose.ui.text.font.FontWeight.Normal
                     )
                 },
                 selected = isSelected,
-                colors = FilterChipDefaults.filterChipColors(
-                    containerColor = containerColor,
-                ),
+                colors = if (isNothing) {
+                    FilterChipDefaults.filterChipColors(
+                        containerColor = nothingTokens.surface1,
+                        labelColor = nothingTokens.textSecondary,
+                        selectedContainerColor = nothingTokens.accentRed,
+                        selectedLabelColor = Color.White,
+                        selectedLeadingIconColor = Color.White,
+                    )
+                } else {
+                    FilterChipDefaults.filterChipColors(
+                        containerColor = containerColor,
+                    )
+                },
                 onClick = { onValueUpdate(value) },
-                leadingIcon = if (isSelected) {
+                leadingIcon = if (isSelected && !isNothing) {
                     {
                         Icon(
                             imageVector = Icons.Filled.Done,
@@ -111,7 +141,14 @@ fun <E> ChipsRow(
                     null
                 },
                 shape = chipShape,
-                border = null,
+                border = if (isNothing) {
+                    BorderStroke(
+                        nothingTokens.borderWidth,
+                        if (isSelected) nothingTokens.textPrimary else nothingTokens.border,
+                    )
+                } else {
+                    null
+                },
                 modifier = Modifier
                     .animateContentSize(
                         animationSpec = spring(
@@ -137,7 +174,10 @@ fun <Int> ChoiceChipsRow(
     onValueUpdate: (Int) -> Unit,
     modifier: Modifier = Modifier,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
+    leadingContent: (@Composable () -> Unit)? = null,
 ) {
+    val isNothing = MaterialTheme.isNothingTheme
+    val nothingTokens = MaterialTheme.nothing
     var menuExpanded by remember { mutableStateOf(false) }
 
     var expandIconDegree by remember { mutableFloatStateOf(0f) }
@@ -193,11 +233,15 @@ fun <Int> ChoiceChipsRow(
                         )
                     },
                     shape = optionChipShape,
-                    border = null,
+                    border = if (isNothing) {
+                        BorderStroke(nothingTokens.borderWidth, nothingTokens.border)
+                    } else {
+                        null
+                    },
                     colors = FilterChipDefaults.filterChipColors(
-                        containerColor = containerColor,
+                        containerColor = if (isNothing) nothingTokens.surface1 else containerColor,
                         selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                        labelColor = MaterialTheme.colorScheme.onSurface,
+                        labelColor = if (isNothing) nothingTokens.textPrimary else MaterialTheme.colorScheme.onSurface,
                         selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
                     )
                 )
@@ -254,11 +298,21 @@ fun <Int> ChoiceChipsRow(
                         )
                     },
                     selected = isSelected,
-                    colors = FilterChipDefaults.filterChipColors(
-                        containerColor = containerColor,
-                    ),
+                    colors = if (isNothing) {
+                        FilterChipDefaults.filterChipColors(
+                            containerColor = nothingTokens.surface1,
+                            labelColor = nothingTokens.textSecondary,
+                            selectedContainerColor = nothingTokens.accentRed,
+                            selectedLabelColor = Color.White,
+                            selectedLeadingIconColor = Color.White,
+                        )
+                    } else {
+                        FilterChipDefaults.filterChipColors(
+                            containerColor = containerColor,
+                        )
+                    },
                     onClick = { onValueUpdate(value) },
-                    leadingIcon = if (isSelected) {
+                    leadingIcon = if (isSelected && !isNothing) {
                         {
                             Icon(
                                 imageVector = Icons.Filled.Done,
@@ -270,7 +324,14 @@ fun <Int> ChoiceChipsRow(
                         null
                     },
                     shape = chipShape,
-                    border = null,
+                    border = if (isNothing) {
+                        BorderStroke(
+                            nothingTokens.borderWidth,
+                            if (isSelected) nothingTokens.textPrimary else nothingTokens.border,
+                        )
+                    } else {
+                        null
+                    },
                     modifier = Modifier
                         .padding(horizontal = 4.dp)
                         .animateContentSize(

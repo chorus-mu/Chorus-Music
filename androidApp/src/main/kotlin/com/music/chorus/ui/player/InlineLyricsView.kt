@@ -46,6 +46,8 @@ import pushkar.chorus.music.models.MediaMetadata
 import pushkar.chorus.music.ui.component.SyncedLyricsView
 import pushkar.chorus.music.ui.component.shimmer.ShimmerHost
 import pushkar.chorus.music.ui.component.shimmer.TextPlaceholder
+import pushkar.chorus.music.ui.theme.isNothingTheme
+import pushkar.chorus.music.ui.theme.nothing
 
 @Composable
 fun InlineLyricsView(
@@ -56,6 +58,7 @@ fun InlineLyricsView(
     onHideControls: () -> Unit = {},
     controlsOpen: Boolean = true,
     onSetControlsOpen: ((Boolean) -> Unit)? = null,
+    showActionButtons: Boolean = true,
 ) {
     val playerConnection = LocalPlayerConnection.current ?: return
     val currentLyrics by playerConnection.currentLyrics.collectAsState(initial = null)
@@ -167,7 +170,11 @@ fun InlineLyricsView(
                         Text(
                             text = stringResource(R.string.lyrics_not_found),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = Color.White.copy(alpha = 0.78f),
+                            color = if (MaterialTheme.isNothingTheme) {
+                                MaterialTheme.nothing.textSecondary
+                            } else {
+                                Color.White.copy(alpha = 0.78f)
+                            },
                             textAlign = TextAlign.Center
                         )
                     }
@@ -192,6 +199,7 @@ fun InlineLyricsView(
                         controlsOpen = controlsOpen,
                         onSetControlsOpen = onSetControlsOpen,
                         expectedVideoExtraMs = expectedVideoExtraMs,
+                        showActionButtons = showActionButtons,
                         modifier = Modifier.fillMaxSize()
                     )
                 }

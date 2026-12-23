@@ -11,7 +11,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import timber.log.Timber
-import pushkar.chorus.music.constants.EnableLucentIconKey
 import java.net.HttpURLConnection
 import java.net.URL
 import java.time.MonthDay
@@ -26,7 +25,6 @@ object IconUtils {
     private const val ALIAS_DYNAMIC = "pushkar.chorus.music.MainActivityAlias"
     private const val ALIAS_STATIC = "pushkar.chorus.music.MainActivityStatic"
     private const val ALIAS_LEGACY = "pushkar.chorus.music.MainActivityLegacy"
-    private const val ALIAS_LUCENT = "pushkar.chorus.music.MainActivityLucent"
 
     private const val REMOTE_CONFIG_URL =
         "https://raw.githubusercontent.com/chorus-mu/Chorus-Music/main/seasonal/config.json"
@@ -49,17 +47,9 @@ object IconUtils {
     private val fetchMutex = Mutex()
     private val aliasLock = Any()
 
-    fun setIcon(context: Context, isDynamic: Boolean, isLegacy: Boolean, isLucent: Boolean = false) {
-        val activeAlias = resolveStandardAlias(isDynamic, isLegacy, isLucent)
+    fun setIcon(context: Context, isDynamic: Boolean, isLegacy: Boolean) {
+        val activeAlias = resolveStandardAlias(isDynamic, isLegacy)
         applyAlias(context.packageManager, context, activeAlias)
-    }
-
-    suspend fun setLucentIconEnabled(context: Context, enabled: Boolean) {
-        // Defer alias switching until MainActivity.onStop so changing the launcher component
-        // doesn't close the task while the settings screen is active.
-        context.dataStore.edit {
-            it[EnableLucentIconKey] = enabled
-        }
     }
 
     fun setSeasonalIcon(context: Context, season: SeasonalIcon) {
@@ -154,7 +144,6 @@ object IconUtils {
         context: Context,
         isDynamic: Boolean,
         isLegacy: Boolean,
-        isLucent: Boolean = false,
     ) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val mode = normalizeMode(prefs.getString(KEY_CACHED_MODE, "auto") ?: "auto")
@@ -166,7 +155,7 @@ object IconUtils {
         val targetAlias = when (mode) {
             "new_year" -> SeasonalIcon.NEW_YEAR.aliasClassName
             "christmas" -> SeasonalIcon.CHRISTMAS.aliasClassName
-            "default" -> resolveStandardAlias(isDynamic, isLegacy, isLucent)
+            "default" -> resolveStandardAlias(isDynamic, isLegacy)
             else -> resolveAutoAlias(
                 christmasStartStr = christmasStartStr,
                 christmasEndStr = christmasEndStr,
@@ -174,7 +163,6 @@ object IconUtils {
                 newYearEndStr = newYearEndStr,
                 isDynamic = isDynamic,
                 isLegacy = isLegacy,
-                isLucent = isLucent,
             )
         }
 
@@ -194,7 +182,6 @@ object IconUtils {
         newYearEndStr: String,
         isDynamic: Boolean,
         isLegacy: Boolean,
-        isLucent: Boolean = false,
     ): String {
         val today = MonthDay.now()
         val newYearStart = parseMonthDay(newYearStartStr, DEFAULT_NEW_YEAR_START)
@@ -209,7 +196,7 @@ object IconUtils {
             return SeasonalIcon.CHRISTMAS.aliasClassName
         }
 
-        return resolveStandardAlias(isDynamic, isLegacy, isLucent)
+        return resolveStandardAlias(isDynamic, isLegacy)
     }
 
     private fun normalizeMode(raw: String): String = when (raw.trim().lowercase().replace("-", "_")) {
@@ -222,9 +209,7 @@ object IconUtils {
     private fun resolveStandardAlias(
         isDynamic: Boolean,
         isLegacy: Boolean,
-        isLucent: Boolean = false,
     ): String = when {
-        isLucent -> ALIAS_LUCENT
         isLegacy -> ALIAS_LEGACY
         isDynamic -> ALIAS_DYNAMIC
         else -> ALIAS_STATIC
@@ -246,7 +231,7 @@ object IconUtils {
     }
 
     private fun allAliases(): List<String> =
-        listOf(ALIAS_DYNAMIC, ALIAS_STATIC, ALIAS_LEGACY, ALIAS_LUCENT) +
+        listOf(ALIAS_DYNAMIC, ALIAS_STATIC, ALIAS_LEGACY) +
             SeasonalIcon.entries.map { it.aliasClassName }
 
     private fun isAliasExclusivelyEnabled(

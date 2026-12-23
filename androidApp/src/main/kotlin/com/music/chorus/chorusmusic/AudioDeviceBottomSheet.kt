@@ -93,6 +93,8 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
+import pushkar.chorus.music.ui.theme.isNothingTheme
+import pushkar.chorus.music.ui.theme.nothing
 import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberSliderState
@@ -302,9 +304,14 @@ fun AudioDeviceBottomSheet(onDismiss: () -> Unit, modifier: Modifier = Modifier)
         }
     }
 
+    val isNothing = MaterialTheme.isNothingTheme
+    val nothingTokens = MaterialTheme.nothing
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = bottomSheetState,
+        shape = if (isNothing) RoundedCornerShape(topStart = nothingTokens.sheetRadius, topEnd = nothingTokens.sheetRadius) else androidx.compose.material3.BottomSheetDefaults.ExpandedShape,
+        containerColor = if (isNothing) nothingTokens.surface1 else androidx.compose.material3.BottomSheetDefaults.ContainerColor,
+        contentColor = if (isNothing) nothingTokens.textPrimary else MaterialTheme.colorScheme.onSurface,
         modifier = modifier
     ) {
         Column(

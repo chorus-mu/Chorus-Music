@@ -1,4 +1,8 @@
 package pushkar.chorus.music.ui.player
+
+import pushkar.chorus.music.ui.theme.NothingRed
+import pushkar.chorus.music.ui.theme.isNothingTheme
+import pushkar.chorus.music.ui.theme.nothing
 import pushkar.chorus.music.ui.utils.navigateToAlbum
 
 import androidx.activity.compose.BackHandler
@@ -345,7 +349,9 @@ fun BottomSheetPlayer(
         key = PlayerBackgroundStyleKey,
         defaultValue = PlayerBackgroundStyle.GRADIENT
     )
-    val playerBackground = if (isLocalMedia) PlayerBackgroundStyle.DEFAULT else playerBackgroundPref
+    val isNothing = MaterialTheme.isNothingTheme
+    val nothingTokens = MaterialTheme.nothing
+    val playerBackground = if (isLocalMedia || isNothing) PlayerBackgroundStyle.DEFAULT else playerBackgroundPref
     val staticColor by rememberPreference(PlayerStaticColorKey, defaultValue = 0xFF1A1A1A.toInt())
     val gradientStopsRaw by rememberPreference(PlayerGradientStopsKey, defaultValue = "")
     val gradientStops = remember(gradientStopsRaw) { decodeGradientStops(gradientStopsRaw) }
@@ -675,12 +681,12 @@ fun BottomSheetPlayer(
     }
 
     val TextBackgroundColor by animateColorAsState(
-        targetValue = Color.White,
+        targetValue = if (isNothing) nothingTokens.textPrimary else Color.White,
         label = "TextBackgroundColor"
     )
 
     val icBackgroundColor by animateColorAsState(
-        targetValue = Color.Black,
+        targetValue = if (isNothing) nothingTokens.canvas else Color.Black,
         label = "icBackgroundColor"
     )
 
@@ -779,7 +785,11 @@ fun BottomSheetPlayer(
                 }
             },
             text = {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
                     Text(
                         text = pluralStringResource(
                             R.plurals.minute,
@@ -796,13 +806,41 @@ fun BottomSheetPlayer(
                         steps = (120 - 5) / 5 - 1,
                     )
 
-                    OutlinedIconButton(
+                    androidx.compose.material3.OutlinedButton(
                         onClick = {
                             showSleepTimerDialog = false
                             playerConnection.service.sleepTimer.start(-1)
                         },
+                        shape = RoundedCornerShape(999.dp),
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp,
+                            if (MaterialTheme.isNothingTheme) MaterialTheme.nothing.border
+                            else MaterialTheme.colorScheme.outline,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text(stringResource(R.string.end_of_song))
+                        Text(
+                            text = stringResource(R.string.end_of_song),
+                            maxLines = 1,
+                            color = if (MaterialTheme.isNothingTheme) MaterialTheme.nothing.textPrimary
+                            else MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+
+                    if (sleepTimerEnabled) {
+                        TextButton(
+                            onClick = {
+                                showSleepTimerDialog = false
+                                playerConnection.service.sleepTimer.clear()
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = "Reset timer",
+                                color = if (MaterialTheme.isNothingTheme) NothingRed
+                                else MaterialTheme.colorScheme.error,
+                            )
+                        }
                     }
                 }
             },
@@ -961,7 +999,7 @@ fun BottomSheetPlayer(
     val overlayPanelReady by remember(isDefaultOverlayOpen) {
         derivedStateOf {
             (isDefaultOverlayOpen &&
-                (animatedOverlayCollapse.value >= 0.90f || queueSlide.floatValue >= 0.90f)) ||
+                (animatedOverlayCollapse.value >= 0.15f || queueSlide.floatValue >= 0.15f)) ||
                 (queueDragging && queueSlide.floatValue >= 0.15f)
         }
     }
@@ -1022,7 +1060,7 @@ fun BottomSheetPlayer(
         artworkDock.updateFullBleedTarget(useFullBleedDockTarget)
     }
 
-    val precomputedMesh = if (defaultPlayerTheme == pushkar.chorus.music.constants.DefaultPlayerTheme.MESH) {
+    val precomputedMesh = if (!isNothing && defaultPlayerTheme == pushkar.chorus.music.constants.DefaultPlayerTheme.MESH) {
         rememberArtworkMesh(
             artworkUrl = backgroundThumbnailUrl,
             vibranceMultiplier = defaultMeshIntensity,
@@ -1069,8 +1107,9 @@ fun BottomSheetPlayer(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(bottomSheetBackgroundColor)
+                    .background(if (isNothing) nothingTokens.canvas else bottomSheetBackgroundColor)
             ) {
+                if (!isNothing) {
                 DefaultPlayerBackdrop(
                     artworkUrl = backgroundThumbnailUrl,
                     gradientColors = gradientColors,
@@ -1092,7 +1131,7 @@ fun BottomSheetPlayer(
                     fadeDurationMs = if (videoMode) minOf(defaultBackdropCrossfadeMs, 260) else defaultBackdropCrossfadeMs,
                     reduceMotion = reduceDynamicBlur,
                     trackKey = mediaMetadata?.id,
-                    spotifyCanvasActive = songFullBleedMode && enableCanvas && prewarmedCanvas != null,
+                    canvasActive = songFullBleedMode && enableCanvas && prewarmedCanvas != null,
                     precomputedMesh = precomputedMesh,
                     modifier = if (playerStyle == PlayerStyle.DEFAULT) {
                         Modifier
@@ -1100,6 +1139,7 @@ fun BottomSheetPlayer(
                         Modifier.graphicsLayer { alpha = state.progress.coerceIn(0f, 1f) }
                     }
                 )
+                }
             }
         },
         onDismiss = {
@@ -1143,13 +1183,26 @@ fun BottomSheetPlayer(
         gradientColors.firstOrNull()
     }
     val popoverSurfaceColor = when {
+        isNothing -> nothingTokens.surface1
         dominantPlayerTint != null ->
             androidx.compose.ui.graphics.lerp(Color(0xFF141418), dominantPlayerTint, 0.42f).copy(alpha = 0.94f)
         else -> Color(0xFF1C1C1E).copy(alpha = 0.92f)
     }
-    val popoverContentColor = if (isDarkPlayerSurface) Color.White else MaterialTheme.colorScheme.onSurface
-    val popoverBorderColor = if (isDarkPlayerSurface) Color.White.copy(alpha = 0.16f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-    val popoverDividerColor = if (isDarkPlayerSurface) Color.White.copy(alpha = 0.09f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)
+    val popoverContentColor = when {
+        isNothing -> nothingTokens.textPrimary
+        isDarkPlayerSurface -> Color.White
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    val popoverBorderColor = when {
+        isNothing -> nothingTokens.border
+        isDarkPlayerSurface -> Color.White.copy(alpha = 0.16f)
+        else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+    }
+    val popoverDividerColor = when {
+        isNothing -> nothingTokens.border.copy(alpha = 0.6f)
+        isDarkPlayerSurface -> Color.White.copy(alpha = 0.09f)
+        else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)
+    }
 
     val artScale by animateFloatAsState(
         targetValue = if (!effectiveIsPlaying && !videoMode) 0.94f else 1f,
@@ -1254,8 +1307,16 @@ fun BottomSheetPlayer(
                             val sliderPositionProvider = remember { { currentSliderPosition } }
                             val isExpandedProvider = remember(state) { { state.isExpanded } }
                             val isClassicStyle = playerStyle != PlayerStyle.DEFAULT
-                            val defaultBtnTint = if (isClassicStyle) TextBackgroundColor.copy(alpha = 0.90f) else Color.White
-                            val defaultBtnBg = if (isClassicStyle) textButtonColor.copy(alpha = 0.16f) else defaultBtnTint.copy(alpha = 0.18f)
+                            val defaultBtnTint = when {
+                                isNothing -> nothingTokens.textPrimary
+                                isClassicStyle -> TextBackgroundColor.copy(alpha = 0.90f)
+                                else -> Color.White
+                            }
+                            val defaultBtnBg = when {
+                                isNothing -> nothingTokens.surface1
+                                isClassicStyle -> textButtonColor.copy(alpha = 0.16f)
+                                else -> defaultBtnTint.copy(alpha = 0.18f)
+                            }
                             Box(modifier = Modifier.fillMaxSize()) {
                                 val density = LocalDensity.current
                                 val statusBarTopPx = WindowInsets.systemBars.asPaddingValues().calculateTopPadding().let { with(density) { it.toPx() } }
@@ -1470,7 +1531,7 @@ fun BottomSheetPlayer(
                                     .fillMaxSize()
                                     .graphicsLayer {
                                         alpha = state.progress.coerceIn(0f, 1f) * (1f - fullBleedCardProgress)
-                                        val corner = androidx.compose.ui.unit.lerp(0.dp, 16.dp, fullBleedCardProgress).toPx()
+                                        val corner = androidx.compose.ui.unit.lerp(0.dp, 10.dp, fullBleedCardProgress).toPx()
                                         shape = RoundedCornerShape(corner)
                                         clip = true
                                     }
@@ -1503,12 +1564,12 @@ fun BottomSheetPlayer(
                             )
                             val showHeroCanvas by remember(heroCanvas, state) {
                                 derivedStateOf {
-                                    heroCanvas != null && state.progress > 0.001f && defaultCollapseProgress() < 0.5f
+                                    heroCanvas != null && state.progress > 0.001f && defaultCollapseProgress() < 0.85f
                                 }
                             }
-                            val playHeroCanvas by remember(isPlaying, state, isDefaultOverlayOpen, queueDragging) {
+                            val playHeroCanvas by remember(isPlaying, state, queueDragging) {
                                 derivedStateOf {
-                                    isPlaying && state.progress > 0.05f && !isDefaultOverlayOpen && !queueDragging
+                                    isPlaying && state.progress > 0.05f && !queueDragging
                                 }
                             }
                             if (showHeroCanvas && heroCanvas != null) {
@@ -1520,7 +1581,9 @@ fun BottomSheetPlayer(
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .graphicsLayer {
-                                            alpha = (1f - 2f * defaultCollapseProgress()).coerceIn(0f, 1f)
+                                            val collapseFade = (1f - 1.2f * defaultCollapseProgress()).coerceIn(0f, 1f)
+                                            val overlayDim = if (isDefaultOverlayOpen) 0.55f else 1f
+                                            alpha = collapseFade * overlayDim
                                         }
                                 )
                             }
@@ -1549,7 +1612,8 @@ fun BottomSheetPlayer(
                     ) {
                         run {
                             val topStripHeight = 32.dp
-                            val stripTint = Color.White
+                            val stripTint = if (isNothing) nothingTokens.textPrimary else Color.White
+                            val useDarkScrim = !isNothing || nothingTokens.isDark
                             val queueTitle by playerConnection.queueTitle.collectAsState()
                             val originText = mediaMetadata?.let { meta ->
                                 val source = queueTitle?.takeIf { it.isNotBlank() }
@@ -1563,15 +1627,17 @@ fun BottomSheetPlayer(
                                     .statusBarsPadding()
                                     .height(topStripHeight)
                                     .drawBehind {
-                                        val above = 80.dp.toPx()
-                                        translate(top = -above) {
-                                            drawRect(
-                                                brush = Brush.verticalGradient(
-                                                    0f to Color.Black.copy(alpha = 0.28f),
-                                                    1f to Color.Transparent,
-                                                ),
-                                                size = androidx.compose.ui.geometry.Size(size.width, size.height + above),
-                                            )
+                                        if (useDarkScrim) {
+                                            val above = 80.dp.toPx()
+                                            translate(top = -above) {
+                                                drawRect(
+                                                    brush = Brush.verticalGradient(
+                                                        0f to Color.Black.copy(alpha = 0.28f),
+                                                        1f to Color.Transparent,
+                                                    ),
+                                                    size = androidx.compose.ui.geometry.Size(size.width, size.height + above),
+                                                )
+                                            }
                                         }
                                     },
                                 contentAlignment = Alignment.Center,
@@ -1597,11 +1663,15 @@ fun BottomSheetPlayer(
                                         text = originText,
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontWeight = FontWeight.Medium,
-                                            shadow = androidx.compose.ui.graphics.Shadow(
-                                                color = Color.Black.copy(alpha = 0.55f),
-                                                offset = Offset(0f, 1f),
-                                                blurRadius = 4f,
-                                            ),
+                                            shadow = if (useDarkScrim) {
+                                                androidx.compose.ui.graphics.Shadow(
+                                                    color = Color.Black.copy(alpha = 0.55f),
+                                                    offset = Offset(0f, 1f),
+                                                    blurRadius = 4f,
+                                                )
+                                            } else {
+                                                null
+                                            },
                                         ),
                                         color = stripTint.copy(alpha = 0.85f),
                                         maxLines = 1,
@@ -1681,19 +1751,34 @@ fun BottomSheetPlayer(
                             val sliderPositionProvider = remember { { currentSliderPosition } }
                             val isExpandedProvider = remember(state) { { state.isExpanded } }
                             val isClassicStyle = playerStyle != PlayerStyle.DEFAULT
-                            val defaultBtnTint = if (isClassicStyle) TextBackgroundColor.copy(alpha = 0.90f) else Color.White
-                            val defaultBtnBg = if (isClassicStyle) textButtonColor.copy(alpha = 0.16f) else defaultBtnTint.copy(alpha = 0.18f)
+                            val defaultBtnTint = when {
+                                isNothing -> nothingTokens.textPrimary
+                                isClassicStyle -> TextBackgroundColor.copy(alpha = 0.90f)
+                                else -> Color.White
+                            }
+                            val defaultBtnBg = when {
+                                isNothing -> nothingTokens.surface1
+                                isClassicStyle -> textButtonColor.copy(alpha = 0.16f)
+                                else -> defaultBtnTint.copy(alpha = 0.18f)
+                            }
                             var lyricsMounted by remember { mutableStateOf(false) }
                             var queueMounted by remember { mutableStateOf(false) }
                             LaunchedEffect(showInlineLyrics, showInlineQueue, queueDragging) {
                                 if (showInlineLyrics) lyricsMounted = true
                                 if (showInlineQueue || queueDragging) queueMounted = true
                             }
-                            val lyricsVisible = overlayPanelReady && showInlineLyrics
-                            val queueVisible = queueDragging || (overlayPanelReady && !showInlineLyrics && showInlineQueue)
+                            val lyricsVisible = showInlineLyrics && (animatedOverlayCollapse.value >= 0.12f || queueSlide.floatValue >= 0.12f)
+                            val queueVisible = !showInlineLyrics && (
+                                (showInlineQueue && animatedOverlayCollapse.value >= 0.72f) ||
+                                    (queueDragging && queueSlide.floatValue >= 0.72f)
+                                )
                             val lyricsFade by animateFloatAsState(
-                                targetValue = if (lyricsVisible) 1f else 0f,
-                                animationSpec = tween(220, easing = FastOutSlowInEasing),
+                                targetValue = if (showInlineLyrics) {
+                                    ((animatedOverlayCollapse.value - 0.12f) / 0.88f).coerceIn(0f, 1f)
+                                } else {
+                                    0f
+                                },
+                                animationSpec = tween(160, easing = FastOutSlowInEasing),
                                 label = "lyricsPanelFade",
                             )
                             val queueFade by animateFloatAsState(
@@ -1768,7 +1853,7 @@ fun BottomSheetPlayer(
                                         onOpenVideoQuality = { showVideoQualitySheet = true },
                                         artScale = 1f,
                                         horizontalPadding = 20.dp,
-                                        suppressCanvas = songFullBleedMode && !isDefaultOverlayOpen,
+                                        suppressCanvas = songFullBleedMode && enableCanvas && prewarmedCanvas != null && !isDefaultOverlayOpen,
                                         swipeEnabled = !songFullBleedMode && !isDefaultOverlayOpen,
                                         trailingHeaderContent = {}
                                     )
@@ -1779,18 +1864,18 @@ fun BottomSheetPlayer(
                                         .fillMaxSize()
                                         .padding(top = 60.dp)
                                 ) {
-                                    if (lyricsMounted || lyricsVisible) {
+                                    if (lyricsMounted || showInlineLyrics) {
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxSize()
                                                 .offset {
-                                                    if (lyricsVisible || lyricsFade > 0.01f) IntOffset.Zero else IntOffset(100_000, 0)
+                                                    if (showInlineLyrics || lyricsFade > 0.01f) IntOffset.Zero else IntOffset(100_000, 0)
                                                 }
                                                 .graphicsLayer { alpha = lyricsFade }
                                         ) {
                                             InlineLyricsView(
                                                 mediaMetadata = mediaMetadata,
-                                                showLyrics = lyricsVisible,
+                                                showLyrics = showInlineLyrics || lyricsVisible,
                                                 positionProvider = { effectivePosition },
                                                 onRevealControls = { deckControlsOpen = true },
                                                 onHideControls = {
@@ -1812,12 +1897,12 @@ fun BottomSheetPlayer(
                                                 }
                                                 .graphicsLayer {
                                                     alpha = if (queueDragging) {
-                                                        ((queueSlide.floatValue - 0.35f) / 0.65f).coerceIn(0f, 1f)
+                                                        ((queueSlide.floatValue - 0.72f) / 0.28f).coerceIn(0f, 1f)
                                                     } else {
                                                         queueFade
                                                     }
                                                     translationY = if (queueDragging) {
-                                                        (1f - queueSlide.floatValue) * 26.dp.toPx()
+                                                        ((1f - queueSlide.floatValue).coerceIn(0f, 0.28f) / 0.28f) * 24.dp.toPx()
                                                     } else {
                                                         0f
                                                     }

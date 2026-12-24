@@ -5,10 +5,12 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.media3.database.DatabaseProvider
 import androidx.media3.database.StandaloneDatabaseProvider
-import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.NoOpCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import pushkar.chorus.music.constants.MaxSongCacheSizeKey
+import pushkar.chorus.music.playback.CacheChangeBus
+import pushkar.chorus.music.playback.CacheQualityStore
+import pushkar.chorus.music.playback.SmartCacheEvictor
 import pushkar.chorus.music.db.CommonDao
 import pushkar.chorus.music.db.DatabaseDao
 import pushkar.chorus.music.db.InternalDatabase
@@ -113,18 +115,32 @@ object AppModule {
 
     @Singleton
     @Provides
+    fun provideSmartCacheEvictor(
+        @ApplicationContext context: Context,
+        cacheChangeBus: CacheChangeBus,
+        cacheQualityStore: CacheQualityStore,
+    ): SmartCacheEvictor {
+        val cacheSizeMb = context.dataStore[MaxSongCacheSizeKey] ?: 512
+        val initialBytes = if (cacheSizeMb < 0) Long.MAX_VALUE else cacheSizeMb * 1024L * 1024L
+        return SmartCacheEvictor(
+            initialMaxBytes = initialBytes,
+            cacheDir = context.filesDir.resolve("exoplayer"),
+            cacheChangeBus = cacheChangeBus,
+            cacheQualityStore = cacheQualityStore,
+        )
+    }
+
+    @Singleton
+    @Provides
     @PlayerCache
     fun providePlayerCache(
         @ApplicationContext context: Context,
         databaseProvider: DatabaseProvider,
+        smartCacheEvictor: SmartCacheEvictor,
     ): SimpleCache {
-        val cacheSize = context.dataStore[MaxSongCacheSizeKey] ?: 1024
         return SimpleCache(
             context.filesDir.resolve("exoplayer"),
-            when (cacheSize) {
-                -1 -> NoOpCacheEvictor()
-                else -> LeastRecentlyUsedCacheEvictor(cacheSize * 1024 * 1024L)
-            },
+            smartCacheEvictor,
             databaseProvider,
         )
     }

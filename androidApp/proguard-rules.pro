@@ -116,5 +116,14 @@
 -keep class ai.onnxruntime.** { *; }
 -keepclassmembers class ai.onnxruntime.** { *; }
 
+# Keep DataStore-backed preference enums (e.g., EqBandMode, EqSource, SliderStyle, PlayerStyle, LockscreenClockStyle)
+# so R8 release optimization/enum unboxing never breaks valueOf/.name serialization.
+-keep enum pushkar.chorus.music.constants.** { *; }
+-keep enum pushkar.chorus.music.eq.EqFilterKind { *; }
+-keepclassmembers enum * {
+    public static **[] values();
+    public static ** valueOf(java.lang.String);
+}
+
 
 

@@ -242,6 +242,18 @@ class MusicService :
     @Inject
     lateinit var widgetManager: ChorusMusicWidgetManager
 
+    @Inject
+    lateinit var offlineBundleManager: OfflineBundleManager
+
+    @Inject
+    lateinit var cacheChangeBus: CacheChangeBus
+
+    @Inject
+    lateinit var cacheQualityStore: CacheQualityStore
+
+    @Inject
+    lateinit var smartCacheEvictor: SmartCacheEvictor
+
     private var lockscreenPlayerManager: LockscreenPlayerManager? = null
     private var internalControllerFuture: ListenableFuture<MediaController>? = null
     private var isMediaSessionReleased = false
@@ -345,6 +357,7 @@ class MusicService :
     private val instantSilenceSkipEnabled = MutableStateFlow(false)
 
     private var isAudioEffectSessionOpened = false
+    private var openedSystemEffectSessionId: Int = C.AUDIO_SESSION_ID_UNSET
     private var loudnessEnhancer: LoudnessEnhancer? = null
     private var lastPresenceToken: String? = null
 
@@ -518,6 +531,12 @@ class MusicService :
         )
         player = createExoPlayer()
         player.addListener(this@MusicService)
+        equalizerService.updateAudioSessionId(player.audioSessionId)
+        equalizerService.setOnSystemEffectSessionWantedChanged { wanted ->
+            scope.launch(Dispatchers.Main) {
+                syncSystemAudioEffectSessionBroadcast(wanted)
+            }
+        }
         sleepTimer = SleepTimer(scope, player)
         player.addListener(sleepTimer)
         playerInitialized.value = true
@@ -582,19 +601,11 @@ class MusicService :
         initializeCast()
 
         scope.launch {
-            eqProfileRepository.activeProfile.collect { profile ->
-                if (profile != null) {
-                    // Live lock-free coefficient swap — never re-seek (re-seeking causes stutter/pops).
-                    equalizerService.applyProfile(profile)
-                } else {
-                    equalizerService.disable()
-                }
-            }
-        }
-
-        scope.launch {
             connectivityObserver.networkStatus.collect { isConnected ->
                 isNetworkConnected.value = isConnected
+                if (isConnected && !connectivityManager.isActiveNetworkMetered) {
+                    offlineBundleManager.healMissingBundlesAsync()
+                }
                 if (isConnected && waitingForNetworkConnection.value) {
                     if (playQueueJob?.isActive != true && (player.playbackState == Player.STATE_IDLE || player.playerError != null)) {
                         triggerRetry()
@@ -1931,29 +1942,66 @@ class MusicService :
         }
     }
 
-    private fun openAudioEffectSession() {
-        if (isAudioEffectSessionOpened) return
-        isAudioEffectSessionOpened = true
+    private fun syncSystemAudioEffectSessionBroadcast(wanted: Boolean) {
+        val currentSessionId = if (::player.isInitialized) {
+            runCatching { player.audioSessionId }.getOrDefault(C.AUDIO_SESSION_ID_UNSET)
+        } else {
+            C.AUDIO_SESSION_ID_UNSET
+        }
+
+        if (wanted && isAudioEffectSessionOpened && currentSessionId != C.AUDIO_SESSION_ID_UNSET && currentSessionId > 0) {
+            if (openedSystemEffectSessionId != currentSessionId) {
+                if (openedSystemEffectSessionId > 0) {
+                    sendBroadcast(
+                        Intent(AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION).apply {
+                            putExtra(AudioEffect.EXTRA_AUDIO_SESSION, openedSystemEffectSessionId)
+                            putExtra(AudioEffect.EXTRA_PACKAGE_NAME, packageName)
+                        },
+                    )
+                }
+                openedSystemEffectSessionId = currentSessionId
+                sendBroadcast(
+                    Intent(AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION).apply {
+                        putExtra(AudioEffect.EXTRA_AUDIO_SESSION, currentSessionId)
+                        putExtra(AudioEffect.EXTRA_PACKAGE_NAME, packageName)
+                        putExtra(AudioEffect.EXTRA_CONTENT_TYPE, AudioEffect.CONTENT_TYPE_MUSIC)
+                    },
+                )
+            }
+        } else if (openedSystemEffectSessionId > 0) {
+            val sessionToClose = openedSystemEffectSessionId
+            openedSystemEffectSessionId = C.AUDIO_SESSION_ID_UNSET
+            sendBroadcast(
+                Intent(AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION).apply {
+                    putExtra(AudioEffect.EXTRA_AUDIO_SESSION, sessionToClose)
+                    putExtra(AudioEffect.EXTRA_PACKAGE_NAME, packageName)
+                },
+            )
+        }
+    }
+
+    override fun onAudioSessionIdChanged(audioSessionId: Int) {
+        equalizerService.updateAudioSessionId(audioSessionId)
         setupLoudnessEnhancer()
-        sendBroadcast(
-            Intent(AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION).apply {
-                putExtra(AudioEffect.EXTRA_AUDIO_SESSION, player.audioSessionId)
-                putExtra(AudioEffect.EXTRA_PACKAGE_NAME, packageName)
-                putExtra(AudioEffect.EXTRA_CONTENT_TYPE, AudioEffect.CONTENT_TYPE_MUSIC)
-            },
-        )
+        if (isAudioEffectSessionOpened) {
+            syncSystemAudioEffectSessionBroadcast(equalizerService.shouldOpenSystemEffectSession())
+        }
+    }
+
+    private fun openAudioEffectSession() {
+        if (!isAudioEffectSessionOpened) {
+            isAudioEffectSessionOpened = true
+            setupLoudnessEnhancer()
+        }
+        syncSystemAudioEffectSessionBroadcast(equalizerService.shouldOpenSystemEffectSession())
     }
 
     private fun closeAudioEffectSession() {
-        if (!isAudioEffectSessionOpened) return
-        isAudioEffectSessionOpened = false
-        releaseLoudnessEnhancer()
-        sendBroadcast(
-            Intent(AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION).apply {
-                putExtra(AudioEffect.EXTRA_AUDIO_SESSION, player.audioSessionId)
-                putExtra(AudioEffect.EXTRA_PACKAGE_NAME, packageName)
-            },
-        )
+        if (isAudioEffectSessionOpened) {
+            isAudioEffectSessionOpened = false
+            releaseLoudnessEnhancer()
+        }
+        syncSystemAudioEffectSessionBroadcast(false)
     }
 
     private var previousMediaItemIndex = C.INDEX_UNSET
@@ -2896,6 +2944,16 @@ class MusicService :
                 Timber.tag("MusicService").i("BYPASSING CACHE for $mediaId due to quality change")
             }
 
+            // Instant offline fast path: avoid network timeouts when offline and uncached.
+            val hasNetwork = isNetworkConnected.value || connectivityObserver.isCurrentlyConnected()
+            if (!hasNetwork) {
+                throw PlaybackException(
+                    getString(R.string.error_no_internet),
+                    null,
+                    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED
+                )
+            }
+
             Timber.tag("MusicService").i("FETCHING STREAM: $mediaId | quality=$lockedQuality")
             val playbackData = runBlocking(Dispatchers.IO) {
                 YTPlayerUtils.playerResponseForPlayback(
@@ -2975,6 +3033,11 @@ class MusicService :
                 Timber.tag("MusicService").d("Cleared bypass cache flag for $mediaId after fresh fetch")
             }
 
+            if (!isFullyDownloaded) {
+                cacheQualityStore.setQuality(mediaId, lockedQuality, format.itag, format.bitrate)
+                cacheChangeBus.notifyChanged()
+            }
+
             val streamUrl = nonNullPlayback.streamUrl
             songUrlCache["${mediaId}_${lockedQuality.name}"] =
                 Triple(
@@ -3021,8 +3084,25 @@ class MusicService :
                         return activeDs.open(localDataSpec)
                     }
                     val mediaId = dataSpec.key
-                    if (mediaId != null && bypassCacheForQualityChange.contains(mediaId)) {
-                        runCatching { playerCache.removeResource(mediaId) }
+                    if (mediaId != null) {
+                        val isOnline = isNetworkConnected.value || connectivityObserver.isCurrentlyConnected()
+                        val hasDownload = downloadCache.getCachedSpans(mediaId).isNotEmpty()
+                        if (isOnline && !hasDownload) {
+                            val cachedQuality = cacheQualityStore.getQuality(mediaId)?.quality
+                            val wantsUpgrade = cachedQuality == pushkar.chorus.music.constants.AudioQuality.LOW && (
+                                audioQuality == pushkar.chorus.music.constants.AudioQuality.HIGH ||
+                                    (audioQuality == pushkar.chorus.music.constants.AudioQuality.AUTO &&
+                                        !connectivityManager.isActiveNetworkMetered)
+                                )
+                            if (wantsUpgrade) {
+                                bypassCacheForQualityChange.add(mediaId)
+                                songUrlCache.keys.filter { it.startsWith("${mediaId}_") }.forEach { songUrlCache.remove(it) }
+                                cacheQualityStore.remove(mediaId)
+                            }
+                        }
+                        if (bypassCacheForQualityChange.contains(mediaId)) {
+                            runCatching { playerCache.removeResource(mediaId) }
+                        }
                     }
                     activeDs = cacheDs
                     return activeDs.open(dataSpec)
@@ -3136,6 +3216,7 @@ class MusicService :
             System.currentTimeMillis() + (playbackData.streamExpiresInSeconds * 1000L),
             com.music.innertube.models.YouTubeClient.USER_AGENT_WEB
         )
+        cacheQualityStore.setQuality(mediaId, lockedQuality, format.itag, format.bitrate)
         true
     }
 
@@ -3353,6 +3434,8 @@ class MusicService :
         releaseWifiLock()
         abandonAudioFocus()
         releaseLoudnessEnhancer()
+        syncSystemAudioEffectSessionBroadcast(false)
+        equalizerService.release()
         if (::mediaSession.isInitialized && !isMediaSessionReleased) {
             isMediaSessionReleased = true
             try {
@@ -3664,6 +3747,7 @@ class MusicService :
     private fun preloadUpcomingItems() {
         val preloadEnabled = cachedPreloadEnabled
         if (!preloadEnabled) return
+        if (!isNetworkConnected.value && !connectivityObserver.isCurrentlyConnected()) return
 
         val preloadLimit = cachedPreloadLimit
         val preloadLyrics = cachedPreloadLyrics
@@ -3745,6 +3829,7 @@ class MusicService :
                                     null,
                                 ).cache()
                                 Timber.tag(TAG).d("Pre-buffered ${PRELOAD_BYTES / 1024} KB for $mediaId")
+                                cacheChangeBus.notifyChanged()
                             }.onFailure { e ->
                                 if (e is kotlinx.coroutines.CancellationException) throw e
                                 Timber.tag(TAG).d(e, "Failed pre-buffering chunk for $mediaId")

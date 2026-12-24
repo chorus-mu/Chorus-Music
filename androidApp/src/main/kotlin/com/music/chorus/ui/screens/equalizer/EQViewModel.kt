@@ -2,15 +2,15 @@ package pushkar.chorus.music.ui.screens.equalizer
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import pushkar.chorus.music.eq.EqualizerService
-import pushkar.chorus.music.eq.data.EQProfileRepository
-import pushkar.chorus.music.eq.data.ParametricEQParser
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import pushkar.chorus.music.eq.EqualizerService
+import pushkar.chorus.music.eq.data.EQProfileRepository
+import pushkar.chorus.music.eq.data.ParametricEQParser
 import java.io.InputStream
 import javax.inject.Inject
 
@@ -28,9 +28,8 @@ class EQViewModel @Inject constructor(
     }
 
     private fun loadProfiles() {
-
         viewModelScope.launch {
-            eqProfileRepository.profiles.collect { _ ->
+            eqProfileRepository.profiles.collect {
                 val sortedProfiles = eqProfileRepository.getSortedProfiles()
                 _state.update {
                     it.copy(profiles = sortedProfiles)
@@ -45,16 +44,26 @@ class EQViewModel @Inject constructor(
                 }
             }
         }
+
+        viewModelScope.launch {
+            equalizerService.enabled.collect { enabled ->
+                _state.update { it.copy(eqEnabled = enabled) }
+            }
+        }
+
+        viewModelScope.launch {
+            equalizerService.eqSource.collect { source ->
+                _state.update { it.copy(eqSource = source) }
+            }
+        }
     }
 
     fun selectProfile(profileId: String?) {
         viewModelScope.launch {
             if (profileId == null) {
-
                 equalizerService.disable()
                 eqProfileRepository.setActiveProfile(null)
             } else {
-
                 val profile = _state.value.profiles.find { it.id == profileId }
                 if (profile != null) {
                     val result = equalizerService.applyProfile(profile)
@@ -65,6 +74,13 @@ class EQViewModel @Inject constructor(
                     }
                 }
             }
+        }
+    }
+
+    fun activateSystemEqualizer() {
+        viewModelScope.launch {
+            eqProfileRepository.setActiveProfile(null)
+            equalizerService.notifyExternalSystemEqActivated()
         }
     }
 
@@ -86,7 +102,6 @@ class EQViewModel @Inject constructor(
     ) {
         viewModelScope.launch {
             try {
-
                 val content = inputStream.bufferedReader().use { it.readText() }
                 inputStream.close()
 

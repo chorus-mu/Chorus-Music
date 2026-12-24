@@ -96,7 +96,14 @@ class App : Application(), SingletonImageLoader.Factory {
         SeasonalIconWorker.schedule(this)
 
         applicationScope.launch(Dispatchers.IO) {
-            cachedCoilCacheSize = dataStore.data.map { it[MaxImageCacheSizeKey] ?: 512 }.first()
+            cachedCoilCacheSize = dataStore.data.map { it[MaxImageCacheSizeKey] ?: 256 }.first()
+            // Sweep orphaned temporary export files left by prior interrupted AudioExportService runs.
+            cacheDir.listFiles()?.forEach { file ->
+                val n = file.name
+                if (file.isFile && (n.startsWith("export_source_") || n.startsWith("export_cover_") || n.startsWith("export_result_"))) {
+                    file.delete()
+                }
+            }
         }
 
         applicationScope.launch {
@@ -269,7 +276,7 @@ class App : Application(), SingletonImageLoader.Factory {
 
     override fun newImageLoader(context: PlatformContext): ImageLoader {
         val cacheSize = cachedCoilCacheSize ?: runBlocking {
-            dataStore.data.map { it[MaxImageCacheSizeKey] ?: 512 }.first()
+            dataStore.data.map { it[MaxImageCacheSizeKey] ?: 256 }.first()
         }
         return ImageLoader.Builder(this).apply {
             components {

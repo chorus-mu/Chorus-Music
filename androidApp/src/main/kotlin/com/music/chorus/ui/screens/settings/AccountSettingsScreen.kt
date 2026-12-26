@@ -1,16 +1,22 @@
 package pushkar.chorus.music.ui.screens.settings
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.runtime.remember
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -18,91 +24,164 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Button
+import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TopAppBarScrollBehavior
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavController
 import coil3.compose.AsyncImage
+import com.music.chorus.auth.ChorusAccountManager
+import com.music.chorus.sync.AvatarSync
 import com.music.innertube.YouTube
 import com.music.innertube.utils.parseCookieString
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
+import kotlinx.coroutines.launch
 import pushkar.chorus.music.LocalPlayerAwareWindowInsets
-import pushkar.chorus.music.constants.*
-import pushkar.chorus.music.ui.component.*
-import pushkar.chorus.music.ui.utils.backToMain
+import pushkar.chorus.music.R
+import pushkar.chorus.music.constants.AccountEmailKey
+import pushkar.chorus.music.constants.DiscordTokenKey
+import pushkar.chorus.music.constants.InnerTubeCookieKey
+import pushkar.chorus.music.constants.LastFMSessionKey
+import pushkar.chorus.music.constants.LastFMUsernameKey
+import pushkar.chorus.music.constants.ListenBrainzEnabledKey
+import pushkar.chorus.music.constants.ListenBrainzTokenKey
+import pushkar.chorus.music.constants.UseLoginForBrowse
+import pushkar.chorus.music.constants.YtmSyncKey
+import pushkar.chorus.music.ui.component.AppTopBarTitle
+import pushkar.chorus.music.ui.component.DefaultDialog
+import pushkar.chorus.music.ui.component.Material3SettingsGroup
+import pushkar.chorus.music.ui.component.Material3SettingsItem
+import pushkar.chorus.music.ui.component.TopBarBackButton
+import pushkar.chorus.music.ui.component.TopBarHazeOverlay
+import pushkar.chorus.music.ui.screens.auth.ChorusAuthSheet
+import pushkar.chorus.music.ui.theme.NothingRed
+import pushkar.chorus.music.ui.theme.isNothingTheme
+import pushkar.chorus.music.ui.theme.nothing
 import pushkar.chorus.music.utils.rememberPreference
 import pushkar.chorus.music.viewmodels.AccountSettingsViewModel
 import pushkar.chorus.music.viewmodels.HomeViewModel
-import dev.chrisbanes.haze.hazeSource
-import pushkar.chorus.music.R
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AccountSettingsScreen(
     navController: NavController,
-    scrollBehavior: TopAppBarScrollBehavior, highlightKey: String? = null) {
-    val scrollState = androidx.compose.foundation.rememberScrollState()
-
+    scrollBehavior: TopAppBarScrollBehavior,
+    highlightKey: String? = null,
+) {
+    val scrollState = rememberScrollState()
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
+    val scope = rememberCoroutineScope()
 
-    val (accountNamePref, _) = rememberPreference(AccountNameKey, "")
     val (accountEmail, _) = rememberPreference(AccountEmailKey, "")
-    val (accountChannelHandle, _) = rememberPreference(AccountChannelHandleKey, "")
     val (innerTubeCookie, onInnerTubeCookieChange) = rememberPreference(InnerTubeCookieKey, "")
-    val (visitorData, _) = rememberPreference(VisitorDataKey, "")
-    val (dataSyncId, _) = rememberPreference(DataSyncIdKey, "")
-
+    val (discordToken, _) = rememberPreference(DiscordTokenKey, "")
+    val (lastfmSession, _) = rememberPreference(LastFMSessionKey, "")
+    val (lastfmUsername, _) = rememberPreference(LastFMUsernameKey, "")
     val (listenBrainzEnabled, onListenBrainzEnabledChange) = rememberPreference(ListenBrainzEnabledKey, false)
     val (listenBrainzToken, onListenBrainzTokenChange) = rememberPreference(ListenBrainzTokenKey, "")
-
-    val isLoggedIn = remember(innerTubeCookie) {
-        "SAPISID" in parseCookieString(innerTubeCookie)
-    }
     val (useLoginForBrowse, onUseLoginForBrowseChange) = rememberPreference(UseLoginForBrowse, true)
     val (ytmSync, onYtmSyncChange) = rememberPreference(YtmSyncKey, true)
 
+    val isYtmLoggedIn = remember(innerTubeCookie) {
+        "SAPISID" in parseCookieString(innerTubeCookie)
+    }
+
     val homeViewModel: HomeViewModel = hiltViewModel()
     val accountSettingsViewModel: AccountSettingsViewModel = hiltViewModel()
-    val accountName by homeViewModel.accountName.collectAsState()
-    val accountImageUrl by homeViewModel.accountImageUrl.collectAsState()
+    val ytmAccountName by homeViewModel.accountName.collectAsState()
+    val ytmAccountImageUrl by homeViewModel.accountImageUrl.collectAsState()
 
-    var showToken by remember { mutableStateOf(false) }
-    var showTokenEditor by remember { mutableStateOf(false) }
+    val chorusAccount by remember(context) {
+        ChorusAccountManager.observeActiveAccount(context)
+    }.collectAsState(initial = null)
+
+    var showChorusAuthSheet by remember { mutableStateOf(false) }
+    var showEditChorusNameDialog by remember { mutableStateOf(false) }
+    var showChorusLogoutDialog by remember { mutableStateOf(false) }
     var showLogoutDialog by remember { mutableStateOf(false) }
-    var showListenBrainzTokenEditor by remember { mutableStateOf(false) }
-    val hazeState = remember { dev.chrisbanes.haze.HazeState() }
+    var showListenBrainzTokenSheet by remember { mutableStateOf(false) }
+    var isUploadingAvatar by remember { mutableStateOf(false) }
+    val hazeState = remember { HazeState() }
+
+    val avatarPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri != null) {
+            isUploadingAvatar = true
+            scope.launch {
+                AvatarSync.uploadFromUri(context, uri)
+                isUploadingAvatar = false
+            }
+        }
+    }
+
+    // Flush any queued offline profile edits and refresh Chorus Account on screen open.
+    LaunchedEffect(chorusAccount?.userId) {
+        if (chorusAccount != null) {
+            ChorusAccountManager.flushOutbox(context)
+            ChorusAccountManager.refreshMe(context)
+        }
+    }
 
     Scaffold(
         topBar = {
             Box(modifier = Modifier.fillMaxWidth()) {
-                pushkar.chorus.music.ui.component.TopBarHazeOverlay(hazeState = hazeState)
-                androidx.compose.material3.CenterAlignedTopAppBar(
-                    title = {
-                        pushkar.chorus.music.ui.component.AppTopBarTitle(
-                            text = stringResource(R.string.account),
-                        )
-                    },
-                    navigationIcon = {
-                        pushkar.chorus.music.ui.component.TopBarBackButton(navController)
-                    },
-                    actions = {},
-                    colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
-                        containerColor = androidx.compose.ui.graphics.Color.Transparent,
-                        scrolledContainerColor = androidx.compose.ui.graphics.Color.Transparent,
-                    )
+                TopBarHazeOverlay(
+                    hazeState = hazeState,
+                    visible = scrollState.value > 0,
+                )
+                CenterAlignedTopAppBar(
+                    title = { AppTopBarTitle(text = stringResource(R.string.account)) },
+                    navigationIcon = { TopBarBackButton(navController) },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.Transparent,
+                        scrolledContainerColor = Color.Transparent,
+                    ),
                 )
             }
-        }
+        },
     ) { padding ->
         Column(
             modifier = Modifier
@@ -110,95 +189,248 @@ fun AccountSettingsScreen(
                 .hazeSource(state = hazeState)
                 .windowInsetsPadding(
                     LocalPlayerAwareWindowInsets.current.only(
-                        WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom
-                    )
+                        WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom,
+                    ),
                 )
                 .verticalScroll(scrollState)
-                .padding(horizontal = 16.dp)
+                .padding(horizontal = 16.dp),
         ) {
-            Spacer(Modifier.height(padding.calculateTopPadding()))
+            Spacer(Modifier.height(padding.calculateTopPadding() + 4.dp))
 
-            Material3SettingsGroup(scrollState = scrollState,
-                title = stringResource(R.string.settings),
+            // 1. Unified Accounts group (matches Integrations & all themes: Normal, Dynamic, Monochrome, Nothing OS)
+            val isChorusSignedIn = !chorusAccount?.username.isNullOrBlank()
+            val chorusAvatarUrl = AvatarSync.resolveAvatarUrl(chorusAccount?.avatarUrl)
+            val isNothing = MaterialTheme.isNothingTheme
+            val nothingTokens = MaterialTheme.nothing
+            val actionBg = if (isNothing) NothingRed.copy(alpha = 0.16f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+            val actionFg = if (isNothing) NothingRed else MaterialTheme.colorScheme.primary
+            val actionBorder = if (isNothing) BorderStroke(nothingTokens.borderWidth, NothingRed.copy(alpha = 0.5f)) else null
+
+            Material3SettingsGroup(
+                scrollState = scrollState,
                 items = listOf(
                     Material3SettingsItem(
-                        icon = if (isLoggedIn && !accountImageUrl.isNullOrBlank()) null else painterResource(R.drawable.login),
-                        title = {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (isLoggedIn && !accountImageUrl.isNullOrBlank()) {
-                                    AsyncImage(
-                                        model = accountImageUrl,
-                                        contentDescription = null,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier
-                                            .size(40.dp)
-                                            .clip(CircleShape)
-                                    )
-                                    Spacer(modifier = Modifier.width(12.dp))
+                        customIcon = if (isUploadingAvatar || (isChorusSignedIn && !chorusAvatarUrl.isNullOrBlank())) {
+                            {
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.1f))
+                                        .clickable(enabled = isChorusSignedIn && !isUploadingAvatar) {
+                                            avatarPicker.launch(
+                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                            )
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (isUploadingAvatar) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(18.dp),
+                                            strokeWidth = 2.dp,
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                    } else {
+                                        AsyncImage(
+                                            model = chorusAvatarUrl,
+                                            contentDescription = "Chorus avatar",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    }
                                 }
+                            }
+                        } else {
+                            null
+                        },
+                        tintIcon = !(isUploadingAvatar || (isChorusSignedIn && !chorusAvatarUrl.isNullOrBlank())),
+                        icon = if (isUploadingAvatar || (isChorusSignedIn && !chorusAvatarUrl.isNullOrBlank())) {
+                            null
+                        } else {
+                            painterResource(R.drawable.account)
+                        },
+                        title = {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
                                 Text(
-                                    text = if (isLoggedIn) accountName else stringResource(R.string.login),
-                                    color = MaterialTheme.colorScheme.primary,
-                                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold)
+                                    text = if (isChorusSignedIn) {
+                                        chorusAccount?.displayName.orEmpty().ifBlank { chorusAccount?.username.orEmpty() }
+                                    } else {
+                                        "Chorus Account"
+                                    },
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
+                                if (isChorusSignedIn) {
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = actionBg,
+                                    ) {
+                                        Text(
+                                            text = "Synced",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = actionFg,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                        )
+                                    }
+                                }
                             }
                         },
-                        trailingContent = if (isLoggedIn) ({
-                            OutlinedButton(
-                                onClick = {
-                                    showLogoutDialog = true
-                                },
-                                shape = ButtonDefaults.outlinedShape,
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                                    contentColor = MaterialTheme.colorScheme.onSurface
-                                )
-                            ) {
-                                Text(stringResource(R.string.action_logout))
-                            }
-                        }) else null,
-                        onClick = {
-                            if (isLoggedIn) navController.navigate("account")
-                            else navController.navigate("login")
-                        }
-                    )
-                )
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Material3SettingsGroup(scrollState = scrollState,
-                title = stringResource(R.string.advanced_login),
-                items = listOf(
-                    Material3SettingsItem(
-    isHighlighted = (highlightKey == stringResource(R.string.advanced_login) || highlightKey == stringResource(R.string.token_shown) || highlightKey == stringResource(R.string.token_hidden)),
-                        icon = painterResource(R.drawable.token),
-                        title = {
+                        description = {
                             Text(
-                                when {
-                                    !isLoggedIn -> stringResource(R.string.advanced_login)
-                                    showToken -> stringResource(R.string.token_shown)
-                                    else -> stringResource(R.string.token_hidden)
-                                }
+                                text = if (isChorusSignedIn) {
+                                    "@${chorusAccount?.username} · Jamming & Blend"
+                                } else {
+                                    "Sync your profile for Jamming & Blend"
+                                },
                             )
                         },
-                        onClick = {
-                            if (!isLoggedIn) showTokenEditor = true
-                            else if (!showToken) showToken = true
-                            else showTokenEditor = true
-                        }
-                    )
-                )
+                        trailingContent = {
+                            if (isChorusSignedIn) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Surface(
+                                        onClick = { showEditChorusNameDialog = true },
+                                        shape = RoundedCornerShape(50),
+                                        color = actionBg,
+                                        border = actionBorder,
+                                    ) {
+                                        Text(
+                                            text = "Edit",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = actionFg,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                        )
+                                    }
+                                    Surface(
+                                        onClick = { showChorusLogoutDialog = true },
+                                        shape = RoundedCornerShape(50),
+                                        color = Color.Transparent,
+                                        border = BorderStroke(
+                                            width = if (isNothing) nothingTokens.borderWidth else 1.dp,
+                                            color = if (isNothing) nothingTokens.border else MaterialTheme.colorScheme.outlineVariant,
+                                        ),
+                                    ) {
+                                        Text(
+                                            text = "Sign out",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                        )
+                                    }
+                                }
+                            } else {
+                                Surface(
+                                    onClick = { showChorusAuthSheet = true },
+                                    shape = RoundedCornerShape(50),
+                                    color = actionBg,
+                                    border = actionBorder,
+                                ) {
+                                    Text(
+                                        text = "Sign in",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = actionFg,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                    )
+                                }
+                            }
+                        },
+                        onClick = if (isChorusSignedIn) {
+                            { showEditChorusNameDialog = true }
+                        } else {
+                            { showChorusAuthSheet = true }
+                        },
+                    ),
+                    Material3SettingsItem(
+                        customIcon = if (isYtmLoggedIn && !ytmAccountImageUrl.isNullOrBlank()) {
+                            {
+                                AsyncImage(
+                                    model = ytmAccountImageUrl,
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(RoundedCornerShape(12.dp)),
+                                )
+                            }
+                        } else {
+                            null
+                        },
+                        tintIcon = !(isYtmLoggedIn && !ytmAccountImageUrl.isNullOrBlank()),
+                        icon = if (isYtmLoggedIn && !ytmAccountImageUrl.isNullOrBlank()) {
+                            null
+                        } else {
+                            painterResource(R.drawable.login)
+                        },
+                        title = {
+                            Text(
+                                text = if (isYtmLoggedIn) ytmAccountName.ifBlank { "YouTube Music" } else "YouTube Music",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                        description = {
+                            Text(
+                                text = if (isYtmLoggedIn) {
+                                    accountEmail.ifBlank { "Connected · Tap to view library" }
+                                } else {
+                                    "Sign in for your library & recommendations"
+                                },
+                            )
+                        },
+                        trailingContent = {
+                            if (isYtmLoggedIn) {
+                                Surface(
+                                    onClick = { showLogoutDialog = true },
+                                    shape = RoundedCornerShape(50),
+                                    color = Color.Transparent,
+                                    border = BorderStroke(
+                                        width = if (isNothing) nothingTokens.borderWidth else 1.dp,
+                                        color = if (isNothing) nothingTokens.border else MaterialTheme.colorScheme.outlineVariant,
+                                    ),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.action_logout),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                    )
+                                }
+                            } else {
+                                Surface(
+                                    onClick = { navController.navigate("login") },
+                                    shape = RoundedCornerShape(50),
+                                    color = actionBg,
+                                    border = actionBorder,
+                                ) {
+                                    Text(
+                                        text = "Sign in",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = actionFg,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                    )
+                                }
+                            }
+                        },
+                        onClick = if (isYtmLoggedIn) {
+                            { navController.navigate("account") }
+                        } else {
+                            { navController.navigate("login") }
+                        },
+                    ),
+                ),
             )
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            if (isLoggedIn) {
-                Material3SettingsGroup(scrollState = scrollState,
+            if (isYtmLoggedIn) {
+                Material3SettingsGroup(
+                    scrollState = scrollState,
                     title = stringResource(R.string.settings_section_player_content),
                     items = listOf(
                         Material3SettingsItem(
-    isHighlighted = (highlightKey == stringResource(R.string.more_content)),
+                            isHighlighted = highlightKey == stringResource(R.string.more_content),
                             icon = painterResource(R.drawable.add_circle),
                             title = { Text(stringResource(R.string.more_content)) },
                             trailingContent = {
@@ -211,22 +443,22 @@ fun AccountSettingsScreen(
                                     thumbContent = {
                                         Icon(
                                             painter = painterResource(
-                                                id = if (useLoginForBrowse) R.drawable.check else R.drawable.close
+                                                id = if (useLoginForBrowse) R.drawable.check else R.drawable.close,
                                             ),
                                             contentDescription = null,
                                             modifier = Modifier.size(SwitchDefaults.IconSize),
                                         )
-                                    }
+                                    },
                                 )
                             },
                             onClick = {
                                 val newValue = !useLoginForBrowse
                                 YouTube.useLoginForBrowse = newValue
                                 onUseLoginForBrowseChange(newValue)
-                            }
+                            },
                         ),
                         Material3SettingsItem(
-    isHighlighted = (highlightKey == stringResource(R.string.yt_sync)),
+                            isHighlighted = highlightKey == stringResource(R.string.yt_sync),
                             icon = painterResource(R.drawable.cached),
                             title = { Text(stringResource(R.string.yt_sync)) },
                             trailingContent = {
@@ -236,47 +468,61 @@ fun AccountSettingsScreen(
                                     thumbContent = {
                                         Icon(
                                             painter = painterResource(
-                                                id = if (ytmSync) R.drawable.check else R.drawable.close
+                                                id = if (ytmSync) R.drawable.check else R.drawable.close,
                                             ),
                                             contentDescription = null,
                                             modifier = Modifier.size(SwitchDefaults.IconSize),
                                         )
-                                    }
+                                    },
                                 )
                             },
-                            onClick = { onYtmSyncChange(!ytmSync) }
-                        )
-                    )
+                            onClick = { onYtmSyncChange(!ytmSync) },
+                        ),
+                    ),
                 )
 
                 Spacer(modifier = Modifier.height(16.dp))
             }
 
-            Material3SettingsGroup(scrollState = scrollState,
+            Material3SettingsGroup(
+                scrollState = scrollState,
                 title = stringResource(R.string.integrations),
                 items = listOf(
                     Material3SettingsItem(
                         icon = painterResource(R.drawable.ic_spotify),
                         title = { Text("Import from Spotify") },
                         description = { Text("Connect Spotify and bring your playlists & saved tracks") },
-                        onClick = { navController.navigate("settings/spotify_import") }
+                        onClick = { navController.navigate("settings/spotify_import") },
                     ),
                     Material3SettingsItem(
-                        isHighlighted = (highlightKey == stringResource(R.string.discord_integration)),
+                        isHighlighted = highlightKey == stringResource(R.string.discord_integration),
                         icon = painterResource(R.drawable.discord),
                         title = { Text(stringResource(R.string.discord_integration)) },
-                        onClick = { navController.navigate("settings/discord") }
+                        description = { Text(if (discordToken.isNotBlank()) "Connected" else "Not connected") },
+                        onClick = { navController.navigate("settings/discord") },
                     ),
                     Material3SettingsItem(
-                        isHighlighted = (highlightKey == stringResource(R.string.lastfm_integration)),
+                        isHighlighted = highlightKey == stringResource(R.string.lastfm_integration),
                         icon = painterResource(R.drawable.ic_lastfm),
                         title = { Text(stringResource(R.string.lastfm_integration)) },
-                        onClick = { navController.navigate("settings/lastfm") }
+                        description = {
+                            Text(
+                                if (lastfmSession.isNotBlank()) {
+                                    "Connected as ${lastfmUsername.ifBlank { "Last.fm" }}"
+                                } else {
+                                    "Not connected"
+                                },
+                            )
+                        },
+                        onClick = { navController.navigate("settings/lastfm") },
                     ),
                     Material3SettingsItem(
-                        isHighlighted = (highlightKey == stringResource(R.string.listenbrainz_scrobbling)),
+                        isHighlighted = highlightKey == stringResource(R.string.listenbrainz_scrobbling),
                         icon = painterResource(R.drawable.ic_listenbrainz),
                         title = { Text(stringResource(R.string.listenbrainz_scrobbling)) },
+                        description = {
+                            Text(if (listenBrainzToken.isNotBlank()) "Token configured" else "Tap below to add user token")
+                        },
                         trailingContent = {
                             Switch(
                                 checked = listenBrainzEnabled,
@@ -284,98 +530,135 @@ fun AccountSettingsScreen(
                                 thumbContent = {
                                     Icon(
                                         painter = painterResource(
-                                            id = if (listenBrainzEnabled) R.drawable.check else R.drawable.close
+                                            id = if (listenBrainzEnabled) R.drawable.check else R.drawable.close,
                                         ),
                                         contentDescription = null,
                                         modifier = Modifier.size(SwitchDefaults.IconSize),
                                     )
-                                }
+                                },
                             )
                         },
-                        onClick = { onListenBrainzEnabledChange(!listenBrainzEnabled) }
+                        onClick = { onListenBrainzEnabledChange(!listenBrainzEnabled) },
                     ),
                     Material3SettingsItem(
-                        isHighlighted = (highlightKey == stringResource(R.string.set_listenbrainz_token)),
+                        isHighlighted = highlightKey == stringResource(R.string.set_listenbrainz_token),
                         icon = painterResource(R.drawable.edit),
                         title = {
                             Text(
                                 if (listenBrainzToken.isBlank()) {
                                     stringResource(R.string.set_listenbrainz_token)
                                 } else {
-                                    "ListenBrainz token set"
-                                }
+                                    "Manage ListenBrainz token"
+                                },
                             )
                         },
-                        onClick = { showListenBrainzTokenEditor = true }
-                    )
-                )
+                        onClick = { showListenBrainzTokenSheet = true },
+                    ),
+                ),
             )
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(24.dp))
         }
 
-        if (showTokenEditor) {
-            val text = """
-                ***INNERTUBE COOKIE*** =$innerTubeCookie
-                ***VISITOR DATA*** =$visitorData
-                ***DATASYNC ID*** =$dataSyncId
-                ***ACCOUNT NAME*** =$accountNamePref
-                ***ACCOUNT EMAIL*** =$accountEmail
-                ***ACCOUNT CHANNEL HANDLE*** =$accountChannelHandle
-            """.trimIndent()
+        if (showChorusAuthSheet) {
+            ChorusAuthSheet(
+                onDismiss = { showChorusAuthSheet = false },
+                onAuthenticated = { showChorusAuthSheet = false },
+            )
+        }
 
-            TextFieldDialog(
-                initialTextFieldValue = TextFieldValue(text),
-                onDone = { data ->
-                    var cookie = ""
-                    var visitorDataValue = ""
-                    var dataSyncIdValue = ""
-                    var accountNameValue = ""
-                    var accountEmailValue = ""
-                    var accountChannelHandleValue = ""
+        if (showEditChorusNameDialog && chorusAccount != null) {
+            var draftName by remember(chorusAccount?.displayName) {
+                mutableStateOf(chorusAccount?.displayName.orEmpty())
+            }
+            DefaultDialog(
+                onDismiss = { showEditChorusNameDialog = false },
+                title = { Text("Edit display name") },
+                buttons = {
+                    TextButton(onClick = { showEditChorusNameDialog = false }) {
+                        Text(stringResource(android.R.string.cancel))
+                    }
+                    Button(
+                        onClick = {
+                            val next = draftName.trim()
+                            showEditChorusNameDialog = false
+                            scope.launch {
+                                ChorusAccountManager.updateProfile(context, displayName = next)
+                            }
+                        },
+                    ) {
+                        Text("Save")
+                    }
+                },
+            ) {
+                OutlinedTextField(
+                    value = draftName,
+                    onValueChange = { if (it.length <= 48) draftName = it },
+                    label = { Text("Display name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
 
-                    data.split("\n").forEach {
-                        when {
-                            it.startsWith("***INNERTUBE COOKIE*** =") -> cookie = it.substringAfter("=")
-                            it.startsWith("***VISITOR DATA*** =") -> visitorDataValue = it.substringAfter("=")
-                            it.startsWith("***DATASYNC ID*** =") -> dataSyncIdValue = it.substringAfter("=")
-                            it.startsWith("***ACCOUNT NAME*** =") -> accountNameValue = it.substringAfter("=")
-                            it.startsWith("***ACCOUNT EMAIL*** =") -> accountEmailValue = it.substringAfter("=")
-                            it.startsWith("***ACCOUNT CHANNEL HANDLE*** =") -> accountChannelHandleValue = it.substringAfter("=")
+        if (showChorusLogoutDialog) {
+            DefaultDialog(
+                onDismiss = { showChorusLogoutDialog = false },
+                title = { Text("Sign out of Chorus Account?") },
+                buttons = {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Button(
+                            onClick = {
+                                showChorusLogoutDialog = false
+                                scope.launch { ChorusAccountManager.logout(context, revokeAllDevices = false) }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("Sign out this device")
+                        }
+                        FilledTonalButton(
+                            onClick = {
+                                showChorusLogoutDialog = false
+                                scope.launch { ChorusAccountManager.logout(context, revokeAllDevices = true) }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = "Sign out all devices",
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                        TextButton(
+                            onClick = { showChorusLogoutDialog = false },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(stringResource(android.R.string.cancel))
                         }
                     }
-                    accountSettingsViewModel.saveTokenAndRestart(
-                        context = context,
-                        cookie = cookie,
-                        visitorData = visitorDataValue,
-                        dataSyncId = dataSyncIdValue,
-                        accountName = accountNameValue,
-                        accountEmail = accountEmailValue,
-                        accountChannelHandle = accountChannelHandleValue,
-                    )
                 },
-                onDismiss = { showTokenEditor = false },
-                singleLine = false,
-                maxLines = 20,
-                isInputValid = { fullText ->
-                    val cookieLine = fullText.lines()
-                        .find { it.startsWith("***INNERTUBE COOKIE*** =") }
-                    val cookieValue = cookieLine?.substringAfter("***INNERTUBE COOKIE*** =")?.trim() ?: ""
-                    cookieValue.isNotEmpty() && "SAPISID" in parseCookieString(cookieValue)
-                },
-                extraContent = {
-                    InfoLabel(text = stringResource(R.string.token_adv_login_description))
-                }
-            )
+            ) {
+                Text(
+                    text = "Your Jamming rooms and Blends stay saved on the server under @${chorusAccount?.username.orEmpty()}.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
         }
+
         if (showLogoutDialog) {
             DefaultDialog(
                 onDismiss = { showLogoutDialog = false },
                 title = { Text(stringResource(R.string.logout_dialog_title)) },
                 buttons = {
                     Column(
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Button(
                             onClick = {
@@ -383,8 +666,7 @@ fun AccountSettingsScreen(
                                 showLogoutDialog = false
                                 navController.navigateUp()
                             },
-                            shape = ButtonDefaults.shape,
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text(stringResource(R.string.logout_keep_data))
                         }
@@ -394,50 +676,130 @@ fun AccountSettingsScreen(
                                 accountSettingsViewModel.logoutAndClearSyncedContent(context, onInnerTubeCookieChange)
                                 showLogoutDialog = false
                             },
-                            shape = ButtonDefaults.filledTonalShape,
                             modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.filledTonalButtonColors(contentColor = MaterialTheme.colorScheme.error)
                         ) {
-                            Text(stringResource(R.string.logout_clear_data))
+                            Text(
+                                text = stringResource(R.string.logout_clear_data),
+                                color = MaterialTheme.colorScheme.error,
+                            )
                         }
 
                         TextButton(
                             onClick = { showLogoutDialog = false },
-                            shape = ButtonDefaults.textShape,
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text(stringResource(android.R.string.cancel))
                         }
                     }
-                }
+                },
             ) {
                 Text(
                     text = stringResource(R.string.logout_dialog_message),
                     style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(bottom = 8.dp)
+                    modifier = Modifier.padding(bottom = 8.dp),
                 )
             }
         }
 
-        if (showListenBrainzTokenEditor) {
-            TextFieldDialog(
-                initialTextFieldValue = TextFieldValue(listenBrainzToken),
-                onDone = { data ->
-                    onListenBrainzTokenChange(data)
-                    showListenBrainzTokenEditor = false
+        if (showListenBrainzTokenSheet) {
+            ListenBrainzTokenSheet(
+                initialToken = listenBrainzToken,
+                onDismiss = { showListenBrainzTokenSheet = false },
+                onSave = { token ->
+                    onListenBrainzTokenChange(token.trim())
+                    showListenBrainzTokenSheet = false
                 },
-                onDismiss = { showListenBrainzTokenEditor = false },
-                singleLine = true,
-                maxLines = 1,
-                isInputValid = {
-                    it.isNotEmpty()
+                onClear = {
+                    onListenBrainzTokenChange("")
+                    onListenBrainzEnabledChange(false)
+                    showListenBrainzTokenSheet = false
                 },
-                extraContent = {
-                    InfoLabel(text = stringResource(R.string.listenbrainz_scrobbling_description))
-                }
+                onOpenSettings = { uriHandler.openUri("https://listenbrainz.org/settings/") },
             )
         }
+    }
+}
 
-        Spacer(Modifier.windowInsetsPadding(LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Bottom)))
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ListenBrainzTokenSheet(
+    initialToken: String,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit,
+    onClear: () -> Unit,
+    onOpenSettings: () -> Unit,
+) {
+    val sheetState = pushkar.chorus.music.ui.component.rememberExpandedSheetState()
+    val tokenState = androidx.compose.foundation.text.input.rememberTextFieldState(initialText = initialToken)
+    val token = tokenState.text.toString()
+    var visible by remember { mutableStateOf(false) }
+
+    val isNothing = MaterialTheme.isNothingTheme
+    val tokens = MaterialTheme.nothing
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = if (isNothing) tokens.surface1 else MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = "ListenBrainz User Token",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                text = stringResource(R.string.listenbrainz_scrobbling_description),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            androidx.compose.material3.OutlinedSecureTextField(
+                state = tokenState,
+                label = { Text("User token") },
+                textObfuscationMode = if (visible) {
+                    androidx.compose.foundation.text.input.TextObfuscationMode.Visible
+                } else {
+                    androidx.compose.foundation.text.input.TextObfuscationMode.RevealLastTyped
+                },
+                trailingIcon = {
+                    TextButton(onClick = { visible = !visible }) {
+                        Text(if (visible) "Hide" else "Show")
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            TextButton(onClick = onOpenSettings) {
+                Text("Open listenbrainz.org/settings")
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                if (initialToken.isNotBlank()) {
+                    OutlinedButton(
+                        onClick = onClear,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("Disconnect")
+                    }
+                }
+                Button(
+                    onClick = { onSave(token) },
+                    enabled = token.isNotBlank(),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("Save")
+                }
+            }
+        }
     }
 }

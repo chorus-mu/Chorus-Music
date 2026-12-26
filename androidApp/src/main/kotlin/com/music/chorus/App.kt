@@ -38,9 +38,9 @@ import pushkar.chorus.music.utils.cipher.CipherDeobfuscator
 import pushkar.chorus.music.utils.dataStore
 import pushkar.chorus.music.utils.reportException
 import dagger.hilt.android.HiltAndroidApp
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import android.content.Intent
 import kotlinx.coroutines.flow.first
@@ -82,7 +82,6 @@ class App : Application(), SingletonImageLoader.Factory {
             Timber.plant(Timber.DebugTree())
         }
 
-        // :crash process only renders CrashActivity; skip DataStore/WorkManager/WebView init to avoid multi-process crashes
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && getProcessName().endsWith(":crash")) {
             return
         }
@@ -97,7 +96,6 @@ class App : Application(), SingletonImageLoader.Factory {
 
         applicationScope.launch(Dispatchers.IO) {
             cachedCoilCacheSize = dataStore.data.map { it[MaxImageCacheSizeKey] ?: 256 }.first()
-            // Sweep orphaned temporary export files left by prior interrupted AudioExportService runs.
             cacheDir.listFiles()?.forEach { file ->
                 val n = file.name
                 if (file.isFile && (n.startsWith("export_source_") || n.startsWith("export_cover_") || n.startsWith("export_result_"))) {
@@ -110,7 +108,6 @@ class App : Application(), SingletonImageLoader.Factory {
             initializeSettings()
 
             launch(Dispatchers.IO) {
-                delay(1500)
                 CipherDeobfuscator.prewarm()
             }
 
@@ -169,6 +166,34 @@ class App : Application(), SingletonImageLoader.Factory {
         YouTube.useLoginForBrowse = settings[UseLoginForBrowse] ?: true
         YouTube.ipVersion = settings[IpVersionKey]?.toEnum(defaultValue = IpVersion.IPV4) ?: IpVersion.IPV4
 
+        val rawCookie = settings[InnerTubeCookieKey]
+        try {
+            YouTube.cookie = rawCookie
+        } catch (e: Exception) {
+            Timber.e(e, "Could not parse cookie during startup. Clearing existing cookie.")
+            forgetAccount(this@App)
+        }
+        YouTube.dataSyncId = settings[DataSyncIdKey]?.let {
+            it.takeIf { !it.contains("||") }
+                ?: it.takeIf { it.endsWith("||") }?.substringBefore("||")
+                ?: it.substringAfter("||")
+        }
+        val persistedVisitor = settings[VisitorDataKey]?.takeIf { it.isNotBlank() && it != "null" }
+        val prefs = getSharedPreferences(SESSION_PREFS, Context.MODE_PRIVATE)
+        val fetchedAt = prefs.getLong(KEY_VISITOR_DATA_FETCHED_AT, 0L)
+        val visitorStale = YouTube.cookie == null &&
+            (fetchedAt <= 0L || System.currentTimeMillis() - fetchedAt > VISITOR_DATA_TTL_MS)
+        if (persistedVisitor != null) {
+            YouTube.visitorData = persistedVisitor
+        }
+        sessionReady.complete(Unit)
+
+        if (persistedVisitor == null || visitorStale) {
+            applicationScope.launch(Dispatchers.IO) {
+                refreshVisitorData(this@App)
+            }
+        }
+
         val channel = NotificationChannel(
             "updates",
             getString(R.string.update_channel_name),
@@ -186,12 +211,12 @@ class App : Application(), SingletonImageLoader.Factory {
                 .map { it[VisitorDataKey] }
                 .distinctUntilChanged()
                 .collect { visitorData ->
-                    YouTube.visitorData = visitorData?.takeIf { it != "null" }
-                        ?: YouTube.visitorData().getOrNull()?.also { newVisitorData ->
-                            dataStore.edit { settings ->
-                                settings[VisitorDataKey] = newVisitorData
-                            }
-                        }
+                    val cleaned = visitorData?.takeIf { it.isNotBlank() && it != "null" }
+                    if (cleaned != null) {
+                        YouTube.visitorData = cleaned
+                    } else if (YouTube.visitorData.isNullOrBlank()) {
+                        refreshVisitorData(this@App)
+                    }
                 }
         }
 
@@ -214,12 +239,20 @@ class App : Application(), SingletonImageLoader.Factory {
         }
 
         applicationScope.launch(Dispatchers.IO) {
+            var lastCookie: String? = YouTube.cookie
             dataStore.data
                 .map { it[InnerTubeCookieKey] }
                 .distinctUntilChanged()
                 .collect { cookie ->
                     try {
                         YouTube.cookie = cookie
+                        if (cookie != lastCookie) {
+                            lastCookie = cookie
+                            pushkar.chorus.music.utils.YTPlayerUtils.onSessionChanged()
+                            if (cookie.isNullOrBlank()) {
+                                refreshVisitorData(this@App)
+                            }
+                        }
                     } catch (e: Exception) {
                         Timber.e(e, "Could not parse cookie. Clearing existing cookie.")
                         forgetAccount(this@App)
@@ -305,6 +338,38 @@ class App : Application(), SingletonImageLoader.Factory {
     }
 
     companion object {
+        private const val SESSION_PREFS = "chorus_session_hygiene"
+        private const val KEY_VISITOR_DATA_FETCHED_AT = "visitor_data_fetched_at_ms"
+        private const val VISITOR_DATA_TTL_MS = 24L * 60 * 60 * 1000L
+
+        val sessionReady = CompletableDeferred<Unit>()
+
+        @Volatile
+        private var lastVisitorRefreshMs = 0L
+
+        suspend fun refreshVisitorData(context: Context): String? {
+            val now = System.currentTimeMillis()
+            if (now - lastVisitorRefreshMs < 15_000L && !YouTube.visitorData.isNullOrBlank()) {
+                return YouTube.visitorData
+            }
+            lastVisitorRefreshMs = now
+            val fresh = runCatching { YouTube.visitorData().getOrNull() }.getOrNull()
+                ?.takeIf { it.isNotBlank() && it != "null" }
+                ?: return YouTube.visitorData
+            YouTube.visitorData = fresh
+            val _ = runCatching {
+                context.dataStore.edit { settings ->
+                    settings[VisitorDataKey] = fresh
+                }
+                context.getSharedPreferences(SESSION_PREFS, Context.MODE_PRIVATE)
+                    .edit()
+                    .putLong(KEY_VISITOR_DATA_FETCHED_AT, System.currentTimeMillis())
+                    .apply()
+            }
+            Timber.d("refreshVisitorData: rotated visitorData (${fresh.take(16)}...)")
+            return fresh
+        }
+
         suspend fun forgetAccount(context: Context) {
             Timber.d("forgetAccount: Starting logout process")
 
@@ -317,12 +382,17 @@ class App : Application(), SingletonImageLoader.Factory {
                 settings.remove(AccountEmailKey)
                 settings.remove(AccountChannelHandleKey)
             }
+            context.getSharedPreferences(SESSION_PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .remove(KEY_VISITOR_DATA_FETCHED_AT)
+                .apply()
             Timber.d("forgetAccount: DataStore preferences cleared")
 
             Timber.d("forgetAccount: Clearing YouTube object auth state")
             YouTube.cookie = null
             YouTube.visitorData = null
             YouTube.dataSyncId = null
+            pushkar.chorus.music.utils.YTPlayerUtils.onSessionChanged()
             Timber.d("forgetAccount: YouTube auth state cleared")
 
             Timber.d("forgetAccount: Clearing WebView CookieManager")

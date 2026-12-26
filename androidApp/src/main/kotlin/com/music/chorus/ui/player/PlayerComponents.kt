@@ -143,6 +143,7 @@ import pushkar.chorus.music.lyrics.synced.EnhancedLrc
 import pushkar.chorus.music.lyrics.synced.LrcLib
 import pushkar.chorus.music.lyrics.synced.LrcToTtmlConverter
 import pushkar.chorus.music.lyrics.synced.PlainTextToTtmlConverter
+import pushkar.chorus.music.lyrics.synced.withInstrumentalGaps
 import pushkar.chorus.music.lyrics.synced.LyricWord
 import pushkar.chorus.music.models.MediaMetadata
 import pushkar.chorus.music.playback.LyricsAvailability
@@ -337,44 +338,11 @@ internal fun DefaultPlayerBottomBar(
                     }
                 }
             } else {
-                val audioManager = remember(context) {
-                    context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-                }
-                val activeDeviceName = remember(audioManager) {
-                    val devices = audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS).orEmpty()
-                    devices.firstOrNull {
-                        it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
-                            it.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
-                            it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
-                            it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
-                            it.type == AudioDeviceInfo.TYPE_USB_HEADSET
-                    }?.productName?.toString()?.takeIf { it.isNotBlank() } ?: "This phone"
-                }
+                val activeOutput = pushkar.chorus.music.chorusmusic.rememberActiveAudioOutput()
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Headphones,
-                            contentDescription = null,
-                            tint = if (isNothing || useChrome) rowInk.copy(alpha = 0.78f) else Color.White.copy(alpha = 0.72f),
-                            modifier = Modifier.size(13.dp).vibrantChrome(useChrome),
-                        )
-                        Text(
-                            text = activeDeviceName,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (isNothing || useChrome) rowInk.copy(alpha = 0.78f) else Color.White.copy(alpha = 0.72f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.vibrantChrome(useChrome),
-                        )
-                    }
-
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(18.dp),
@@ -383,8 +351,8 @@ internal fun DefaultPlayerBottomBar(
                             onClick = onOpenAudioOutput,
                             modifier = Modifier.size(36.dp),
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Headphones,
+                            pushkar.chorus.music.chorusmusic.AudioOutputIcon(
+                                kind = activeOutput.kind,
                                 contentDescription = "Audio output",
                                 tint = if (isNothing || useChrome) rowInk else Color.White.copy(alpha = 0.88f),
                                 modifier = Modifier.size(22.dp).vibrantChrome(useChrome),
@@ -431,6 +399,15 @@ internal fun DefaultPlayerBottomBar(
                             }
                         }
                     }
+
+                    Text(
+                        text = activeOutput.name,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isNothing || useChrome) rowInk.copy(alpha = 0.78f) else Color.White.copy(alpha = 0.72f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.vibrantChrome(useChrome),
+                    )
                 }
             }
         }
@@ -915,18 +892,34 @@ internal fun DefaultLyricPreviewStrip(
     val raw = currentLyrics?.lyrics?.trim()
     val trackDurationMs = ((currentSong?.song?.duration ?: 0) * 1000L).coerceAtLeast(0L)
 
-    val parsedLines = remember(raw, convertedSyllable, convertedSynced, trackDurationMs) {
+    val previewContext = LocalContext.current
+    val alignedVersion by pushkar.chorus.music.lyrics.synced.LrcToTtmlConverter.alignedCacheVersion.collectAsState()
+    val parsedLines = remember(raw, convertedSyllable, convertedSynced, trackDurationMs, currentSong?.song?.id, alignedVersion) {
         if (raw.isNullOrBlank() || raw == LyricsEntity.LYRICS_NOT_FOUND) {
             emptyList()
         } else {
-            val base = parseChorusLyricsToSynced(raw)
-            PlainTextToTtmlConverter.resolveLines(
-                rawText = raw,
-                base = base,
-                trackDurationMs = trackDurationMs,
-                convertedSyllable = convertedSyllable,
-                convertedSynced = convertedSynced,
-            )
+            val cachedAligned = if (convertedSyllable || convertedSynced) {
+                pushkar.chorus.music.lyrics.synced.LrcToTtmlConverter.loadCachedTtml(
+                    cacheDir = previewContext.cacheDir,
+                    songId = currentSong?.song?.id,
+                    rawHash = raw.hashCode(),
+                    wordByWord = convertedSyllable,
+                )?.withInstrumentalGaps()
+            } else {
+                null
+            }
+            if (cachedAligned != null) {
+                cachedAligned
+            } else {
+                val base = parseChorusLyricsToSynced(raw)
+                PlainTextToTtmlConverter.resolveLines(
+                    rawText = raw,
+                    base = base,
+                    trackDurationMs = trackDurationMs,
+                    convertedSyllable = convertedSyllable,
+                    convertedSynced = convertedSynced,
+                )
+            }
         }
     }
     val isSynced = remember(parsedLines) { parsedLines.any { it.timeMs > 0L } }
@@ -959,13 +952,15 @@ internal fun DefaultLyricPreviewStrip(
                     lastPos = rawPos
                     lastSampledAt = nowMs
                 }
+                val isActuallyPlaying = latestIsPlaying &&
+                    playerConnection.player.playbackState == androidx.media3.common.Player.STATE_READY
                 clock.longValue = lyricClock.frame(
                     nowMs = nowMs,
                     reading = LyricClockReading(
                         positionMs = lastPos,
                         sampledAtMs = lastSampledAt,
                         discontinuity = discontinuity,
-                        isPlaying = latestIsPlaying,
+                        isPlaying = isActuallyPlaying,
                     )
                 )
             }
@@ -982,14 +977,42 @@ internal fun DefaultLyricPreviewStrip(
             if (!isSynced) -1 else parsedLines.indexOfLast { it.timeMs <= clock.longValue + 140L }
         }
     }
+    val songId = currentSong?.song?.id
+    val introLines = androidx.compose.ui.res.stringArrayResource(R.array.lyrics_intro_lines)
+    val loadingLines = androidx.compose.ui.res.stringArrayResource(R.array.lyrics_loading_lines)
+    val introLine = remember(songId, introLines) {
+        introLines.random()
+    }
+    val loadingLine = remember(songId, loadingLines) {
+        loadingLines.random()
+    }
+    val firstSungIndex = remember(parsedLines) { parsedLines.indexOfFirst { !it.isGap } }
+    val isCheckingLyrics = parsedLines.isEmpty() && lyricsAvailability is LyricsAvailability.Checking
+    val isUnavailable = parsedLines.isEmpty() && !isCheckingLyrics
+    var unavailableVisible by remember(songId, isUnavailable) { mutableStateOf(isUnavailable) }
+    LaunchedEffect(songId, isUnavailable) {
+        if (isUnavailable) {
+            unavailableVisible = true
+            kotlinx.coroutines.delay(4_000L)
+            unavailableVisible = false
+        } else {
+            unavailableVisible = false
+        }
+    }
+    val unavailableAlpha by animateFloatAsState(
+        targetValue = if (isUnavailable && !unavailableVisible) 0f else 1f,
+        animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+        label = "previewUnavailableFade",
+    )
+
     val currentLine = parsedLines.getOrNull(activeIndex)
     val instrumental = isSynced && (currentLine == null || currentLine.isGap)
+    val isIntro = instrumental && firstSungIndex >= 0 && activeIndex < firstSungIndex
     val rawFallbackText = when {
-        parsedLines.isEmpty() -> when (lyricsAvailability) {
-            is LyricsAvailability.Checking -> "Loading lyricsâ€¦"
-            else -> "Lyrics"
-        }
-        !isSynced -> parsedLines.firstOrNull { !it.isGap }?.text ?: "Lyrics"
+        isCheckingLyrics -> loadingLine
+        isUnavailable -> stringResource(R.string.no_lyrics_for_track)
+        !isSynced -> parsedLines.firstOrNull { !it.isGap }?.text ?: stringResource(R.string.lyrics)
+        isIntro -> introLine
         instrumental -> "Instrumental"
         else -> currentLine!!.text
     }
@@ -1010,7 +1033,6 @@ internal fun DefaultLyricPreviewStrip(
             }
         }
     }
-    val songId = currentSong?.song?.id
     val translationActive = songId != null && LyricsUtils.activeTranslationSongId == songId
     val targetLanguage = remember { java.util.Locale.getDefault().language.ifBlank { "en" } }
 
@@ -1094,8 +1116,9 @@ internal fun DefaultLyricPreviewStrip(
             .fillMaxWidth()
             .height(32.dp)
             .padding(horizontal = PlayerHorizontalPadding)
+            .graphicsLayer { alpha = unavailableAlpha }
             .additiveChrome(LocalDefaultChrome.current)
-            .clickable(onClick = onClick)
+            .clickable(enabled = unavailableAlpha > 0.1f, onClick = onClick)
     ) {
         if (showNoteIcon) {
             Icon(
@@ -1132,9 +1155,11 @@ internal fun DefaultLyricPreviewStrip(
         ) { itemIndex ->
             val lineItem = parsedLines.getOrNull(itemIndex)
             val itemInstrumental = isSynced && (lineItem == null || lineItem.isGap)
+            val itemIsIntro = itemInstrumental && firstSungIndex >= 0 && itemIndex < firstSungIndex
             val lineText = when {
                 parsedLines.isEmpty() -> fallbackText
                 !isSynced -> unsyncedLabel
+                itemIsIntro -> introLine
                 itemInstrumental -> "Instrumental"
                 translationActive -> translatedMap[itemIndex]?.takeIf { it.isNotBlank() } ?: lineItem?.text ?: fallbackText
                 effectiveRomanization -> romanizedMap[itemIndex]?.takeIf { it.isNotBlank() } ?: lineItem?.text ?: fallbackText

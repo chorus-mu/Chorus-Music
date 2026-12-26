@@ -31,7 +31,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberBottomSheetState
+import pushkar.chorus.music.ui.component.rememberExpandedSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -76,10 +76,7 @@ fun EqualizerAudioLabSheet(
     val cardRadius = if (isNothing) 18.dp else 22.dp
     val sheetShape = RoundedCornerShape(topStart = if (isNothing) 20.dp else 28.dp, topEnd = if (isNothing) 20.dp else 28.dp)
 
-    val sheetState = rememberBottomSheetState(
-        initialValue = SheetValue.Hidden,
-        confirmValueChange = { it != SheetValue.PartiallyExpanded },
-    )
+    val sheetState = rememberExpandedSheetState()
 
     val eqEnabled by equalizerService.enabled.collectAsState()
     val eqSource by equalizerService.eqSource.collectAsState()

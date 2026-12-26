@@ -8,6 +8,7 @@ import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.shape.CircleShape
@@ -288,17 +289,78 @@ fun OnlinePlaylistScreen(
         LazyColumn(
             state = lazyListState,
             modifier = Modifier.hazeSource(state = hazeState),
-            contentPadding = LocalPlayerAwareWindowInsets.current
-                .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
-                .union(WindowInsets.ime)
-                .asPaddingValues(),
+            contentPadding = if (isSearching) {
+                LocalPlayerAwareWindowInsets.current
+                    .union(WindowInsets.ime)
+                    .asPaddingValues()
+            } else {
+                LocalPlayerAwareWindowInsets.current
+                    .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+                    .union(WindowInsets.ime)
+                    .asPaddingValues()
+            },
         ) {
             if (playlist == null || songs.isEmpty()) {
                 if (isLoading) {
                     item(key = "loading_placeholder") {
+                        val routePlaylistId = remember(navController.currentBackStackEntry) {
+                            navController.currentBackStackEntry?.arguments?.getString("playlistId")
+                        }
+                        val heroSeed = remember(routePlaylistId) {
+                            pushkar.chorus.music.ui.utils.PageHeroSeedStore.get(routePlaylistId)
+                        }
+                        if (heroSeed != null) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 24.dp, vertical = 20.dp),
+                            ) {
+                                if (!heroSeed.thumbnailUrl.isNullOrBlank()) {
+                                    AsyncImage(
+                                        model = heroSeed.thumbnailUrl,
+                                        contentDescription = heroSeed.title,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(210.dp)
+                                            .clip(RoundedCornerShape(16.dp)),
+                                    )
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(210.dp)
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                                    )
+                                }
+                                if (!heroSeed.title.isNullOrBlank()) {
+                                    Spacer(Modifier.height(16.dp))
+                                    Text(
+                                        text = heroSeed.title,
+                                        style = MaterialTheme.typography.headlineSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onBackground,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.Center,
+                                    )
+                                }
+                                if (!heroSeed.subtitle.isNullOrBlank()) {
+                                    Spacer(Modifier.height(6.dp))
+                                    Text(
+                                        text = heroSeed.subtitle,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
                         pushkar.chorus.music.ui.component.shimmer.ShimmerHost(
                             modifier = Modifier.fillMaxWidth()
                         ) {
+                            if (heroSeed == null) {
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 modifier = Modifier
@@ -321,6 +383,7 @@ fun OnlinePlaylistScreen(
                                     height = 14.dp,
                                     modifier = Modifier.fillMaxWidth(0.38f)
                                 )
+                            }
                             }
                             repeat(7) {
                                 pushkar.chorus.music.ui.component.shimmer.ListItemPlaceHolder()
@@ -441,9 +504,26 @@ fun OnlinePlaylistScreen(
                                             .combinedClickable(
                                                 onClick = {
                                                     when (item) {
-                                                        is PlaylistItem -> navController.navigate("online_playlist/${item.id}")
-                                                        is AlbumItem -> navController.navigateToAlbum(item.browseId)
-                                                        is ArtistItem -> navController.navigateToArtist(item.id)
+                                                        is PlaylistItem -> {
+                                                            pushkar.chorus.music.ui.utils.PageHeroSeedStore.record(
+                                                                id = item.id,
+                                                                title = item.title,
+                                                                subtitle = item.author?.name,
+                                                                thumbnailUrl = item.thumbnail,
+                                                            )
+                                                            navController.navigate("online_playlist/${item.id}")
+                                                        }
+                                                        is AlbumItem -> navController.navigateToAlbum(
+                                                            albumId = item.browseId,
+                                                            title = item.title,
+                                                            subtitle = item.artists?.joinToString(", ") { it.name },
+                                                            thumbnailUrl = item.thumbnail,
+                                                        )
+                                                        is ArtistItem -> navController.navigateToArtist(
+                                                            artistId = item.id,
+                                                            title = item.title,
+                                                            thumbnailUrl = item.thumbnail,
+                                                        )
                                                         is SongItem -> playerConnection.playQueue(
                                                             YouTubeQueue(
                                                                 WatchEndpoint(videoId = item.id),
@@ -502,7 +582,7 @@ fun OnlinePlaylistScreen(
             }
         }
         val topBlurAlpha by androidx.compose.animation.core.animateFloatAsState(
-            targetValue = if (isScrolled || isSearching) 1f else 0f,
+            targetValue = if (isScrolled) 1f else 0f,
             animationSpec = androidx.compose.animation.core.tween(durationMillis = 220),
             label = "onlinePlaylistTopBlurAlpha",
         )

@@ -211,7 +211,7 @@ fun rememberPreBlurredArtworkBackdrop(
             runCatching {
                 val request = ImageRequest.Builder(context)
                     .data(artworkUrl)
-                    .size(256, 256)
+                    .size(128, 128)
                     .allowHardware(false)
                     .build()
                 val result = context.imageLoader.execute(request)
@@ -247,6 +247,7 @@ fun DefaultPlayerBackdrop(
     trackKey: Any? = artworkUrl,
     canvasActive: Boolean = false,
     precomputedMesh: ImageBitmap? = null,
+    liveFrame: ImageBitmap? = null,
     modifier: Modifier = Modifier,
 ) {
     val blurredCover = rememberPreBlurredArtworkBackdrop(
@@ -255,9 +256,10 @@ fun DefaultPlayerBackdrop(
 
     val legacyMeshBackdrop = theme == DefaultPlayerTheme.LEGACY
     val artworkMeshBackdrop = theme == DefaultPlayerTheme.MESH
+    val livingMeshBackdrop = theme == DefaultPlayerTheme.LIVING_MESH
     val shouldShowBlur = !legacyMeshBackdrop &&
         blurredCover != null &&
-        (!artworkMeshBackdrop || (overlayOpen && blurOnOverlay))
+        ((!artworkMeshBackdrop && !livingMeshBackdrop) || (overlayOpen && blurOnOverlay))
 
     val fullArtworkBackdropAlpha by animateFloatAsState(
         targetValue = if (shouldShowBlur) 1f else 0f,
@@ -290,10 +292,36 @@ fun DefaultPlayerBackdrop(
                 seamY = seamY,
                 fadeDurationMs = fadeDurationMs,
                 reduceMotion = reduceMotion,
+                live = canvasActive,
                 alpha = {
                     if (fullArtworkBackdropAlpha >= 1f) 0f else 1f
                 },
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Auto
+                    },
+            )
+        }
+        if (livingMeshBackdrop) {
+            val livingData = rememberLivingMesh(
+                artworkUrl = artworkUrl,
+                liveFrame = liveFrame,
+                vibranceMultiplier = vibranceMultiplier,
+            )
+            LivingMeshBackdrop(
+                data = livingData,
+                fadeDurationMs = fadeDurationMs,
+                reduceMotion = reduceMotion,
+                live = canvasActive,
+                alpha = {
+                    if (fullArtworkBackdropAlpha >= 1f) 0f else 1f
+                },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Auto
+                    },
             )
         }
         if (fullArtworkBackdropAlpha > 0f && blurredCover != null) {

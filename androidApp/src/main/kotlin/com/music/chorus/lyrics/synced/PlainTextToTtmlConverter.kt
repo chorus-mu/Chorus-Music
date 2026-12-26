@@ -270,15 +270,22 @@ object PlainTextToTtmlConverter {
             return if (wordByWord) LrcToTtmlConverter.convertToTtmlLines(withBg) else withBg
         }
 
-        // Adaptive threshold based on the track's own vocal probability distribution so
-        // loud instrumental intros/beats don't masquerade as singing.
+        // Dual-threshold Schmitt-trigger hysteresis gate so vibrato & soft endings
+        // don't flicker on/off while loud instrumental intros stay silent.
         val sortedProbs = probs.copyOf().apply { sort() }
         val p65 = sortedProbs[(sortedProbs.size * 0.65).toInt().coerceIn(0, sortedProbs.lastIndex)]
-        val activeThreshold = maxOf(0.40f, p65 * 0.78f).coerceAtMost(0.65f)
+        val thetaHi = maxOf(0.42f, p65 * 0.78f).coerceAtMost(0.65f)
+        val thetaLo = thetaHi * 0.62f
 
-        // Smooth short <650ms breaths (~20 frames) inside vocal phrases, and zero out
-        // extended instrumental breaks so lyrics pause across solos & intros.
-        val active = BooleanArray(probs.size) { idx -> probs[idx] >= activeThreshold }
+        val active = BooleanArray(probs.size)
+        var inVocal = false
+        for (f in probs.indices) {
+            val p = probs[f]
+            inVocal = if (inVocal) p >= thetaLo else p >= thetaHi
+            active[f] = inVocal
+        }
+
+        // Morphological close: bridge short <=650ms breaths inside vocal phrases.
         val maxBridgeFrames = (650f / frameMs).toInt().coerceAtLeast(1)
         var i = 0
         while (i < active.size) {
@@ -294,7 +301,7 @@ object PlainTextToTtmlConverter {
             }
         }
 
-        // Drop tiny <250ms isolated vocal blips in instrumental intros/outros.
+        // Morphological open: drop tiny <250ms isolated blips in intros/outros.
         val minPhraseFrames = (250f / frameMs).toInt().coerceAtLeast(1)
         i = 0
         while (i < active.size) {
@@ -309,17 +316,56 @@ object PlainTextToTtmlConverter {
             }
         }
 
-        // Build cumulative vocal-activity density across the track (zero weight on silent
-        // intros/gaps so lines land strictly on active singing regions).
-        val firstActiveFrame = active.indexOfFirst { it }.takeIf { it >= 0 } ?: 0
+        // Extract distinct vocal segments preserving genuine silent/instrumental gaps (>= 2.5s)
+        // so no lyric line is ever stretched across an instrumental break or solo.
+        data class VocalSegment(val startFrame: Int, val endFrame: Int, val energyMass: Float)
+        val minBreakFrames = (2_500f / frameMs).toInt().coerceAtLeast(1)
+        val rawSegments = ArrayList<VocalSegment>()
+        i = 0
+        while (i < active.size) {
+            if (active[i]) {
+                val s = i
+                var mass = 0f
+                while (i < active.size && active[i]) {
+                    mass += probs[i].coerceAtLeast(0.45f)
+                    i++
+                }
+                rawSegments.add(VocalSegment(s, i, mass))
+            } else {
+                i++
+            }
+        }
+        val segments = ArrayList<VocalSegment>()
+        for (seg in rawSegments) {
+            val prev = segments.lastOrNull()
+            if (prev != null && seg.startFrame - prev.endFrame < minBreakFrames) {
+                segments[segments.lastIndex] = VocalSegment(
+                    startFrame = prev.startFrame,
+                    endFrame = seg.endFrame,
+                    energyMass = prev.energyMass + seg.energyMass,
+                )
+            } else {
+                segments.add(seg)
+            }
+        }
+        if (segments.isEmpty()) return emptyList()
+
+        // Build cumulative active energy density strictly across detected segments.
         val cdf = FloatArray(probs.size + 1)
+        val inSeg = BooleanArray(probs.size)
+        for (seg in segments) {
+            for (f in seg.startFrame until seg.endFrame) {
+                inSeg[f] = true
+            }
+        }
         for (f in probs.indices) {
-            val w = if (active[f]) probs[f].coerceAtLeast(0.45f) else 0f
+            val w = if (inSeg[f]) probs[f].coerceAtLeast(0.45f) else 0f
             cdf[f + 1] = cdf[f] + w
         }
         val totalActivity = cdf[probs.size]
         if (totalActivity <= 0f) return emptyList()
 
+        val firstActiveFrame = segments.first().startFrame
         val maxAudioMs = (probs.size * frameMs).toLong()
         fun timeAtWeightRatio(ratio: Float): Long {
             val clamped = ratio.coerceIn(0f, 1f)
@@ -333,9 +379,16 @@ object PlainTextToTtmlConverter {
             }
             val idx = lo.coerceIn(1, probs.size)
             val prev = cdf[idx - 1]
-            val seg = (cdf[idx] - prev).coerceAtLeast(1e-5f)
-            val frac = ((target - prev) / seg).coerceIn(0f, 1f)
+            val segW = (cdf[idx] - prev).coerceAtLeast(1e-5f)
+            val frac = ((target - prev) / segW).coerceIn(0f, 1f)
             return (((idx - 1) + frac) * frameMs).toLong().coerceIn(1L, maxAudioMs)
+        }
+
+        fun segmentForMs(ms: Long): VocalSegment {
+            val frame = (ms / frameMs).toInt()
+            return segments.firstOrNull { frame in it.startFrame until it.endFrame }
+                ?: segments.minByOrNull { minOf(kotlin.math.abs(frame - it.startFrame), kotlin.math.abs(frame - it.endFrame)) }
+                ?: segments.last()
         }
 
         val stanzaPauseWeight = 0.6f
@@ -350,26 +403,32 @@ object PlainTextToTtmlConverter {
                 cursorWeight += stanzaPauseWeight
             }
             var startMs = timeAtWeightRatio(cursorWeight / totalLineWeight)
-            // When Beat This! anchors are available, gently snap stanza/phrase starts to real
-            // musical downbeats (or beats) without violating monotonicity.
+            // Keep line starts inside active vocal segments (never inside a >=2.5s instrumental gap).
+            val startSeg = segmentForMs(startMs)
+            val segStartMs = (startSeg.startFrame * frameMs).toLong()
+            val segEndMs = (startSeg.endFrame * frameMs).toLong()
+            if (startMs < segStartMs) startMs = segStartMs
+
             if (idx == 0 || line.stanzaBreakBefore) {
                 val snapped = pushkar.chorus.music.ml.BeatTrackerEngine.snapToNearestAnchor(
                     timeMs = startMs,
                     anchorsMs = if (downbeatAnchorsMs.isNotEmpty()) downbeatAnchorsMs else beatAnchorsMs,
                     maxShiftMs = 350L,
                 )
-                if (snapped >= prevEndMs) startMs = snapped
+                if (snapped >= prevEndMs && snapped in segStartMs..segEndMs) startMs = snapped
             } else if (beatAnchorsMs.isNotEmpty()) {
                 val snapped = pushkar.chorus.music.ml.BeatTrackerEngine.snapToNearestAnchor(
                     timeMs = startMs,
                     anchorsMs = beatAnchorsMs,
                     maxShiftMs = 160L,
                 )
-                if (snapped >= prevEndMs) startMs = snapped
+                if (snapped >= prevEndMs && snapped in segStartMs..segEndMs) startMs = snapped
             }
             cursorWeight += line.syllableWeight
             val rawEndMs = timeAtWeightRatio(cursorWeight / totalLineWeight)
-            val endMs = rawEndMs.coerceAtLeast(startMs + 600L).coerceAtMost(maxAudioMs)
+            // Never stretch a single line across a genuine >=2.5s instrumental gap.
+            val clampedSegEnd = if (rawEndMs > segEndMs) segEndMs else rawEndMs
+            val endMs = clampedSegEnd.coerceAtLeast(startMs + 600L).coerceAtMost(maxAudioMs)
             prevEndMs = endMs
             LyricLine(
                 timeMs = startMs.coerceAtLeast(1L),

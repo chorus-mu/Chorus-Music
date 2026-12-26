@@ -69,7 +69,6 @@ import pushkar.chorus.music.R
 import pushkar.chorus.music.constants.ListItemHeight
 import pushkar.chorus.music.constants.ListThumbnailSize
 import pushkar.chorus.music.db.entities.Album
-import pushkar.chorus.music.db.entities.SpeedDialItem
 import pushkar.chorus.music.db.entities.Song
 import pushkar.chorus.music.extensions.toMediaItem
 import pushkar.chorus.music.playback.ExoDownloadService
@@ -143,8 +142,6 @@ fun AlbumMenu(
         animationSpec = tween(durationMillis = 800),
         label = "",
     )
-
-    val isPinned by database.speedDialDao.isPinned(album.id).collectAsState(initial = false)
 
     var showChoosePlaylistDialog by rememberSaveable {
         mutableStateOf(false)
@@ -223,7 +220,10 @@ fun AlbumMenu(
                         Modifier
                             .height(ListItemHeight)
                             .clickable {
-                                navController.navigateToArtist(artist.id)
+                                navController.navigateToArtist(
+                                    artistId = artist.id,
+                                    title = artist.name,
+                                )
                                 showSelectArtistDialog = false
                                 onDismiss()
                             }
@@ -460,41 +460,6 @@ fun AlbumMenu(
                         )
                     )
                     add(
-                        Material3MenuItemData(
-                            title = {
-                                Text(
-                                    text = if (isPinned) "Unpin from Speed dial" else "Pin to Speed dial"
-                                )
-                            },
-                            icon = {
-                                Icon(
-                                    painter = painterResource(if (isPinned) R.drawable.remove else R.drawable.add),
-                                    contentDescription = null,
-                                )
-                            },
-                            onClick = {
-                                coroutineScope.launch(Dispatchers.IO) {
-                                    if (isPinned) {
-                                        database.speedDialDao.delete(album.id)
-                                    } else {
-                                        database.speedDialDao.insert(
-                                            SpeedDialItem(
-                                                id = album.id,
-                                                secondaryId = album.album.playlistId,
-                                                title = album.album.title,
-                                                subtitle = album.artists.joinToString(", ") { it.name },
-                                                thumbnailUrl = album.album.thumbnailUrl,
-                                                type = "ALBUM",
-                                                explicit = album.album.explicit
-                                            )
-                                        )
-                                    }
-                                }
-                                onDismiss()
-                            }
-                        )
-                    )
-                    add(
                         when (downloadState) {
                             STATE_COMPLETED -> {
                                 Material3MenuItemData(
@@ -580,7 +545,10 @@ fun AlbumMenu(
                             },
                             onClick = {
                                 if (album.artists.size == 1) {
-                                    navController.navigateToArtist(album.artists[0].id)
+                                    navController.navigateToArtist(
+                                        artistId = album.artists[0].id,
+                                        title = album.artists[0].name,
+                                    )
                                     onDismiss()
                                 } else {
                                     showSelectArtistDialog = true

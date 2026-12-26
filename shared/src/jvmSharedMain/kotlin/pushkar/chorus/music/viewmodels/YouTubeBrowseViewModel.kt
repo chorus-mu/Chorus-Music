@@ -15,8 +15,6 @@ import pushkar.chorus.music.utils.reportException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
-// D6b: no Hilt annotations here. Android builds it through HiltYouTubeBrowseViewModel
-// (app/.../viewmodels/HiltSharedViewModels.kt), so it is open.
 open class YouTubeBrowseViewModel(
     private val dataStore: DataStore<Preferences>,
     savedStateHandle: SavedStateHandle,
@@ -24,7 +22,9 @@ open class YouTubeBrowseViewModel(
     private val browseId = savedStateHandle.get<String>("browseId")!!
     private val params = savedStateHandle.get<String>("params")
 
-    val result = MutableStateFlow<BrowseResult?>(null)
+    val result = MutableStateFlow<BrowseResult?>(
+        pushkar.chorus.music.ui.utils.PageCache.getCachedBrowse(browseId, params)
+    )
 
     init {
         viewModelScope.launch {
@@ -33,11 +33,13 @@ open class YouTubeBrowseViewModel(
             val hideYoutubeShorts = dataStore.get(HideYoutubeShortsKey, false)
             YouTube
                 .browse(browseId, params)
-                .onSuccess {
-                    result.value = it
+                .onSuccess { raw ->
+                    val filtered = raw
                         .filterExplicit(hideExplicit)
                         .filterVideoSongs(hideVideoSongs)
                         .filterYoutubeShorts(hideYoutubeShorts)
+                    result.value = filtered
+                    pushkar.chorus.music.ui.utils.PageCache.putCachedBrowse(browseId, params, filtered)
                 }.onFailure {
                     reportException(it)
                 }

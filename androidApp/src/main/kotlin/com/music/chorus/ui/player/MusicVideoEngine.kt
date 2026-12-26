@@ -6,6 +6,7 @@ import android.content.Context
 import android.view.TextureView
 import android.view.ViewGroup
 import androidx.annotation.OptIn
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -27,8 +28,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.C
@@ -91,8 +92,12 @@ internal fun videoQualityLabel(height: Int): String = when {
 object MusicVideoEngine {
 
     private const val SYNC_EVERY_MS = 250L
+    private const val FAST_SYNC_EVERY_MS = 100L
+    private const val FAST_SYNC_WINDOW_MS = 2_000L
+    private const val PRE_REVEAL_DRIFT_MS = 200L
     private const val SEEK_COOLDOWN_MS = 1_500L
     private const val RELEASE_GRACE_MS = 4_000L
+    private const val STANDBY_GRACE_MS = 15_000L
     private const val DEFAULT_MAX_HEIGHT = 480
     private const val STREAM_TTL_MS = 60 * 60 * 1000L
     private const val CHUNK_BYTES = 1L * 1024 * 1024
@@ -108,9 +113,11 @@ object MusicVideoEngine {
     private var loadJob: Job? = null
     private var syncJob: Job? = null
     private var releaseJob: Job? = null
+    private var standbyJob: Job? = null
+    private var standbyMode = false
     private var lastSeekAt = 0L
-    private var seekStartedAt = 0L
-    private var seekLeadMs = 250L
+    private var fastSyncUntil = 0L
+    private var preRevealRetried = false
     private var enabled = true
 
     private val _subtitlesEnabled = MutableStateFlow(false)
@@ -165,18 +172,29 @@ object MusicVideoEngine {
 
     private val videoListener = object : Player.Listener {
         override fun onRenderedFirstFrame() {
+            if (standbyMode) return
+            val id = loadedId ?: return
+            val exo = videoPlayer
+            if (exo != null && !preRevealRetried) {
+                val drift = abs(liveTargetPositionMs(id) - exo.currentPosition.coerceAtLeast(0L))
+                if (drift > PRE_REVEAL_DRIFT_MS) {
+                    // Catch up silently while alpha is still 0f so the first visible frame is locked.
+                    preRevealRetried = true
+                    val target = liveTargetPositionMs(id)
+                    lastSeekAt = System.currentTimeMillis()
+                    fastSyncUntil = lastSeekAt + FAST_SYNC_WINDOW_MS
+                    exo.seekTo(target)
+                    return
+                }
+            }
+            preRevealRetried = false
             _frameOn.value = topSurface()
-            _shownVideoId.value = loadedId
-            _hasVideo.value = loadedId != null
+            _shownVideoId.value = id
+            _hasVideo.value = true
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
-            if (playbackState == Player.STATE_READY) {
-                if (seekStartedAt > 0L) {
-                    val took = System.currentTimeMillis() - seekStartedAt
-                    seekLeadMs = ((seekLeadMs + took) / 2).coerceIn(0L, 1_500L)
-                    seekStartedAt = 0L
-                }
+            if (playbackState == Player.STATE_READY && !standbyMode) {
                 sync()
             }
         }
@@ -253,6 +271,21 @@ object MusicVideoEngine {
         noPicture.remove(audioId)
         _manualAudioIds.value = _manualAudioIds.value - audioId
         _manualVideoIds.value = _manualVideoIds.value + audioId
+        standbyJob?.cancel()
+        standbyJob = null
+        if (standbyMode && loadedId == audioId && videoPlayer != null) {
+            standbyMode = false
+            preRevealRetried = false
+            val target = liveTargetPositionMs(audioId)
+            val exo = videoPlayer!!
+            lastSeekAt = System.currentTimeMillis()
+            fastSyncUntil = lastSeekAt + FAST_SYNC_WINDOW_MS
+            exo.seekTo(target)
+            exo.playWhenReady = controller?.isPlaying == true
+            startSync()
+            return
+        }
+        standbyMode = false
         refresh()
     }
 
@@ -260,9 +293,24 @@ object MusicVideoEngine {
         _manualVideoIds.value = _manualVideoIds.value - audioId
         _manualAudioIds.value = _manualAudioIds.value + audioId
         _isFullscreen.value = false
-        if (_shownVideoId.value == audioId) {
+        if (_shownVideoId.value == audioId || loadedId == audioId) {
             _hasVideo.value = false
             _frameOn.value = null
+            // Keep the muted video player paused in warm standby briefly so rapid
+            // Video -> Audio -> Video round-trips resume instantaneously with zero audio cut.
+            standbyMode = true
+            syncJob?.cancel()
+            syncJob = null
+            videoPlayer?.playWhenReady = false
+            standbyJob?.cancel()
+            standbyJob = scope.launch {
+                delay(STANDBY_GRACE_MS)
+                if (standbyMode && loadedId == audioId) {
+                    standbyMode = false
+                    unload()
+                }
+            }
+            return
         }
         refresh()
     }
@@ -421,22 +469,29 @@ object MusicVideoEngine {
             }
             val exo = videoPlayer ?: return@launch
             val upstream = OkHttpDataSource.Factory(SharedHttpClient.client).setUserAgent(stream.userAgent)
-            val source = ProgressiveMediaSource.Factory(ChunkingDataSourceFactory(upstream, CHUNK_BYTES))
-                .createMediaSource(MediaItem.fromUri(stream.url))
+            val source = ProgressiveMediaSource.Factory(
+                ChunkingDataSourceFactory(
+                    upstreamFactory = upstream,
+                    chunkSize = CHUNK_BYTES,
+                    onRefused = YTPlayerUtils::onPlaybackRefused,
+                )
+            ).createMediaSource(MediaItem.fromUri(stream.url))
             _aspect.value = stream.aspect
             _quality.value = _quality.value.copy(
                 heights = stream.availableHeights,
                 activeHeight = stream.height
             )
             loadedClient = stream.clientName
-            // Read the live audio timestamp right at commit time and apply segmentMap offset
-            // so switching Audio -> Video never rewinds or lands on the wrong beat.
+            standbyMode = false
+            preRevealRetried = false
+            // Target the exact live audio timestamp (no blind seekLeadMs overshoot)
+            // so switching Audio -> Video never jumps forward or backward.
             val startPos = liveTargetPositionMs(videoId)
-            exo.setMediaSource(source, startPos + seekLeadMs)
+            exo.setMediaSource(source, startPos)
             exo.playWhenReady = controller?.isPlaying == true
             exo.prepare()
             lastSeekAt = System.currentTimeMillis()
-            seekStartedAt = lastSeekAt
+            fastSyncUntil = lastSeekAt + FAST_SYNC_WINDOW_MS
             startSync()
         }
     }
@@ -444,9 +499,10 @@ object MusicVideoEngine {
     private fun startSync() {
         if (syncJob?.isActive == true) return
         syncJob = scope.launch {
-            while (isActive && videoPlayer != null && loadedId != null) {
+            while (isActive && videoPlayer != null && loadedId != null && !standbyMode) {
                 sync()
-                delay(SYNC_EVERY_MS)
+                val interval = if (System.currentTimeMillis() < fastSyncUntil) FAST_SYNC_EVERY_MS else SYNC_EVERY_MS
+                delay(interval)
             }
         }
     }
@@ -454,7 +510,7 @@ object MusicVideoEngine {
     private fun sync() {
         val audio = controller ?: return
         val video = videoPlayer ?: return
-        if (loadedId == null) return
+        if (loadedId == null || standbyMode) return
 
         val playing = audio.isPlaying
         if (video.playWhenReady != playing) {
@@ -484,15 +540,19 @@ object MusicVideoEngine {
                 val now = System.currentTimeMillis()
                 if (now - lastSeekAt >= SEEK_COOLDOWN_MS) {
                     lastSeekAt = now
-                    seekStartedAt = now
+                    fastSyncUntil = now + FAST_SYNC_WINDOW_MS
                     video.playbackParameters = PlaybackParameters(baseSpeed)
-                    video.seekTo(audioPos + seekLeadMs)
+                    video.seekTo(audioPos)
                 }
             }
         }
     }
 
     private fun unload() {
+        standbyJob?.cancel()
+        standbyJob = null
+        standbyMode = false
+        preRevealRetried = false
         loadJob?.cancel()
         loadJob = null
         syncJob?.cancel()
@@ -553,7 +613,7 @@ internal fun MusicVideoSurface(
 
     val videoAlpha by animateFloatAsState(
         targetValue = if (rendered) 1f else 0f,
-        animationSpec = tween(durationMillis = 180),
+        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
         label = "musicVideoFade",
     )
 
@@ -580,7 +640,7 @@ internal fun MusicVideoSurface(
             },
             update = { if (view !== it) view = it },
             onRelease = { if (view === it) view = null },
-            modifier = videoModifier.alpha(videoAlpha),
+            modifier = videoModifier.graphicsLayer { alpha = videoAlpha },
         )
         DisposableEffect(view, priority) {
             val target = view

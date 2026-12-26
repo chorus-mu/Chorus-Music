@@ -312,9 +312,26 @@ fun OnlineSearchResult(
                                 }
                             }
 
-                            is AlbumItem -> navController.navigateToAlbum(item.id)
-                            is ArtistItem -> navController.navigateToArtist(item.id)
-                            is PlaylistItem -> navController.navigate("online_playlist/${item.id}")
+                            is AlbumItem -> navController.navigateToAlbum(
+                                albumId = item.id,
+                                title = item.title,
+                                subtitle = item.artists?.joinToString(", ") { it.name },
+                                thumbnailUrl = item.thumbnail,
+                            )
+                            is ArtistItem -> navController.navigateToArtist(
+                                artistId = item.id,
+                                title = item.title,
+                                thumbnailUrl = item.thumbnail,
+                            )
+                            is PlaylistItem -> {
+                                pushkar.chorus.music.ui.utils.PageHeroSeedStore.record(
+                                    id = item.id,
+                                    title = item.title,
+                                    subtitle = item.author?.name,
+                                    thumbnailUrl = item.thumbnail,
+                                )
+                                navController.navigate("online_playlist/${item.id}")
+                            }
                         }
                     },
                     onLongClick = longClick,
@@ -574,12 +591,10 @@ fun OnlineSearchResult(
                 FILTER_COMMUNITY_PLAYLIST to stringResource(R.string.filter_community_playlists),
                 FILTER_FEATURED_PLAYLIST to stringResource(R.string.filter_featured_playlists),
             )
-            val selectedFilterIndex = filterEntries.indexOfFirst { it.first == searchFilter }.coerceAtLeast(0)
-            PillSegmentedControl(
-                options = filterEntries.map { it.second },
-                selectedIndex = selectedFilterIndex,
-                onSelect = { idx ->
-                    val nextFilter = filterEntries.getOrNull(idx)?.first
+            pushkar.chorus.music.ui.component.ChipsRow(
+                chips = filterEntries,
+                currentValue = searchFilter,
+                onValueUpdate = { nextFilter ->
                     if (viewModel.filter.value != nextFilter) {
                         viewModel.filter.value = nextFilter
                     }
@@ -587,9 +602,7 @@ fun OnlineSearchResult(
                         lazyListState.animateScrollToItem(0)
                     }
                 },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                modifier = Modifier.fillMaxWidth(),
             )
         }
 

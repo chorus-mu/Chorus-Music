@@ -671,22 +671,62 @@ fun DiscordSettings(
         }
 
         if (authorizationUiMode == DiscordAuthorizationUiMode.Waiting) {
+            var discordAuthState by remember {
+                mutableStateOf<pushkar.chorus.music.ui.screens.auth.AuthUiState>(
+                    pushkar.chorus.music.ui.screens.auth.AuthUiState.Loading(0),
+                )
+            }
+            var discordWebView by remember { mutableStateOf<android.webkit.WebView?>(null) }
+
             androidx.compose.ui.window.Dialog(
                 onDismissRequest = {
                     authorizationUiModeName = DiscordAuthorizationUiMode.Idle.name
                     authorizationMessage = null
                 },
-                properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+                properties = androidx.compose.ui.window.DialogProperties(
+                    usePlatformDefaultWidth = false,
+                    decorFitsSystemWindows = true,
+                ),
             ) {
-                Surface(modifier = Modifier.fillMaxSize()) {
+                pushkar.chorus.music.ui.screens.auth.AuthWebViewShell(
+                    title = "Link Discord",
+                    subtitle = "Sign in to enable Rich Presence",
+                    serviceIcon = painterResource(R.drawable.discord),
+                    uiState = discordAuthState,
+                    onClose = {
+                        authorizationUiModeName = DiscordAuthorizationUiMode.Idle.name
+                        authorizationMessage = null
+                    },
+                    onReload = {
+                        discordAuthState = pushkar.chorus.music.ui.screens.auth.AuthUiState.Loading(0)
+                        discordWebView?.reload()
+                    },
+                    onRetry = {
+                        discordAuthState = pushkar.chorus.music.ui.screens.auth.AuthUiState.Loading(0)
+                        discordWebView?.loadUrl("https://discord.com/login")
+                    },
+                ) {
                     DiscordTokenWebView(
                         onTokenExtracted = { token ->
                             authorizedToken = token
                             discordToken = token
                             authorizationMessage = context.getString(R.string.discord_authorization_success)
+                            discordAuthState = pushkar.chorus.music.ui.screens.auth.AuthUiState.Success()
                             authorizationUiModeName = DiscordAuthorizationUiMode.Success.name
-
-                        }
+                        },
+                        onProgressChanged = { progress ->
+                            if (discordAuthState !is pushkar.chorus.music.ui.screens.auth.AuthUiState.Success) {
+                                discordAuthState = if (progress < 100) {
+                                    pushkar.chorus.music.ui.screens.auth.AuthUiState.Loading(progress)
+                                } else {
+                                    pushkar.chorus.music.ui.screens.auth.AuthUiState.Idle
+                                }
+                            }
+                        },
+                        onError = { message ->
+                            discordAuthState = pushkar.chorus.music.ui.screens.auth.AuthUiState.Error(message)
+                        },
+                        onWebViewReady = { discordWebView = it },
                     )
                 }
             }

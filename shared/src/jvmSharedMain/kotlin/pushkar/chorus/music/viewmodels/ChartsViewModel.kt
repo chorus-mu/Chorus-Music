@@ -8,9 +8,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-// D6a: no Hilt annotations. On Android, hiltViewModel() builds it with the default factory.
 class ChartsViewModel : ViewModel() {
-    private val _chartsPage = MutableStateFlow<ChartsPage?>(null)
+    private val _chartsPage = MutableStateFlow<ChartsPage?>(
+        pushkar.chorus.music.ui.utils.PageCache.getCachedChartsPage()
+    )
     val chartsPage = _chartsPage.asStateFlow()
 
     private val _isLoading = MutableStateFlow(false)
@@ -29,7 +30,10 @@ class ChartsViewModel : ViewModel() {
             try {
                 _error.value = null
                 YouTube.getChartsPage()
-                    .onSuccess { page -> _chartsPage.value = page }
+                    .onSuccess { page ->
+                        _chartsPage.value = page
+                        pushkar.chorus.music.ui.utils.PageCache.putCachedChartsPage(page)
+                    }
                     .onFailure { e -> _error.value = "Failed to load charts: ${e.message}" }
             } finally {
                 _isRefreshing.value = false
@@ -39,12 +43,15 @@ class ChartsViewModel : ViewModel() {
 
     fun loadCharts() {
         viewModelScope.launch {
-            _isLoading.value = true
+            if (_chartsPage.value == null) {
+                _isLoading.value = true
+            }
             _error.value = null
 
             YouTube.getChartsPage()
                 .onSuccess { page ->
                     _chartsPage.value = page
+                    pushkar.chorus.music.ui.utils.PageCache.putCachedChartsPage(page)
                 }
                 .onFailure { e ->
                     _error.value = "Failed to load charts: ${e.message}"

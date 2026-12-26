@@ -1405,8 +1405,19 @@ class MainActivity : ComponentActivity() {
                             derivedStateOf { isMainTabRoute && playerBottomSheetState.progress < 0.35f }
                         }
                         if (showAccountBtn) {
+                            val chorusAccount by remember(context) {
+                                com.music.chorus.auth.ChorusAccountManager.observeActiveAccount(context)
+                            }.collectAsState(initial = null)
+                            val chorusAvatar = remember(chorusAccount?.avatarUrl) {
+                                com.music.chorus.sync.AvatarSync.resolveAvatarUrl(chorusAccount?.avatarUrl)
+                            }
+                            val effectiveAvatar = when {
+                                isOffline -> null
+                                !chorusAvatar.isNullOrBlank() -> chorusAvatar
+                                else -> accountImageUrl
+                            }
                             pushkar.chorus.music.ui.component.TopBarAccountButton(
-                                accountImageUrl = if (isOffline) null else accountImageUrl,
+                                accountImageUrl = effectiveAvatar,
                                 onClick = { navController.navigate("settings") },
                                 modifier = Modifier.clip(CircleShape),
                             )

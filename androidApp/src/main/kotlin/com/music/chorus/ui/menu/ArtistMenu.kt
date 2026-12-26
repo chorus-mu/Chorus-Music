@@ -28,7 +28,6 @@ import pushkar.chorus.music.LocalDatabase
 import pushkar.chorus.music.LocalPlayerConnection
 import pushkar.chorus.music.R
 import pushkar.chorus.music.constants.ArtistSongSortType
-import pushkar.chorus.music.db.entities.SpeedDialItem
 import pushkar.chorus.music.db.entities.Artist
 import pushkar.chorus.music.extensions.toMediaItem
 import pushkar.chorus.music.playback.queues.ListQueue
@@ -55,7 +54,6 @@ fun ArtistMenu(
     val isGuest = false
     val artistState = database.artist(originalArtist.id).collectAsState(initial = originalArtist)
     val artist = artistState.value ?: originalArtist
-    val isPinned by database.speedDialDao.isPinned(artist.id).collectAsState(initial = false)
 
     ArtistListItem(
         artist = artist,
@@ -149,38 +147,6 @@ fun ArtistMenu(
                             )
                         }
                     }
-
-                    add(
-                        NewAction(
-                            icon = {
-                                Icon(
-                                    painter = painterResource(if (isPinned) R.drawable.remove else R.drawable.add),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(20.dp),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            },
-                            text = if (isPinned) "Unpin" else "Pin",
-                            onClick = {
-                                coroutineScope.launch(Dispatchers.IO) {
-                                    if (isPinned) {
-                                        database.speedDialDao.delete(artist.id)
-                                    } else {
-                                        database.speedDialDao.insert(
-                                            SpeedDialItem(
-                                                id = artist.id,
-                                                title = artist.artist.name,
-                                                subtitle = null,
-                                                thumbnailUrl = artist.artist.thumbnailUrl,
-                                                type = "ARTIST"
-                                            )
-                                        )
-                                    }
-                                }
-                                onDismiss()
-                            }
-                        )
-                    )
 
                     if (artist.artist.isYouTubeArtist) {
                         add(

@@ -16,13 +16,40 @@ import java.util.concurrent.TimeUnit
 
 object SharedHttpClient {
 
+    @Volatile
+    private var ipv4PinnedUntilMs: Long = 0L
+
+    @Volatile
+    private var lastIpv4TrialCooldownUntilMs: Long = 0L
+
+    fun tryBeginIpv4Trial(): Boolean {
+        if (YouTube.ipVersion == IpVersion.IPV4) return false
+        val now = System.currentTimeMillis()
+        if (now < ipv4PinnedUntilMs) return false
+        if (now < lastIpv4TrialCooldownUntilMs) return false
+        ipv4PinnedUntilMs = now + IPV4_TRIAL_DURATION_MS
+        lastIpv4TrialCooldownUntilMs = now + IPV4_TRIAL_COOLDOWN_MS
+        evictConnections()
+        return true
+    }
+
+    fun evictConnections() {
+        val _ = runCatching { client.connectionPool.evictAll() }
+    }
+
+    private const val IPV4_TRIAL_DURATION_MS = 30L * 60L * 1000L
+    private const val IPV4_TRIAL_COOLDOWN_MS = 10L * 60L * 1000L
+
     private val sharedDns = object : Dns {
         override fun lookup(hostname: String): List<InetAddress> {
             val addresses = Dns.SYSTEM.lookup(hostname)
-            return when (YouTube.ipVersion) {
-                IpVersion.IPV4 -> addresses.filter { it is Inet4Address }.ifEmpty { addresses }
-                IpVersion.IPV6 -> addresses.filter { it is Inet6Address }.ifEmpty { addresses }
-                IpVersion.AUTO -> addresses
+            val forceIpv4 = System.currentTimeMillis() < ipv4PinnedUntilMs
+            return when {
+                forceIpv4 || YouTube.ipVersion == IpVersion.IPV4 ->
+                    addresses.filter { it is Inet4Address }.ifEmpty { addresses }
+                YouTube.ipVersion == IpVersion.IPV6 ->
+                    addresses.filter { it is Inet6Address }.ifEmpty { addresses }
+                else -> addresses
             }
         }
     }

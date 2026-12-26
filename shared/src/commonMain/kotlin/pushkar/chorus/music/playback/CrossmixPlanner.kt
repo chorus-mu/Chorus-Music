@@ -3,9 +3,33 @@ package pushkar.chorus.music.playback
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.ln
 import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
+
+enum class MixLane { GAIN, LOW, MID, HIGH, HP, LP, ECHO }
+
+enum class MixEase { LINEAR, IN, OUT, COS, SIN }
+
+data class MixKey(val at: Float, val value: Float, val ease: MixEase = MixEase.LINEAR)
+
+data class DeckLaneSample(
+    val gain: Float = 1f,
+    val lowDb: Float = 0f,
+    val midDb: Float = 0f,
+    val highDb: Float = 0f,
+    val highPassHz: Float = 20f,
+    val lowPassHz: Float = 20_000f,
+    val echoSend: Float = 0f,
+)
+
+data class CrossmixLaneFrame(
+    val outgoing: DeckLaneSample,
+    val incoming: DeckLaneSample,
+    val headroomTrim: Float,
+)
 
 enum class CrossmixLength(val label: String, val multiplier: Float, val defaultSeconds: Float) {
     SHORT("Short", 0.65f, 3f),
@@ -261,6 +285,144 @@ object CrossmixPlanner {
         return envelope.copy(
             outgoingGain = (envelope.outgoingGain / rms).coerceIn(0f, 1f),
             incomingGain = (envelope.incomingGain / rms).coerceIn(0f, 1f),
+        )
+    }
+
+    /** Equal-power headroom trim: 1 / sqrt(outGain + inGain), clamped safely. */
+    fun computeHeadroomTrim(outGain: Float, inGain: Float): Float {
+        val sum = (outGain + inGain).coerceAtLeast(0.0001f)
+        return if (sum > 1f) (1f / sqrt(sum)).coerceIn(0.65f, 1f) else 1f
+    }
+
+    private fun easeValue(ease: MixEase, u: Float): Float = when (ease) {
+        MixEase.LINEAR -> u
+        MixEase.IN -> u * u
+        MixEase.OUT -> 1f - (1f - u) * (1f - u)
+        MixEase.SIN -> sin(u * (PI / 2.0)).toFloat()
+        MixEase.COS -> (1.0 - cos(u * (PI / 2.0))).toFloat()
+    }
+
+    private fun evalLane(keys: List<MixKey>, progress: Float, rest: Float, logScale: Boolean = false): Float {
+        if (keys.isEmpty()) return rest
+        val p = progress.coerceIn(0f, 1f)
+        if (p <= keys.first().at) return keys.first().value
+        if (p >= keys.last().at) return keys.last().value
+        for (i in 0 until keys.lastIndex) {
+            val a = keys[i]
+            val b = keys[i + 1]
+            if (p <= b.at) {
+                val span = (b.at - a.at).coerceAtLeast(0.0001f)
+                val u = easeValue(b.ease, ((p - a.at) / span).coerceIn(0f, 1f))
+                return if (logScale && a.value > 0f && b.value > 0f) {
+                    exp(ln(a.value) + (ln(b.value) - ln(a.value)) * u)
+                } else {
+                    a.value + (b.value - a.value) * u
+                }
+            }
+        }
+        return keys.last().value
+    }
+
+    /** Samples full per-deck gain, 3-band EQ, HPF/LPF cutoffs, echo send, and headroom trim. */
+    fun sampleLanes(style: CrossmixStyle, progress: Float): CrossmixLaneFrame {
+        val p = progress.coerceIn(0f, 1f)
+        val env = sampleEnvelope(style, p)
+        val (outSample, inSample) = when (style) {
+            CrossmixStyle.AUTO,
+            CrossmixStyle.SMOOTH_BLEND -> {
+                DeckLaneSample(gain = env.outgoingGain) to DeckLaneSample(gain = env.incomingGain)
+            }
+            CrossmixStyle.BASS_SWAP -> {
+                val outLow = evalLane(
+                    listOf(MixKey(0f, 0f), MixKey(0.46f, 0f), MixKey(0.54f, -12f)),
+                    p,
+                    0f,
+                )
+                val inLow = evalLane(
+                    listOf(MixKey(0f, -12f), MixKey(0.46f, -12f), MixKey(0.54f, 0f)),
+                    p,
+                    0f,
+                )
+                DeckLaneSample(gain = env.outgoingGain, lowDb = outLow, highDb = -8f * p) to
+                    DeckLaneSample(gain = env.incomingGain, lowDb = inLow, highDb = -8f * (1f - p))
+            }
+            CrossmixStyle.FILTER_SWEEP -> {
+                val outHp = evalLane(
+                    listOf(MixKey(0f, 20f), MixKey(0.45f, 20f), MixKey(1f, 1800f, MixEase.IN)),
+                    p,
+                    20f,
+                    logScale = true,
+                )
+                val inLp = evalLane(
+                    listOf(MixKey(0f, 380f), MixKey(0.65f, 20_000f, MixEase.OUT)),
+                    p,
+                    20_000f,
+                    logScale = true,
+                )
+                val outLow = evalLane(listOf(MixKey(0f, 0f), MixKey(0.44f, 0f), MixKey(0.56f, -12f)), p, 0f)
+                val inLow = evalLane(listOf(MixKey(0f, -12f), MixKey(0.44f, -12f), MixKey(0.56f, 0f)), p, 0f)
+                DeckLaneSample(gain = env.outgoingGain, lowDb = outLow, highPassHz = outHp) to
+                    DeckLaneSample(gain = env.incomingGain, lowDb = inLow, lowPassHz = inLp)
+            }
+            CrossmixStyle.ECHO_FADE -> {
+                val echoSend = evalLane(
+                    listOf(MixKey(0f, 0f), MixKey(0.25f, 0f), MixKey(0.45f, 0.8f), MixKey(0.68f, 0f)),
+                    p,
+                    0f,
+                )
+                val outHp = evalLane(
+                    listOf(MixKey(0f, 20f), MixKey(0.25f, 20f), MixKey(0.55f, 450f, MixEase.IN)),
+                    p,
+                    20f,
+                    logScale = true,
+                )
+                val inLow = evalLane(listOf(MixKey(0f, -12f), MixKey(0.55f, -12f), MixKey(0.8f, 0f)), p, 0f)
+                DeckLaneSample(gain = env.outgoingGain, highPassHz = outHp, echoSend = echoSend) to
+                    DeckLaneSample(gain = env.incomingGain, lowDb = inLow)
+            }
+            CrossmixStyle.ENERGY_LIFT -> {
+                val outHp = evalLane(
+                    listOf(MixKey(0f, 20f), MixKey(0.3f, 20f), MixKey(1f, 1200f, MixEase.IN)),
+                    p,
+                    20f,
+                    logScale = true,
+                )
+                val outLow = evalLane(listOf(MixKey(0f, 0f), MixKey(0.28f, 0f), MixKey(0.42f, -12f)), p, 0f)
+                val inLow = evalLane(listOf(MixKey(0f, -12f), MixKey(0.28f, -12f), MixKey(0.42f, 0f)), p, 0f)
+                DeckLaneSample(gain = env.outgoingGain, lowDb = outLow, highPassHz = outHp, highDb = -6f * p) to
+                    DeckLaneSample(gain = env.incomingGain, lowDb = inLow)
+            }
+            CrossmixStyle.CHILL_DROP -> {
+                val outLp = evalLane(
+                    listOf(MixKey(0f, 20_000f), MixKey(0.5f, 20_000f), MixKey(1f, 2_200f, MixEase.IN)),
+                    p,
+                    20_000f,
+                    logScale = true,
+                )
+                val inLow = evalLane(listOf(MixKey(0f, -6f), MixKey(0.7f, -6f), MixKey(1f, 0f)), p, 0f)
+                DeckLaneSample(gain = env.outgoingGain, lowPassHz = outLp) to
+                    DeckLaneSample(gain = env.incomingGain, lowDb = inLow)
+            }
+            CrossmixStyle.TAPE_STOP -> {
+                val outLp = evalLane(
+                    listOf(MixKey(0f, 20_000f), MixKey(0.55f, 650f, MixEase.IN)),
+                    p,
+                    20_000f,
+                    logScale = true,
+                )
+                val echoSend = evalLane(
+                    listOf(MixKey(0f, 0f), MixKey(0.35f, 0.45f), MixKey(0.6f, 0f)),
+                    p,
+                    0f,
+                )
+                DeckLaneSample(gain = env.outgoingGain, lowPassHz = outLp, echoSend = echoSend) to
+                    DeckLaneSample(gain = env.incomingGain)
+            }
+        }
+        return CrossmixLaneFrame(
+            outgoing = outSample,
+            incoming = inSample,
+            headroomTrim = computeHeadroomTrim(outSample.gain, inSample.gain),
         )
     }
 

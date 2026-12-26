@@ -23,6 +23,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
 import androidx.navigation.NavController
 import pushkar.chorus.music.R
@@ -76,6 +77,7 @@ fun LibraryScreen(
     viewModel: LibraryViewModel = hiltViewModel<HiltLibraryViewModel>(),
 ) {
     var filterType by rememberEnumPreference(ChipSortTypeKey, LibraryFilter.LIBRARY)
+    var importFilter by rememberSaveable { mutableStateOf(ImportPlaylistFilter.IMPORTED) }
     var showCreatePlaylistDialog by rememberSaveable { mutableStateOf(false) }
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
     val coroutineScope = rememberCoroutineScope()
@@ -92,29 +94,34 @@ fun LibraryScreen(
     val filterContent: @Composable () -> Unit = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row {
-                ChipsRow(
-                    chips =
-                    listOf(
-                        LibraryFilter.PLAYLISTS to stringResource(R.string.filter_playlists),
-                        LibraryFilter.SONGS to stringResource(R.string.filter_songs),
-                        LibraryFilter.ALBUMS to stringResource(R.string.filter_albums),
-                        LibraryFilter.ARTISTS to stringResource(R.string.filter_artists),
-                        LibraryFilter.LOCAL to stringResource(R.string.filter_local),
-                    ),
-                    currentValue = filterType,
-                    onValueUpdate = {
-                        filterType =
-                            if (filterType == it) {
-                                LibraryFilter.LIBRARY
-                            } else {
-                                it
-                            }
-                        if (pagerState.currentPage != 0) {
-                            coroutineScope.launch { pagerState.animateScrollToPage(0) }
-                        }
-                    },
-                    modifier = Modifier.weight(1f),
-                )
+                if (pagerState.currentPage == 0) {
+                    ChipsRow(
+                        chips = listOf(
+                            LibraryFilter.PLAYLISTS to stringResource(R.string.filter_playlists),
+                            LibraryFilter.SONGS to stringResource(R.string.filter_songs),
+                            LibraryFilter.ALBUMS to stringResource(R.string.filter_albums),
+                            LibraryFilter.ARTISTS to stringResource(R.string.filter_artists),
+                            LibraryFilter.LOCAL to stringResource(R.string.filter_local),
+                        ),
+                        currentValue = filterType,
+                        onValueUpdate = {
+                            filterType =
+                                if (filterType == it) {
+                                    LibraryFilter.LIBRARY
+                                } else {
+                                    it
+                                }
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                } else {
+                    ChipsRow(
+                        chips = ImportPlaylistFilter.entries.map { it to it.label },
+                        currentValue = importFilter,
+                        onValueUpdate = { importFilter = it },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
             PillSegmentedControl(
                 options = listOf("My Library", "Imports"),
@@ -132,11 +139,13 @@ fun LibraryScreen(
     val topHeaderInset = currentInsets.only(WindowInsetsSides.Top).asPaddingValues().calculateTopPadding()
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
+    var headerHeightDp by remember { mutableStateOf(104.dp) }
     val fabHeightPlusSpacing = if (filterType == LibraryFilter.PLAYLISTS && pagerState.currentPage == 0) 140.dp else 0.dp
-    val contentInsets = remember(currentInsets, density, layoutDirection, fabHeightPlusSpacing) {
+    val contentInsets = remember(currentInsets, density, layoutDirection, topHeaderInset, headerHeightDp, fabHeightPlusSpacing) {
+        val topPx = with(density) { (topHeaderInset + headerHeightDp + 4.dp).roundToPx() }
         object : WindowInsets {
             override fun getLeft(density: Density, layoutDirection: LayoutDirection) = currentInsets.getLeft(density, layoutDirection)
-            override fun getTop(density: Density) = 0
+            override fun getTop(density: Density) = topPx
             override fun getRight(density: Density, layoutDirection: LayoutDirection) = currentInsets.getRight(density, layoutDirection)
             override fun getBottom(density: Density) = currentInsets.getBottom(density) + with(density) { fabHeightPlusSpacing.roundToPx() }
         }
@@ -146,22 +155,14 @@ fun LibraryScreen(
     val pullRefreshState = rememberPullToRefreshState()
     BindTopRefreshOverlay(pullRefreshState = pullRefreshState, isRefreshing = isRefreshing)
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = topHeaderInset, bottom = 4.dp),
-        ) {
-            filterContent()
-        }
-
+    Box(modifier = Modifier.fillMaxSize()) {
         CompositionLocalProvider(LocalPlayerAwareWindowInsets provides contentInsets) {
             PullToRefreshBox(
                 state = pullRefreshState,
                 isRefreshing = isRefreshing,
                 onRefresh = viewModel::refresh,
                 indicator = {},
-                modifier = Modifier.weight(1f).fillMaxWidth(),
+                modifier = Modifier.fillMaxSize(),
             ) {
                 HorizontalPager(
                     state = pagerState,
@@ -171,6 +172,7 @@ fun LibraryScreen(
                     if (page == 1) {
                         LibraryImportsScreen(
                             navController = navController,
+                            activeFilter = importFilter,
                             headerContent = emptyHeader,
                         )
                     } else {
@@ -209,6 +211,21 @@ fun LibraryScreen(
                     }
                 }
             }
+        }
+
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .padding(top = topHeaderInset, bottom = 4.dp)
+                .onSizeChanged { size ->
+                    val measured = with(density) { size.height.toDp() }
+                    if (measured > 0.dp && measured != headerHeightDp) {
+                        headerHeightDp = measured
+                    }
+                },
+        ) {
+            filterContent()
         }
     }
 

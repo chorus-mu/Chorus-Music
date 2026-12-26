@@ -45,7 +45,12 @@ import pushkar.chorus.music.ui.component.DefaultDialog
 import pushkar.chorus.music.ui.component.IconButton
 import pushkar.chorus.music.ui.component.Material3SettingsGroup
 import pushkar.chorus.music.ui.component.Material3SettingsItem
+import pushkar.chorus.music.ui.component.TopBarHazeOverlay
+import pushkar.chorus.music.ui.theme.isNothingTheme
+import pushkar.chorus.music.ui.theme.nothing
 import pushkar.chorus.music.ui.utils.backToMain
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
 import pushkar.chorus.music.spotify.SpotifyAuth
 import android.net.Uri
 
@@ -58,30 +63,45 @@ fun SpotifyImportScreen(
     var showSpotifyLogin by remember { mutableStateOf(false) }
     var showSpotifySources by remember { mutableStateOf(false) }
     var showAddByLink by remember { mutableStateOf(false) }
+    val hazeState = remember { HazeState() }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val showTopHaze by remember {
+        derivedStateOf {
+            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0
+        }
+    }
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         topBar = {
-            androidx.compose.material3.CenterAlignedTopAppBar(
-                title = {
-                    pushkar.chorus.music.ui.component.AppTopBarTitle(
-                        text = stringResource(R.string.spotify_import_title),
-                    )
-                },
-                navigationIcon = {
-                    pushkar.chorus.music.ui.component.TopBarBackButton(navController)
-                },
-                actions = {},
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color.Transparent,
-                    scrolledContainerColor = Color.Transparent,
+            Box(modifier = Modifier.fillMaxWidth()) {
+                TopBarHazeOverlay(
+                    hazeState = hazeState,
+                    visible = showTopHaze,
                 )
-            )
+                androidx.compose.material3.CenterAlignedTopAppBar(
+                    title = {
+                        pushkar.chorus.music.ui.component.AppTopBarTitle(
+                            text = stringResource(R.string.spotify_import_title),
+                        )
+                    },
+                    navigationIcon = {
+                        pushkar.chorus.music.ui.component.TopBarBackButton(navController)
+                    },
+                    actions = {},
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.Transparent,
+                        scrolledContainerColor = Color.Transparent,
+                    )
+                )
+            }
         }
     ) { innerPadding ->
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
+                .hazeSource(state = hazeState)
                 .windowInsetsPadding(
                     LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
                 ),
@@ -350,7 +370,7 @@ private fun SpotifyLoginSheet(
     onDismiss: () -> Unit,
     onCookiesCaptured: (spDc: String, spKey: String) -> Unit,
 ) {
-    val sheetState = androidx.compose.material3.rememberBottomSheetState(initialValue = androidx.compose.material3.SheetValue.Hidden, confirmValueChange = { it != androidx.compose.material3.SheetValue.PartiallyExpanded })
+    val sheetState = pushkar.chorus.music.ui.component.rememberExpandedSheetState()
     var webView by remember { mutableStateOf<WebView?>(null) }
     var captured by remember { mutableStateOf(false) }
     var isPageLoading by remember { mutableStateOf(true) }
@@ -364,31 +384,57 @@ private fun SpotifyLoginSheet(
         }
     }
 
+    val isNothing = MaterialTheme.isNothingTheme
+    val tokens = MaterialTheme.nothing
     ModalBottomSheet(
         modifier = Modifier.fillMaxHeight(),
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = if (isNothing) tokens.surface1 else MaterialTheme.colorScheme.surface,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .fillMaxHeight()
+                .navigationBarsPadding()
+                .imePadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(
-                text = stringResource(R.string.spotify_login_title),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-            )
-            Text(
-                text = stringResource(R.string.spotify_waiting_for_login),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.spotify_login_title),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = stringResource(R.string.spotify_waiting_for_login),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    IconButton(onClick = { webView?.reload() }) {
+                        Icon(
+                            painter = painterResource(R.drawable.cached),
+                            contentDescription = "Reload",
+                        )
+                    }
+                    IconButton(onClick = onDismiss) {
+                        Icon(
+                            painter = painterResource(R.drawable.close),
+                            contentDescription = "Close",
+                        )
+                    }
+                }
+            }
 
             if (isPageLoading) {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
@@ -449,9 +495,12 @@ private fun SpotifyLoginSheet(
                             }
                         }
                         webView = this
-                        cookieManager.removeAllCookies(null)
-                        cookieManager.flush()
-                        loadUrl(SpotifyAuth.LOGIN_URL)
+                        // Clear only Spotify cookies so YouTube Music and Discord WebView sessions stay intact.
+                        pushkar.chorus.music.utils.clearCookiesForDomains(
+                            listOf("accounts.spotify.com", "open.spotify.com", "spotify.com"),
+                        ) {
+                            loadUrl(SpotifyAuth.LOGIN_URL)
+                        }
                     }
                 },
                 update = { view ->
@@ -553,19 +602,23 @@ private fun SpotifySourcePickerSheet(
     onClearSelection: () -> Unit,
     onImport: () -> Unit,
 ) {
-    val sheetState = androidx.compose.material3.rememberBottomSheetState(initialValue = androidx.compose.material3.SheetValue.Hidden, confirmValueChange = { it != androidx.compose.material3.SheetValue.PartiallyExpanded })
+    val sheetState = pushkar.chorus.music.ui.component.rememberExpandedSheetState()
 
+    val isNothing = MaterialTheme.isNothingTheme
+    val tokens = MaterialTheme.nothing
     ModalBottomSheet(
         modifier = Modifier.fillMaxHeight(),
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = if (isNothing) tokens.surface1 else MaterialTheme.colorScheme.surface,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .fillMaxHeight()
+                .navigationBarsPadding()
+                .imePadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),

@@ -284,9 +284,15 @@ object MediaMetadataResolver {
         val directAlbumId = mediaMetadata.album?.id?.takeIf { hasRealAlbumId(it) }
         if (directAlbumId != null) {
             onBeforeNavigate()
+            PageHeroSeedStore.record(
+                id = directAlbumId,
+                title = mediaMetadata.album.title,
+                subtitle = mediaMetadata.artists.joinToString(", ") { it.name },
+                thumbnailUrl = mediaMetadata.thumbnailUrl,
+            )
             navigationScope.launch {
                 bottomSheetState?.collapseForNavigation()
-                delay(90L)
+                delay(200L)
                 navController.navigateToAlbum(directAlbumId)
             }
             return
@@ -297,7 +303,7 @@ object MediaMetadataResolver {
             val resolvedAlbumId = resolved.album?.id?.takeIf { hasRealAlbumId(it) }
             onBeforeNavigate()
             bottomSheetState?.collapseForNavigation()
-            delay(90L)
+            delay(200L)
             if (resolvedAlbumId != null) {
                 navController.navigateToAlbum(resolvedAlbumId)
             } else {
@@ -321,9 +327,15 @@ object MediaMetadataResolver {
         val directId = artistId?.takeIf { hasRealArtistId(it) }
         if (directId != null) {
             onBeforeNavigate()
+            PageHeroSeedStore.record(
+                id = directId,
+                title = artistName,
+                subtitle = null,
+                thumbnailUrl = mediaMetadata.thumbnailUrl,
+            )
             navigationScope.launch {
                 bottomSheetState.collapseForNavigation()
-                delay(90L)
+                delay(200L)
                 navController.navigateToArtist(directId)
             }
             return
@@ -348,7 +360,7 @@ object MediaMetadataResolver {
                 ?: resolved.artists.firstOrNull { artistName.isBlank() && hasRealArtistId(it.id) }?.id
 
             bottomSheetState.collapseForNavigation()
-            delay(90L)
+            delay(200L)
             if (matchedId != null) {
                 navController.navigateToArtist(matchedId)
             } else if (artistName.isNotBlank()) {

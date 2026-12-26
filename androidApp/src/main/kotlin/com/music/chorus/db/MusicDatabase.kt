@@ -17,11 +17,14 @@ import androidx.room.migration.Migration
 import androidx.room.withTransaction
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
+import pushkar.chorus.music.db.daos.ChorusAccountDao
 import pushkar.chorus.music.db.daos.SpeedDialDao
 import pushkar.chorus.music.db.entities.AlbumArtistMap
 import pushkar.chorus.music.db.entities.AlbumEntity
 import pushkar.chorus.music.db.entities.ArtistEntity
 import pushkar.chorus.music.db.entities.BeatInfoEntity
+import pushkar.chorus.music.db.entities.ChorusAccountEntity
+import pushkar.chorus.music.db.entities.ChorusProfileCacheEntity
 import pushkar.chorus.music.db.entities.Event
 import pushkar.chorus.music.db.entities.FormatEntity
 import pushkar.chorus.music.db.entities.LyricsEntity
@@ -38,6 +41,7 @@ import pushkar.chorus.music.db.entities.SongEntity
 import pushkar.chorus.music.db.entities.SpeedDialItem
 import pushkar.chorus.music.db.entities.SortedSongAlbumMap
 import pushkar.chorus.music.db.entities.SortedSongArtistMap
+import pushkar.chorus.music.db.entities.SyncOutboxEntity
 import pushkar.chorus.music.extensions.toSQLiteQuery
 import timber.log.Timber
 import java.time.Instant
@@ -50,6 +54,9 @@ class MusicDatabase(
 ) : DatabaseDao by delegate.dao {
     val speedDialDao: SpeedDialDao
         get() = delegate.speedDialDao
+
+    val chorusAccountDao: ChorusAccountDao
+        get() = delegate.chorusAccountDao
 
     val openHelper: SupportSQLiteOpenHelper
         get() = delegate.openHelper
@@ -106,14 +113,17 @@ class MusicDatabase(
         SetVideoIdEntity::class,
         PlayCountEntity::class,
         SpeedDialItem::class,
-        BeatInfoEntity::class
+        BeatInfoEntity::class,
+        ChorusAccountEntity::class,
+        ChorusProfileCacheEntity::class,
+        SyncOutboxEntity::class,
     ],
     views = [
         SortedSongArtistMap::class,
         SortedSongAlbumMap::class,
         PlaylistSongMapPreview::class,
     ],
-    version = 47,
+    version = 48,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 2, to = 3),
@@ -158,6 +168,7 @@ class MusicDatabase(
 abstract class InternalDatabase : RoomDatabase() {
     abstract val dao: DatabaseDao
     abstract val speedDialDao: SpeedDialDao
+    abstract val chorusAccountDao: ChorusAccountDao
 
     companion object {
         const val DB_NAME = "song.db"
@@ -180,6 +191,7 @@ abstract class InternalDatabase : RoomDatabase() {
                     MIGRATION_40_41,
                     MIGRATION_42_43,
                     MIGRATION_43_44,
+                    MIGRATION_47_48,
                 )
                 .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
                 .setTransactionExecutor(java.util.concurrent.Executors.newFixedThreadPool(4))
@@ -951,5 +963,43 @@ val MIGRATION_43_44 =
             if (!hasColumn(db, "beat_info", "keyIsMinor")) {
                 db.execSQL("ALTER TABLE beat_info ADD COLUMN keyIsMinor INTEGER DEFAULT NULL")
             }
+        }
+    }
+
+val MIGRATION_47_48 =
+    object : Migration(47, 48) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `chorus_account` (" +
+                    "`userId` TEXT NOT NULL, " +
+                    "`username` TEXT NOT NULL, " +
+                    "`displayName` TEXT NOT NULL, " +
+                    "`avatarUrl` TEXT, " +
+                    "`isActive` INTEGER NOT NULL, " +
+                    "`lastSyncedAt` INTEGER NOT NULL, " +
+                    "`updatedAt` INTEGER NOT NULL, " +
+                    "PRIMARY KEY(`userId`)" +
+                    ")"
+            )
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `chorus_identity_profile` (" +
+                    "`userId` TEXT NOT NULL, " +
+                    "`username` TEXT NOT NULL, " +
+                    "`displayName` TEXT NOT NULL, " +
+                    "`avatarUrl` TEXT, " +
+                    "`updatedAt` INTEGER NOT NULL, " +
+                    "PRIMARY KEY(`userId`)" +
+                    ")"
+            )
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `chorus_sync_outbox` (" +
+                    "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                    "`kind` TEXT NOT NULL, " +
+                    "`payloadJson` TEXT NOT NULL, " +
+                    "`createdAt` INTEGER NOT NULL, " +
+                    "`attemptCount` INTEGER NOT NULL, " +
+                    "`lastError` TEXT" +
+                    ")"
+            )
         }
     }

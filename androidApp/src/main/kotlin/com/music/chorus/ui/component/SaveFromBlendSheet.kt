@@ -72,7 +72,7 @@ fun SaveFromBlendSheet(
     val isNothing = MaterialTheme.isNothingTheme
     val tokens = MaterialTheme.nothing
     val colors = MaterialTheme.colorScheme
-    val sheetState = androidx.compose.material3.rememberBottomSheetState(initialValue = androidx.compose.material3.SheetValue.Hidden, confirmValueChange = { it != androidx.compose.material3.SheetValue.PartiallyExpanded })
+    val sheetState = rememberExpandedSheetState()
     val allPlaylists by remember(database) { database.playlistsByCreateDateAsc() }.collectAsState(initial = emptyList())
     val editablePlaylists = remember(allPlaylists) {
         allPlaylists.filter { !it.playlist.id.startsWith("chorus_blend_") && it.playlist.isEditable }

@@ -161,7 +161,10 @@ fun QueueMenu(
                     modifier = Modifier
                         .height(ListItemHeight)
                         .clickable {
-                            navController.navigateToArtist(artist.id)
+                            navController.navigateToArtist(
+                                artistId = artist.id,
+                                title = artist.name,
+                            )
                             showSelectArtistDialog = false
                             playerBottomSheetState.collapseSoft()
                             onDismiss()
@@ -460,7 +463,10 @@ fun QueueMenu(
                                 },
                                 onClick = {
                                     if (mediaMetadata.artists.size == 1) {
-                                        navController.navigateToArtist(mediaMetadata.artists[0].id)
+                                        navController.navigateToArtist(
+                                            artistId = mediaMetadata.artists[0].id,
+                                            title = mediaMetadata.artists[0].name,
+                                        )
                                         playerBottomSheetState.collapseSoft()
                                         onDismiss()
                                     } else {
@@ -489,7 +495,12 @@ fun QueueMenu(
                                     )
                                 },
                                 onClick = {
-                                    navController.navigateToAlbum(mediaMetadata.album.id)
+                                    navController.navigateToAlbum(
+                                        albumId = mediaMetadata.album.id,
+                                        title = mediaMetadata.album.title,
+                                        subtitle = mediaMetadata.artists.joinToString(", ") { it.name },
+                                        thumbnailUrl = mediaMetadata.thumbnailUrl,
+                                    )
                                     playerBottomSheetState.collapseSoft()
                                     onDismiss()
                                 }

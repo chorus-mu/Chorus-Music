@@ -10,7 +10,14 @@ enum class LyricsSyncLevel(val label: String) {
             groupValues[offset].toLong() * 60_000 + groupValues[offset + 1].toLong() * 1000 +
                     groupValues[offset + 2].padEnd(3, '0').toLong()
 
+        private val ttmlTimedSpan = Regex("""<span\b[^>]*\bbegin\s*=\s*"[^"]+"[^>]*\bend\s*=\s*"[^"]+"[^>]*>""", RegexOption.IGNORE_CASE)
+        private val ttmlTimedParagraph = Regex("""<p\b[^>]*\bbegin\s*=\s*"[^"]+"[^>]*>""", RegexOption.IGNORE_CASE)
+
         fun detect(lyrics: String): LyricsSyncLevel {
+            if (lyrics.contains("<tt", ignoreCase = true) || lyrics.contains("<p begin=", ignoreCase = true)) {
+                if (ttmlTimedSpan.containsMatchIn(lyrics)) return WORD
+                if (ttmlTimedParagraph.containsMatchIn(lyrics)) return LINE
+            }
             val lineTimes = hashSetOf<Long>()
             for (raw in lyrics.lineSequence()) {
                 val line = raw.trim()

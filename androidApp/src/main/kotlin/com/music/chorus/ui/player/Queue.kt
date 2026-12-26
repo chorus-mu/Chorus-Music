@@ -83,16 +83,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalClipboard
@@ -178,6 +180,7 @@ fun Queue(
     onToggleLyrics: () -> Unit = {},
     isInlineFluid: Boolean = false,
     onScrollHideDeck: () -> Unit = {},
+    onScrollRevealDeck: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -861,6 +864,41 @@ fun Queue(
             }
 
             Box(modifier = Modifier.weight(1f)) {
+                val deckScrollSlopPx = with(LocalDensity.current) { 20.dp.toPx() }
+                val latestHideDeck by rememberUpdatedState(onScrollHideDeck)
+                val latestRevealDeck by rememberUpdatedState(onScrollRevealDeck)
+                val queueDeckNestedScroll = remember(isInlineFluid, inSelectMode, deckScrollSlopPx) {
+                    var accumulated = 0f
+                    object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+                        override fun onPreScroll(
+                            available: androidx.compose.ui.geometry.Offset,
+                            source: androidx.compose.ui.input.nestedscroll.NestedScrollSource,
+                        ): androidx.compose.ui.geometry.Offset {
+                            if (!isInlineFluid || source != androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput) {
+                                return androidx.compose.ui.geometry.Offset.Zero
+                            }
+                            val dy = available.y
+                            if (dy == 0f) return androidx.compose.ui.geometry.Offset.Zero
+                            if ((accumulated > 0f && dy < 0f) || (accumulated < 0f && dy > 0f)) {
+                                accumulated = 0f
+                            }
+                            accumulated += dy
+                            if (accumulated <= -deckScrollSlopPx) {
+                                accumulated = 0f
+                                latestHideDeck()
+                            } else if (accumulated >= deckScrollSlopPx && !inSelectMode) {
+                                accumulated = 0f
+                                latestRevealDeck()
+                            }
+                            return androidx.compose.ui.geometry.Offset.Zero
+                        }
+                    }
+                }
+                LaunchedEffect(isInlineFluid, inSelectMode) {
+                    if (isInlineFluid && inSelectMode) {
+                        latestHideDeck()
+                    }
+                }
                 LazyColumn(
                     state = lazyListState,
                     contentPadding =
@@ -874,15 +912,11 @@ fun Queue(
                             ).asPaddingValues(),
                     modifier = Modifier
                         .fillMaxSize()
+                        .nestedScroll(queueDeckNestedScroll)
                         .nestedScroll(state.preUpPostDownNestedScrollConnection)
                 ) {
                     item(key = "queue_top_spacer") {
-                        Spacer(
-                            modifier =
-                                Modifier
-                                    .animateContentSize()
-                                    .height(if (inSelectMode) 48.dp else 0.dp),
-                        )
+                        Spacer(modifier = Modifier.height(0.dp))
                     }
 
                     if (isInlineFluid) {
@@ -959,10 +993,10 @@ fun Queue(
                                             isSelected = false,
                                             isActive = isActive,
                                             isPlaying = isPlaying && isActive,
+                                            drawHighlight = !isInlineFluid,
                                             shape = listItemShape(index, mutableQueueWindows.size),
                                             color = if (isInlineFluid) {
-                                                if (isActive) onBackgroundColor.copy(alpha = 0.14f)
-                                                else Color.Transparent
+                                                Color.Transparent
                                             } else {
                                                 MaterialTheme.colorScheme.surfaceContainer
                                             },
@@ -1099,6 +1133,12 @@ fun Queue(
                                 ) {
                                     MediaMetadataListItem(
                                         mediaMetadata = itemMetadata,
+                                        drawHighlight = !isInlineFluid,
+                                        color = if (isInlineFluid) {
+                                            Color.Transparent
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceContainer
+                                        },
                                         shape = listItemShape(index, automix.size),
                                         trailingContent = {
                                             IconButton(
@@ -1176,15 +1216,27 @@ fun Queue(
         }
     }
     if (isInlineFluid) {
-        Box(modifier = modifier.fillMaxSize()) {
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Auto },
+        ) {
             queueBody()
         }
     } else {
     BottomSheet(
         state = state,
-        modifier = modifier,
+        modifier = modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Auto },
         background = {
-            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f)))
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        alpha = state.progress.coerceIn(0f, 1f)
+                        compositingStrategy = CompositingStrategy.Auto
+                    }
+                    .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f)),
+            )
         },
         collapsedContent = {
 
@@ -1364,7 +1416,21 @@ fun Queue(
             }
         },
     ) {
-        queueBody()
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val p = state.progress.coerceIn(0f, 1f)
+                    alpha = p
+                    translationY = (1f - p) * 28.dp.toPx()
+                    val s = 0.97f + 0.03f * p
+                    scaleX = s
+                    scaleY = s
+                    compositingStrategy = CompositingStrategy.Auto
+                },
+        ) {
+            queueBody()
+        }
     }
     }
 }
@@ -1402,9 +1468,15 @@ private fun PlayerQueueButton(
                     color = if (isActive) NothingRed.copy(alpha = 0.75f) else nothingTokens.border,
                     shape = resolvedShape,
                 )
-        ).alpha(alphaFactor)
+        ).graphicsLayer {
+            alpha = alphaFactor
+            compositingStrategy = CompositingStrategy.Auto
+        }
     } else if (isActive) {
-        modifier.then(buttonModifier.background(textButtonColor)).alpha(alphaFactor)
+        modifier.then(buttonModifier.background(textButtonColor)).graphicsLayer {
+            alpha = alphaFactor
+            compositingStrategy = CompositingStrategy.Auto
+        }
     } else {
         modifier.then(
             buttonModifier.border(
@@ -1412,7 +1484,10 @@ private fun PlayerQueueButton(
                 color = textButtonColor.copy(alpha = 0.3f),
                 shape = resolvedShape
             )
-        ).alpha(alphaFactor)
+        ).graphicsLayer {
+            alpha = alphaFactor
+            compositingStrategy = CompositingStrategy.Auto
+        }
     }
 
     Box(

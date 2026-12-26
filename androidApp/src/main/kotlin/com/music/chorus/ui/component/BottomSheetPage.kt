@@ -57,7 +57,7 @@ fun BottomSheetPage(
     background: Color = MaterialTheme.colorScheme.surfaceColorAtElevation(NavigationBarDefaults.Elevation),
 ) {
     val focusManager = LocalFocusManager.current
-    val sheetState = androidx.compose.material3.rememberBottomSheetState(initialValue = androidx.compose.material3.SheetValue.Hidden)
+    val sheetState = rememberExpandedSheetState()
 
     val isNothing = MaterialTheme.isNothingTheme
     val tokens = MaterialTheme.nothing

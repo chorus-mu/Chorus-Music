@@ -42,7 +42,7 @@ fun SuggestionRegionSheet(
 
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    val bottomSheetState = androidx.compose.material3.rememberBottomSheetState(initialValue = androidx.compose.material3.SheetValue.Hidden)
+    val bottomSheetState = pushkar.chorus.music.ui.component.rememberExpandedSheetState()
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,

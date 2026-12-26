@@ -315,6 +315,15 @@ class MusicService :
     private var crossmixController: CrossmixController? = null
     private var resumeRampJob: Job? = null
     private val bassSwapProcessor = pushkar.chorus.music.playback.mix.BassSwapAudioProcessor()
+    private val deckATransitionFilter = pushkar.chorus.music.playback.mix.TransitionFilterProcessor()
+    private val deckBTransitionFilter = pushkar.chorus.music.playback.mix.TransitionFilterProcessor()
+    private var activeTransitionFilter: pushkar.chorus.music.playback.mix.TransitionFilterProcessor = deckATransitionFilter
+    private var standbyTransitionFilter: pushkar.chorus.music.playback.mix.TransitionFilterProcessor = deckBTransitionFilter
+    private var standbyPlayer: ExoPlayer? = null
+    private val isLowRamDevice: Boolean by lazy {
+        val am = getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+        am?.isLowRamDevice == true
+    }
     val mixAnalysisProgress: kotlinx.coroutines.flow.StateFlow<MixAnalysisProgress>
         get() = crossmixController?.analysisProgress
             ?: kotlinx.coroutines.flow.MutableStateFlow(MixAnalysisProgress())
@@ -402,7 +411,20 @@ class MusicService :
     private var retryCount = 0
     private var silenceSkipJob: Job? = null
 
-    private val songUrlCache = java.util.concurrent.ConcurrentHashMap<String, Triple<String, Long, String>>()
+    private data class CachedStreamUrl(
+        val url: String,
+        val expiresAtMs: Long,
+        val userAgent: String,
+        val clientName: String = "",
+        val includeCookie: Boolean = false,
+    )
+
+    private val songUrlCache = java.util.concurrent.ConcurrentHashMap<String, CachedStreamUrl>()
+
+    private fun removeAllSongUrlCacheEntries(mediaId: String) {
+        val prefix = "${mediaId}_"
+        songUrlCache.keys.filter { it.startsWith(prefix) }.forEach { songUrlCache.remove(it) }
+    }
 
     private val bypassCacheForQualityChange: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
@@ -509,6 +531,7 @@ class MusicService :
     override fun onCreate() {
         super.onCreate()
         isRunning = true
+        SmartTrackBuffer.init(this)
         setListener(object : Listener {
             override fun onForegroundServiceStartNotAllowedException() {
                 Timber.tag(TAG).e("ForegroundServiceStartNotAllowedException caught by MediaSessionService listener")
@@ -783,7 +806,8 @@ class MusicService :
                     val currentIndex = player.currentMediaItemIndex
                     val wasPlaying = player.isPlaying
 
-                    songUrlCache.remove("${mediaId}_${audioQuality.name}")
+                    removeAllSongUrlCacheEntries(mediaId)
+                    SmartTrackBuffer.forget(mediaId)
 
                     player.stop()
                     player.seekTo(currentIndex, currentPosition)
@@ -801,7 +825,7 @@ class MusicService :
         }
 
         crossmixController = CrossmixController(
-            player = player,
+            playerProvider = { player },
             dataStore = dataStore,
             playerVolume = playerVolume,
             isMuted = isMuted,
@@ -811,6 +835,10 @@ class MusicService :
             appContext = applicationContext,
             downloadCache = downloadCache,
             playerCache = playerCache,
+            activeFilterProvider = { activeTransitionFilter },
+            standbyPlayerProvider = { getOrCreateStandbyPlayer() },
+            standbyFilterProvider = { standbyTransitionFilter },
+            onDualDeckHandoff = { outgoing, incoming -> performDualDeckHandoff(outgoing, incoming) },
         ).also { it.start() }
 
         currentSong.debounce(1000).collect(scope) { song ->
@@ -919,7 +947,7 @@ class MusicService :
             .collect(scope) { cachedPreloadLyrics = it }
 
         dataStore.data
-            .map { (it[PreloadQueueDepthKey] ?: 3).coerceIn(0, 3) }
+            .map { (it[PreloadQueueDepthKey] ?: 1).coerceIn(0, 1) }
             .distinctUntilChanged()
             .collect(scope) { cachedPreloadLimit = it }
 
@@ -1041,14 +1069,22 @@ class MusicService :
 
         val player = ExoPlayer.Builder(this)
             .setMediaSourceFactory(createMediaSourceFactory())
-            .setRenderersFactory(createRenderersFactory(eqProcessor, reverbProcessor, widenerProcessor, silenceProcessor))
+            .setRenderersFactory(
+                createRenderersFactory(
+                    eqProcessor = eqProcessor,
+                    reverbProcessor = reverbProcessor,
+                    widenerProcessor = widenerProcessor,
+                    silenceProcessor = silenceProcessor,
+                    transitionFilter = activeTransitionFilter,
+                ),
+            )
             .setLoadControl(
                 DefaultLoadControl.Builder()
                     .setBufferDurationsMs(
                         DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
                         15 * 60 * 1000,
-                        DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS,
-                        DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS,
+                        START_PLAYBACK_MS,
+                        RESUME_PLAYBACK_MS,
                     )
                     .setTargetBufferBytes(8 * 1024 * 1024)
                     .setBackBuffer(30_000, true)
@@ -1081,6 +1117,78 @@ class MusicService :
         }
         _playerFlow.value = player
         return player
+    }
+
+    private fun getOrCreateStandbyPlayer(): ExoPlayer? {
+        if (isLowRamDevice) return null
+        standbyPlayer?.let { return it }
+        val eqProc = CustomEqualizerAudioProcessor()
+        val revProc = SpatialReverbAudioProcessor()
+        val wideProc = StereoWidenerAudioProcessor()
+        val silProc = SilenceDetectorAudioProcessor {}
+        val filter = standbyTransitionFilter
+        return ExoPlayer.Builder(this)
+            .setMediaSourceFactory(createMediaSourceFactory())
+            .setRenderersFactory(
+                createRenderersFactory(
+                    eqProcessor = eqProc,
+                    reverbProcessor = revProc,
+                    widenerProcessor = wideProc,
+                    silenceProcessor = silProc,
+                    transitionFilter = filter,
+                ),
+            )
+            .setLoadControl(
+                DefaultLoadControl.Builder()
+                    .setBufferDurationsMs(
+                        DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
+                        60_000,
+                        START_PLAYBACK_MS,
+                        RESUME_PLAYBACK_MS,
+                    )
+                    .setTargetBufferBytes(4 * 1024 * 1024)
+                    .setBackBuffer(10_000, false)
+                    .build(),
+            )
+            .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                    .build(),
+                false,
+            )
+            .setSeekBackIncrementMs(5000)
+            .setSeekForwardIncrementMs(5000)
+            .build()
+            .also { created ->
+                created.volume = 0f
+                playerSilenceProcessors[created] = silProc
+                standbyPlayer = created
+            }
+    }
+
+    private fun performDualDeckHandoff(outgoing: ExoPlayer, incoming: ExoPlayer) {
+        if (player === incoming) return
+        val prevActiveFilter = activeTransitionFilter
+        val prevStandbyFilter = standbyTransitionFilter
+        activeTransitionFilter = prevStandbyFilter
+        standbyTransitionFilter = prevActiveFilter
+
+        player = incoming
+        standbyPlayer = outgoing
+
+        outgoing.removeListener(this@MusicService)
+        incoming.addListener(this@MusicService)
+        incoming.addAnalyticsListener(PlaybackStatsListener(false, this@MusicService))
+
+        if (::mediaSession.isInitialized && !isMediaSessionReleased) {
+            val _ = runCatching { mediaSession.setPlayer(incoming) }
+        }
+        _playerFlow.value = incoming
+        updateNotification()
+        updateWidgetUI(incoming.isPlaying)
     }
 
     private fun setupAudioFocusRequest() {
@@ -2212,6 +2320,12 @@ class MusicService :
             saveQueueToDisk()
         }
 
+        if (playbackState == Player.STATE_BUFFERING) {
+            SmartTrackBuffer.setHolding(true)
+        } else {
+            SmartTrackBuffer.setHolding(false)
+        }
+
         if (playbackState == Player.STATE_READY) {
             consecutivePlaybackErr = 0
             retryCount = 0
@@ -2465,7 +2579,7 @@ class MusicService :
 
     private fun isExpiredUrlError(error: PlaybackException): Boolean {
         val responseCode = getHttpResponseCode(error)
-        return responseCode == 403
+        return responseCode == 401 || responseCode == 403 || responseCode == 404 || responseCode == 410
     }
 
     private fun isRangeNotSatisfiableError(error: PlaybackException): Boolean {
@@ -2545,6 +2659,16 @@ class MusicService :
         }
 
         if (mediaId != null) {
+            val failedEntry = songUrlCache.entries.firstOrNull { it.key.startsWith("${mediaId}_") }?.value
+            val httpCode = getHttpResponseCode(error)
+            if (failedEntry != null && httpCode != null) {
+                YTPlayerUtils.onPlaybackRefused(
+                    videoId = mediaId,
+                    url = failedEntry.url,
+                    clientKey = failedEntry.clientName,
+                    responseCode = httpCode,
+                )
+            }
             performAggressiveCacheClear(mediaId)
         }
 
@@ -2612,7 +2736,8 @@ class MusicService :
     private fun performAggressiveCacheClear(mediaId: String) {
         Timber.tag(TAG).d("Performing aggressive cache clear for $mediaId")
 
-        songUrlCache.remove("${mediaId}_${audioQuality.name}")
+        removeAllSongUrlCacheEntries(mediaId)
+        SmartTrackBuffer.forget(mediaId)
 
         try {
             playerCache.removeResource(mediaId)
@@ -2716,15 +2841,17 @@ class MusicService :
 
         incrementRetryCount(mediaId)
 
+        val wasPlaying = player.playWhenReady
         retryJob?.cancel()
         retryJob = scope.launch {
-
+            delay(350L)
             performAggressiveCacheClear(mediaId)
 
             val currentIndex = player.currentMediaItemIndex
             if (currentIndex in 0 until player.mediaItemCount) {
                 player.seekTo(currentIndex, 0)
                 player.prepare()
+                if (wasPlaying) player.play()
             }
 
             Timber.tag(TAG).d("Retrying playback for $mediaId after 416 error (from position 0)")
@@ -2764,26 +2891,32 @@ class MusicService :
 
         incrementRetryCount(mediaId)
 
-        songUrlCache.remove("${mediaId}_${audioQuality.name}")
-        Timber.tag(TAG).d("Cleared cached URL for $mediaId")
-
-        try {
-            YTPlayerUtils.forceRefreshForVideo(mediaId)
-        } catch (e: Exception) {
-            Timber.tag(TAG).e(e, "Failed to clear decryption caches")
+        val existingEntry = songUrlCache.entries.firstOrNull { it.key.startsWith("${mediaId}_") }?.value
+        if (existingEntry != null) {
+            YTPlayerUtils.onPlaybackRefused(
+                videoId = mediaId,
+                url = existingEntry.url,
+                clientKey = existingEntry.clientName,
+                responseCode = 403,
+            )
         }
+        removeAllSongUrlCacheEntries(mediaId)
+        SmartTrackBuffer.forget(mediaId)
+        Timber.tag(TAG).d("Cleared cached URL and SmartTrackBuffer for $mediaId")
 
+        val wasPlaying = player.playWhenReady
         retryJob?.cancel()
         retryJob = scope.launch {
-
+            delay(350L)
             val currentPosition = player.currentPosition
             val currentIndex = player.currentMediaItemIndex
             if (currentIndex in 0 until player.mediaItemCount) {
                 player.seekTo(currentIndex, currentPosition)
                 player.prepare()
+                if (wasPlaying) player.play()
             }
 
-            Timber.tag(TAG).d("Retrying playback for $mediaId after 403 error")
+            Timber.tag(TAG).d("Retrying playback for $mediaId after expired/refused URL error")
         }
     }
 
@@ -2795,8 +2928,10 @@ class MusicService :
 
         incrementRetryCount(mediaId)
 
+        val wasPlaying = player.playWhenReady
         retryJob?.cancel()
         retryJob = scope.launch {
+            delay(450L)
             performAggressiveCacheClear(mediaId)
 
             val currentPosition = player.currentPosition
@@ -2804,6 +2939,7 @@ class MusicService :
             if (currentIndex in 0 until player.mediaItemCount) {
                 player.seekTo(currentIndex, currentPosition)
                 player.prepare()
+                if (wasPlaying) player.play()
             }
 
             Timber.tag(TAG).d("Retrying playback for $mediaId after generic IO error")
@@ -2841,12 +2977,21 @@ class MusicService :
 
     private fun createPlayerCacheDataSourceFactory(
         upstreamFactory: androidx.media3.datasource.DataSource.Factory =
-            ChunkingDataSourceFactory(OkHttpDataSource.Factory(SharedHttpClient.client), STREAM_CHUNK_BYTES),
+            ChunkingDataSourceFactory(
+                OkHttpDataSource.Factory(SharedHttpClient.client),
+                STREAM_CHUNK_BYTES,
+                onRefused = YTPlayerUtils::onPlaybackRefused,
+            ),
     ): CacheDataSource.Factory =
         CacheDataSource
             .Factory()
             .setCache(playerCache)
             .setUpstreamDataSourceFactory(upstreamFactory)
+            .setCacheWriteDataSinkFactory(
+                androidx.media3.datasource.cache.CacheDataSink.Factory()
+                    .setCache(playerCache)
+                    .setFragmentSize(CACHE_FRAGMENT_BYTES)
+            )
             .setFlags(FLAG_IGNORE_CACHE_ON_ERROR)
 
     private fun createReadAheadCacheDataSourceFactory(): CacheDataSource.Factory =
@@ -2857,12 +3002,22 @@ class MusicService :
                 ChunkingDataSourceFactory(
                     OkHttpDataSource.Factory(SharedHttpClient.client),
                     PREFETCH_CHUNK_BYTES,
+                    onRefused = YTPlayerUtils::onPlaybackRefused,
                 )
+            )
+            .setCacheWriteDataSinkFactory(
+                androidx.media3.datasource.cache.CacheDataSink.Factory()
+                    .setCache(playerCache)
+                    .setFragmentSize(CACHE_FRAGMENT_BYTES)
             )
 
     private fun createCacheDataSource(
         upstreamFactory: androidx.media3.datasource.DataSource.Factory =
-            ChunkingDataSourceFactory(OkHttpDataSource.Factory(SharedHttpClient.client), STREAM_CHUNK_BYTES),
+            ChunkingDataSourceFactory(
+                OkHttpDataSource.Factory(SharedHttpClient.client),
+                STREAM_CHUNK_BYTES,
+                onRefused = YTPlayerUtils::onPlaybackRefused,
+            ),
     ): CacheDataSource.Factory =
         CacheDataSource
             .Factory()
@@ -3022,6 +3177,7 @@ class MusicService :
         val chunkedHttpFactory = ChunkingDataSourceFactory(
             OkHttpDataSource.Factory(SharedHttpClient.client),
             STREAM_CHUNK_BYTES,
+            onRefused = YTPlayerUtils::onPlaybackRefused,
         )
         return ResolvingDataSource.Factory(chunkedHttpFactory) { dataSpec ->
             if (localMediaUri(dataSpec) != null) {
@@ -3038,13 +3194,19 @@ class MusicService :
             val lockedQuality = activeQualityInCache ?: audioQuality
 
             if (!shouldBypassCache) {
-                songUrlCache["${mediaId}_${lockedQuality.name}"]?.takeIf { it.second > System.currentTimeMillis() }
-                    ?.let {
-                        val headers = mutableMapOf("User-Agent" to it.third)
-                        YouTube.cookie?.let { cookie -> headers["Cookie"] = cookie }
+                songUrlCache["${mediaId}_${lockedQuality.name}"]?.takeIf { it.expiresAtMs > System.currentTimeMillis() }
+                    ?.let { entry ->
+                        val headers = mutableMapOf("User-Agent" to entry.userAgent)
+                        if (entry.clientName.substringBefore(":") in setOf("WEB", "WEB_REMIX", "WEB_CREATOR", "TVHTML5")) {
+                            headers["Origin"] = "https://music.youtube.com"
+                            headers["Referer"] = "https://music.youtube.com/"
+                        }
+                        if (entry.includeCookie) {
+                            YouTube.cookie?.let { cookie -> headers["Cookie"] = cookie }
+                        }
                         scope.launch(Dispatchers.IO) { recoverSong(mediaId, isOfflinePlayback = true) }
                         return@Factory dataSpec.buildUpon()
-                            .setUri(it.first.toUri())
+                            .setUri(entry.url.toUri())
                             .setHttpRequestHeaders(headers)
                             .build()
                     }
@@ -3147,15 +3309,34 @@ class MusicService :
             }
 
             val streamUrl = nonNullPlayback.streamUrl
-            songUrlCache["${mediaId}_${lockedQuality.name}"] =
-                Triple(
-                    streamUrl,
-                    System.currentTimeMillis() + (nonNullPlayback.streamExpiresInSeconds * 1000L),
-                    com.music.innertube.models.YouTubeClient.USER_AGENT_WEB
-                )
+            val matchedUserAgent = nonNullPlayback.userAgent.ifBlank { com.music.innertube.models.YouTubeClient.USER_AGENT_WEB }
+            songUrlCache["${mediaId}_${lockedQuality.name}"] = CachedStreamUrl(
+                url = streamUrl,
+                expiresAtMs = System.currentTimeMillis() + (nonNullPlayback.streamExpiresInSeconds * 1000L),
+                userAgent = matchedUserAgent,
+                clientName = nonNullPlayback.clientName,
+                includeCookie = nonNullPlayback.includeCookie,
+            )
 
-            val headers = mutableMapOf("User-Agent" to com.music.innertube.models.YouTubeClient.USER_AGENT_WEB)
-            YouTube.cookie?.let { cookie -> headers["Cookie"] = cookie }
+            val headers = mutableMapOf("User-Agent" to matchedUserAgent)
+            if (nonNullPlayback.clientName.substringBefore(":") in setOf("WEB", "WEB_REMIX", "WEB_CREATOR", "TVHTML5")) {
+                headers["Origin"] = "https://music.youtube.com"
+                headers["Referer"] = "https://music.youtube.com/"
+            }
+            if (nonNullPlayback.includeCookie) {
+                YouTube.cookie?.let { cookie -> headers["Cookie"] = cookie }
+            }
+
+            SmartTrackBuffer.startIfEligible(
+                mediaId = targetCacheKey,
+                streamUrl = streamUrl,
+                headers = headers,
+                bitrateBps = format.bitrate.toLong(),
+                durationSec = nonNullPlayback.videoDetails?.lengthSeconds?.toIntOrNull(),
+                onRefusal = { code ->
+                    YTPlayerUtils.onPlaybackRefused(mediaId, streamUrl, nonNullPlayback.clientName, code)
+                },
+            )
 
             dataSpec.buildUpon()
                 .setKey(targetCacheKey)
@@ -3167,7 +3348,7 @@ class MusicService :
 
     private fun createDataSourceFactory(): androidx.media3.datasource.DataSource.Factory {
         val resolvingUpstream = createResolvingUpstreamFactory()
-        val cachedFactory = createCacheDataSource(resolvingUpstream)
+        val cachedFactory = SmartTrackBuffer.DataSourceFactory(createCacheDataSource(resolvingUpstream))
         val localFactory = DefaultDataSource.Factory(this, resolvingUpstream)
         return androidx.media3.datasource.DataSource.Factory {
             val cacheDs = cachedFactory.createDataSource()
@@ -3196,15 +3377,8 @@ class MusicService :
                         val isOnline = isNetworkConnected.value || connectivityObserver.isCurrentlyConnected()
                         val hasDownload = downloadCache.getCachedSpans(mediaId).isNotEmpty()
                         if (isOnline && !hasDownload) {
-                            val expectedLen = runCatching {
-                                kotlinx.coroutines.runBlocking(Dispatchers.IO) {
-                                    database.format(mediaId).firstOrNull()?.contentLength
-                                }
-                            }.getOrNull()
-                            if (audioCacheVersionManager.isSpanTruncated(playerCache, mediaId, expectedLen)) {
-                                val _ = runCatching { playerCache.removeResource(mediaId) }
-                                songUrlCache.keys.filter { it.startsWith("${mediaId}_") }.forEach { songUrlCache.remove(it) }
-                            }
+                            // Keep partial/prewarmed cache spans intact so prewarming and mid-song resumes stay instant.
+                            // Corrupt spans are evicted only on actual playback/container/IO errors.
                             val cachedQuality = cacheQualityStore.getQuality(mediaId)?.quality
                             val wantsUpgrade = cachedQuality == pushkar.chorus.music.constants.AudioQuality.LOW && (
                                 audioQuality == pushkar.chorus.music.constants.AudioQuality.HIGH ||
@@ -3213,7 +3387,7 @@ class MusicService :
                                 )
                             if (wantsUpgrade) {
                                 bypassCacheForQualityChange.add(mediaId)
-                                songUrlCache.keys.filter { it.startsWith("${mediaId}_") }.forEach { songUrlCache.remove(it) }
+                                removeAllSongUrlCacheEntries(mediaId)
                                 cacheQualityStore.remove(mediaId)
                             }
                         }
@@ -3274,13 +3448,15 @@ class MusicService :
                 if (!isActive) return@launch
                 if (playerCache.isCached(mediaId, 0, prebufferBytes)) return@forEach
                 val cachedEntry = songUrlCache["${mediaId}_${audioQuality.name}"]
-                    ?.takeIf { it.second > System.currentTimeMillis() }
+                    ?.takeIf { it.expiresAtMs > System.currentTimeMillis() }
                     ?: return@forEach
-                val headers = mutableMapOf("User-Agent" to cachedEntry.third)
-                YouTube.cookie?.let { cookie -> headers["Cookie"] = cookie }
+                val headers = mutableMapOf("User-Agent" to cachedEntry.userAgent)
+                if (cachedEntry.includeCookie) {
+                    YouTube.cookie?.let { cookie -> headers["Cookie"] = cookie }
+                }
                 val _ = kotlin.runCatching {
                     val dataSpec = DataSpec.Builder()
-                        .setUri(cachedEntry.first.toUri())
+                        .setUri(cachedEntry.url.toUri())
                         .setKey(mediaId)
                         .setPosition(0)
                         .setLength(prebufferBytes)
@@ -3301,7 +3477,7 @@ class MusicService :
         val lockedQuality = audioQuality
         val cacheKey = "${mediaId}_${lockedQuality.name}"
         val existing = songUrlCache[cacheKey]
-        if (existing != null && existing.second > System.currentTimeMillis()) {
+        if (existing != null && existing.expiresAtMs > System.currentTimeMillis()) {
             return@withContext true
         }
         val playbackData = YTPlayerUtils.playerResponseForPlayback(
@@ -3328,10 +3504,12 @@ class MusicService :
                 )
             )
         }
-        songUrlCache[cacheKey] = Triple(
-            playbackData.streamUrl,
-            System.currentTimeMillis() + (playbackData.streamExpiresInSeconds * 1000L),
-            com.music.innertube.models.YouTubeClient.USER_AGENT_WEB
+        songUrlCache[cacheKey] = CachedStreamUrl(
+            url = playbackData.streamUrl,
+            expiresAtMs = System.currentTimeMillis() + (playbackData.streamExpiresInSeconds * 1000L),
+            userAgent = playbackData.userAgent.ifBlank { com.music.innertube.models.YouTubeClient.USER_AGENT_WEB },
+            clientName = playbackData.clientName,
+            includeCookie = playbackData.includeCookie,
         )
         cacheQualityStore.setQuality(mediaId, lockedQuality, format.itag, format.bitrate)
         true
@@ -3363,6 +3541,7 @@ class MusicService :
         reverbProcessor: SpatialReverbAudioProcessor,
         widenerProcessor: StereoWidenerAudioProcessor,
         silenceProcessor: SilenceDetectorAudioProcessor,
+        transitionFilter: pushkar.chorus.music.playback.mix.TransitionFilterProcessor = deckATransitionFilter,
     ) =
         object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(
@@ -3393,6 +3572,7 @@ class MusicService :
                             reverbProcessor,
                             widenerProcessor,
                             bassSwapProcessor,
+                            transitionFilter,
                             silenceProcessor,
                         ),
                         SilenceSkippingAudioProcessor(
@@ -3528,6 +3708,13 @@ class MusicService :
         isCurrentlyForeground = false
         crossmixController?.release()
         crossmixController = null
+        standbyPlayer?.let { sp ->
+            playerSilenceProcessors.remove(sp)
+            val _ = runCatching { sp.release() }
+        }
+        standbyPlayer = null
+        deckATransitionFilter.resetImmediate()
+        deckBTransitionFilter.resetImmediate()
         lockscreenPlayerManager?.stop()
         lockscreenPlayerManager = null
 
@@ -3912,6 +4099,9 @@ class MusicService :
         const val CHUNK_LENGTH = 512 * 1024L
         const val STREAM_CHUNK_BYTES = 1024 * 1024L
         const val PREFETCH_CHUNK_BYTES = 2 * 1024 * 1024L
+        const val CACHE_FRAGMENT_BYTES = 1024 * 1024L
+        const val START_PLAYBACK_MS = 500
+        const val RESUME_PLAYBACK_MS = 2_000
         const val PRELOAD_BYTES = 1024 * 1024L
         const val PREFETCH_DELAY_MS = 8_000L
         const val QUEUE_RESOLVE_STAGGER_MS = 500L
@@ -3968,8 +4158,8 @@ class MusicService :
                 if (!mediaId.isLocalMediaId() && !isFullyDownloaded) {
                     val cacheKey = "${mediaId}_${audioQuality.name}"
                     var resolvedStreamUrl = songUrlCache[cacheKey]
-                        ?.takeIf { it.second > System.currentTimeMillis() }
-                        ?.first
+                        ?.takeIf { it.expiresAtMs > System.currentTimeMillis() }
+                        ?.url
                     var resolvedContentLength: Long? = null
 
                     if (resolvedStreamUrl == null) {
@@ -3987,12 +4177,13 @@ class MusicService :
                         result?.getOrNull()?.let { pd ->
                             resolvedStreamUrl = pd.streamUrl
                             resolvedContentLength = pd.format.contentLength
-                            songUrlCache[cacheKey] =
-                                Triple(
-                                    pd.streamUrl,
-                                    System.currentTimeMillis() + (pd.streamExpiresInSeconds * 1000L),
-                                    com.music.innertube.models.YouTubeClient.USER_AGENT_WEB
-                                )
+                            songUrlCache[cacheKey] = CachedStreamUrl(
+                                url = pd.streamUrl,
+                                expiresAtMs = System.currentTimeMillis() + (pd.streamExpiresInSeconds * 1000L),
+                                userAgent = pd.userAgent.ifBlank { com.music.innertube.models.YouTubeClient.USER_AGENT_WEB },
+                                clientName = pd.clientName,
+                                includeCookie = pd.includeCookie,
+                            )
                             Timber.tag(TAG).d("Preloaded stream for $mediaId")
                         }
                     }

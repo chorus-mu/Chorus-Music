@@ -160,7 +160,10 @@ fun YouTubeSongMenu(
                         Modifier
                             .height(ListItemHeight)
                             .clickable {
-                                navController.navigateToArtist(artist.id)
+                                navController.navigateToArtist(
+                                    artistId = artist.id,
+                                    title = artist.name,
+                                )
                                 showSelectArtistDialog = false
                                 onDismiss()
                             }
@@ -173,7 +176,10 @@ fun YouTubeSongMenu(
                                 .fillParentMaxWidth()
                                 .height(ListItemHeight)
                                 .clickable {
-                                    navController.navigateToArtist(artist.id)
+                                    navController.navigateToArtist(
+                                    artistId = artist.id,
+                                    title = artist.name,
+                                )
                                     showSelectArtistDialog = false
                                     onDismiss()
                                 }
@@ -630,7 +636,10 @@ fun YouTubeSongMenu(
                                 },
                                 onClick = {
                                     if (artists.size == 1) {
-                                        navController.navigateToArtist(artists[0].id)
+                                        navController.navigateToArtist(
+                                            artistId = artists[0].id,
+                                            title = artists[0].name,
+                                        )
                                         onDismiss()
                                     } else {
                                         showSelectArtistDialog = true

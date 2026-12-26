@@ -50,6 +50,8 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
 import dev.chrisbanes.haze.HazeState
 import pushkar.chorus.music.ui.theme.SFProDisplay
+import pushkar.chorus.music.ui.theme.isNothingTheme
+import pushkar.chorus.music.ui.theme.nothing
 import androidx.compose.ui.Alignment
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -275,6 +277,12 @@ fun TopBarAccountButton(
     val translation = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
 
+    val isNothing = MaterialTheme.isNothingTheme
+    val tokens = MaterialTheme.nothing
+    val ringColor = if (isNothing) tokens.border else MaterialTheme.colorScheme.outlineVariant
+    val ringWidth = if (isNothing) tokens.borderWidth else 1.dp
+    val iconTint = if (isNothing) tokens.textSecondary else MaterialTheme.colorScheme.onSurfaceVariant
+
     TopBarIconButton(
         onClick = onClick,
         modifier = modifier
@@ -301,12 +309,32 @@ fun TopBarAccountButton(
                 )
             },
     ) {
-        Icon(
-            painter = painterResource(R.drawable.settings),
-            contentDescription = stringResource(R.string.settings),
-            tint = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.size(22.dp),
-        )
+        if (!accountImageUrl.isNullOrBlank()) {
+            AsyncImage(
+                model = accountImageUrl,
+                contentDescription = stringResource(R.string.account),
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(30.dp)
+                    .clip(CircleShape)
+                    .border(ringWidth, ringColor, CircleShape),
+            )
+        } else {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(30.dp)
+                    .clip(CircleShape)
+                    .border(ringWidth, ringColor, CircleShape),
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.account),
+                    contentDescription = stringResource(R.string.account),
+                    tint = iconTint,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
     }
 }
 

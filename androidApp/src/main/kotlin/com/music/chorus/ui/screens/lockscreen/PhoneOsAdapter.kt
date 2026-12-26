@@ -17,8 +17,13 @@ enum class PhoneOsFamily(val displayName: String) {
     ONE_UI("Samsung One UI"),
     PIXEL("Google Pixel / Material You"),
     NOTHING_OS("Nothing OS"),
-    HYPER_OS("Xiaomi HyperOS"),
+    HYPER_OS("Xiaomi HyperOS / MIUI"),
     OXYGEN_OS("OnePlus OxygenOS / ColorOS"),
+    ORIGIN_FUNTOUCH("Vivo OriginOS / FuntouchOS"),
+    EMUI_MAGIC_OS("Huawei EMUI / Honor MagicOS"),
+    XOS_HIOS("Infinix XOS / Tecno HiOS"),
+    SONY_ASUS_STOCK("Sony / Asus / Nokia / Fairphone"),
+    ZTE_NUBIA("ZTE / Nubia / Lenovo"),
     MOTO("Motorola Hello UI"),
     GENERIC("Android Standard")
 }
@@ -53,13 +58,20 @@ object PhoneOsAdapter {
         return when {
             manufacturer.contains("samsung") || brand.contains("samsung") -> PhoneOsFamily.ONE_UI
             manufacturer.contains("google") || brand.contains("google") || model.contains("pixel") -> PhoneOsFamily.PIXEL
-            manufacturer.contains("nothing") || brand.contains("nothing") -> PhoneOsFamily.NOTHING_OS
-            manufacturer.contains("xiaomi") || manufacturer.contains("redmi") || brand.contains("poco") -> PhoneOsFamily.HYPER_OS
-            manufacturer.contains("oneplus") || manufacturer.contains("oppo") || manufacturer.contains("realme") -> PhoneOsFamily.OXYGEN_OS
+            manufacturer.contains("nothing") || brand.contains("nothing") || brand.contains("cmf") -> PhoneOsFamily.NOTHING_OS
+            manufacturer.contains("xiaomi") || manufacturer.contains("redmi") || brand.contains("poco") || brand.contains("redmi") -> PhoneOsFamily.HYPER_OS
+            manufacturer.contains("oneplus") || manufacturer.contains("oppo") || manufacturer.contains("realme") || brand.contains("oneplus") || brand.contains("oppo") || brand.contains("realme") -> PhoneOsFamily.OXYGEN_OS
+            manufacturer.contains("vivo") || manufacturer.contains("iqoo") || brand.contains("vivo") || brand.contains("iqoo") -> PhoneOsFamily.ORIGIN_FUNTOUCH
+            manufacturer.contains("huawei") || manufacturer.contains("honor") || brand.contains("huawei") || brand.contains("honor") -> PhoneOsFamily.EMUI_MAGIC_OS
+            manufacturer.contains("infinix") || manufacturer.contains("tecno") || manufacturer.contains("itel") || manufacturer.contains("transsion") -> PhoneOsFamily.XOS_HIOS
+            manufacturer.contains("sony") || manufacturer.contains("asus") || manufacturer.contains("nokia") || manufacturer.contains("hmd") || manufacturer.contains("fairphone") -> PhoneOsFamily.SONY_ASUS_STOCK
+            manufacturer.contains("zte") || manufacturer.contains("nubia") || manufacturer.contains("redmagic") || manufacturer.contains("lenovo") || manufacturer.contains("meizu") || manufacturer.contains("tcl") || manufacturer.contains("sharp") -> PhoneOsFamily.ZTE_NUBIA
             manufacturer.contains("motorola") || brand.contains("moto") -> PhoneOsFamily.MOTO
             fingerprint.contains("samsung") -> PhoneOsFamily.ONE_UI
             fingerprint.contains("pixel") -> PhoneOsFamily.PIXEL
             fingerprint.contains("nothing") -> PhoneOsFamily.NOTHING_OS
+            fingerprint.contains("vivo") || fingerprint.contains("iqoo") -> PhoneOsFamily.ORIGIN_FUNTOUCH
+            fingerprint.contains("huawei") || fingerprint.contains("honor") -> PhoneOsFamily.EMUI_MAGIC_OS
             else -> PhoneOsFamily.GENERIC
         }
     }
@@ -154,7 +166,52 @@ object PhoneOsAdapter {
                 bottomFingerprintSafePadding = 20.dp,
                 accentTint = Color(0xFFE53935)
             )
-            PhoneOsFamily.MOTO, PhoneOsFamily.GENERIC -> LockscreenOsStyleConfig(
+            PhoneOsFamily.ORIGIN_FUNTOUCH -> LockscreenOsStyleConfig(
+                clockFontSize = 52.sp,
+                clockFontWeight = FontWeight.Bold,
+                clockLetterSpacing = (-0.6).sp,
+                clockFontFamily = FontFamily.Default,
+                dateFontWeight = FontWeight.Medium,
+                dateLetterSpacing = 0.sp,
+                dateAllCaps = false,
+                cardCornerRadius = 26.dp,
+                buttonShape = CircleShape,
+                glassCardAlpha = 0.68f,
+                glassBorderAlpha = 0.14f,
+                bottomFingerprintSafePadding = 22.dp,
+                accentTint = Color(0xFF448AFF)
+            )
+            PhoneOsFamily.EMUI_MAGIC_OS -> LockscreenOsStyleConfig(
+                clockFontSize = 52.sp,
+                clockFontWeight = FontWeight.SemiBold,
+                clockLetterSpacing = (-0.6).sp,
+                clockFontFamily = FontFamily.Default,
+                dateFontWeight = FontWeight.Normal,
+                dateLetterSpacing = 0.sp,
+                dateAllCaps = false,
+                cardCornerRadius = 24.dp,
+                buttonShape = RoundedCornerShape(20.dp),
+                glassCardAlpha = 0.66f,
+                glassBorderAlpha = 0.14f,
+                bottomFingerprintSafePadding = 20.dp,
+                accentTint = Color(0xFF64B5F6)
+            )
+            PhoneOsFamily.XOS_HIOS, PhoneOsFamily.ZTE_NUBIA -> LockscreenOsStyleConfig(
+                clockFontSize = 52.sp,
+                clockFontWeight = FontWeight.Bold,
+                clockLetterSpacing = (-0.8).sp,
+                clockFontFamily = FontFamily.Default,
+                dateFontWeight = FontWeight.Medium,
+                dateLetterSpacing = 0.sp,
+                dateAllCaps = false,
+                cardCornerRadius = 24.dp,
+                buttonShape = CircleShape,
+                glassCardAlpha = 0.68f,
+                glassBorderAlpha = 0.16f,
+                bottomFingerprintSafePadding = 18.dp,
+                accentTint = Color.White
+            )
+            PhoneOsFamily.SONY_ASUS_STOCK, PhoneOsFamily.MOTO, PhoneOsFamily.GENERIC -> LockscreenOsStyleConfig(
                 clockFontSize = 52.sp,
                 clockFontWeight = FontWeight.Bold,
                 clockLetterSpacing = (-1).sp,

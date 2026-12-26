@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.media3.common.C
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.TransferListener
 import java.io.InterruptedIOException
 import java.util.Locale
@@ -19,6 +20,7 @@ import java.util.Locale
 class ChunkingDataSource(
     private val upstream: DataSource,
     private val chunkSize: Long,
+    private val onRefused: ((url: String, responseCode: Int) -> Unit)? = null,
 ) : DataSource {
 
     private var baseSpec: DataSpec? = null
@@ -41,7 +43,12 @@ class ChunkingDataSource(
         if (total == null) {
             passthrough = true
             chunkOpen = true
-            return upstream.open(dataSpec)
+            return try {
+                upstream.open(dataSpec)
+            } catch (e: Exception) {
+                if (e !is InterruptedIOException) report(dataSpec, e)
+                throw e
+            }
         }
 
         passthrough = false
@@ -65,11 +72,17 @@ class ChunkingDataSource(
         try {
             upstream.open(spec)
         } catch (e: Exception) {
-            if (e is InterruptedIOException) throw e
+            if (e !is InterruptedIOException) report(spec, e)
             throw e
         }
         chunkRemaining = length
         chunkOpen = true
+    }
+
+    private fun report(spec: DataSpec, e: Exception) {
+        if (e is HttpDataSource.InvalidResponseCodeException) {
+            onRefused?.invoke(spec.uri.toString(), e.responseCode)
+        }
     }
 
     override fun read(buffer: ByteArray, offset: Int, readLength: Int): Int {
@@ -132,7 +145,8 @@ class ChunkingDataSource(
 class ChunkingDataSourceFactory(
     private val upstreamFactory: DataSource.Factory,
     private val chunkSize: Long = 1L * 1024 * 1024,
+    private val onRefused: ((url: String, responseCode: Int) -> Unit)? = null,
 ) : DataSource.Factory {
     override fun createDataSource(): DataSource =
-        ChunkingDataSource(upstreamFactory.createDataSource(), chunkSize)
+        ChunkingDataSource(upstreamFactory.createDataSource(), chunkSize, onRefused)
 }

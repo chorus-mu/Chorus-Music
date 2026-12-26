@@ -10,9 +10,11 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -416,7 +418,6 @@ internal fun parseChorusLyricsToSynced(raw: String): List<LyricLine> {
         }
     }
 
-    // Ensure overlapping duet lines (different vocalists singing concurrently) stay active together
     val withDuetOverlap = merged.mapIndexed { idx, line ->
         val next = merged.getOrNull(idx + 1)
         if (next != null && next.alignment != line.alignment && (next.timeMs - line.timeMs) in 0L..1_500L) {
@@ -502,6 +503,9 @@ fun SyncedLyricsView(
         mutableStateOf(finalLines)
     }
     var alignedFromAudio by remember(currentSong?.song?.id, rawLyrics, convertedSyllable, convertedSynced) {
+        mutableStateOf(false)
+    }
+    var isAligning by remember(currentSong?.song?.id, rawLyrics, convertedSyllable, convertedSynced) {
         mutableStateOf(false)
     }
     var liveOnsetAnchored by remember(currentSong?.song?.id, rawLyrics, convertedSyllable, convertedSynced) {
@@ -723,10 +727,14 @@ fun SyncedLyricsView(
         val shouldAlign = (isPlainSource && (convertedSyllable || convertedSynced)) ||
             (!isPlainSource && convertedSyllable && lines.any { it.isWordSynced })
 
-        // Fast disk cache hit on repeat plays for converted syllable TTML.
         if (convertedSyllable && !songId.isNullOrBlank()) {
             val cached = withContext(Dispatchers.IO) {
-                LrcToTtmlConverter.loadCachedTtml(context.cacheDir, songId, rawLyrics.hashCode())
+                LrcToTtmlConverter.loadCachedTtml(
+                    cacheDir = context.cacheDir,
+                    songId = songId,
+                    rawHash = rawLyrics.hashCode(),
+                    wordByWord = convertedSyllable,
+                )
             }
             if (cached != null) {
                 lines = cached.withInstrumentalGaps()
@@ -742,6 +750,8 @@ fun SyncedLyricsView(
         }
 
         if (!shouldAlign) return@LaunchedEffect
+        isAligning = true
+        try {
 
         val mediaUri = playerConnection.player.currentMediaItem?.localConfiguration?.uri
         val entryPoint = if (mediaUri?.scheme != "file" && mediaUri?.scheme != "content" && !songId.isNullOrBlank()) {
@@ -783,20 +793,19 @@ fun SyncedLyricsView(
             FloatArray(0)
         }
 
-        // Optional Open-Unmix UMX-HQ isolated vocal curve (strips drums/bass/guitars).
         val umxVocalProbs = if (vocalSeparationEnabled && VocalSeparationEngine.isModelDownloaded(context.filesDir)) {
             val stereo44k = withContext(Dispatchers.IO) {
                 when {
                     mediaUri?.scheme == "file" && !mediaUri.path.isNullOrBlank() ->
-                        NeuralVocalAligner.decodeTo44kStereo(mediaUri.path!!, maxSeconds = 135)
+                        NeuralVocalAligner.decodeTo44kStereo(mediaUri.path!!, maxSeconds = 300)
                     mediaUri?.scheme == "content" ->
-                        NeuralVocalAligner.decodeUriTo44kStereo(context, mediaUri, maxSeconds = 135)
+                        NeuralVocalAligner.decodeUriTo44kStereo(context, mediaUri, maxSeconds = 300)
                     !songId.isNullOrBlank() && entryPoint != null ->
                         NeuralVocalAligner.decodeCachedTo44kStereo(
                             mediaId = songId,
                             downloadCache = entryPoint.downloadCache(),
                             playerCache = entryPoint.playerCache(),
-                            maxSeconds = 135,
+                            maxSeconds = 300,
                         )
                     else -> null
                 }
@@ -821,7 +830,6 @@ fun SyncedLyricsView(
         )
         if (probs.isEmpty()) return@LaunchedEffect
 
-        // Optional Beat This! neural beat/downbeat tracking for gentle stanza/phrase snapping.
         val beatResult = if (isPlainSource && beatTrackerEnabled && BeatTrackerEngine.isModelDownloaded(context.filesDir)) {
             val mono22k = withContext(Dispatchers.Default) { BeatTrackerEngine.resample16kTo22k(pcm16k) }
             BeatTrackerEngine.analyzeBeats22k(context.filesDir, mono22k)
@@ -844,16 +852,36 @@ fun SyncedLyricsView(
             }
         }
         if (aligned !== lines && aligned.isNotEmpty()) {
-            lines = aligned.withInstrumentalGaps()
+            val finalized = aligned.withInstrumentalGaps()
+            lines = finalized
             alignedFromAudio = true
+            if ((convertedSyllable || convertedSynced) && finalized.any { !it.isGap && it.timeMs > 0L }) {
+                withContext(Dispatchers.IO) {
+                    LrcToTtmlConverter.saveCachedTtml(
+                        cacheDir = context.cacheDir,
+                        songId = songId,
+                        rawHash = rawLyrics.hashCode(),
+                        lines = finalized,
+                        wordByWord = convertedSyllable,
+                    )
+                }
+            }
+        }
+        } finally {
+            isAligning = false
         }
     }
 
     DisposableEffect(currentSong?.song?.id, rawLyrics, convertedSyllable, convertedSynced) {
         onDispose {
-            // Only cache audio-aligned converted TTML so unaligned guesses never poison future plays.
-            if (convertedSyllable && alignedFromAudio && lines.any { it.isWordSynced }) {
-                LrcToTtmlConverter.saveCachedTtml(context.cacheDir, currentSong?.song?.id, rawLyrics.hashCode(), lines)
+            if ((convertedSyllable || convertedSynced) && alignedFromAudio && lines.any { !it.isGap && it.timeMs > 0L }) {
+                LrcToTtmlConverter.saveCachedTtml(
+                    cacheDir = context.cacheDir,
+                    songId = currentSong?.song?.id,
+                    rawHash = rawLyrics.hashCode(),
+                    lines = lines,
+                    wordByWord = convertedSyllable,
+                )
             }
         }
     }
@@ -899,7 +927,7 @@ fun SyncedLyricsView(
                 if (gatedSeekTarget != null) {
                     val playerReady = playerConnection.player.playbackState == androidx.media3.common.Player.STATE_READY
                     val audioReachedLine = baseRawPos >= gatedSeekTarget - 40L
-                    val timedOut = nowMs - pendingSeekSetAtMs >= 450.0
+                    val timedOut = nowMs - pendingSeekSetAtMs >= 1_500.0
                     if ((playerReady && audioReachedLine) || timedOut) {
                         pendingSeekTargetMs = null
                         rawPos = maxOf(rawPos, gatedSeekTarget)
@@ -929,11 +957,8 @@ fun SyncedLyricsView(
                 clock.longValue = newClock
 
                 val live = VocalEnergyMonitor.isLive(nowNanos)
-                // Live onset anchor for freshly streamed uncached plain-text tracks:
-                // lock the intro offset once real singing starts (within 1.5s..28s) so
-                // plain text doesn't start too early during long intros.
                 if (isPlainSource && (convertedSyllable || convertedSynced) &&
-                    !alignedFromAudio && !liveOnsetAnchored &&
+                    !alignedFromAudio && !isAligning && !liveOnsetAnchored &&
                     latestIsPlaying && live && VocalEnergyMonitor.isSingingActive &&
                     newClock in 500L..28_000L && firstLyricMs > 0L &&
                     abs(newClock - firstLyricMs) >= 800L
@@ -948,7 +973,6 @@ fun SyncedLyricsView(
                         introOffsetMs = newClock,
                     )
                     if (anchored.isNotEmpty()) {
-                        // Show a leading 3-dot intro only if the real detected vocal onset is >= 4s.
                         lines = if (anchored.first().timeMs >= 4_000L) {
                             listOf(LyricLine(0L, "")) + anchored.filter { !it.isGap }
                         } else {
@@ -980,16 +1004,44 @@ fun SyncedLyricsView(
             if (!isSynced) emptyList() else activeLyricRows(lines, clock.longValue)
         }
     }
-    val scrollLine by remember(lines, isSynced) {
+    val firstActiveLine by remember(lines, isSynced) {
+        derivedStateOf { activeRows.firstOrNull() ?: -1 }
+    }
+    val lastActiveLine by remember(lines, isSynced) {
+        derivedStateOf { activeRows.lastOrNull() ?: -1 }
+    }
+    val activeWindowEndMs by remember(lines, isSynced) {
         derivedStateOf {
-            if (!isSynced) -1 else activeLyricRows(lines, clock.longValue).firstOrNull() ?: -1
+            if (firstActiveLine < 0 || lastActiveLine < 0) -1L
+            else {
+                var maxEnd = -1L
+                for (idx in activeRows) {
+                    val line = lines.getOrNull(idx) ?: continue
+                    if (line.isGap) continue
+                    val knownEnd = when {
+                        line.hasKnownEnd && line.background?.hasKnownEnd == true -> maxOf(line.endMs, line.background!!.endMs)
+                        line.background?.hasKnownEnd == true -> line.background!!.endMs
+                        line.hasKnownEnd -> line.endMs
+                        else -> -1L
+                    }
+                    if (knownEnd > maxEnd) maxEnd = knownEnd
+                }
+                maxEnd
+            }
         }
     }
+    val scrollLine = firstActiveLine
     val leadLine by remember(lines, isSynced) {
         derivedStateOf {
             if (!isSynced) -1 else {
                 val now = clock.longValue
-                activeLyricRows(lines, now + scrollLead(lines, now)).firstOrNull() ?: -1
+                // Track the full [firstActiveLine..lastActiveLine] vocal window beforehand;
+                // hold scroll until the last unfinished vocal finishes.
+                if (activeWindowEndMs > now && firstActiveLine >= 0) {
+                    firstActiveLine
+                } else {
+                    activeLyricRows(lines, now + scrollLead(lines, now)).firstOrNull() ?: -1
+                }
             }
         }
     }
@@ -1028,6 +1080,13 @@ fun SyncedLyricsView(
 
     val density = LocalDensity.current
     val focusTopOffsetPx = 0
+    val lyricScrollSpring = remember {
+        spring<Float>(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = 175f,
+            visibilityThreshold = 0.5f,
+        )
+    }
     LaunchedEffect(focusLine, browsing, showLyrics) {
         if (!showLyrics || browsing || focusLine !in lines.indices) return@LaunchedEffect
         val visible = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == focusLine }
@@ -1037,10 +1096,10 @@ fun SyncedLyricsView(
         } else if (visible != null) {
             val span = scrollLead(lines, clock.longValue).toInt().coerceIn(LYRIC_SETTLE_MS, SCROLL_LEAD_MAX_MS.toInt())
             val distance = (visible.offset - focusTopOffsetPx).toFloat()
-            if (abs(distance) > 8f) {
+            if (abs(distance) > 4f) {
                 since.floatValue = 0f
                 run = ScrollRun(run.id + 1, distance, span)
-                listState.animateScrollBy(distance, tween(span, easing = LYRIC_EASING))
+                listState.animateScrollBy(distance, lyricScrollSpring)
             }
         } else {
             listState.animateScrollToItem(focusLine, scrollOffset = -focusTopOffsetPx)
@@ -1226,7 +1285,7 @@ fun SyncedLyricsView(
                         transformOrigin = TransformOrigin(if (alignEnd) 1f else 0f, 0.5f)
                     }
                     .then(
-                        if (!MaterialTheme.isNothingTheme && blur > 0.5.dp) Modifier.blur(blur, BlurredEdgeTreatment.Unbounded)
+                        if (!MaterialTheme.isNothingTheme && blur > 1.dp) Modifier.blur(blur, BlurredEdgeTreatment.Unbounded)
                         else Modifier
                     )
                     .clip(RoundedCornerShape(12.dp))

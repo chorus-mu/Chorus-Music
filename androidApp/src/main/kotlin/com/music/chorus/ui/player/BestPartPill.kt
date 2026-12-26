@@ -34,17 +34,19 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import pushkar.chorus.music.ui.theme.isNothingTheme
 import pushkar.chorus.music.ui.theme.nothing
 
 private const val BEST_PART_AHEAD_SLACK_MS = 400L
 private const val BEST_PART_HEARD_WINDOW_MS = 20_000L
+private const val BEST_PART_AUTO_HIDE_MS = 8_000L
 private const val BEST_PART_FADE_MS = 280
 
 /**
- * Compact full-player pill for the Best Part jump control.
- * Shown only while playback is ahead of the detected peak/chorus and not crossmixing,
- * collapsing smoothly to 0dp once heard or unavailable.
+ * Compact, non-persistent full-player pill for the Best Part jump control.
+ * Appears while playback is ahead of the detected peak/chorus and not crossmixing;
+ * vanishes smoothly on tap, when reaching the best part, or after [BEST_PART_AUTO_HIDE_MS].
  */
 @Composable
 fun BestPartPill(
@@ -68,6 +70,7 @@ fun BestPartPill(
     val currentPositionProvider by rememberUpdatedState(positionProvider)
 
     var heard by remember(songId) { mutableStateOf(false) }
+    var expired by remember(songId) { mutableStateOf(false) }
     val isAhead by remember(bestPartMs) {
         derivedStateOf { currentPositionProvider() < bestPartMs - BEST_PART_AHEAD_SLACK_MS }
     }
@@ -80,12 +83,18 @@ fun BestPartPill(
         if (reaching) heard = true
     }
 
+    val isVisible = isAhead && !heard && !expired && !isMixing
+    LaunchedEffect(songId, isVisible) {
+        if (isVisible) {
+            delay(BEST_PART_AUTO_HIDE_MS)
+            expired = true
+        }
+    }
+
     AnimatedVisibility(
-        visible = isAhead && !heard && !isMixing,
-        enter = expandVertically(tween(BEST_PART_FADE_MS)) +
-            fadeIn(tween(BEST_PART_FADE_MS, delayMillis = BEST_PART_FADE_MS / 2)),
-        exit = fadeOut(tween(BEST_PART_FADE_MS)) +
-            shrinkVertically(tween(BEST_PART_FADE_MS, delayMillis = BEST_PART_FADE_MS / 2)),
+        visible = isVisible,
+        enter = fadeIn(tween(BEST_PART_FADE_MS)),
+        exit = fadeOut(tween(BEST_PART_FADE_MS)),
         modifier = modifier,
     ) {
         Surface(

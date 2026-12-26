@@ -102,7 +102,7 @@ object AndroidStrings {
                     }
                     result[name] = AndroidStringValue.Plural(items)
                 }
-                "string-array" -> error("$where: <string-array> is not supported yet")
+                "string-array" -> Unit
                 "item" -> require(element.getAttribute("type") !in setOf("string", "plurals")) {
                     "$where: <item type=\"${element.getAttribute("type")}\"> is not supported"
                 }

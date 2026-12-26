@@ -506,6 +506,11 @@ fun LockscreenSettings(
     }
 
     var showPlayerStyleDialog by rememberSaveable { mutableStateOf(false) }
+    var showLockscreenBgThemeDialog by rememberSaveable { mutableStateOf(false) }
+    val (lockscreenBgTheme, onLockscreenBgThemeChange) = rememberEnumPreference(
+        pushkar.chorus.music.constants.LockscreenPlayerThemeKey,
+        defaultValue = pushkar.chorus.music.constants.SurfaceBackdropTheme.MATCH_PLAYER,
+    )
     var showColorModeDialog by rememberSaveable { mutableStateOf(false) }
     var showCustomColorPicker by rememberSaveable { mutableStateOf(false) }
     var showAlignmentDialog by rememberSaveable { mutableStateOf(false) }
@@ -616,6 +621,28 @@ fun LockscreenSettings(
             current = playerStyle,
             values = LockscreenPlayerStyle.selectableTemplates,
             valueText = { it.displayName }
+        )
+    }
+
+    if (showLockscreenBgThemeDialog && !MaterialTheme.isNothingTheme) {
+        EnumDialog(
+            onDismiss = { showLockscreenBgThemeDialog = false },
+            onSelect = {
+                onLockscreenBgThemeChange(it)
+                showLockscreenBgThemeDialog = false
+            },
+            title = "Background style",
+            current = lockscreenBgTheme,
+            values = pushkar.chorus.music.constants.SurfaceBackdropTheme.entries,
+            valueText = {
+                when (it) {
+                    pushkar.chorus.music.constants.SurfaceBackdropTheme.MATCH_PLAYER -> "Match player"
+                    pushkar.chorus.music.constants.SurfaceBackdropTheme.MESH -> "Mesh (Default)"
+                    pushkar.chorus.music.constants.SurfaceBackdropTheme.LIVING_MESH -> "Living Mesh"
+                    pushkar.chorus.music.constants.SurfaceBackdropTheme.LEGACY -> "Legacy Blobs"
+                    pushkar.chorus.music.constants.SurfaceBackdropTheme.SIMPLE -> "Simple Blur"
+                }
+            },
         )
     }
 
@@ -1353,29 +1380,17 @@ fun LockscreenSettings(
                                                 onClick = { onLockscreenEnabledChange(!lockscreenEnabled) },
                                             )
                                         )
-
-                                        if (lockscreenEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !hasOverlayPermission) {
-                                            add(
-                                                Material3SettingsItem(
-                                                    icon = painterResource(R.drawable.warning),
-                                                    title = { Text("Overlay Permission (Recommended)") },
-                                                    description = {
-                                                        Text("Allow 'Display over other apps' so the lock screen player can wake instantly while Chorus plays in the background")
-                                                    },
-                                                    onClick = { launchOverlayPermissionSetting(context) },
-                                                )
-                                            )
-                                        }
                                     },
                                 )
 
                                 Spacer(Modifier.height(18.dp))
 
                                 // Player & Album Art ("Player Style" — renamed from "Player template", no duplicate!)
+                                val settingsIsNothing = MaterialTheme.isNothingTheme
                                 Material3SettingsGroup(
                                     scrollState = targetScrollState,
                                     title = "Player & Album Art",
-                                    items = listOf(
+                                    items = listOfNotNull(
                                         Material3SettingsItem(
                                             isHighlighted = (highlightKey == "Player Style" || highlightKey == "Lock screen player style"),
                                             icon = painterResource(R.drawable.image),
@@ -1383,36 +1398,66 @@ fun LockscreenSettings(
                                             description = { Text(playerStyle.displayName) },
                                             onClick = { showPlayerStyleDialog = true },
                                         ),
-                                        clockSliderItem(
-                                            isHighlighted = (highlightKey == "Artwork blur"),
-                                            title = "Artwork blur",
-                                            valueText = "${(artworkBlur * 100).roundToInt()}%",
-                                            value = artworkBlur,
-                                            onValueChange = onArtworkBlurChange,
-                                            valueRange = 0f..1f,
-                                        ),
-                                        Material3SettingsItem(
-                                            isHighlighted = (highlightKey == "Background dim"),
-                                            customIcon = {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.BrightnessLow,
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.primary,
-                                                    modifier = Modifier.size(24.dp),
-                                                )
-                                            },
-                                            title = { Text("Background dim") },
-                                            description = {
-                                                Column {
-                                                    Text("${(artworkDim * 100).roundToInt()}%")
-                                                    ChorusSlider(
-                                                        value = artworkDim,
-                                                        onValueChange = onArtworkDimChange,
-                                                        valueRange = 0f..0.85f,
+                                        if (!settingsIsNothing) {
+                                            clockSliderItem(
+                                                isHighlighted = (highlightKey == "Artwork blur"),
+                                                title = "Artwork blur",
+                                                valueText = "${(artworkBlur * 100).roundToInt()}%",
+                                                value = artworkBlur,
+                                                onValueChange = onArtworkBlurChange,
+                                                valueRange = 0f..1f,
+                                            )
+                                        } else null,
+                                        if (!settingsIsNothing) {
+                                            Material3SettingsItem(
+                                                isHighlighted = (highlightKey == "Background style"),
+                                                customIcon = {
+                                                    Icon(
+                                                        painter = painterResource(R.drawable.gradient),
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.size(24.dp),
                                                     )
-                                                }
-                                            },
-                                        ),
+                                                },
+                                                title = { Text("Background style") },
+                                                description = {
+                                                    Text(
+                                                        when (lockscreenBgTheme) {
+                                                            pushkar.chorus.music.constants.SurfaceBackdropTheme.MATCH_PLAYER -> "Match player"
+                                                            pushkar.chorus.music.constants.SurfaceBackdropTheme.MESH -> "Mesh (Default)"
+                                                            pushkar.chorus.music.constants.SurfaceBackdropTheme.LIVING_MESH -> "Living Mesh"
+                                                            pushkar.chorus.music.constants.SurfaceBackdropTheme.LEGACY -> "Legacy Blobs"
+                                                            pushkar.chorus.music.constants.SurfaceBackdropTheme.SIMPLE -> "Simple Blur"
+                                                        },
+                                                    )
+                                                },
+                                                onClick = { showLockscreenBgThemeDialog = true },
+                                            )
+                                        } else null,
+                                        if (!settingsIsNothing) {
+                                            Material3SettingsItem(
+                                                isHighlighted = (highlightKey == "Background dim"),
+                                                customIcon = {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.BrightnessLow,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.size(24.dp),
+                                                    )
+                                                },
+                                                title = { Text("Background dim") },
+                                                description = {
+                                                    Column {
+                                                        Text("${(artworkDim * 100).roundToInt()}%")
+                                                        ChorusSlider(
+                                                            value = artworkDim,
+                                                            onValueChange = onArtworkDimChange,
+                                                            valueRange = 0f..0.85f,
+                                                        )
+                                                    }
+                                                },
+                                            )
+                                        } else null,
                                     ),
                                 )
 
@@ -1876,10 +1921,15 @@ private fun LockscreenCustomiserCanvas(
         pushkar.chorus.music.constants.CropAlbumArtKey,
         defaultValue = true,
     )
-    val previewDefaultTheme by rememberEnumPreference(
+    val previewGlobalTheme by rememberEnumPreference(
         pushkar.chorus.music.constants.DefaultPlayerThemeKey,
         defaultValue = pushkar.chorus.music.constants.DefaultPlayerTheme.MESH,
     )
+    val previewLockscreenThemeOverride by rememberEnumPreference(
+        pushkar.chorus.music.constants.LockscreenPlayerThemeKey,
+        defaultValue = pushkar.chorus.music.constants.SurfaceBackdropTheme.MATCH_PLAYER,
+    )
+    val previewDefaultTheme = previewLockscreenThemeOverride.resolve(previewGlobalTheme)
     val previewMeshIntensity by rememberPreference(
         pushkar.chorus.music.constants.DefaultMeshIntensityKey,
         defaultValue = 1.0f,

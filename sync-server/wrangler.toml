@@ -21,6 +21,14 @@ class_name = "BlendDO"
 name = "AVATAR_DO"
 class_name = "AvatarDO"
 
+[[durable_objects.bindings]]
+name = "ACCOUNT_DO"
+class_name = "AccountDO"
+
+[[durable_objects.bindings]]
+name = "SESSION_DO"
+class_name = "SessionDO"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["RoomDO", "PairDO"]
@@ -32,3 +40,7 @@ new_sqlite_classes = ["BlendDO"]
 [[migrations]]
 tag = "v3"
 new_sqlite_classes = ["AvatarDO"]
+
+[[migrations]]
+tag = "v4"
+new_sqlite_classes = ["AccountDO", "SessionDO"]

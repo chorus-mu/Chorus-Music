@@ -5,6 +5,7 @@ import com.music.innertube.models.YouTubeClient
 import com.music.innertube.models.response.PlayerResponse
 import io.ktor.http.URLBuilder
 import io.ktor.http.parseQueryString
+import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.schabi.newpipe.extractor.NewPipe
@@ -29,6 +30,8 @@ class NewPipeDownloaderImpl(
 ) : Downloader() {
     private val client: OkHttpClient by lazy {
         SharedHttpClient.client.newBuilder()
+            // Dedicated pool prevents inheriting stale keep-alive sockets from Innertube POSTs.
+            .connectionPool(ConnectionPool(4, 30, TimeUnit.SECONDS))
             .callTimeout(EXTRACTOR_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .build()
     }
@@ -152,26 +155,49 @@ object NewPipeExtractor {
         return newPipeUtils?.getStreamUrl(format, videoId)
     }
 
-    fun newPipePlayer(videoId: String): List<Pair<Int, String>> {
+    private val extractionLock = Any()
+
+    data class ExtractedAudioStream(
+        val url: String,
+        val itag: Int,
+        val mimeType: String,
+        val bitrate: Int,
+        val contentLength: Long,
+        val title: String? = null,
+        val lengthSeconds: Long? = null,
+    )
+
+    fun extractAudioStreams(videoId: String): List<ExtractedAudioStream> = synchronized(extractionLock) {
         init()
-
-        val streamsList = mutableListOf<org.schabi.newpipe.extractor.stream.Stream>()
-
-        try {
+        return try {
             val extractor = NewPipe.getService(0)
                 .getStreamExtractor("https://www.youtube.com/watch?v=$videoId")
             extractor.fetchPage()
-            streamsList.addAll(extractor.audioStreams)
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-
-        return try {
-            streamsList.mapNotNull {
-                (it.itagItem?.id ?: return@mapNotNull null) to it.content
+            val title = runCatching { extractor.name }.getOrNull()
+            val lengthSec = runCatching { extractor.length }.getOrNull()
+            extractor.audioStreams.mapNotNull { stream ->
+                val url = stream.content.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val itag = stream.itagItem?.id ?: return@mapNotNull null
+                val mime = stream.format?.mimeType ?: "audio/webm"
+                val bitrate = (stream.averageBitrate.takeIf { it > 0 } ?: stream.bitrate.takeIf { it > 0 } ?: 128) * 1000
+                val clen = stream.itagItem?.contentLength ?: 0L
+                ExtractedAudioStream(
+                    url = url,
+                    itag = itag,
+                    mimeType = mime,
+                    bitrate = bitrate,
+                    contentLength = clen,
+                    title = title,
+                    lengthSeconds = lengthSec,
+                )
             }
+        } catch (e: LinkageError) {
+            throw IOException("NewPipe extractor linkage error: ${e.message}", e)
         } catch (e: Exception) {
             emptyList()
         }
     }
+
+    fun newPipePlayer(videoId: String): List<Pair<Int, String>> =
+        extractAudioStreams(videoId).map { it.itag to it.url }
 }

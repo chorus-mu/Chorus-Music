@@ -483,7 +483,11 @@ fun LibraryMixScreen(
                                         .fillMaxWidth()
                                         .combinedClickable(
                                             onClick = {
-                                                navController.navigateToArtist(item.id)
+                                                navController.navigateToArtist(
+                                                    artistId = item.id,
+                                                    title = item.artist.name,
+                                                    thumbnailUrl = item.artist.thumbnailUrl,
+                                                )
                                             },
                                             onLongClick = {
                                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -529,7 +533,12 @@ fun LibraryMixScreen(
                                         .fillMaxWidth()
                                         .combinedClickable(
                                             onClick = {
-                                                navController.navigateToAlbum(item.id)
+                                                navController.navigateToAlbum(
+                                                    albumId = item.id,
+                                                    title = item.album.title,
+                                                    subtitle = item.artists.joinToString(", ") { it.name },
+                                                    thumbnailUrl = item.album.thumbnailUrl,
+                                                )
                                             },
                                             onLongClick = {
                                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -644,7 +653,11 @@ fun LibraryMixScreen(
                                         .fillMaxWidth()
                                         .combinedClickable(
                                             onClick = {
-                                                navController.navigateToArtist(item.id)
+                                                navController.navigateToArtist(
+                                                    artistId = item.id,
+                                                    title = item.artist.name,
+                                                    thumbnailUrl = item.artist.thumbnailUrl,
+                                                )
                                             },
                                             onLongClick = {
                                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -673,7 +686,12 @@ fun LibraryMixScreen(
                                         .fillMaxWidth()
                                         .combinedClickable(
                                             onClick = {
-                                                navController.navigateToAlbum(item.id)
+                                                navController.navigateToAlbum(
+                                                    albumId = item.id,
+                                                    title = item.album.title,
+                                                    subtitle = item.artists.joinToString(", ") { it.name },
+                                                    thumbnailUrl = item.album.thumbnailUrl,
+                                                )
                                             },
                                             onLongClick = {
                                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)

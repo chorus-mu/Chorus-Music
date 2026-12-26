@@ -136,7 +136,7 @@ fun ChartsScreen(
                 indicator = {},
                 modifier = Modifier.fillMaxSize(),
             ) {
-            if (isLoading || chartsPage == null) {
+            if (chartsPage == null && isLoading) {
                 ShimmerHost(
                     modifier = Modifier
                         .fillMaxSize()

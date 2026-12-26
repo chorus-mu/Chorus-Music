@@ -202,7 +202,7 @@ class ListenTogetherSession(
         socketJob = null
         if (prev != null) {
             scope.launch {
-                runCatching { prev.send(Frame.Text(SyncJson.codec.encodeToString<ClientMessage>(ClientMessage.LeaveRoom))) }
+                val _ = runCatching { prev.send(Frame.Text(SyncJson.codec.encodeToString<ClientMessage>(ClientMessage.LeaveRoom))) }
             }
         }
         _state.update {
@@ -579,7 +579,7 @@ class DeviceLinkSession(
     fun send(msg: ClientMessage) {
         val s = activeSession ?: return
         scope.launch {
-            runCatching { s.send(Frame.Text(SyncJson.codec.encodeToString<ClientMessage>(msg))) }
+            val _ = runCatching { s.send(Frame.Text(SyncJson.codec.encodeToString<ClientMessage>(msg))) }
         }
     }
 

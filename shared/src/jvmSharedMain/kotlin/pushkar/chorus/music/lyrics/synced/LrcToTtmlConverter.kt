@@ -248,11 +248,21 @@ object LrcToTtmlConverter {
             }
 
             if (line.isWordSynced || line.text.isBlank() || words.isEmpty()) {
-                if (updatedBg === line.background) line else line.copy(background = updatedBg)
+                val resolvedEnd = listOfNotNull(line.sungUntilMs, updatedBg?.sungUntilMs).maxOrNull()
+                if (updatedBg === line.background && resolvedEnd == line.sungUntilMs) {
+                    line
+                } else {
+                    line.copy(sungUntilMs = resolvedEnd, background = updatedBg)
+                }
             } else {
+                val resolvedEnd = listOfNotNull(
+                    line.sungUntilMs,
+                    words.last().endMs,
+                    updatedBg?.sungUntilMs,
+                ).maxOrNull()
                 line.copy(
                     words = words,
-                    sungUntilMs = line.sungUntilMs ?: (updatedBg?.sungUntilMs ?: words.last().endMs),
+                    sungUntilMs = resolvedEnd,
                     background = updatedBg,
                 )
             }
@@ -458,24 +468,44 @@ object LrcToTtmlConverter {
         return sb.toString()
     }
 
-    fun loadCachedTtml(cacheDir: File?, songId: String?, rawHash: Int): List<LyricLine>? {
+    val alignedCacheVersion = kotlinx.coroutines.flow.MutableStateFlow(0)
+
+    fun loadCachedTtml(
+        cacheDir: File?,
+        songId: String?,
+        rawHash: Int,
+        wordByWord: Boolean = true,
+    ): List<LyricLine>? {
         if (cacheDir == null || songId.isNullOrBlank()) return null
         return runCatching {
             val safeId = songId.replace(Regex("[^a-zA-Z0-9_-]"), "_")
-            val file = File(File(cacheDir, CACHE_DIR_NAME), "${safeId}_$rawHash.ttml")
+            val suffix = if (wordByWord) "w" else "l"
+            val file = File(File(cacheDir, CACHE_DIR_NAME), "${safeId}_${rawHash}_$suffix.ttml")
             if (!file.exists() || file.length() < 40L) return@runCatching null
             TtmlLyrics.parse(file.readText()).takeIf { lines ->
-                lines.any { !it.isGap && it.isWordSynced }
+                if (wordByWord) {
+                    lines.any { !it.isGap && it.isWordSynced }
+                } else {
+                    lines.any { !it.isGap && it.timeMs > 0L }
+                }
             }
         }.getOrNull()
     }
 
-    fun saveCachedTtml(cacheDir: File?, songId: String?, rawHash: Int, lines: List<LyricLine>) {
+    fun saveCachedTtml(
+        cacheDir: File?,
+        songId: String?,
+        rawHash: Int,
+        lines: List<LyricLine>,
+        wordByWord: Boolean = true,
+    ) {
         if (cacheDir == null || songId.isNullOrBlank()) return
-        runCatching {
+        val _ = runCatching {
             val dir = File(cacheDir, CACHE_DIR_NAME).apply { mkdirs() }
             val safeId = songId.replace(Regex("[^a-zA-Z0-9_-]"), "_")
-            File(dir, "${safeId}_$rawHash.ttml").writeText(toTtmlXml(lines))
+            val suffix = if (wordByWord) "w" else "l"
+            File(dir, "${safeId}_${rawHash}_$suffix.ttml").writeText(toTtmlXml(lines))
+            alignedCacheVersion.value = alignedCacheVersion.value + 1
         }
     }
 

@@ -141,6 +141,15 @@ data class AudioDevice(
     val deviceId: Int? = null,
 )
 
+private fun audioDeviceOutputKind(device: AudioDevice): AudioOutputKind = when (device.type) {
+    AudioDeviceType.BLUETOOTH -> resolveAudioOutputKind(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, device.name)
+    AudioDeviceType.WIRED_HEADPHONES -> resolveAudioOutputKind(AudioDeviceInfo.TYPE_WIRED_HEADPHONES, device.name)
+    AudioDeviceType.USB_HEADSET -> resolveAudioOutputKind(AudioDeviceInfo.TYPE_USB_HEADSET, device.name)
+    AudioDeviceType.HDMI -> AudioOutputKind.HDMI_TV
+    AudioDeviceType.EXTERNAL_SPEAKER -> resolveAudioOutputKind(AudioDeviceInfo.TYPE_LINE_ANALOG, device.name)
+    AudioDeviceType.PHONE_SPEAKER -> AudioOutputKind.PHONE_SPEAKER
+}
+
 enum class AudioDeviceType {
     BLUETOOTH,
     WIRED_HEADPHONES,
@@ -156,7 +165,7 @@ fun AudioDeviceBottomSheet(onDismiss: () -> Unit, modifier: Modifier = Modifier)
     var audioDevices by remember { mutableStateOf<List<AudioDevice>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
-    val bottomSheetState = androidx.compose.material3.rememberBottomSheetState(initialValue = androidx.compose.material3.SheetValue.Hidden, confirmValueChange = { it != androidx.compose.material3.SheetValue.PartiallyExpanded })
+    val bottomSheetState = pushkar.chorus.music.ui.component.rememberExpandedSheetState()
     val audioManager = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
 
     var currentVolume by remember {
@@ -425,13 +434,13 @@ fun AudioDeviceBottomSheet(onDismiss: () -> Unit, modifier: Modifier = Modifier)
                             audioDevices.forEachIndexed { index, dev ->
                                 key(dev.deviceId) {
                                     val isSelected = dev.isActive
-                                    val deviceIcon = when (dev.type) {
-                                        AudioDeviceType.BLUETOOTH -> Icons.Filled.Bluetooth
-                                        AudioDeviceType.WIRED_HEADPHONES -> Icons.Filled.Headphones
-                                        AudioDeviceType.USB_HEADSET -> Icons.Filled.Usb
-                                        AudioDeviceType.HDMI -> Icons.Filled.Tv
-                                        AudioDeviceType.EXTERNAL_SPEAKER -> Icons.Filled.Speaker
-                                        AudioDeviceType.PHONE_SPEAKER -> Icons.Filled.PhoneAndroid
+                                    val deviceKind = when (dev.type) {
+                                        AudioDeviceType.BLUETOOTH -> resolveAudioOutputKind(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, dev.name)
+                                        AudioDeviceType.WIRED_HEADPHONES -> resolveAudioOutputKind(AudioDeviceInfo.TYPE_WIRED_HEADPHONES, dev.name)
+                                        AudioDeviceType.USB_HEADSET -> resolveAudioOutputKind(AudioDeviceInfo.TYPE_USB_HEADSET, dev.name)
+                                        AudioDeviceType.HDMI -> AudioOutputKind.HDMI_TV
+                                        AudioDeviceType.EXTERNAL_SPEAKER -> resolveAudioOutputKind(AudioDeviceInfo.TYPE_LINE_ANALOG, dev.name)
+                                        AudioDeviceType.PHONE_SPEAKER -> AudioOutputKind.PHONE_SPEAKER
                                     }
 
                                     val itemShape = remember(index, audioDevices.size) {
@@ -462,8 +471,8 @@ fun AudioDeviceBottomSheet(onDismiss: () -> Unit, modifier: Modifier = Modifier)
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                                         ) {
-                                            Icon(
-                                                imageVector = deviceIcon,
+                                            AudioOutputIcon(
+                                                kind = deviceKind,
                                                 contentDescription = null,
                                                 modifier = Modifier.size(20.dp),
                                                 tint = if (isSelected)
@@ -944,14 +953,7 @@ private fun AudioDeviceRow(
         label = "activeDeviceScale"
     )
 
-    val deviceIcon = when (device.type) {
-        AudioDeviceType.BLUETOOTH -> Icons.Filled.Bluetooth
-        AudioDeviceType.WIRED_HEADPHONES -> Icons.Filled.Headphones
-        AudioDeviceType.USB_HEADSET -> Icons.Filled.Usb
-        AudioDeviceType.HDMI -> Icons.Filled.Tv
-        AudioDeviceType.EXTERNAL_SPEAKER -> Icons.Filled.Speaker
-        else -> Icons.Filled.Speaker
-    }
+    val deviceKind = audioDeviceOutputKind(device)
 
     Surface(
         modifier = modifier
@@ -985,8 +987,8 @@ private fun AudioDeviceRow(
                         )
                 )
 
-                Icon(
-                    imageVector = deviceIcon,
+                AudioOutputIcon(
+                    kind = deviceKind,
                     contentDescription = null,
                     tint = onContainer,
                     modifier = Modifier.size(24.dp)
@@ -1066,14 +1068,7 @@ fun DeviceSelector(
     ) {
         devices.forEachIndexed { index, device ->
             val isSelected = device.isActive
-            val deviceIcon = when (device.type) {
-                AudioDeviceType.BLUETOOTH -> Icons.Filled.Bluetooth
-                AudioDeviceType.WIRED_HEADPHONES -> Icons.Filled.Headphones
-                AudioDeviceType.USB_HEADSET -> Icons.Filled.Usb
-                AudioDeviceType.HDMI -> Icons.Filled.Tv
-                AudioDeviceType.EXTERNAL_SPEAKER -> Icons.Filled.Speaker
-                AudioDeviceType.PHONE_SPEAKER -> Icons.Filled.PhoneAndroid
-            }
+            val deviceKind = audioDeviceOutputKind(device)
 
             ToggleButton(
                 checked = isSelected,
@@ -1091,9 +1086,10 @@ fun DeviceSelector(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(
-                        imageVector = deviceIcon,
+                    AudioOutputIcon(
+                        kind = deviceKind,
                         contentDescription = null,
+                        tint = androidx.compose.material3.LocalContentColor.current,
                         modifier = Modifier.size(18.dp)
                     )
                     Text(

@@ -58,9 +58,7 @@ fun ArtistHero(
     onShuffle: () -> Unit,
     onToggleFollow: () -> Unit,
     onPlayVideo: () -> Unit,
-    isPinned: Boolean = false,
     onStartRadio: (() -> Unit)? = null,
-    onTogglePin: (() -> Unit)? = null,
     monthlyListenerCount: String? = null,
     showMonthlyListeners: Boolean = true,
     modifier: Modifier = Modifier
@@ -291,37 +289,6 @@ fun ArtistHero(
                             }
                         )
                     }
-                }
-
-                if (onTogglePin != null) {
-                    androidx.compose.material3.Surface(
-                        onClick = onTogglePin,
-                        shape = CircleShape,
-                        color = if (isPinned) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.secondaryContainer
-                        },
-                        modifier = Modifier.size(48.dp)
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier.fillMaxSize()
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_push_pin),
-                                contentDescription = if (isPinned) "Unpin" else "Pin",
-                                modifier = Modifier.size(20.dp),
-                                tint = if (isPinned) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSecondaryContainer
-                                }
-                            )
-                        }
-                    }
-                } else {
-                    Spacer(modifier = Modifier.size(48.dp))
                 }
             }
         }

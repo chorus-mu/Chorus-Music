@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -182,7 +183,6 @@ fun ArtistScreen(
     val libraryAlbums by viewModel.libraryAlbums.collectAsState()
     val artistVideoUrl by viewModel.artistVideoUrl.collectAsState()
     val artistVideoSong by viewModel.artistVideoSong.collectAsState()
-    val isPinned by database.speedDialDao.isPinned(viewModel.artistId).collectAsState(initial = false)
     val hideExplicit by rememberPreference(key = HideExplicitKey, defaultValue = false)
     val showArtistDescription by rememberPreference(key = ShowArtistDescriptionKey, defaultValue = true)
     val showArtistSubscriberCount by rememberPreference(key = ShowArtistSubscriberCountKey, defaultValue = true)
@@ -340,6 +340,7 @@ fun ArtistScreen(
                         alignment = Alignment.Center,
                         modifier = Modifier
                             .fillMaxSize()
+                            .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Auto }
                             .blur(55.dp, BlurredEdgeTreatment.Unbounded)
                     )
                     Box(
@@ -370,7 +371,52 @@ fun ArtistScreen(
                     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
                     val isTablet = configuration.screenWidthDp > 600
                     val artSizeDp = if (isTablet) 300.dp else configuration.screenWidthDp.dp
+                    val heroSeed = remember(viewModel.artistId) {
+                        pushkar.chorus.music.ui.utils.PageHeroSeedStore.get(viewModel.artistId)
+                    }
+                    if (heroSeed != null) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(artSizeDp),
+                        ) {
+                            if (!heroSeed.thumbnailUrl.isNullOrBlank()) {
+                                AsyncImage(
+                                    model = heroSeed.thumbnailUrl,
+                                    contentDescription = heroSeed.title,
+                                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .fadingEdge(top = 0.dp, bottom = 160.dp),
+                                )
+                            } else {
+                                Spacer(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                        .fadingEdge(top = 0.dp, bottom = 160.dp),
+                                )
+                            }
+                            if (!heroSeed.title.isNullOrBlank()) {
+                                Text(
+                                    text = heroSeed.title,
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .align(Alignment.BottomCenter)
+                                        .padding(horizontal = 24.dp)
+                                        .padding(bottom = 18.dp),
+                                )
+                            }
+                        }
+                    }
                     ShimmerHost {
+                        if (heroSeed == null) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -404,6 +450,7 @@ fun ArtistScreen(
                                     modifier = Modifier.fillMaxWidth(0.36f)
                                 )
                             }
+                        }
                         }
 
                         Row(
@@ -589,36 +636,9 @@ fun ArtistScreen(
                                 playerConnection.playQueue(YouTubeQueue(it))
                             }
                         },
-                        isPinned = isPinned,
                         onStartRadio = artistPage?.artist?.radioEndpoint?.let { radioEndpoint ->
                             {
                                 playerConnection.playQueue(YouTubeQueue(radioEndpoint))
-                            }
-                        },
-                        onTogglePin = {
-                            coroutineScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                                if (isPinned) {
-                                    database.speedDialDao.delete(viewModel.artistId)
-                                } else {
-                                    val ytArtist = artistPage?.artist
-                                    if (ytArtist != null) {
-                                        database.speedDialDao.insert(
-                                            pushkar.chorus.music.db.entities.SpeedDialItem.fromYTItem(ytArtist)
-                                        )
-                                    } else {
-                                        libraryArtist?.let { la ->
-                                            database.speedDialDao.insert(
-                                                pushkar.chorus.music.db.entities.SpeedDialItem(
-                                                    id = la.id,
-                                                    title = la.artist.name,
-                                                    subtitle = null,
-                                                    thumbnailUrl = la.artist.thumbnailUrl,
-                                                    type = "ARTIST"
-                                                )
-                                            )
-                                        }
-                                    }
-                                }
                             }
                         },
                         monthlyListenerCount = artistPage?.monthlyListenerCount,
@@ -883,9 +903,26 @@ fun ArtistScreen(
                                                                     ),
                                                                 )
 
-                                                            is AlbumItem -> navController.navigateToAlbum(item.id)
-                                                            is ArtistItem -> navController.navigateToArtist(item.id)
-                                                            is PlaylistItem -> navController.navigate("online_playlist/${item.id}")
+                                                            is AlbumItem -> navController.navigateToAlbum(
+                                                                albumId = item.id,
+                                                                title = item.title,
+                                                                subtitle = item.artists?.joinToString(", ") { it.name },
+                                                                thumbnailUrl = item.thumbnail,
+                                                            )
+                                                            is ArtistItem -> navController.navigateToArtist(
+                                                                artistId = item.id,
+                                                                title = item.title,
+                                                                thumbnailUrl = item.thumbnail,
+                                                            )
+                                                            is PlaylistItem -> {
+                                                                pushkar.chorus.music.ui.utils.PageHeroSeedStore.record(
+                                                                    id = item.id,
+                                                                    title = item.title,
+                                                                    subtitle = item.author?.name,
+                                                                    thumbnailUrl = item.thumbnail,
+                                                                )
+                                                                navController.navigate("online_playlist/${item.id}")
+                                                            }
                                                         }
                                                     },
                                                     onLongClick = {

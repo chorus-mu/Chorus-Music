@@ -22,7 +22,7 @@ object TtmlLyrics {
             harden("http://xml.org/sax/features/external-general-entities", false)
             harden("http://xml.org/sax/features/external-parameter-entities", false)
             harden(XMLConstants.FEATURE_SECURE_PROCESSING)
-            runCatching { isExpandEntityReferences = false }
+            val _ = runCatching { isExpandEntityReferences = false }
         }
         val document = factory.newDocumentBuilder().parse(InputSource(StringReader(ttml)))
         val paragraphs = document.getElementsByTagName("p")
@@ -41,7 +41,7 @@ object TtmlLyrics {
     }.getOrDefault(emptyList())
 
     private fun DocumentBuilderFactory.harden(feature: String, value: Boolean = true) {
-        runCatching { setFeature(feature, value) }
+        val _ = runCatching { setFeature(feature, value) }
     }
 
     private fun agentTypes(document: org.w3c.dom.Document): Map<String, String> {

@@ -58,7 +58,7 @@ fun ListItem(
             .clip(shape)
             .background(
                 color = when {
-                    isActive -> MaterialTheme.colorScheme.secondaryContainer
+                    isActive && drawHighlight -> MaterialTheme.colorScheme.secondaryContainer
                     isSelected == true && drawHighlight -> MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
                     else -> color
                 }

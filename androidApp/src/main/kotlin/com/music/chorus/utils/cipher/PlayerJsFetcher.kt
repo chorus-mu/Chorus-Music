@@ -15,9 +15,30 @@ object PlayerJsFetcher {
     private const val PLAYER_JS_URL_TEMPLATE = "https://www.youtube.com/s/player/%s/player_ias.vflset/en_GB/base.js"
     private const val CACHE_TTL_MS = 6 * 60 * 60 * 1000L
 
-    private val httpClient = OkHttpClient.Builder()
-        .proxy(YouTube.proxy)
-        .build()
+    @Volatile
+    private var cachedProxy: java.net.Proxy? = null
+    @Volatile
+    private var cachedClient: OkHttpClient? = null
+
+    private val httpClient: OkHttpClient
+        get() {
+            val proxy = YouTube.proxy
+            val existing = cachedClient
+            if (existing != null && cachedProxy == proxy) return existing
+            return synchronized(this) {
+                if (cachedClient != null && cachedProxy == proxy) {
+                    cachedClient!!
+                } else {
+                    OkHttpClient.Builder()
+                        .proxy(proxy)
+                        .build()
+                        .also {
+                            cachedProxy = proxy
+                            cachedClient = it
+                        }
+                }
+            }
+        }
 
     private val PLAYER_HASH_REGEX = Regex("""\\?/s\\?/player\\?/([a-zA-Z0-9_-]+)\\?/""")
 

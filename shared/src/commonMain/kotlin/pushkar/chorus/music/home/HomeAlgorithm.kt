@@ -72,6 +72,12 @@ object HomeAlgorithm {
             ?: userSongs.firstOrNull()
     }
 
+    fun normalizeArtworkKey(thumbnailUrl: String?): String? =
+        thumbnailUrl
+            ?.substringBefore('?')
+            ?.substringBefore('=')
+            ?.takeIf { it.isNotBlank() }
+
     /** Round-robin interleave across multiple ranked candidate lists while preserving per-list order. */
     fun <T> interleave(groups: List<List<T>>): List<T> {
         val maxSize = groups.maxOfOrNull { it.size } ?: return emptyList()

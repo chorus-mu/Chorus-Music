@@ -36,6 +36,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -67,23 +69,22 @@ import pushkar.chorus.music.constants.DefaultLyricsQueueBlurKey
 import pushkar.chorus.music.constants.DefaultMeshIntensityKey
 import pushkar.chorus.music.constants.DefaultPlayerTheme
 import pushkar.chorus.music.constants.DefaultPlayerThemeKey
+import pushkar.chorus.music.constants.DjMixEnabledKey
 import pushkar.chorus.music.constants.FullScreenLyricsKey
 import pushkar.chorus.music.constants.LyricsConvertedSyllableKey
 import pushkar.chorus.music.constants.LyricsConvertedSyncedKey
 import pushkar.chorus.music.constants.LyricsStandardBlurKey
-import pushkar.chorus.music.constants.MiniPlayerBackgroundStyleKey
 import pushkar.chorus.music.constants.BeatTrackerModelEnabledKey
 import pushkar.chorus.music.constants.NeuralForcedAlignmentKey
 import pushkar.chorus.music.constants.VocalSeparationModelEnabledKey
 import pushkar.chorus.music.ml.BeatTrackerEngine
+import pushkar.chorus.music.ml.MlSuiteManager
 import pushkar.chorus.music.ml.VocalSeparationEngine
 import pushkar.chorus.music.lyrics.synced.NeuralVocalAligner
 import pushkar.chorus.music.constants.PlayerArtworkStyle
 import pushkar.chorus.music.constants.PlayerArtworkStyleKey
 import pushkar.chorus.music.constants.PlayerBackgroundStyle
 import pushkar.chorus.music.constants.PlayerBackgroundStyleKey
-import pushkar.chorus.music.constants.PlayerButtonsStyle
-import pushkar.chorus.music.constants.PlayerButtonsStyleKey
 import pushkar.chorus.music.constants.PlayerStyle
 import pushkar.chorus.music.constants.PlayerStyleKey
 import pushkar.chorus.music.constants.ReduceDynamicBlurKey
@@ -108,6 +109,7 @@ import pushkar.chorus.music.ui.component.TopBarBackButton
 import pushkar.chorus.music.ui.component.WaveformSlider
 import pushkar.chorus.music.ui.component.WavySlider
 import pushkar.chorus.music.ui.theme.PlayerSliderColors
+import pushkar.chorus.music.ui.theme.isNothingTheme
 import pushkar.chorus.music.utils.rememberEnumPreference
 import pushkar.chorus.music.utils.rememberPreference
 import kotlin.math.roundToInt
@@ -150,10 +152,6 @@ fun PlayerAppearanceSettings(
         PlayerBackgroundStyleKey,
         defaultValue = PlayerBackgroundStyle.GRADIENT,
     )
-    val (miniPlayerBackground, onMiniPlayerBackgroundChange) = rememberEnumPreference(
-        MiniPlayerBackgroundStyleKey,
-        defaultValue = PlayerBackgroundStyle.DEFAULT,
-    )
     val (artworkStyle, onArtworkStyleChange) = rememberEnumPreference(
         PlayerArtworkStyleKey,
         defaultValue = PlayerArtworkStyle.CARD,
@@ -163,10 +161,6 @@ fun PlayerAppearanceSettings(
         defaultValue = true,
     )
 
-    val (playerButtonsStyle, onPlayerButtonsStyleChange) = rememberEnumPreference(
-        PlayerButtonsStyleKey,
-        defaultValue = PlayerButtonsStyle.DEFAULT,
-    )
     val (sliderStyle, onSliderStyleChange) = rememberEnumPreference(
         SliderStyleKey,
         defaultValue = SliderStyle.DEFAULT,
@@ -216,16 +210,71 @@ fun PlayerAppearanceSettings(
         defaultValue = true,
     )
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var neuralModelReady by remember { mutableStateOf(NeuralVocalAligner.isModelDownloaded(context.filesDir)) }
-    var neuralDownloading by remember { mutableStateOf(false) }
-    var neuralProgress by remember { mutableFloatStateOf(0f) }
-    var umxModelReady by remember { mutableStateOf(VocalSeparationEngine.isModelDownloaded(context.filesDir)) }
-    var umxDownloading by remember { mutableStateOf(false) }
-    var umxProgress by remember { mutableFloatStateOf(0f) }
-    var beatModelReady by remember { mutableStateOf(BeatTrackerEngine.isModelDownloaded(context.filesDir)) }
-    var beatDownloading by remember { mutableStateOf(false) }
-    var beatProgress by remember { mutableFloatStateOf(0f) }
+    val isNothing = MaterialTheme.isNothingTheme
+    val availableArtworkStyles = remember(isNothing) {
+        if (isNothing) {
+            listOf(PlayerArtworkStyle.CARD, PlayerArtworkStyle.FULL_BLEED)
+        } else {
+            PlayerArtworkStyle.entries
+        }
+    }
+    val displayArtworkStyle = if (isNothing && artworkStyle !in availableArtworkStyles) {
+        PlayerArtworkStyle.CARD
+    } else {
+        artworkStyle
+    }
+    val (djMixEnabled, _) = rememberPreference(DjMixEnabledKey, defaultValue = false)
+    val mlDownloadState by MlSuiteManager.downloadState.collectAsState()
+    var mlReadyCount by remember { mutableIntStateOf(MlSuiteManager.readyCount(context.filesDir)) }
+    val allMlReady = mlReadyCount == MlSuiteManager.CORE_MODELS.size
+    val anyMlDownloading = mlDownloadState.isDownloading
+    val allMlEnabled = MlSuiteManager.isCoreSuiteEnabled(
+        neuralForcedAlignment = neuralForcedAlignment,
+        vocalSeparationEnabled = vocalSeparationEnabled,
+        beatTrackerEnabled = beatTrackerEnabled,
+    )
+    val mlRequired = MlSuiteManager.isCoreSuiteRequired(
+        convertedSyllable = convertedSyllable,
+        convertedSynced = convertedSynced,
+        djMixEnabled = djMixEnabled,
+    )
+    val mlRequiredReason = MlSuiteManager.requiredReasonLabel(
+        convertedSyllable = convertedSyllable,
+        convertedSynced = convertedSynced,
+        djMixEnabled = djMixEnabled,
+    )
+
+    fun setAllMlEnabled(enabled: Boolean) {
+        onNeuralForcedAlignmentChange(enabled)
+        onVocalSeparationEnabledChange(enabled)
+        onBeatTrackerEnabledChange(enabled)
+    }
+
+    fun enableAllMlAndDownload() {
+        setAllMlEnabled(true)
+        MlSuiteManager.startDownloadIfMissing(context.filesDir) {
+            mlReadyCount = MlSuiteManager.readyCount(context.filesDir)
+        }
+    }
+
+    LaunchedEffect(mlDownloadState.isDownloading) {
+        if (!mlDownloadState.isDownloading) {
+            mlReadyCount = MlSuiteManager.readyCount(context.filesDir)
+        }
+    }
+
+    LaunchedEffect(
+        convertedSyllable,
+        convertedSynced,
+        djMixEnabled,
+        neuralForcedAlignment,
+        vocalSeparationEnabled,
+        beatTrackerEnabled,
+    ) {
+        if (mlRequired && !allMlEnabled) {
+            setAllMlEnabled(true)
+        }
+    }
     val (fullScreenLyrics, onFullScreenLyricsChange) = rememberPreference(
         FullScreenLyricsKey,
         defaultValue = true,
@@ -253,22 +302,10 @@ fun PlayerAppearanceSettings(
         }
     }
 
-    val availableMiniPlayerBackgroundStyles = remember(availableBackgroundStyles) {
-        availableBackgroundStyles.filter {
-            it == PlayerBackgroundStyle.DEFAULT ||
-                it == PlayerBackgroundStyle.GRADIENT ||
-                it == PlayerBackgroundStyle.BLUR ||
-                it == PlayerBackgroundStyle.GLOW_ANIMATED ||
-                it == PlayerBackgroundStyle.LIVE_MESH
-        }
-    }
-
     var showPlayerStyleDialog by rememberSaveable { mutableStateOf(false) }
     var showDefaultPlayerThemeDialog by rememberSaveable { mutableStateOf(false) }
     var showPlayerBackgroundDialog by rememberSaveable { mutableStateOf(false) }
-    var showMiniPlayerBackgroundDialog by rememberSaveable { mutableStateOf(false) }
     var showArtworkStyleDialog by rememberSaveable { mutableStateOf(false) }
-    var showPlayerButtonsStyleDialog by rememberSaveable { mutableStateOf(false) }
     var showSliderOptionDialog by rememberSaveable { mutableStateOf(false) }
     var showCanvasSourceDialog by rememberSaveable { mutableStateOf(false) }
     var showSensitivityDialog by rememberSaveable { mutableStateOf(false) }
@@ -307,6 +344,7 @@ fun PlayerAppearanceSettings(
             valueText = {
                 when (it) {
                     DefaultPlayerTheme.MESH -> stringResource(R.string.default_player_theme_mesh)
+                    DefaultPlayerTheme.LIVING_MESH -> stringResource(R.string.default_player_theme_living_mesh)
                     DefaultPlayerTheme.LEGACY -> stringResource(R.string.default_player_theme_legacy)
                     DefaultPlayerTheme.SIMPLE -> stringResource(R.string.default_player_theme_simple)
                 }
@@ -338,29 +376,6 @@ fun PlayerAppearanceSettings(
         )
     }
 
-    if (showMiniPlayerBackgroundDialog) {
-        EnumDialog(
-            onDismiss = { showMiniPlayerBackgroundDialog = false },
-            onSelect = {
-                onMiniPlayerBackgroundChange(it)
-                showMiniPlayerBackgroundDialog = false
-            },
-            title = stringResource(R.string.miniplayer_background_style),
-            current = miniPlayerBackground,
-            values = availableMiniPlayerBackgroundStyles,
-            valueText = {
-                when (it) {
-                    PlayerBackgroundStyle.DEFAULT -> stringResource(R.string.follow_theme)
-                    PlayerBackgroundStyle.GRADIENT -> stringResource(R.string.gradient)
-                    PlayerBackgroundStyle.BLUR -> stringResource(R.string.player_background_blur)
-                    PlayerBackgroundStyle.GLOW_ANIMATED -> stringResource(R.string.glow_animated)
-                    PlayerBackgroundStyle.LIVE_MESH -> stringResource(R.string.live_mesh)
-                    else -> stringResource(R.string.unknown)
-                }
-            },
-        )
-    }
-
     if (showArtworkStyleDialog) {
         EnumDialog(
             onDismiss = { showArtworkStyleDialog = false },
@@ -369,8 +384,8 @@ fun PlayerAppearanceSettings(
                 showArtworkStyleDialog = false
             },
             title = stringResource(R.string.player_artwork_style),
-            current = artworkStyle,
-            values = PlayerArtworkStyle.entries,
+            current = displayArtworkStyle,
+            values = availableArtworkStyles,
             valueText = {
                 when (it) {
                     PlayerArtworkStyle.CARD -> stringResource(R.string.player_artwork_style_card)
@@ -378,26 +393,6 @@ fun PlayerAppearanceSettings(
                     PlayerArtworkStyle.VINYL -> stringResource(R.string.player_artwork_style_vinyl)
                     PlayerArtworkStyle.VINYL_SLEEVE -> "Vinyl Sleeve"
                     PlayerArtworkStyle.CLOVER -> stringResource(R.string.player_artwork_style_clover)
-                }
-            },
-        )
-    }
-
-    if (showPlayerButtonsStyleDialog) {
-        EnumDialog(
-            onDismiss = { showPlayerButtonsStyleDialog = false },
-            onSelect = {
-                onPlayerButtonsStyleChange(it)
-                showPlayerButtonsStyleDialog = false
-            },
-            title = stringResource(R.string.player_buttons_style),
-            current = playerButtonsStyle,
-            values = PlayerButtonsStyle.entries,
-            valueText = {
-                when (it) {
-                    PlayerButtonsStyle.DEFAULT -> stringResource(R.string.default_style)
-                    PlayerButtonsStyle.PRIMARY -> stringResource(R.string.primary_color_style)
-                    PlayerButtonsStyle.TERTIARY -> stringResource(R.string.tertiary_color_style)
                 }
             },
         )
@@ -592,7 +587,7 @@ fun PlayerAppearanceSettings(
                 ),
             )
 
-            if (playerStyle == PlayerStyle.DEFAULT) {
+            if (playerStyle == PlayerStyle.DEFAULT && !isNothing) {
                 Spacer(modifier = Modifier.height(24.dp))
 
                 Material3SettingsGroup(
@@ -607,6 +602,7 @@ fun PlayerAppearanceSettings(
                                 Text(
                                     when (defaultPlayerTheme) {
                                         DefaultPlayerTheme.MESH -> stringResource(R.string.default_player_theme_mesh)
+                                        DefaultPlayerTheme.LIVING_MESH -> stringResource(R.string.default_player_theme_living_mesh)
                                         DefaultPlayerTheme.LEGACY -> stringResource(R.string.default_player_theme_legacy)
                                         DefaultPlayerTheme.SIMPLE -> stringResource(R.string.default_player_theme_simple)
                                     },
@@ -614,7 +610,7 @@ fun PlayerAppearanceSettings(
                             },
                             onClick = { showDefaultPlayerThemeDialog = true },
                         ),
-                        if (defaultPlayerTheme == DefaultPlayerTheme.MESH) {
+                        if (defaultPlayerTheme == DefaultPlayerTheme.MESH || defaultPlayerTheme == DefaultPlayerTheme.LIVING_MESH) {
                             Material3SettingsItem(
                                 icon = painterResource(R.drawable.palette),
                                 title = { Text(stringResource(R.string.default_mesh_intensity)) },
@@ -629,7 +625,7 @@ fun PlayerAppearanceSettings(
                                 onClick = { showMeshIntensityDialog = true },
                             )
                         } else null,
-                        if (defaultPlayerTheme == DefaultPlayerTheme.MESH) {
+                        if (defaultPlayerTheme == DefaultPlayerTheme.MESH || defaultPlayerTheme == DefaultPlayerTheme.LIVING_MESH) {
                             Material3SettingsItem(
                                 icon = painterResource(R.drawable.tune),
                                 title = { Text(stringResource(R.string.default_backdrop_crossfade)) },
@@ -644,7 +640,7 @@ fun PlayerAppearanceSettings(
                                 onClick = { showCrossfadeDialog = true },
                             )
                         } else null,
-                        if (defaultPlayerTheme == DefaultPlayerTheme.MESH) {
+                        if (defaultPlayerTheme == DefaultPlayerTheme.MESH || defaultPlayerTheme == DefaultPlayerTheme.LIVING_MESH) {
                             Material3SettingsItem(
                                 icon = painterResource(R.drawable.gradient),
                                 title = { Text(stringResource(R.string.default_lyrics_queue_blur)) },
@@ -692,62 +688,9 @@ fun PlayerAppearanceSettings(
                 )
             }
 
-            if (playerStyle != PlayerStyle.DEFAULT) {
-                Spacer(modifier = Modifier.height(24.dp))
-
-                Material3SettingsGroup(
-                    scrollState = scrollState,
-                    title = stringResource(R.string.classic_player_customization),
-                    items = listOfNotNull(
-                        Material3SettingsItem(
-                            isHighlighted = (highlightKey == stringResource(R.string.player_buttons_style)),
-                            icon = painterResource(R.drawable.palette),
-                            title = { Text(stringResource(R.string.player_buttons_style)) },
-                            description = {
-                                Text(
-                                    when (playerButtonsStyle) {
-                                        PlayerButtonsStyle.DEFAULT -> stringResource(R.string.default_style)
-                                        PlayerButtonsStyle.PRIMARY -> stringResource(R.string.primary_color_style)
-                                        PlayerButtonsStyle.TERTIARY -> stringResource(R.string.tertiary_color_style)
-                                    },
-                                )
-                            },
-                            onClick = { showPlayerButtonsStyleDialog = true },
-                        ),
-                    ),
-                )
-
-                Spacer(modifier = Modifier.height(24.dp))
-
-                Material3SettingsGroup(
-                    scrollState = scrollState,
-                    title = stringResource(R.string.mini_player),
-                    items = listOf(
-                        Material3SettingsItem(
-                            isHighlighted = (highlightKey == stringResource(R.string.miniplayer_background_style)),
-                            icon = painterResource(R.drawable.palette),
-                            title = { Text(stringResource(R.string.miniplayer_background_style)) },
-                            description = {
-                                Text(
-                                    when (miniPlayerBackground) {
-                                        PlayerBackgroundStyle.DEFAULT -> stringResource(R.string.follow_theme)
-                                        PlayerBackgroundStyle.GRADIENT -> stringResource(R.string.gradient)
-                                        PlayerBackgroundStyle.BLUR -> stringResource(R.string.player_background_blur)
-                                        PlayerBackgroundStyle.GLOW_ANIMATED -> stringResource(R.string.glow_animated)
-                                        PlayerBackgroundStyle.LIVE_MESH -> stringResource(R.string.live_mesh)
-                                        else -> stringResource(R.string.follow_theme)
-                                    },
-                                )
-                            },
-                            onClick = { showMiniPlayerBackgroundDialog = true },
-                        ),
-                    ),
-                )
-            }
-
             Spacer(modifier = Modifier.height(24.dp))
 
-            val isImmersiveArt = artworkStyle == PlayerArtworkStyle.FULL_BLEED
+            val isImmersiveArt = displayArtworkStyle == PlayerArtworkStyle.FULL_BLEED
             Material3SettingsGroup(
                 scrollState = scrollState,
                 title = stringResource(R.string.player),
@@ -758,7 +701,7 @@ fun PlayerAppearanceSettings(
                         title = { Text(stringResource(R.string.player_artwork_style)) },
                         description = {
                             Text(
-                                when (artworkStyle) {
+                                when (displayArtworkStyle) {
                                     PlayerArtworkStyle.CARD -> stringResource(R.string.player_artwork_style_card)
                                     PlayerArtworkStyle.FULL_BLEED -> "Immersive"
                                     PlayerArtworkStyle.VINYL -> stringResource(R.string.player_artwork_style_vinyl)
@@ -769,7 +712,7 @@ fun PlayerAppearanceSettings(
                         },
                         onClick = { showArtworkStyleDialog = true },
                     ),
-                    if (playerStyle == PlayerStyle.CLASSIC && artworkStyle == PlayerArtworkStyle.VINYL) {
+                    if (!isNothing && playerStyle == PlayerStyle.CLASSIC && displayArtworkStyle == PlayerArtworkStyle.VINYL) {
                         Material3SettingsItem(
                             isHighlighted = (highlightKey == stringResource(R.string.vinyl_tonearm)),
                             icon = painterResource(R.drawable.album),
@@ -863,11 +806,14 @@ fun PlayerAppearanceSettings(
                     Material3SettingsItem(
                         icon = painterResource(R.drawable.lyrics),
                         title = { Text("Converted syllable") },
-                        description = { Text("Convert line-synced and plain-text lyrics into word-by-word syllables (native TTML is always word-by-word)") },
+                        description = { Text("Convert line-synced and plain-text lyrics into word-by-word syllables (native TTML is always word-by-word). Requires ML alignment suite.") },
                         trailingContent = {
                             Switch(
                                 checked = convertedSyllable,
-                                onCheckedChange = onConvertedSyllableChange,
+                                onCheckedChange = { enable ->
+                                    onConvertedSyllableChange(enable)
+                                    if (enable) enableAllMlAndDownload()
+                                },
                                 thumbContent = {
                                     Icon(
                                         painter = painterResource(
@@ -879,17 +825,24 @@ fun PlayerAppearanceSettings(
                                 },
                             )
                         },
-                        onClick = { onConvertedSyllableChange(!convertedSyllable) },
+                        onClick = {
+                            val next = !convertedSyllable
+                            onConvertedSyllableChange(next)
+                            if (next) enableAllMlAndDownload()
+                        },
                     ),
                     if (!convertedSyllable) {
                         Material3SettingsItem(
                             icon = painterResource(R.drawable.lyrics),
                             title = { Text("Converted synced") },
-                            description = { Text("Convert plain-text lyrics into line-synced lyrics (YouTube-style)") },
+                            description = { Text("Convert plain-text lyrics into line-synced lyrics. Requires ML alignment suite.") },
                             trailingContent = {
                                 Switch(
                                     checked = convertedSynced,
-                                    onCheckedChange = onConvertedSyncedChange,
+                                    onCheckedChange = { enable ->
+                                        onConvertedSyncedChange(enable)
+                                        if (enable) enableAllMlAndDownload()
+                                    },
                                     thumbContent = {
                                         Icon(
                                             painter = painterResource(
@@ -901,200 +854,15 @@ fun PlayerAppearanceSettings(
                                     },
                                 )
                             },
-                            onClick = { onConvertedSyncedChange(!convertedSynced) },
+                            onClick = {
+                                val next = !convertedSynced
+                                onConvertedSyncedChange(next)
+                                if (next) enableAllMlAndDownload()
+                            },
                         )
                     } else {
                         null
                     },
-                    Material3SettingsItem(
-                        icon = painterResource(R.drawable.tune),
-                        title = { Text("Neural vocal alignment (ONNX)") },
-                        description = {
-                            Text(
-                                when {
-                                    neuralDownloading -> "Downloading ONNX model… ${(neuralProgress * 100).roundToInt()}%"
-                                    neuralModelReady -> "On-device Silero VAD model ready (~1.8 MB)"
-                                    else -> "Download ~1.8 MB on-device ONNX model for neural vocal alignment"
-                                },
-                            )
-                        },
-                        trailingContent = {
-                            Switch(
-                                checked = neuralForcedAlignment && neuralModelReady,
-                                enabled = !neuralDownloading,
-                                onCheckedChange = { enable ->
-                                    if (enable && !neuralModelReady) {
-                                        neuralDownloading = true
-                                        scope.launch {
-                                            val ok = NeuralVocalAligner.downloadModel(context.filesDir) { p ->
-                                                neuralProgress = p
-                                            }
-                                            neuralModelReady = NeuralVocalAligner.isModelDownloaded(context.filesDir)
-                                            neuralDownloading = false
-                                            if (ok && neuralModelReady) {
-                                                onNeuralForcedAlignmentChange(true)
-                                            }
-                                        }
-                                    } else {
-                                        onNeuralForcedAlignmentChange(enable)
-                                    }
-                                },
-                                thumbContent = {
-                                    Icon(
-                                        painter = painterResource(
-                                            id = if (neuralForcedAlignment && neuralModelReady) R.drawable.check else R.drawable.close,
-                                        ),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(SwitchDefaults.IconSize),
-                                    )
-                                },
-                            )
-                        },
-                        onClick = {
-                            if (neuralDownloading) return@Material3SettingsItem
-                            if (!neuralModelReady) {
-                                neuralDownloading = true
-                                scope.launch {
-                                    val ok = NeuralVocalAligner.downloadModel(context.filesDir) { p ->
-                                        neuralProgress = p
-                                    }
-                                    neuralModelReady = NeuralVocalAligner.isModelDownloaded(context.filesDir)
-                                    neuralDownloading = false
-                                    if (ok && neuralModelReady) {
-                                        onNeuralForcedAlignmentChange(true)
-                                    }
-                                }
-                            } else {
-                                onNeuralForcedAlignmentChange(!neuralForcedAlignment)
-                            }
-                        },
-                    ),
-                    Material3SettingsItem(
-                        icon = painterResource(R.drawable.tune),
-                        title = { Text("Vocal separator (UMX-HQ)") },
-                        description = {
-                            Text(
-                                when {
-                                    umxDownloading -> "Downloading ONNX model… ${(umxProgress * 100).roundToInt()}%"
-                                    umxModelReady -> "On-device Open-Unmix UMX-HQ model ready (8.63 MB)"
-                                    else -> "Download 8.63 MB on-device ONNX model to isolate singing vocals from instruments"
-                                },
-                            )
-                        },
-                        trailingContent = {
-                            Switch(
-                                checked = vocalSeparationEnabled && umxModelReady,
-                                enabled = !umxDownloading,
-                                onCheckedChange = { enable ->
-                                    if (enable && !umxModelReady) {
-                                        umxDownloading = true
-                                        scope.launch {
-                                            val ok = VocalSeparationEngine.downloadModel(context.filesDir) { p ->
-                                                umxProgress = p
-                                            }
-                                            umxModelReady = VocalSeparationEngine.isModelDownloaded(context.filesDir)
-                                            umxDownloading = false
-                                            if (ok && umxModelReady) {
-                                                onVocalSeparationEnabledChange(true)
-                                            }
-                                        }
-                                    } else {
-                                        onVocalSeparationEnabledChange(enable)
-                                    }
-                                },
-                                thumbContent = {
-                                    Icon(
-                                        painter = painterResource(
-                                            id = if (vocalSeparationEnabled && umxModelReady) R.drawable.check else R.drawable.close,
-                                        ),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(SwitchDefaults.IconSize),
-                                    )
-                                },
-                            )
-                        },
-                        onClick = {
-                            if (umxDownloading) return@Material3SettingsItem
-                            if (!umxModelReady) {
-                                umxDownloading = true
-                                scope.launch {
-                                    val ok = VocalSeparationEngine.downloadModel(context.filesDir) { p ->
-                                        umxProgress = p
-                                    }
-                                    umxModelReady = VocalSeparationEngine.isModelDownloaded(context.filesDir)
-                                    umxDownloading = false
-                                    if (ok && umxModelReady) {
-                                        onVocalSeparationEnabledChange(true)
-                                    }
-                                }
-                            } else {
-                                onVocalSeparationEnabledChange(!vocalSeparationEnabled)
-                            }
-                        },
-                    ),
-                    Material3SettingsItem(
-                        icon = painterResource(R.drawable.tune),
-                        title = { Text("Beat tracker (Beat This!)") },
-                        description = {
-                            Text(
-                                when {
-                                    beatDownloading -> "Downloading ONNX model… ${(beatProgress * 100).roundToInt()}%"
-                                    beatModelReady -> "On-device Beat This! model ready (22.07 MB)"
-                                    else -> "Download 22.07 MB on-device ONNX model for beat & downbeat phrase alignment"
-                                },
-                            )
-                        },
-                        trailingContent = {
-                            Switch(
-                                checked = beatTrackerEnabled && beatModelReady,
-                                enabled = !beatDownloading,
-                                onCheckedChange = { enable ->
-                                    if (enable && !beatModelReady) {
-                                        beatDownloading = true
-                                        scope.launch {
-                                            val ok = BeatTrackerEngine.downloadModel(context.filesDir) { p ->
-                                                beatProgress = p
-                                            }
-                                            beatModelReady = BeatTrackerEngine.isModelDownloaded(context.filesDir)
-                                            beatDownloading = false
-                                            if (ok && beatModelReady) {
-                                                onBeatTrackerEnabledChange(true)
-                                            }
-                                        }
-                                    } else {
-                                        onBeatTrackerEnabledChange(enable)
-                                    }
-                                },
-                                thumbContent = {
-                                    Icon(
-                                        painter = painterResource(
-                                            id = if (beatTrackerEnabled && beatModelReady) R.drawable.check else R.drawable.close,
-                                        ),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(SwitchDefaults.IconSize),
-                                    )
-                                },
-                            )
-                        },
-                        onClick = {
-                            if (beatDownloading) return@Material3SettingsItem
-                            if (!beatModelReady) {
-                                beatDownloading = true
-                                scope.launch {
-                                    val ok = BeatTrackerEngine.downloadModel(context.filesDir) { p ->
-                                        beatProgress = p
-                                    }
-                                    beatModelReady = BeatTrackerEngine.isModelDownloaded(context.filesDir)
-                                    beatDownloading = false
-                                    if (ok && beatModelReady) {
-                                        onBeatTrackerEnabledChange(true)
-                                    }
-                                }
-                            } else {
-                                onBeatTrackerEnabledChange(!beatTrackerEnabled)
-                            }
-                        },
-                    ),
                     Material3SettingsItem(
                         icon = painterResource(R.drawable.lyrics),
                         title = { Text("Full-screen lyrics") },
@@ -1116,6 +884,128 @@ fun PlayerAppearanceSettings(
                         },
                         onClick = { onFullScreenLyricsChange(!fullScreenLyrics) },
                     ),
+                ),
+            )
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            Material3SettingsGroup(
+                scrollState = scrollState,
+                title = "On-Device ML Engine",
+                items = listOfNotNull(
+                    Material3SettingsItem(
+                        icon = painterResource(R.drawable.tune),
+                        title = { Text("Unified ML suite (ONNX)") },
+                        description = {
+                            Text(
+                                when {
+                                    anyMlDownloading -> {
+                                        val label = mlDownloadState.activeModelLabel?.let { " ($it)" }.orEmpty()
+                                        "Downloading ONNX models$label… ${(mlDownloadState.combinedProgress * 100).roundToInt()}%"
+                                    }
+                                    mlRequired && allMlReady -> "$mlRequiredReason · All 4 models ready (${MlSuiteManager.APPROX_TOTAL_MB})"
+                                    mlRequired -> "$mlRequiredReason · Tap to download all 4 models (${MlSuiteManager.APPROX_TOTAL_MB})"
+                                    allMlReady && allMlEnabled -> "All 4 models ready & active (${MlSuiteManager.APPROX_TOTAL_MB})"
+                                    allMlReady -> "All 4 models ready (${MlSuiteManager.APPROX_TOTAL_MB})"
+                                    else -> "Download all 4 shared models (${MlSuiteManager.APPROX_TOTAL_MB}): Silero VAD, UMX-HQ, Beat This! & SCNet Stems"
+                                },
+                            )
+                        },
+                        trailingContent = {
+                            Switch(
+                                checked = (allMlEnabled || mlRequired) && allMlReady,
+                                enabled = !anyMlDownloading && (!mlRequired || !allMlReady),
+                                onCheckedChange = { enable ->
+                                    if (mlRequired && !enable) return@Switch
+                                    if (enable) {
+                                        enableAllMlAndDownload()
+                                    } else {
+                                        setAllMlEnabled(false)
+                                    }
+                                },
+                                thumbContent = {
+                                    Icon(
+                                        painter = painterResource(
+                                            id = if ((allMlEnabled || mlRequired) && allMlReady) R.drawable.check else R.drawable.close,
+                                        ),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(SwitchDefaults.IconSize),
+                                    )
+                                },
+                            )
+                        },
+                        onClick = {
+                            if (anyMlDownloading) return@Material3SettingsItem
+                            if (!allMlReady) {
+                                enableAllMlAndDownload()
+                            } else if (!mlRequired) {
+                                setAllMlEnabled(!allMlEnabled)
+                            }
+                        },
+                    ),
+                    Material3SettingsItem(
+                        icon = painterResource(R.drawable.equalizer),
+                        title = { Text("AutoMix & Transitions") },
+                        description = {
+                            val status = when {
+                                !djMixEnabled -> "Off"
+                                allMlReady -> "Active · Beat This!, UMX-HQ, Silero VAD & SCNet 4-Stem"
+                                anyMlDownloading -> "Waiting for model download…"
+                                else -> "Tap Unified ML suite to download ($mlReadyCount/4 ready)"
+                            }
+                            Text("$status · Beat grid, vocal clash & dual-deck blend")
+                        },
+                        onClick = {
+                            if (!allMlReady && !anyMlDownloading) enableAllMlAndDownload()
+                        },
+                    ),
+                    Material3SettingsItem(
+                        icon = painterResource(R.drawable.lyrics),
+                        title = { Text("Lyrics Alignment") },
+                        description = {
+                            val mode = when {
+                                convertedSyllable -> "Converted syllable"
+                                convertedSynced -> "Converted synced"
+                                else -> "Off"
+                            }
+                            val status = when {
+                                !convertedSyllable && !convertedSynced -> mode
+                                allMlReady -> "$mode · Active (Silero VAD, UMX-HQ, Beat This!, SCNet)"
+                                anyMlDownloading -> "$mode · Waiting for download…"
+                                else -> "$mode · Tap Unified ML suite to download ($mlReadyCount/4 ready)"
+                            }
+                            Text(status)
+                        },
+                        onClick = {
+                            if (!allMlReady && !anyMlDownloading) enableAllMlAndDownload()
+                        },
+                    ),
+                    if (mlReadyCount > 0 || MlSuiteManager.totalDownloadedBytes(context.filesDir) > 0L) {
+                        val mb = MlSuiteManager.totalDownloadedBytes(context.filesDir) / (1024f * 1024f)
+                        val sizeText = "%.1f MB".format(mb)
+                        Material3SettingsItem(
+                            icon = painterResource(R.drawable.delete),
+                            title = { Text("Delete downloaded models") },
+                            description = {
+                                Text(
+                                    when {
+                                        anyMlDownloading -> "Finish downloading before deleting"
+                                        mlRequired -> "$sizeText on device · Turn off AutoMix & converted lyrics to delete"
+                                        else -> "Free $sizeText of storage (can be re-downloaded anytime)"
+                                    },
+                                )
+                            },
+                            onClick = {
+                                if (!anyMlDownloading && !mlRequired) {
+                                    setAllMlEnabled(false)
+                                    MlSuiteManager.deleteAllCoreModels(context.filesDir)
+                                    mlReadyCount = MlSuiteManager.readyCount(context.filesDir)
+                                }
+                            },
+                        )
+                    } else {
+                        null
+                    },
                 ),
             )
 

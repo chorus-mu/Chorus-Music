@@ -63,6 +63,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -121,30 +122,21 @@ fun JammingScreen(
     val settings by remember { SyncPreferences.observe(context) }.collectAsState(
         initial = SyncSettings("", SyncPreferences.defaultDeviceName(), "", "", ""),
     )
+    val identity by remember(context) {
+        com.music.chorus.auth.ChorusAccountManager.observeIdentity(context)
+    }.collectAsState(initial = null)
 
-    var nameInput by remember(settings.displayName) { mutableStateOf(settings.displayName) }
-    var avatarInput by remember(settings.avatarUrl) { mutableStateOf(settings.avatarUrl) }
+    var nameInput by remember(settings.displayName, identity?.displayName) {
+        mutableStateOf(identity?.displayName?.takeIf { it.isNotBlank() } ?: settings.displayName)
+    }
+    // Avatar is controlled centrally from Settings -> Account (read-only in Jamming & Blend).
+    val accountAvatar = identity?.avatarUrl?.takeIf { it.isNotBlank() }
+        ?: com.music.chorus.sync.AvatarSync.resolveAvatarUrl(settings.avatarUrl).orEmpty()
     var codeInput by rememberSaveable { mutableStateOf("") }
     var chatInput by rememberSaveable { mutableStateOf("") }
     var requireApproval by rememberSaveable { mutableStateOf(true) }
     var selectedUser by remember { mutableStateOf<SyncUser?>(null) }
     var showCreateMode by rememberSaveable { mutableStateOf(true) }
-
-    val imagePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent(),
-    ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        val _ = runCatching {
-            context.contentResolver.openInputStream(uri)?.use { stream ->
-                val raw = BitmapFactory.decodeStream(stream) ?: return@use
-                val scaled = Bitmap.createScaledBitmap(raw, 128, 128, true)
-                val out = ByteArrayOutputStream()
-                scaled.compress(Bitmap.CompressFormat.JPEG, 85, out)
-                val b64 = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
-                avatarInput = "data:image/jpeg;base64,$b64"
-            }
-        }
-    }
 
     val hazeState = remember { HazeState() }
     val bottomInset = LocalPlayerAwareWindowInsets.current
@@ -166,8 +158,16 @@ fun JammingScreen(
         ChorusSyncManager.ensureInitialized(context)
     }
 
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val showTopHaze by remember {
+        derivedStateOf {
+            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0
+        }
+    }
+
     Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .hazeSource(hazeState)
@@ -188,9 +188,9 @@ fun JammingScreen(
                         onSelectMode = { showCreateMode = it },
                         nameInput = nameInput,
                         onNameChange = { nameInput = it },
-                        avatarInput = avatarInput,
-                        onPickAvatar = { imagePicker.launch("image/*") },
-                        onClearAvatar = { avatarInput = "" },
+                        avatarInput = accountAvatar,
+                        onPickAvatar = {},
+                        onClearAvatar = {},
                         codeInput = codeInput,
                         onCodeChange = { codeInput = it.uppercase().filter { ch -> ch.isLetterOrDigit() }.take(8) },
                         requireApproval = requireApproval,
@@ -201,7 +201,7 @@ fun JammingScreen(
                             ChorusSyncManager.createRoom(
                                 context = context,
                                 username = nameInput,
-                                avatar = avatarInput.ifBlank { null },
+                                avatar = accountAvatar.ifBlank { null },
                                 requireApproval = requireApproval,
                             )
                         },
@@ -210,10 +210,77 @@ fun JammingScreen(
                                 context = context,
                                 roomCode = codeInput.trim(),
                                 username = nameInput,
-                                avatar = avatarInput.ifBlank { null },
+                                avatar = accountAvatar.ifBlank { null },
                             )
                         },
                     )
+                }
+
+                item(key = "jamming_settings_card") {
+                    val statusColor = when (ltState.status) {
+                        LtStatus.CONNECTED -> if (isNothing) NothingRed else Color(0xFF22C55E)
+                        LtStatus.CONNECTING -> MaterialTheme.colorScheme.tertiary
+                        else -> MaterialTheme.colorScheme.outline
+                    }
+                    val statusText = when (ltState.status) {
+                        LtStatus.CONNECTED -> "Connected"
+                        LtStatus.CONNECTING -> "Connecting…"
+                        else -> "Offline"
+                    }
+                    Card(
+                        shape = cardShape,
+                        colors = CardDefaults.cardColors(containerColor = cardColor),
+                        border = cardBorder,
+                        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { navController.navigate("settings/jamming") },
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 18.dp, vertical = 14.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.settings),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(22.dp),
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (isNothing) "JAMMING SETTINGS" else "Jamming Settings",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(statusColor),
+                                    )
+                                    Text(
+                                        text = statusText,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            Icon(
+                                painter = painterResource(R.drawable.arrow_forward),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
                 }
 
                 // Onboarding guide
@@ -420,30 +487,15 @@ fun JammingScreen(
             }
         }
 
-        TopBarHazeOverlay(hazeState = hazeState, pageColor = MaterialTheme.colorScheme.background)
+        TopBarHazeOverlay(
+            hazeState = hazeState,
+            pageColor = MaterialTheme.colorScheme.background,
+            visible = showTopHaze,
+        )
         CenterAlignedTopAppBar(
             title = { AppTopBarTitle("Jamming") },
             navigationIcon = { TopBarBackButton(navController) },
-            actions = {
-                val statusColor = when (ltState.status) {
-                    LtStatus.CONNECTED -> if (isNothing) NothingRed else Color(0xFF22C55E)
-                    LtStatus.CONNECTING -> MaterialTheme.colorScheme.tertiary
-                    else -> MaterialTheme.colorScheme.outline
-                }
-                Box(
-                    modifier = Modifier
-                        .padding(end = 4.dp)
-                        .size(10.dp)
-                        .clip(CircleShape)
-                        .background(statusColor),
-                )
-                MaterialIconButton(onClick = { navController.navigate("settings/jamming") }) {
-                    Icon(
-                        painter = painterResource(R.drawable.settings),
-                        contentDescription = "Jamming Settings",
-                    )
-                }
-            },
+            actions = {},
             colors = TopAppBarDefaults.topAppBarColors(
                 containerColor = Color.Transparent,
                 scrolledContainerColor = Color.Transparent,
@@ -558,8 +610,7 @@ private fun JoinCreateRoomCard(
                         .then(
                             if (isNothing) Modifier.border(tokens.borderWidth, tokens.border, CircleShape)
                             else Modifier,
-                        )
-                        .clickable(onClick = onPickAvatar),
+                        ),
                 ) {
                     if (avatarInput.isNotBlank()) {
                         AsyncImage(
@@ -597,12 +648,6 @@ private fun JoinCreateRoomCard(
                     ),
                     modifier = Modifier.weight(1f),
                 )
-            }
-
-            if (avatarInput.isNotBlank()) {
-                TextButton(onClick = onClearAvatar) {
-                    Text("Remove photo")
-                }
             }
 
             val clipboardManager = LocalContext.current.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager

@@ -193,7 +193,15 @@ private fun NavController.navigateToPlaylistItem(playlist: PlaylistItem) {
     when (val playlistId = playlist.id.removePrefix("VL")) {
         "LM" -> navigate("auto_playlist/liked")
         "SE" -> navigate("auto_playlist/downloaded")
-        else -> navigate("online_playlist/$playlistId")
+        else -> {
+            pushkar.chorus.music.ui.utils.PageHeroSeedStore.record(
+                id = playlistId,
+                title = playlist.title,
+                subtitle = playlist.author?.name,
+                thumbnailUrl = playlist.thumbnail,
+            )
+            navigate("online_playlist/$playlistId")
+        }
     }
 }
 
@@ -824,8 +832,8 @@ fun HomeScreen(
                                 )
                             )
 
-                            is AlbumItem -> navController.navigateToAlbum(item.id)
-                            is ArtistItem -> navController.navigateToArtist(item.id)
+                            is AlbumItem -> navController.navigateToAlbum(item)
+                            is ArtistItem -> navController.navigateToArtist(item)
                             is PlaylistItem -> navController.navigateToPlaylistItem(item)
                         }
                     },
@@ -951,11 +959,16 @@ fun HomeScreen(
         }
     }
 
-    pushkar.chorus.music.BindTopRefreshOverlay(pullRefreshState = pullRefreshState, isRefreshing = isRefreshing)
+    val effectiveRefreshing = isRefreshing || (isLoading && (homePage == null || quickPicks.isNullOrEmpty()) && !isOffline)
+
+    pushkar.chorus.music.BindTopRefreshOverlay(
+        pullRefreshState = pullRefreshState,
+        isRefreshing = effectiveRefreshing,
+    )
 
     PullToRefreshBox(
         state = pullRefreshState,
-        isRefreshing = isRefreshing,
+        isRefreshing = effectiveRefreshing,
         onRefresh = viewModel::refresh,
         indicator = {},
     ) {
@@ -1200,8 +1213,8 @@ fun HomeScreen(
                                                                     randomItem.toMediaMetadata(),
                                                                 ),
                                                             )
-                                                            is AlbumItem -> navController.navigateToAlbum(randomItem.id)
-                                                            is ArtistItem -> navController.navigateToArtist(randomItem.id)
+                                                            is AlbumItem -> navController.navigateToAlbum(randomItem)
+                                                            is ArtistItem -> navController.navigateToArtist(randomItem)
                                                             is PlaylistItem -> navController.navigateToPlaylistItem(randomItem)
                                                         }
                                                     }
@@ -1243,6 +1256,28 @@ fun HomeScreen(
                                         height = 30.dp,
                                         shape = RoundedCornerShape(16.dp),
                                         modifier = Modifier.width(72.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                if (isLoading && quickPicks.isNullOrEmpty() && selectedChip == null) {
+                    item(key = "quick_picks_shimmer") {
+                        ShimmerHost {
+                            Row(
+                                modifier = Modifier
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            ) {
+                                repeat(3) {
+                                    Spacer(
+                                        modifier = Modifier
+                                            .width(260.dp)
+                                            .height(290.dp)
+                                            .clip(MaterialTheme.shapes.extraLarge)
+                                            .background(MaterialTheme.colorScheme.onSurface),
                                     )
                                 }
                             }
@@ -1344,8 +1379,8 @@ fun HomeScreen(
                                                                                                     randomItem.toMediaMetadata()
                                                                                                 )
                                                                                             )
-                                                                                            is AlbumItem -> navController.navigateToAlbum(randomItem.id)
-                                                                                            is ArtistItem -> navController.navigateToArtist(randomItem.id)
+                                                                                            is AlbumItem -> navController.navigateToAlbum(randomItem)
+                                                                                            is ArtistItem -> navController.navigateToArtist(randomItem)
                                                                                             is PlaylistItem -> navController.navigateToPlaylistItem(randomItem)
                                                                                         }
                                                                                     }
@@ -1393,8 +1428,8 @@ fun HomeScreen(
                                                                                         } else {
                                                                                             showOfflinePopup()
                                                                                         }
-                                                                                        is AlbumItem -> navController.navigateToAlbum(item.id)
-                                                                                        is ArtistItem -> navController.navigateToArtist(item.id)
+                                                                                        is AlbumItem -> navController.navigateToAlbum(item)
+                                                                                        is ArtistItem -> navController.navigateToArtist(item)
 
                                                                                         is PlaylistItem -> navController.navigateToPlaylistItem(item)
                                                                                     }
@@ -1518,9 +1553,10 @@ fun HomeScreen(
                                             )
 
                                             val originalSong = distinctQuickPicks[index % itemCount]
-                                        val song by database.song(originalSong.id)
-                                            .collectAsState(initial = originalSong)
-                                        val isActive = song!!.id == mediaMetadata?.id
+                                        val localSong by database.song(originalSong.id)
+                                            .collectAsState(initial = null)
+                                        val song = localSong ?: originalSong
+                                        val isActive = song.id == mediaMetadata?.id
 
                                         Box(
                                             modifier = Modifier
@@ -1541,14 +1577,14 @@ fun HomeScreen(
                                                         if (isActive) {
                                                             playerConnection.togglePlayPause()
                                                         } else {
-                                                            playSongOfflineAware(song!!, "Quick Picks", distinctQuickPicks)
+                                                            playSongOfflineAware(song, "Quick Picks", distinctQuickPicks)
                                                         }
                                                     },
                                                     onLongClick = {
                                                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                                         menuState.show {
                                                             SongMenu(
-                                                                originalSong = song!!,
+                                                                originalSong = song,
                                                                 navController = navController,
                                                                 onDismiss = menuState::dismiss
                                                             )
@@ -1558,7 +1594,7 @@ fun HomeScreen(
                                         ) {
                                             AsyncImage(
                                                 model = coil3.request.ImageRequest.Builder(LocalContext.current)
-                                                    .data(song!!.thumbnailUrl)
+                                                    .data(song.thumbnailUrl)
                                                     .crossfade(true)
                                                     .build(),
                                                 contentDescription = null,
@@ -1607,14 +1643,14 @@ fun HomeScreen(
                                                     .padding(16.dp)
                                             ) {
                                                 Text(
-                                                    text = song!!.title,
+                                                    text = song.title,
                                                     style = MaterialTheme.typography.titleMedium,
                                                     color = Color.White,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
                                                 )
                                                 Text(
-                                                    text = song!!.artists.joinToString { it.name },
+                                                    text = song.artists.joinToString { it.name },
                                                     style = MaterialTheme.typography.bodyMedium,
                                                     color = Color.White.copy(alpha = 0.7f),
                                                     maxLines = 1,

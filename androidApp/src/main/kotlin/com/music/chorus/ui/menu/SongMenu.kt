@@ -278,7 +278,10 @@ fun SongMenu(
                     modifier = Modifier
                         .height(ListItemHeight)
                         .clickable {
-                            navController.navigateToArtist(artist.id)
+                            navController.navigateToArtist(
+                                artistId = artist.id,
+                                title = artist.name,
+                            )
                             showSelectArtistDialog = false
                             onDismiss()
                         }
@@ -774,7 +777,10 @@ fun SongMenu(
                             },
                             onClick = {
                                 if (song.artists.size == 1) {
-                                    navController.navigateToArtist(song.artists[0].id)
+                                    navController.navigateToArtist(
+                                        artistId = song.artists[0].id,
+                                        title = song.artists[0].name,
+                                    )
                                     onDismiss()
                                 } else {
                                     showSelectArtistDialog = true

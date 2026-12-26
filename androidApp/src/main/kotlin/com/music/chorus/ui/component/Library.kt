@@ -82,7 +82,11 @@ fun LibraryArtistListItem(
     modifier = modifier
         .fillMaxWidth()
         .clickable {
-            navController.navigateToArtist(artist.id)
+            navController.navigateToArtist(
+                artistId = artist.id,
+                title = artist.artist.name,
+                thumbnailUrl = artist.artist.thumbnailUrl,
+            )
         }
 )
 
@@ -117,7 +121,11 @@ fun LibraryArtistGridItem(
             .fillMaxWidth()
             .combinedClickable(
                 onClick = {
-                    navController.navigateToArtist(artist.id)
+                    navController.navigateToArtist(
+                        artistId = artist.id,
+                        title = artist.artist.name,
+                        thumbnailUrl = artist.artist.thumbnailUrl,
+                    )
                 },
                 onLongClick = showMenu,
             )
@@ -159,7 +167,12 @@ fun LibraryAlbumListItem(
     modifier = modifier
         .fillMaxWidth()
         .clickable {
-            navController.navigateToAlbum(album.id)
+            navController.navigateToAlbum(
+                albumId = album.id,
+                title = album.album.title,
+                subtitle = album.artists.joinToString(", ") { it.name },
+                thumbnailUrl = album.album.thumbnailUrl,
+            )
         }
 )
 
@@ -199,7 +212,12 @@ fun LibraryAlbumGridItem(
             .fillMaxWidth()
             .combinedClickable(
                 onClick = {
-                    navController.navigateToAlbum(album.id)
+                    navController.navigateToAlbum(
+                        albumId = album.id,
+                        title = album.album.title,
+                        subtitle = album.artists.joinToString(", ") { it.name },
+                        thumbnailUrl = album.album.thumbnailUrl,
+                    )
                 },
                 onLongClick = showMenu,
             )
@@ -271,9 +289,16 @@ fun LibraryPlaylistListItem(
                 !playlist.playlist.isEditable &&
                 playlist.songCount == 0 &&
                 playlist.playlist.remoteSongCount != 0
-            )
+            ) {
+                playlist.playlist.browseId?.let { browseId ->
+                    pushkar.chorus.music.ui.utils.PageHeroSeedStore.record(
+                        id = browseId,
+                        title = playlist.playlist.name,
+                        thumbnailUrl = playlist.thumbnails.firstOrNull(),
+                    )
+                }
                 navController.navigate("online_playlist/${playlist.playlist.browseId}")
-            else
+            } else
                 navController.navigate("my_playlist/${playlist.id}")
         }
 )
@@ -338,9 +363,16 @@ fun LibraryPlaylistGridItem(
             .fillMaxWidth()
             .combinedClickable(
                 onClick = {
-                    if (!playlist.playlist.isEditable && playlist.songCount == 0 && playlist.playlist.remoteSongCount != 0)
+                    if (!playlist.playlist.isEditable && playlist.songCount == 0 && playlist.playlist.remoteSongCount != 0) {
+                        playlist.playlist.browseId?.let { browseId ->
+                            pushkar.chorus.music.ui.utils.PageHeroSeedStore.record(
+                                id = browseId,
+                                title = playlist.playlist.name,
+                                thumbnailUrl = playlist.thumbnails.firstOrNull(),
+                            )
+                        }
                         navController.navigate("online_playlist/${playlist.playlist.browseId}")
-                    else
+                    } else
                         navController.navigate("my_playlist/${playlist.id}")
                 },
                 onLongClick = showMenu,

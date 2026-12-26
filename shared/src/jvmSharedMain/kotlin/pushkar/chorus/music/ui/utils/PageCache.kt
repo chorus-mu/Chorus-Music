@@ -7,6 +7,8 @@ import com.music.innertube.models.PlaylistItem
 import com.music.innertube.models.YTItem
 import com.music.innertube.pages.AlbumPage
 import com.music.innertube.pages.ArtistPage
+import com.music.innertube.pages.BrowseResult
+import com.music.innertube.pages.ChartsPage
 import com.music.innertube.pages.ExplorePage
 import com.music.innertube.pages.HomePage
 import com.music.innertube.pages.PlaylistPage
@@ -16,21 +18,19 @@ import kotlinx.coroutines.withContext
 import pushkar.chorus.music.models.ItemsPage
 import kotlin.jvm.Volatile
 
-/**
- * In-memory cache of YouTube pages (album, artist, playlist, search, home, explore).
- * Moved unchanged from app's MediaMetadataResolver (ui/utils/MetadataNavigationHelper.kt)
- * so shared view models can use it; MediaMetadataResolver forwards to it.
- */
 object PageCache {
     private val albumPageCache = lruMap<String, AlbumPage>(24)
     private val artistPageCache = lruMap<String, ArtistPage>(24)
     private val playlistPageCache = lruMap<String, PlaylistPage>(16)
     private val searchSummaryCache = lruMap<String, SearchSummaryPage>(24)
     private val searchItemsCache = lruMap<String, ItemsPage>(48)
+    private val browseCache = lruMap<String, BrowseResult>(32)
     @Volatile
     private var homePageCache: HomePage? = null
     @Volatile
     private var explorePageCache: ExplorePage? = null
+    @Volatile
+    private var chartsPageCache: ChartsPage? = null
 
     fun getCachedSearchSummary(query: String): SearchSummaryPage? =
         if (query.isBlank()) null else searchSummaryCache.get(query)
@@ -54,7 +54,7 @@ object PageCache {
                 .take(2)
                 .forEach { album ->
                     if (albumPageCache.get(album.id) == null) {
-                        runCatching {
+                        val _ = runCatching {
                             YouTube.album(album.id).getOrNull()?.let { albumPageCache.put(album.id, it) }
                         }
                     }
@@ -64,7 +64,7 @@ object PageCache {
                 .take(2)
                 .forEach { artist ->
                     if (artistPageCache.get(artist.id) == null) {
-                        runCatching {
+                        val _ = runCatching {
                             YouTube.artist(artist.id).getOrNull()?.let { artistPageCache.put(artist.id, it) }
                         }
                     }
@@ -74,7 +74,7 @@ object PageCache {
                 .take(1)
                 .forEach { playlist ->
                     if (playlistPageCache.get(playlist.id) == null) {
-                        runCatching {
+                        val _ = runCatching {
                             YouTube.playlist(playlist.id).getOrNull()?.let { playlistPageCache.put(playlist.id, it) }
                         }
                     }
@@ -94,6 +94,19 @@ object PageCache {
         explorePageCache = page
     }
 
+    fun getCachedChartsPage(): ChartsPage? = chartsPageCache
+
+    fun putCachedChartsPage(page: ChartsPage) {
+        chartsPageCache = page
+    }
+
+    fun getCachedBrowse(browseId: String, params: String?): BrowseResult? =
+        if (browseId.isBlank()) null else browseCache.get("$browseId:${params.orEmpty()}")
+
+    fun putCachedBrowse(browseId: String, params: String?, result: BrowseResult) {
+        if (browseId.isNotBlank()) browseCache.put("$browseId:${params.orEmpty()}", result)
+    }
+
     fun getCachedPlaylistPage(playlistId: String): PlaylistPage? =
         if (playlistId.isBlank()) null else playlistPageCache.get(playlistId)
 
@@ -102,10 +115,16 @@ object PageCache {
     }
 
     suspend fun prewarmExplore() {
-        if (explorePageCache != null) return
         withContext(Dispatchers.IO) {
-            runCatching {
-                YouTube.explore().getOrNull()?.let { explorePageCache = it }
+            if (explorePageCache == null) {
+                val _ = runCatching {
+                    YouTube.explore().getOrNull()?.let { explorePageCache = it }
+                }
+            }
+            if (chartsPageCache == null) {
+                val _ = runCatching {
+                    YouTube.getChartsPage().getOrNull()?.let { chartsPageCache = it }
+                }
             }
         }
     }

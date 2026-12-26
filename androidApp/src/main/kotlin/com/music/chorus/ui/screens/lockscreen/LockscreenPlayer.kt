@@ -256,6 +256,11 @@ fun LockscreenPlayer(
     val artworkBlur by rememberPreference(LockscreenArtworkBlurKey, defaultValue = 0.04f)
     val artworkDim by rememberPreference(LockscreenArtworkDimKey, defaultValue = 0.40f)
     val defaultPlayerTheme by rememberEnumPreference(DefaultPlayerThemeKey, DefaultPlayerTheme.MESH)
+    val lockscreenThemeOverride by rememberEnumPreference(
+        pushkar.chorus.music.constants.LockscreenPlayerThemeKey,
+        pushkar.chorus.music.constants.SurfaceBackdropTheme.MATCH_PLAYER,
+    )
+    val effectiveLockscreenTheme = lockscreenThemeOverride.resolve(defaultPlayerTheme)
     val classicBackgroundStyle by rememberEnumPreference(
         pushkar.chorus.music.constants.PlayerBackgroundStyleKey,
         PlayerBackgroundStyle.GRADIENT
@@ -298,7 +303,6 @@ fun LockscreenPlayer(
     var isAodSleeping by remember { mutableStateOf(false) }
     var lastInteractionMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
-    // Wake from AOD Sleep when the activity resumes / screen wakes
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -310,7 +314,6 @@ fun LockscreenPlayer(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    // Wake from AOD Sleep cleanly when media track changes
     var previousTrackId by remember { mutableStateOf<String?>(null) }
     var hasSeenInitialTrack by remember { mutableStateOf(false) }
     LaunchedEffect(mediaMetadata?.id) {
@@ -325,7 +328,6 @@ fun LockscreenPlayer(
         }
     }
 
-    // Exiting Pocket Mode wakes sleep and resets idle countdown
     var wasPocketActive by remember { mutableStateOf(false) }
     LaunchedEffect(isPocketModeActive) {
         if (wasPocketActive && !isPocketModeActive) {
@@ -344,7 +346,6 @@ fun LockscreenPlayer(
         onAodStateChanged(keepAodWindowAwake)
     }
 
-    // Idle auto-entry into AOD mode
     LaunchedEffect(aodEnabled, aodTimeoutSeconds, isAodActive, isPocketModeActive, lastInteractionMillis) {
         if (aodEnabled && aodTimeoutSeconds > 0 && !isAodActive && !isPocketModeActive) {
             delay(aodTimeoutSeconds * 1000L)
@@ -352,7 +353,6 @@ fun LockscreenPlayer(
         }
     }
 
-    // AOD -> Low-power Sleep transition after the configured idle timeout
     LaunchedEffect(aodEnabled, aodTimeoutSeconds, isAodActive, isAodSleeping, isPocketModeActive, lastInteractionMillis) {
         if (aodEnabled && aodTimeoutSeconds > 0 && isAodActive && !isAodSleeping && !isPocketModeActive) {
             delay(aodTimeoutSeconds * 1000L)
@@ -360,13 +360,11 @@ fun LockscreenPlayer(
         }
     }
 
-    // Pocket Mode blank overlay: blocks accidental touches and halts AOD/clock rendering
     if (isPocketModeActive) {
         PocketModeBlankOverlay(modifier = modifier)
         return
     }
 
-    // AOD Sleep blank overlay: suppresses active AOD drawing, shift ticks, and animations until interaction/wake
     if (isAodSleeping) {
         AodSleepOverlay(
             onWakeFromSleep = {
@@ -400,7 +398,6 @@ fun LockscreenPlayer(
     val trackArtist = mediaMetadata?.artists?.joinToString(", ") { it.name }
         ?.takeIf { it.isNotBlank() } ?: ""
 
-    // Position updates (coarse ticks in dimmed AOD to save battery)
     var position by remember { mutableLongStateOf(playerConnection.player.currentPosition) }
     var duration by remember { mutableLongStateOf(playerConnection.player.duration) }
     var dragPosition by remember { mutableStateOf<Long?>(null) }
@@ -471,18 +468,32 @@ fun LockscreenPlayer(
         }
 
         val dimmedBgAlpha = 1f - (1f - aodImageAlpha) * dimmedAodProgress
-
-        // Background Layer: Matches active Player backdrop + optional Full-Bleed Song Art/Canvas
+        var liveCanvasColor by remember(mediaMetadata?.id) {
+            mutableStateOf<Color?>(null)
+        }
+        val animatedLiveCanvasColor by androidx.compose.animation.animateColorAsState(
+            targetValue = liveCanvasColor ?: Color.Transparent,
+            animationSpec = tween(durationMillis = 900, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+            label = "lockscreenLiveCanvasColorTone",
+        )
         Box(modifier = Modifier.fillMaxSize().hazeSource(lockscreenHaze)) {
             val bgAlphaModifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer { alpha = dimmedBgAlpha }
 
+            val lockscreenMesh = if (!MaterialTheme.isNothingTheme && effectiveLockscreenTheme == DefaultPlayerTheme.MESH) {
+                pushkar.chorus.music.ui.player.rememberArtworkMesh(
+                    artworkUrl = mediaMetadata?.thumbnailUrl,
+                    vibranceMultiplier = defaultMeshIntensity,
+                )
+            } else {
+                null
+            }
             DefaultPlayerBackdrop(
                 artworkUrl = mediaMetadata?.thumbnailUrl,
                 gradientColors = listOf(palette.dominant, palette.muted, palette.darkBase),
                 p = { 0f },
-                theme = defaultPlayerTheme,
+                theme = effectiveLockscreenTheme,
                 seamY = seamYProvider,
                 overlayOpen = false,
                 blurOnOverlay = false,
@@ -490,8 +501,21 @@ fun LockscreenPlayer(
                 fadeDurationMs = defaultBackdropCrossfadeMs,
                 reduceMotion = reduceDynamicBlur || isDimmedWallpaperAod,
                 trackKey = mediaMetadata?.id,
+                precomputedMesh = lockscreenMesh,
                 modifier = bgAlphaModifier,
             )
+            if (!MaterialTheme.isNothingTheme && !isAodActive && liveCanvasColor != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = 0.22f * dimmedBgAlpha }
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(Color.Transparent, animatedLiveCanvasColor),
+                            )
+                        )
+                )
+            }
 
             val cachedAlbumArtist = mediaMetadata?.album?.id?.let {
                 pushkar.chorus.music.ui.utils.MediaMetadataResolver.getCachedAlbumPage(it)
@@ -528,6 +552,15 @@ fun LockscreenPlayer(
                             fallbackUrl = heroCanvas.videoUrl,
                             isPlaying = isPlaying && !pauseCanvasForAmoled,
                             surfaceTag = "lockscreen",
+                            onFrameSampled = if (!MaterialTheme.isNothingTheme && !isAodActive) {
+                                { bmp ->
+                                    val pixel = bmp.getPixel(bmp.width / 2, bmp.height / 2)
+                                    bmp.recycle()
+                                    liveCanvasColor = Color(pixel)
+                                }
+                            } else {
+                                null
+                            },
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -897,7 +930,10 @@ internal fun LockscreenStyledArtwork(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .size(artSize)
-            .alpha(if (isDimmedAod) aodImageAlpha else 1f),
+            .graphicsLayer {
+                alpha = if (isDimmedAod) aodImageAlpha else 1f
+                compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Auto
+            },
     ) {
         if (isVinylSleeve) {
             PeekingVinylDisc(

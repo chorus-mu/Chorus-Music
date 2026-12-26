@@ -276,6 +276,8 @@ import pushkar.chorus.music.canvas.CanvasArtwork
 import pushkar.chorus.music.canvas.TidalCanvasProvider
 import pushkar.chorus.music.constants.CanvasThumbnailAnimationKey
 import pushkar.chorus.music.extensions.metadata
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
 import pushkar.chorus.music.ui.player.CanvasArtworkPlaybackCache
 import pushkar.chorus.music.ui.player.normalizeCanvasArtistName
 import pushkar.chorus.music.ui.player.normalizeCanvasSongTitle
@@ -330,6 +332,7 @@ fun BottomSheetPlayer(
     modifier: Modifier = Modifier,
     pureBlack: Boolean,
     navBarCollapseFraction: Float = 0f,
+    pinnedCollapsedOffsetY: Density.() -> Float = { 0f },
 ) {
     val context = LocalContext.current
     val database = LocalDatabase.current
@@ -370,10 +373,19 @@ fun BottomSheetPlayer(
         key = pushkar.chorus.music.constants.DefaultPlayerThemeKey,
         defaultValue = pushkar.chorus.music.constants.DefaultPlayerTheme.MESH
     )
-    val artworkStyle by rememberEnumPreference(
+    val rawArtworkStyle by rememberEnumPreference(
         key = pushkar.chorus.music.constants.PlayerArtworkStyleKey,
         defaultValue = pushkar.chorus.music.constants.PlayerArtworkStyle.CARD
     )
+    val artworkStyle = if (
+        isNothing &&
+        rawArtworkStyle != pushkar.chorus.music.constants.PlayerArtworkStyle.CARD &&
+        rawArtworkStyle != pushkar.chorus.music.constants.PlayerArtworkStyle.FULL_BLEED
+    ) {
+        pushkar.chorus.music.constants.PlayerArtworkStyle.CARD
+    } else {
+        rawArtworkStyle
+    }
     val defaultMeshIntensity by rememberPreference(
         key = pushkar.chorus.music.constants.DefaultMeshIntensityKey,
         defaultValue = 1.0f
@@ -390,10 +402,7 @@ fun BottomSheetPlayer(
         key = pushkar.chorus.music.constants.ReduceDynamicBlurKey,
         defaultValue = false
     )
-    val playerButtonsStyle by rememberEnumPreference(
-        key = PlayerButtonsStyleKey,
-        defaultValue = PlayerButtonsStyle.DEFAULT
-    )
+    val playerButtonsStyle = PlayerButtonsStyle.DEFAULT
 
     val isSystemInDarkTheme = isSystemInDarkTheme()
     val darkTheme by rememberEnumPreference(DarkModeKey, defaultValue = DarkMode.AUTO)
@@ -962,7 +971,7 @@ fun BottomSheetPlayer(
     val overlaySpringSpec = remember {
         androidx.compose.animation.core.spring<Float>(
             dampingRatio = androidx.compose.animation.core.Spring.DampingRatioNoBouncy,
-            stiffness = 195f,
+            stiffness = 130f,
             visibilityThreshold = 0.001f,
         )
     }
@@ -1065,6 +1074,15 @@ fun BottomSheetPlayer(
     BackHandler(enabled = showVideoFullscreen && !state.isCollapsed && !state.isDismissed) {
         MusicVideoEngine.setFullscreen(false)
     }
+    BackHandler(
+        enabled = playerStyle == PlayerStyle.DEFAULT &&
+            showInlineQueue &&
+            !showVideoFullscreen &&
+            !state.isCollapsed &&
+            !state.isDismissed,
+    ) {
+        showInlineQueue = false
+    }
     var showVideoQualitySheet by remember { mutableStateOf(false) }
 
     LaunchedEffect(playerConnection.player, enableMusicVideoPref, dataSaverEnabled) {
@@ -1122,14 +1140,16 @@ fun BottomSheetPlayer(
         defaultLyricsQueueBlur,
     ) {
         val baseLuma = when (defaultPlayerTheme) {
-            pushkar.chorus.music.constants.DefaultPlayerTheme.MESH ->
+            pushkar.chorus.music.constants.DefaultPlayerTheme.MESH,
+            pushkar.chorus.music.constants.DefaultPlayerTheme.LIVING_MESH ->
                 meshLuminance ?: computeGradientLuminance(gradientColors)
             pushkar.chorus.music.constants.DefaultPlayerTheme.LEGACY,
             pushkar.chorus.music.constants.DefaultPlayerTheme.SIMPLE ->
                 computeGradientLuminance(gradientColors)
         }
         val usesBlurScrim = when (defaultPlayerTheme) {
-            pushkar.chorus.music.constants.DefaultPlayerTheme.MESH ->
+            pushkar.chorus.music.constants.DefaultPlayerTheme.MESH,
+            pushkar.chorus.music.constants.DefaultPlayerTheme.LIVING_MESH ->
                 isDefaultOverlayOpen && defaultLyricsQueueBlur
             pushkar.chorus.music.constants.DefaultPlayerTheme.SIMPLE -> true
             pushkar.chorus.music.constants.DefaultPlayerTheme.LEGACY -> false
@@ -1142,7 +1162,22 @@ fun BottomSheetPlayer(
         label = "backdropLuminance",
     )
 
-    CompositionLocalProvider(LocalPlayerArtworkDock provides artworkDock) {
+    val playerMenuHaze = remember { HazeState() }
+    var liveCanvasColor by remember(mediaMetadata?.id) {
+        mutableStateOf<Color?>(null)
+    }
+    var liveCanvasFrame by remember(mediaMetadata?.id) {
+        mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
+    }
+    val animatedLiveCanvasColor by animateColorAsState(
+        targetValue = liveCanvasColor ?: Color.Transparent,
+        animationSpec = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+        label = "liveCanvasColorTone",
+    )
+    CompositionLocalProvider(
+        LocalPlayerArtworkDock provides artworkDock,
+        LocalPlayerMenuHazeState provides (if (reduceDynamicBlur || isNothing) null else playerMenuHaze),
+    ) {
     BottomSheet(
         state = state,
         modifier = modifier,
@@ -1150,6 +1185,7 @@ fun BottomSheetPlayer(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .then(if (!reduceDynamicBlur && !isNothing) Modifier.hazeSource(state = playerMenuHaze) else Modifier)
                     .background(if (isNothing) nothingTokens.canvas else bottomSheetBackgroundColor)
             ) {
                 if (!isNothing) {
@@ -1160,11 +1196,8 @@ fun BottomSheetPlayer(
                     theme = defaultPlayerTheme,
                     seamY = {
                         if (songFullBleedMode) {
-                            // Start the 2D mesh inside the middle of the hero bottom fade
-                            // so Row-0 never meets the mesh at a visible horizontal line.
                             heroHeightPx * (1f - HERO_FADE_FRACTION * 0.55f)
                         } else {
-                            // Card mode: full 2D mesh fills the entire backdrop with no seam line.
                             0f
                         }
                     },
@@ -1172,16 +1205,29 @@ fun BottomSheetPlayer(
                     blurOnOverlay = defaultLyricsQueueBlur,
                     vibranceMultiplier = defaultMeshIntensity,
                     fadeDurationMs = if (videoMode) minOf(defaultBackdropCrossfadeMs, 260) else defaultBackdropCrossfadeMs,
-                    reduceMotion = reduceDynamicBlur,
+                    reduceMotion = reduceDynamicBlur || state.isCollapsed,
                     trackKey = mediaMetadata?.id,
                     canvasActive = songFullBleedMode && enableCanvas && prewarmedCanvas != null,
                     precomputedMesh = precomputedMesh,
+                    liveFrame = liveCanvasFrame,
                     modifier = if (playerStyle == PlayerStyle.DEFAULT) {
                         Modifier
                     } else {
                         Modifier.graphicsLayer { alpha = state.progress.coerceIn(0f, 1f) }
                     }
                 )
+                if (!isNothing && liveCanvasColor != null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer { alpha = 0.22f }
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(Color.Transparent, animatedLiveCanvasColor),
+                                )
+                            )
+                    )
+                }
                 }
             }
         },
@@ -1199,6 +1245,7 @@ fun BottomSheetPlayer(
                 navBarCollapseFraction = navBarCollapseFraction,
             )
         },
+        pinnedCollapsedOffsetY = pinnedCollapsedOffsetY,
         overlayContent = {
             PlayerArtworkDockOverlay(
                 dock = artworkDock,
@@ -1372,6 +1419,7 @@ fun BottomSheetPlayer(
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .graphicsLayer {
+                                            compositingStrategy = CompositingStrategy.Auto
                                             val p = defaultCollapseProgress()
                                             val artSide = minOf(size.width, size.height).coerceAtLeast(1f) * 0.88f
                                             val targetScale = (targetThumbPx / artSide).coerceIn(0.12f, 0.35f)
@@ -1533,8 +1581,13 @@ fun BottomSheetPlayer(
                                                         playerBackground = playerBackground,
                                                         isInlineFluid = true,
                                                         onScrollHideDeck = {
-                                                            if (fullScreenLyrics) {
+                                                            if (showInlineQueue || fullScreenLyrics) {
                                                                 deckControlsOpen = false
+                                                            }
+                                                        },
+                                                        onScrollRevealDeck = {
+                                                            if (showInlineQueue) {
+                                                                deckControlsOpen = true
                                                             }
                                                         },
                                                     )
@@ -1565,7 +1618,7 @@ fun BottomSheetPlayer(
                 }
 
                 else -> {
-                    val deckVisible = !isDefaultOverlayOpen || !fullScreenLyrics || deckControlsOpen
+                    val deckVisible = !isDefaultOverlayOpen || (!fullScreenLyrics && !showInlineQueue) || deckControlsOpen
                     val deckReveal = remember { Animatable(1f) }
                     val deckAlpha = remember { Animatable(1f) }
                     LaunchedEffect(deckVisible, isDefaultOverlayOpen) {
@@ -1641,23 +1694,40 @@ fun BottomSheetPlayer(
                                         cornerRadius = 0.dp,
                                     )
                             ) {
-                            AsyncImage(
-                                model = ImageRequest.Builder(context)
-                                    .data(backgroundThumbnailUrl)
+                            val heroArtRequest = remember(backgroundThumbnailUrl, context) {
+                                val raw = backgroundThumbnailUrl
+                                val memoryCache = coil3.SingletonImageLoader.get(context).memoryCache
+                                val placeholderKey = if (!raw.isNullOrBlank()) {
+                                    memoryCache?.keys?.firstOrNull {
+                                        it.key == raw || it.key.startsWith(raw.substringBefore("="))
+                                    }
+                                } else null
+                                ImageRequest.Builder(context)
+                                    .data(raw)
                                     .size(720)
-                                    .build(),
+                                    .apply {
+                                        if (placeholderKey != null) {
+                                            placeholderMemoryCacheKey(placeholderKey)
+                                        }
+                                    }
+                                    .build()
+                            }
+                            AsyncImage(
+                                model = heroArtRequest,
                                 contentDescription = null,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()
                             )
                             val showHeroCanvas by remember(heroCanvas, state) {
                                 derivedStateOf {
-                                    heroCanvas != null && state.progress > 0.001f && defaultCollapseProgress() < 0.85f
+                                    // Keep canvas mounted while player sheet is open so opening/closing
+                                    // Lyrics or Queue never triggers a cold decoder rebuild.
+                                    heroCanvas != null && !state.isCollapsed && !state.isDismissed
                                 }
                             }
-                            val playHeroCanvas by remember(isPlaying, state, queueDragging) {
+                            val playHeroCanvas by remember(isPlaying, state, queueDragging, isDefaultOverlayOpen) {
                                 derivedStateOf {
-                                    isPlaying && state.progress > 0.05f && !queueDragging
+                                    isPlaying && !state.isCollapsed && !queueDragging && !isDefaultOverlayOpen
                                 }
                             }
                             if (showHeroCanvas && heroCanvas != null) {
@@ -1666,6 +1736,25 @@ fun BottomSheetPlayer(
                                     fallbackUrl = heroCanvas.videoUrl,
                                     isPlaying = playHeroCanvas,
                                     surfaceTag = "player",
+                                    onFrameSampled = if (!isNothing) {
+                                        { bmp ->
+                                            val img = bmp.asImageBitmap()
+                                            val sampled = computeImageLuminance(img)
+                                            val pixel = bmp.getPixel(bmp.width / 2, bmp.height / 2)
+                                            if (sampled != null) {
+                                                liveCanvasColor = Color(pixel)
+                                                if (defaultPlayerTheme == pushkar.chorus.music.constants.DefaultPlayerTheme.LIVING_MESH) {
+                                                    liveCanvasFrame = img
+                                                } else {
+                                                    bmp.recycle()
+                                                }
+                                            } else {
+                                                bmp.recycle()
+                                            }
+                                        }
+                                    } else {
+                                        null
+                                    },
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .graphicsLayer {
@@ -1770,7 +1859,12 @@ fun BottomSheetPlayer(
                                             .clickable(enabled = defaultCollapseProgress() < 0.1f) {
                                                 val albumId = mediaMetadata?.album?.id
                                                 if (!albumId.isNullOrBlank()) {
-                                                    navController.navigateToAlbum(albumId)
+                                                    navController.navigateToAlbum(
+                                                        albumId = albumId,
+                                                        title = mediaMetadata?.album?.title ?: mediaMetadata?.title,
+                                                        subtitle = mediaMetadata?.artists?.joinToString(", ") { it.name },
+                                                        thumbnailUrl = mediaMetadata?.thumbnailUrl,
+                                                    )
                                                     state.collapseSoft()
                                                 } else if (playerStyle == PlayerStyle.DEFAULT) {
                                                     showInlineQueue = true
@@ -1855,19 +1949,27 @@ fun BottomSheetPlayer(
                                 if (showInlineLyrics) lyricsMounted = true
                                 if (showInlineQueue || queueDragging) queueMounted = true
                             }
+                            // Pre-warm Lyrics and Queue offscreen after the player finishes expanding
+                            // so first-time taps glide immediately with zero cold-mount frame drop.
+                            LaunchedEffect(state.isExpanded) {
+                                if (state.isExpanded && (!lyricsMounted || !queueMounted)) {
+                                    delay(250L)
+                                    lyricsMounted = true
+                                    queueMounted = true
+                                }
+                            }
                             val overlayProgressNow = maxOf(queueSlide.floatValue, animatedOverlayCollapse.value)
                             val lyricsVisible = showInlineLyrics && overlayProgressNow >= 0.02f
                             val queueVisible = !showInlineLyrics && (
                                 (showInlineQueue && overlayProgressNow >= 0.02f) ||
-                                    (queueDragging && queueSlide.floatValue >= 0.02f) ||
-                                    overlayProgressNow >= 0.02f
+                                    (queueDragging && queueSlide.floatValue >= 0.02f)
                                 )
                             val lyricsFade = if (showInlineLyrics) {
                                 ((overlayProgressNow - 0.08f) / 0.65f).coerceIn(0f, 1f)
                             } else {
                                 0f
                             }
-                            val queueFade = if (!showInlineLyrics && (showInlineQueue || queueDragging || overlayProgressNow > 0.02f)) {
+                            val queueFade = if (!showInlineLyrics && (showInlineQueue || queueDragging)) {
                                 ((overlayProgressNow - 0.08f) / 0.65f).coerceIn(0f, 1f)
                             } else {
                                 0f
@@ -1900,6 +2002,18 @@ fun BottomSheetPlayer(
                                 val reservedBottomDp = with(density) { headerRowHeightPx.toDp() } + 14.dp
                                 val reservedBottomPx = with(density) { reservedBottomDp.toPx() }
                                 val topPadPx = with(density) { 8.dp.toPx() }
+                                val liveHeaderCornerDp = remember(restingUpperBoxHeightPx, topPadPx, reservedBottomPx, targetThumbPx, startScale) {
+                                    {
+                                        val p = defaultCollapseProgress()
+                                        if (p <= 0.001f) {
+                                            12f
+                                        } else {
+                                            val visualCorner = androidx.compose.ui.util.lerp(12f, 10f, p)
+                                            val approxScale = startScale + (0.14f - startScale) * p
+                                            (visualCorner / approxScale.coerceAtLeast(0.05f))
+                                        }
+                                    }
+                                }
                                 Box(
                                     modifier = Modifier
                                         .fillMaxSize()
@@ -1908,6 +2022,7 @@ fun BottomSheetPlayer(
                                             bottom = reservedBottomDp,
                                         )
                                         .graphicsLayer {
+                                            compositingStrategy = CompositingStrategy.Auto
                                             val p = defaultCollapseProgress()
                                             val baseH = if (restingUpperBoxHeightPx > 0) {
                                                 restingUpperBoxHeightPx.toFloat()
@@ -1951,6 +2066,26 @@ fun BottomSheetPlayer(
                                         horizontalPadding = 20.dp,
                                         suppressCanvas = songFullBleedMode && enableCanvas && prewarmedCanvas != null && !isDefaultOverlayOpen,
                                         swipeEnabled = !songFullBleedMode && !isDefaultOverlayOpen,
+                                        collapseCornerRadiusDp = liveHeaderCornerDp,
+                                        onFrameSampled = if (!isNothing) {
+                                            { bmp ->
+                                                val img = bmp.asImageBitmap()
+                                                val sampled = computeImageLuminance(img)
+                                                val pixel = bmp.getPixel(bmp.width / 2, bmp.height / 2)
+                                                if (sampled != null) {
+                                                    liveCanvasColor = Color(pixel)
+                                                    if (defaultPlayerTheme == pushkar.chorus.music.constants.DefaultPlayerTheme.LIVING_MESH) {
+                                                        liveCanvasFrame = img
+                                                    } else {
+                                                        bmp.recycle()
+                                                    }
+                                                } else {
+                                                    bmp.recycle()
+                                                }
+                                            }
+                                        } else {
+                                            null
+                                        },
                                         trailingHeaderContent = {}
                                     )
                                 }
@@ -1967,7 +2102,15 @@ fun BottomSheetPlayer(
                                                 .offset {
                                                     if (showInlineLyrics || lyricsFade > 0.01f) IntOffset.Zero else IntOffset(100_000, 0)
                                                 }
-                                                .graphicsLayer { alpha = lyricsFade }
+                                                .graphicsLayer {
+                                                    compositingStrategy = CompositingStrategy.Auto
+                                                    val f = lyricsFade.coerceIn(0f, 1f)
+                                                    alpha = f
+                                                    translationY = (1f - f) * 28.dp.toPx()
+                                                    val s = 0.97f + 0.03f * f
+                                                    scaleX = s
+                                                    scaleY = s
+                                                }
                                         ) {
                                             InlineLyricsView(
                                                 mediaMetadata = mediaMetadata,
@@ -1992,16 +2135,21 @@ fun BottomSheetPlayer(
                                                     if (queueVisible || queueFade > 0.01f) IntOffset.Zero else IntOffset(100_000, 0)
                                                 }
                                                 .graphicsLayer {
-                                                    alpha = if (queueDragging) {
+                                                    compositingStrategy = CompositingStrategy.Auto
+                                                    val f = if (queueDragging) {
                                                         ((queueSlide.floatValue - 0.72f) / 0.28f).coerceIn(0f, 1f)
                                                     } else {
-                                                        queueFade
+                                                        queueFade.coerceIn(0f, 1f)
                                                     }
+                                                    alpha = f
                                                     translationY = if (queueDragging) {
                                                         ((1f - queueSlide.floatValue).coerceIn(0f, 0.28f) / 0.28f) * 24.dp.toPx()
                                                     } else {
-                                                        0f
+                                                        (1f - f) * 28.dp.toPx()
                                                     }
+                                                    val s = 0.97f + 0.03f * f
+                                                    scaleX = s
+                                                    scaleY = s
                                                 }
                                         ) {
                                             Queue(
@@ -2020,8 +2168,13 @@ fun BottomSheetPlayer(
                                                 playerBackground = playerBackground,
                                                 isInlineFluid = true,
                                                 onScrollHideDeck = {
-                                                    if (fullScreenLyrics) {
+                                                    if (showInlineQueue || fullScreenLyrics) {
                                                         deckControlsOpen = false
+                                                    }
+                                                },
+                                                onScrollRevealDeck = {
+                                                    if (showInlineQueue) {
+                                                        deckControlsOpen = true
                                                     }
                                                 },
                                             )
@@ -2039,11 +2192,11 @@ fun BottomSheetPlayer(
                                                     headerRowHeightPx = it.height
                                                 }
                                             }
-                                            .offset {
+                                            .graphicsLayer {
+                                                compositingStrategy = CompositingStrategy.Auto
                                                 val p = defaultCollapseProgress()
                                                 val restingTop = (restingUpperBoxHeightPx - headerRowHeightPx).coerceAtLeast(0)
-                                                val y = (restingTop * (1f - p)).roundToInt()
-                                                IntOffset(0, y)
+                                                translationY = restingTop * (1f - p)
                                             }
                                             .layout { measurable, constraints ->
                                                 val indent = ((thumbWidthDp + 12.dp) * defaultCollapseProgress()).roundToPx()
@@ -2114,13 +2267,14 @@ fun BottomSheetPlayer(
             AnimatedVisibility(
                 visible = !isFullScreen && playerStyle == PlayerStyle.CLASSIC,
                 enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
-                exit = shrinkVertically(shrinkTowards = Alignment.Top) + slideOutVertically(targetOffsetY = { it }) + fadeOut()
+                exit = shrinkVertically(shrinkTowards = Alignment.Top) + slideOutVertically(targetOffsetY = { it }) + fadeOut(),
+                modifier = Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Auto },
             ) {
                 Queue(
                     state = queueSheetState,
                     playerBottomSheetState = state,
                     navController = navController,
-                    background = if (pureBlack) Color.Black else MaterialTheme.colorScheme.surfaceContainer,
+                    background = if (useBlackBackground) Color.Black else MaterialTheme.colorScheme.surface,
                     onBackgroundColor = onBackgroundColor,
                     TextBackgroundColor = TextBackgroundColor,
                     textButtonColor = textButtonColor,

@@ -28,7 +28,6 @@ import com.music.innertube.models.ArtistItem
 import pushkar.chorus.music.LocalDatabase
 import pushkar.chorus.music.LocalPlayerConnection
 import pushkar.chorus.music.R
-import pushkar.chorus.music.db.entities.SpeedDialItem
 import pushkar.chorus.music.db.entities.ArtistEntity
 import pushkar.chorus.music.playback.queues.YouTubeQueue
 import pushkar.chorus.music.ui.component.Material3MenuGroup
@@ -50,7 +49,6 @@ fun YouTubeArtistMenu(
     val playerConnection = LocalPlayerConnection.current ?: return
     val libraryArtist by database.artist(artist.id).collectAsState(initial = null)
     val isGuest = false
-    val isPinned by database.speedDialDao.isPinned(artist.id).collectAsState(initial = false)
     val coroutineScope = rememberCoroutineScope()
 
     YouTubeListItem(
@@ -99,30 +97,6 @@ fun YouTubeArtistMenu(
                             )
                         }
                     }
-
-                    add(
-                        NewAction(
-                            icon = {
-                                Icon(
-                                    painter = painterResource(if (isPinned) R.drawable.remove else R.drawable.add),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(20.dp),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            },
-                            text = if (isPinned) "Unpin" else "Pin",
-                            onClick = {
-                                coroutineScope.launch(Dispatchers.IO) {
-                                    if (isPinned) {
-                                        database.speedDialDao.delete(artist.id)
-                                    } else {
-                                        database.speedDialDao.insert(SpeedDialItem.fromYTItem(artist))
-                                    }
-                                }
-                                onDismiss()
-                            }
-                        )
-                    )
 
                     add(
                         NewAction(

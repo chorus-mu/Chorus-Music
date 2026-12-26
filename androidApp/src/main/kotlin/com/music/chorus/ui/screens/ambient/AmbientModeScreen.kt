@@ -200,7 +200,14 @@ fun AmbientModeScreen(navController: NavController) {
         }
     }
 
-    val precomputedMesh = if (!isNothing && defaultPlayerTheme == DefaultPlayerTheme.MESH) {
+    val (ambientThemeOverride, onAmbientThemeOverrideChange) = rememberEnumPreference(
+        key = pushkar.chorus.music.constants.AmbientPlayerThemeKey,
+        defaultValue = pushkar.chorus.music.constants.SurfaceBackdropTheme.MATCH_PLAYER,
+    )
+    val effectiveAmbientTheme = ambientThemeOverride.resolve(defaultPlayerTheme)
+    var showAmbientThemeDialog by remember { mutableStateOf(false) }
+
+    val precomputedMesh = if (!isNothing && effectiveAmbientTheme == DefaultPlayerTheme.MESH) {
         rememberArtworkMesh(
             artworkUrl = backgroundThumbnailUrl,
             vibranceMultiplier = defaultMeshIntensity,
@@ -214,20 +221,22 @@ fun AmbientModeScreen(navController: NavController) {
     val rawBackdropLuminance = remember(
         meshLuminance,
         gradientColors,
-        defaultPlayerTheme,
+        effectiveAmbientTheme,
         defaultLyricsQueueBlur,
         isNothing,
     ) {
         if (isNothing) {
             0.08f
         } else {
-            val baseLuma = when (defaultPlayerTheme) {
-                DefaultPlayerTheme.MESH -> meshLuminance ?: computeGradientLuminance(gradientColors)
+            val baseLuma = when (effectiveAmbientTheme) {
+                DefaultPlayerTheme.MESH,
+                DefaultPlayerTheme.LIVING_MESH -> meshLuminance ?: computeGradientLuminance(gradientColors)
                 DefaultPlayerTheme.LEGACY,
                 DefaultPlayerTheme.SIMPLE -> computeGradientLuminance(gradientColors)
             }
-            val usesBlurScrim = when (defaultPlayerTheme) {
-                DefaultPlayerTheme.MESH -> false
+            val usesBlurScrim = when (effectiveAmbientTheme) {
+                DefaultPlayerTheme.MESH,
+                DefaultPlayerTheme.LIVING_MESH -> false
                 DefaultPlayerTheme.SIMPLE -> true
                 DefaultPlayerTheme.LEGACY -> false
             }
@@ -294,10 +303,12 @@ fun AmbientModeScreen(navController: NavController) {
                     artworkUrl = backgroundThumbnailUrl,
                     gradientColors = gradientColors,
                     p = { 1f },
-                    theme = defaultPlayerTheme,
+                    theme = effectiveAmbientTheme,
                     seamY = { 0f },
                     overlayOpen = true,
-                    blurOnOverlay = defaultLyricsQueueBlur && defaultPlayerTheme != DefaultPlayerTheme.MESH,
+                    blurOnOverlay = defaultLyricsQueueBlur &&
+                        effectiveAmbientTheme != DefaultPlayerTheme.MESH &&
+                        effectiveAmbientTheme != DefaultPlayerTheme.LIVING_MESH,
                     vibranceMultiplier = defaultMeshIntensity,
                     fadeDurationMs = defaultBackdropCrossfadeMs,
                     reduceMotion = reduceDynamicBlur,
@@ -399,13 +410,44 @@ fun AmbientModeScreen(navController: NavController) {
                     .safeDrawingPadding()
                     .padding(12.dp),
             ) {
-                IconButton(onClick = { navController.popBackStack() }) {
-                    Icon(
-                        painter = painterResource(R.drawable.close),
-                        contentDescription = "Exit Ambient Mode",
-                        tint = primaryTextColor,
-                    )
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    IconButton(onClick = { showAmbientThemeDialog = true }) {
+                        Icon(
+                            painter = painterResource(R.drawable.gradient),
+                            contentDescription = "Ambient background style",
+                            tint = primaryTextColor,
+                        )
+                    }
+                    IconButton(onClick = { navController.popBackStack() }) {
+                        Icon(
+                            painter = painterResource(R.drawable.close),
+                            contentDescription = "Exit Ambient Mode",
+                            tint = primaryTextColor,
+                        )
+                    }
                 }
+            }
+
+            if (showAmbientThemeDialog) {
+                pushkar.chorus.music.ui.component.EnumDialog(
+                    onDismiss = { showAmbientThemeDialog = false },
+                    onSelect = {
+                        onAmbientThemeOverrideChange(it)
+                        showAmbientThemeDialog = false
+                    },
+                    title = "Background style",
+                    current = ambientThemeOverride,
+                    values = pushkar.chorus.music.constants.SurfaceBackdropTheme.entries,
+                    valueText = {
+                        when (it) {
+                            pushkar.chorus.music.constants.SurfaceBackdropTheme.MATCH_PLAYER -> "Match player"
+                            pushkar.chorus.music.constants.SurfaceBackdropTheme.MESH -> "Mesh (Default)"
+                            pushkar.chorus.music.constants.SurfaceBackdropTheme.LIVING_MESH -> "Living Mesh"
+                            pushkar.chorus.music.constants.SurfaceBackdropTheme.LEGACY -> "Legacy Blobs"
+                            pushkar.chorus.music.constants.SurfaceBackdropTheme.SIMPLE -> "Simple Blur"
+                        }
+                    },
+                )
             }
         }
     }

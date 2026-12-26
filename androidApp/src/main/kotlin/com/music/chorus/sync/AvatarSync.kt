@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Base64
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -53,14 +54,23 @@ object AvatarSync {
         runCatching {
             val dataUrl = encodeUriToDataUrl(context, uri)
                 ?: error("Could not decode image")
-            val userId = SyncPreferences.getOrCreate(context).deviceId
-                .ifBlank { BlendStore.getOrCreateUserId(context) }
+            val activeAccount = com.music.chorus.auth.ChorusAccountManager.observeActiveAccount(context)
+            val chorusAcct = runCatching { activeAccount.firstOrNull() }.getOrNull()
+            val userId = chorusAcct?.userId
+                ?: SyncPreferences.getOrCreate(context).deviceId
+                    .ifBlank { BlendStore.getOrCreateUserId(context) }
 
             val payload = JSONObject().put("dataUrl", dataUrl).toString()
-            val req = Request.Builder()
+            val reqBuilder = Request.Builder()
                 .url("$backendOrigin/avatar/$userId")
                 .post(payload.toRequestBody(jsonMediaType))
-                .build()
+            if (userId.startsWith("c_")) {
+                val token = com.music.chorus.auth.ChorusAccountManager.getSessionToken(context)
+                if (!token.isNullOrBlank()) {
+                    reqBuilder.header("Authorization", "Bearer $token")
+                }
+            }
+            val req = reqBuilder.build()
 
             val serverPath = runCatching {
                 client.newCall(req).execute().use { resp ->
@@ -73,6 +83,12 @@ object AvatarSync {
             val finalAvatar = serverPath ?: dataUrl
             SyncPreferences.setAvatarUrl(context, finalAvatar)
             BlendStore.setAvatarUrl(context, finalAvatar)
+            if (chorusAcct != null && serverPath != null) {
+                com.music.chorus.auth.ChorusAccountManager.updateProfile(
+                    context = context,
+                    avatarUrl = serverPath,
+                )
+            }
             finalAvatar
         }
     }

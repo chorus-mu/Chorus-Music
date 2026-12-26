@@ -1352,11 +1352,80 @@ object YouTube {
     }
 
     suspend fun lyrics(endpoint: BrowseEndpoint): Result<String?> = runCatching {
+        // Mobile browse returns timedLyricsData when available; web clients only return plain text.
+        val mobileText = runCatching {
+            innerTube.browse(YouTubeClient.MOBILE, endpoint.browseId, endpoint.params).bodyAsText()
+        }.getOrNull()
+        if (!mobileText.isNullOrBlank()) {
+            val mobileJson = runCatching { Json.parseToJsonElement(mobileText) }.getOrNull()
+            if (mobileJson != null) {
+                extractTimedLyricsLrc(mobileJson)?.let { return@runCatching it }
+                extractPlainLyricsDescription(mobileJson)?.let { return@runCatching it }
+            }
+        }
         val response = innerTube.browse(WEB_REMIX, endpoint.browseId, endpoint.params).body<BrowseResponse>()
         response.contents?.sectionListRenderer?.contents
             ?.firstOrNull { it.musicDescriptionShelfRenderer != null }
             ?.musicDescriptionShelfRenderer?.description?.runs
             ?.joinToString(separator = "") { it.text }
+    }
+
+    private fun extractTimedLyricsLrc(root: kotlinx.serialization.json.JsonElement): String? {
+        val data = findJsonArrayNamed(root, "timedLyricsData") ?: return null
+        val lines = data.mapNotNull { element ->
+            val obj = element as? kotlinx.serialization.json.JsonObject ?: return@mapNotNull null
+            val rawText = (obj["lyricLine"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+            if (rawText.isEmpty()) return@mapNotNull null
+            val cue = obj["cueRange"] as? kotlinx.serialization.json.JsonObject
+            val startMs = (cue?.get("startTimeMilliseconds") as? JsonPrimitive)
+                ?.contentOrNull?.toLongOrNull() ?: return@mapNotNull null
+            val text = if (rawText.all { it == '♪' || it.isWhitespace() }) "" else rawText
+            startMs to text
+        }.sortedBy { it.first }
+        if (lines.none { it.second.isNotEmpty() }) return null
+        return lines.joinToString("\n") { (startMs, text) ->
+            val minutes = startMs / 60_000L
+            val seconds = (startMs / 1_000L) % 60L
+            val millis = startMs % 1_000L
+            "[%02d:%02d.%03d]%s".format(minutes, seconds, millis, text)
+        }
+    }
+
+    private fun extractPlainLyricsDescription(root: kotlinx.serialization.json.JsonElement): String? {
+        val shelf = findJsonObjectNamed(root, "musicDescriptionShelfRenderer") ?: return null
+        val description = shelf["description"] ?: return null
+        val text = collectJsonTextRuns(description).joinToString("").trim()
+        return text.takeIf { it.isNotEmpty() }
+    }
+
+    private fun findJsonArrayNamed(
+        element: kotlinx.serialization.json.JsonElement,
+        name: String,
+    ): kotlinx.serialization.json.JsonArray? = when (element) {
+        is kotlinx.serialization.json.JsonObject -> (element[name] as? kotlinx.serialization.json.JsonArray)
+            ?: element.values.firstNotNullOfOrNull { findJsonArrayNamed(it, name) }
+        is kotlinx.serialization.json.JsonArray -> element.firstNotNullOfOrNull { findJsonArrayNamed(it, name) }
+        else -> null
+    }
+
+    private fun findJsonObjectNamed(
+        element: kotlinx.serialization.json.JsonElement,
+        name: String,
+    ): kotlinx.serialization.json.JsonObject? = when (element) {
+        is kotlinx.serialization.json.JsonObject -> (element[name] as? kotlinx.serialization.json.JsonObject)
+            ?: element.values.firstNotNullOfOrNull { findJsonObjectNamed(it, name) }
+        is kotlinx.serialization.json.JsonArray -> element.firstNotNullOfOrNull { findJsonObjectNamed(it, name) }
+        else -> null
+    }
+
+    private fun collectJsonTextRuns(element: kotlinx.serialization.json.JsonElement): List<String> = when (element) {
+        is JsonPrimitive -> element.contentOrNull?.let(::listOf).orEmpty()
+        is kotlinx.serialization.json.JsonArray -> element.flatMap(::collectJsonTextRuns)
+        is kotlinx.serialization.json.JsonObject -> {
+            val direct = (element["text"] as? JsonPrimitive)?.contentOrNull
+                ?: (element["simpleText"] as? JsonPrimitive)?.contentOrNull
+            direct?.let(::listOf) ?: element.values.flatMap(::collectJsonTextRuns)
+        }
     }
 
     suspend fun related(endpoint: BrowseEndpoint): Result<RelatedPage> = runCatching {

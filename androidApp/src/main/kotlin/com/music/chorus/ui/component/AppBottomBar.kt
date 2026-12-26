@@ -31,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
@@ -42,6 +43,8 @@ import kotlinx.coroutines.launch
 import pushkar.chorus.music.R
 import pushkar.chorus.music.constants.FloatingToolbarBottomPadding
 import pushkar.chorus.music.constants.FloatingToolbarHorizontalPadding
+import pushkar.chorus.music.constants.MiniPlayerBottomSpacing
+import pushkar.chorus.music.constants.MiniPlayerHeight
 import pushkar.chorus.music.constants.NavigationBarHeight
 import pushkar.chorus.music.ui.screens.Screens
 import pushkar.chorus.music.ui.utils.resetHeightOffset
@@ -90,8 +93,8 @@ fun AppBottomBar(
     val scrollHideFraction by animateFloatAsState(
         targetValue = if (isNavBarHidden) 1f else 0f,
         animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = 380f,
+            dampingRatio = 0.78f,
+            stiffness = 300f,
         ),
         label = "navBarScrollCollapse",
     )
@@ -137,7 +140,12 @@ fun AppBottomBar(
 
     if (!showRail && (showPlayerChrome || miniPlayerVisibility > 0.001f || navigationBarHeight > 0.dp)) {
         Box(modifier = modifier) {
-            val isPlayerExpandingOrExpanded = playerBottomSheetState.progress > 0.05f
+            val isPlayerExpandingOrExpanded by remember(playerBottomSheetState) {
+                derivedStateOf { playerBottomSheetState.progress > 0.05f }
+            }
+            val isPlayerStarted by remember(playerBottomSheetState) {
+                derivedStateOf { playerBottomSheetState.progress > 0.001f }
+            }
             val navBarZIndex = if (isPlayerExpandingOrExpanded) 1f else 3f
             val playerZIndex = 2f
             val chromeSlideDistance = bottomInset + FloatingToolbarBottomPadding + NavigationBarHeight + 84.dp
@@ -148,19 +156,17 @@ fun AppBottomBar(
             } else {
                 0f
             }
-            val collapseDockDropPx = pushkar.chorus.music.constants.MiniPlayerHeight + 8.dp
+            val collapseDockDrop = NavigationBarHeight +
+                (if (useNewMiniPlayerDesign) MiniPlayerBottomSpacing else 0.dp)
 
             Box(
                 modifier = Modifier
                     .zIndex(playerZIndex)
                     .graphicsLayer {
                         val hide = 1f - miniPlayerVisibility
-                        val p = playerBottomSheetState.progress.coerceIn(0f, 1f)
-                        val drop = if (shouldShowNavigationBar) {
-                            collapseDockDropPx.toPx() * scrollHideFraction * (1f - p)
-                        } else 0f
-                        translationY = chromeSlideDistance.toPx() * hide + drop
+                        translationY = chromeSlideDistance.toPx() * hide
                         alpha = miniPlayerVisibility
+                        compositingStrategy = CompositingStrategy.Auto
                     }
             ) {
                 BottomSheetPlayer(
@@ -168,6 +174,14 @@ fun AppBottomBar(
                     navController = navController,
                     pureBlack = pureBlack,
                     navBarCollapseFraction = collapseFractionForPlayer,
+                    pinnedCollapsedOffsetY = {
+                        if (shouldShowNavigationBar) {
+                            val p = playerBottomSheetState.progress.coerceIn(0f, 1f)
+                            collapseDockDrop.toPx() * scrollHideFraction * (1f - p)
+                        } else {
+                            0f
+                        }
+                    },
                 )
             }
 
@@ -176,22 +190,26 @@ fun AppBottomBar(
                 (1f - (navigationBarHeight.coerceAtMost(NavigationBarHeight) / NavigationBarHeight)).coerceIn(0f, 1f)
             } else 1f
 
-            if (playerBottomSheetState.progress < 1f && (shouldShowNavigationBar || navigationBarHeight > 0.dp)) {
+            if (shouldShowNavigationBar || navigationBarHeight > 0.dp) {
                 Box(
                     modifier = Modifier
-                        .zIndex(if (playerBottomSheetState.progress > 0.001f) 1f else navBarZIndex)
+                        .zIndex(if (isPlayerStarted) 1f else navBarZIndex)
                         .align(Alignment.BottomCenter)
                         .height(bottomInset + FloatingToolbarBottomPadding + NavigationBarHeight)
                         .graphicsLayer {
+                            val p = playerBottomSheetState.progress.coerceIn(0f, 1f)
                             translationY = navSlideDistance.toPx() * hideFraction
-                            alpha = (1f - hideFraction).coerceIn(0f, 1f)
+                            alpha = if (p >= 0.99f) 0f else (1f - hideFraction).coerceIn(0f, 1f)
+                            compositingStrategy = CompositingStrategy.Auto
                         },
                 ) {
+                    val isOnMainTab = currentRoute != null &&
+                        (navigationItems.any { it.route == currentRoute } || currentRoute.startsWith("search/"))
                     FloatingNavigationToolbar(
                         items = navigationItems,
                         pureBlack = pureBlack,
                         isSelected = { screen ->
-                            activeMainTabRoute == screen.route
+                            isOnMainTab && activeMainTabRoute == screen.route
                         },
                         onItemClick = onNavItemClick,
                         collapseProgress = scrollHideFraction,
@@ -211,19 +229,6 @@ fun AppBottomBar(
                     )
                 }
             }
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.BottomCenter)
-                    .height(bottomInsetDp)
-                    .graphicsLayer {
-                        val progress = playerBottomSheetState.progress.coerceIn(0f, 1f)
-                        alpha = (navigationBarHeight / NavigationBarHeight).coerceIn(0f, 1f) *
-                            (1f - progress * 3f).coerceIn(0f, 1f)
-                    }
-                    .background(baseBg)
-            )
         }
     } else {
         if (shouldShowMiniPlayer || miniPlayerVisibility > 0.001f) {
@@ -232,6 +237,7 @@ fun AppBottomBar(
                     if (playerBottomSheetState.isCollapsed) {
                         alpha = miniPlayerVisibility
                     }
+                    compositingStrategy = CompositingStrategy.Auto
                 }
             ) {
                 BottomSheetPlayer(
@@ -240,19 +246,6 @@ fun AppBottomBar(
                     pureBlack = pureBlack
                 )
             }
-        }
-
-        if (shouldShowNavigationBar || navigationBarHeight > 0.dp) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(bottomInsetDp)
-                    .graphicsLayer {
-                        val progress = playerBottomSheetState.progress
-                        alpha = if (progress > 0f) 0f else (navigationBarHeight / NavigationBarHeight).coerceIn(0f, 1f)
-                    }
-                    .background(baseBg)
-            )
         }
     }
 }

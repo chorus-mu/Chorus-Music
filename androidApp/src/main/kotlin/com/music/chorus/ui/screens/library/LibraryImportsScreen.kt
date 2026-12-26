@@ -19,14 +19,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.ui.draw.clip
@@ -64,7 +60,7 @@ import pushkar.chorus.music.ui.theme.nothing
  * Dedicated Android Library Imports hub (Spotify, YouTube Music, Apple Music, Amazon Music, CSV/M3U).
  * Zero hard-coded colors: reads strictly from MaterialTheme.colorScheme / MaterialTheme.nothing.
  */
-private enum class ImportPlaylistFilter(val label: String) {
+enum class ImportPlaylistFilter(val label: String) {
     IMPORTED("Imported"),
     LOCAL("Local"),
     ALL("All"),
@@ -82,6 +78,7 @@ private fun isImportedPlaylist(pl: pushkar.chorus.music.db.entities.Playlist): B
 @Composable
 fun LibraryImportsScreen(
     navController: NavController,
+    activeFilter: ImportPlaylistFilter = ImportPlaylistFilter.IMPORTED,
     headerContent: @Composable () -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -90,20 +87,17 @@ fun LibraryImportsScreen(
     val tokens = MaterialTheme.nothing
     val colors = MaterialTheme.colorScheme
 
-    var query by remember { mutableStateOf("") }
-    var activeFilter by remember { mutableStateOf(ImportPlaylistFilter.IMPORTED) }
     var showYoutubeImportDialog by remember { mutableStateOf(false) }
     val (innerTubeCookie) = rememberPreference(InnerTubeCookieKey, "")
     val isLoggedIn = remember(innerTubeCookie) { "SAPISID" in parseCookieString(innerTubeCookie) }
     val playlists by database.playlistsByCreateDateAsc().collectAsState(initial = emptyList())
-    val filteredPlaylists = remember(playlists, query, activeFilter) {
+    val filteredPlaylists = remember(playlists, activeFilter) {
         playlists.filter { pl ->
-            val matchesFilter = when (activeFilter) {
+            when (activeFilter) {
                 ImportPlaylistFilter.IMPORTED -> isImportedPlaylist(pl)
                 ImportPlaylistFilter.LOCAL -> !isImportedPlaylist(pl)
                 ImportPlaylistFilter.ALL -> true
             }
-            matchesFilter && (query.isBlank() || pl.playlist.name.contains(query, ignoreCase = true))
         }
     }
 
@@ -181,33 +175,6 @@ fun LibraryImportsScreen(
                             Text("Go to Import Page")
                         }
                     }
-                }
-            }
-        }
-
-        item {
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                placeholder = { Text("Filter playlists") },
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                singleLine = true,
-                shape = RoundedCornerShape(999.dp),
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-
-        item {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                ImportPlaylistFilter.entries.forEach { filter ->
-                    FilterChip(
-                        selected = activeFilter == filter,
-                        onClick = { activeFilter = filter },
-                        label = { Text(filter.label) },
-                    )
                 }
             }
         }

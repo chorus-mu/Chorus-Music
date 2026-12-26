@@ -494,6 +494,7 @@
     <string name="classic_player_customization">Solid Player Customization</string>
     <string name="default_player_theme">Backdrop style</string>
     <string name="default_player_theme_mesh">Mesh (Default)</string>
+    <string name="default_player_theme_living_mesh">Living Mesh</string>
     <string name="default_player_theme_legacy">Legacy Blobs</string>
     <string name="default_player_theme_simple">Simple Blur</string>
     <string name="default_full_bleed_art">Full-screen cover art</string>
@@ -504,6 +505,7 @@
     <string name="default_lyrics_queue_blur_desc">Crossfade from the artwork mesh to a soft blurred cover when opening Lyrics or Queue</string>
     <string name="default_backdrop_crossfade">Color transition speed</string>
     <string name="default_backdrop_crossfade_desc">Duration of the mesh crossfade when changing tracks</string>
+    <string name="no_lyrics_for_track">No lyrics for this track</string>
     <string name="voice_search">Voice search</string>
     <string name="voice_search_listening">Listening…</string>
     <string name="voice_search_error_title">Voice search</string>

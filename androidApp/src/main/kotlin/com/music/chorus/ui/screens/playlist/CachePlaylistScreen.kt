@@ -374,7 +374,7 @@ fun CachePlaylistScreen(
             androidx.compose.runtime.derivedStateOf { lazyListState.firstVisibleItemIndex > 0 || lazyListState.firstVisibleItemScrollOffset > 0 }
         }
         val topBlurAlpha by androidx.compose.animation.core.animateFloatAsState(
-            targetValue = if (isScrolled || isSearching) 1f else 0f,
+            targetValue = if (isScrolled) 1f else 0f,
             animationSpec = androidx.compose.animation.core.tween(durationMillis = 220),
             label = "cachePlaylistTopBlurAlpha",
         )

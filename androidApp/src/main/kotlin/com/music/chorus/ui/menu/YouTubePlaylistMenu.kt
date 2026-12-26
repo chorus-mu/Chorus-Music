@@ -60,7 +60,6 @@ import pushkar.chorus.music.LocalPlayerConnection
 import pushkar.chorus.music.R
 import pushkar.chorus.music.constants.ListThumbnailSize
 import pushkar.chorus.music.constants.ThumbnailCornerRadius
-import pushkar.chorus.music.db.entities.SpeedDialItem
 import pushkar.chorus.music.db.entities.PlaylistEntity
 import pushkar.chorus.music.db.entities.PlaylistSongMap
 import pushkar.chorus.music.extensions.toMediaItem
@@ -99,7 +98,6 @@ fun YouTubePlaylistMenu(
     val playerConnection = LocalPlayerConnection.current ?: return
     val isGuest = false
     val dbPlaylist by database.playlistByBrowseId(playlist.id).collectAsState(initial = null)
-    val isPinned by database.speedDialDao.isPinned(playlist.id).collectAsState(initial = false)
 
     var showChoosePlaylistDialog by rememberSaveable { mutableStateOf(false) }
     var showImportPlaylistDialog by rememberSaveable { mutableStateOf(false) }
@@ -478,29 +476,6 @@ fun YouTubePlaylistMenu(
                             showChoosePlaylistDialog = true
                         }
                     ),
-                    Material3MenuItemData(
-                        title = {
-                            Text(
-                                text = if (isPinned) "Unpin from Speed dial" else "Pin to Speed dial"
-                            )
-                        },
-                        icon = {
-                            Icon(
-                                painter = painterResource(if (isPinned) R.drawable.remove else R.drawable.add),
-                                contentDescription = null,
-                            )
-                        },
-                        onClick = {
-                            coroutineScope.launch(Dispatchers.IO) {
-                                if (isPinned) {
-                                    database.speedDialDao.delete(playlist.id)
-                                } else {
-                                    database.speedDialDao.insert(SpeedDialItem.fromYTItem(playlist))
-                                }
-                            }
-                            onDismiss()
-                        }
-                    )
                 )
             )
         }

@@ -20,7 +20,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
@@ -277,8 +277,15 @@ internal object CanvasVideoEngine {
         synchronized(lock) {
             pool[key]?.let { slot ->
                 if (textureView == null || slot.activeView === textureView) {
-                    slot.player.clearVideoTextureView(textureView)
+                    // Pause first and clear asynchronously to avoid blocking the main thread
+                    // waiting for the hardware video decoder during sheet collapse/transitions.
+                    slot.player.playWhenReady = false
                     slot.activeView = null
+                    mainHandler.post {
+                        if (slot.activeView == null) {
+                            slot.player.clearVideoTextureView(textureView)
+                        }
+                    }
                 }
             }
         }
@@ -412,6 +419,20 @@ fun CanvasArtworkPlayer(
         label = "canvasAlpha"
     )
 
+    // Sample a tiny 32x32 frame periodically while visible so callers can gently
+    // re-tint the full-player backdrop color tone with minimal GPU cost.
+    LaunchedEffect(isVideoReady, isPlaying, isAppForeground, textureViewRef, onFrameSampled) {
+        val callback = onFrameSampled ?: return@LaunchedEffect
+        val tv = textureViewRef ?: return@LaunchedEffect
+        if (!isVideoReady || !isPlaying || !isAppForeground) return@LaunchedEffect
+        while (isActive) {
+            if (tv.isAvailable) {
+                val _ = runCatching { tv.getBitmap(32, 32)?.let(callback) }
+            }
+            delay(1_200L)
+        }
+    }
+
     AndroidView(
         factory = { viewContext ->
             AspectRatioFrameLayout(viewContext).apply {
@@ -439,6 +460,6 @@ fun CanvasArtworkPlayer(
         update = { view ->
             view.setAspectRatio(videoAspectRatio)
         },
-        modifier = modifier.alpha(alpha),
+        modifier = modifier.graphicsLayer { this.alpha = alpha },
     )
 }

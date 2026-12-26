@@ -149,7 +149,7 @@ fun LocalSongScreen(
     val showCollapsedTitle by remember {
         derivedStateOf { listState.firstVisibleItemIndex > 0 }
     }
-    val scanSheetState = androidx.compose.material3.rememberBottomSheetState(initialValue = androidx.compose.material3.SheetValue.Hidden, confirmValueChange = { it != androidx.compose.material3.SheetValue.PartiallyExpanded })
+    val scanSheetState = pushkar.chorus.music.ui.component.rememberExpandedSheetState()
     var showScanSheet by rememberSaveable { mutableStateOf(false) }
     var isSearchActive by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -839,7 +839,7 @@ private fun LocalSongScanSheet(
                 color = MaterialTheme.colorScheme.surfaceContainer,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .alpha(contentAlpha),
+                    .graphicsLayer { alpha = contentAlpha },
             ) {
                 Column(modifier = Modifier.padding(vertical = 6.dp)) {
                     ScanSheetInfoRow(
@@ -912,7 +912,7 @@ private fun LocalSongScanSheet(
                 color = MaterialTheme.colorScheme.surfaceContainer,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .alpha(contentAlpha),
+                    .graphicsLayer { alpha = contentAlpha },
             ) {
                 Column(
                     verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -1212,7 +1212,7 @@ private fun LocalSongFolderChip(
             Surface(
                 shape = RoundedCornerShape(12.dp),
                 color = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f),
-                modifier = Modifier.alpha(if (enabled) 1f else 0.5f),
+                modifier = Modifier.graphicsLayer { alpha = if (enabled) 1f else 0.5f },
             ) {
                 Box(
                     contentAlignment = Alignment.Center,

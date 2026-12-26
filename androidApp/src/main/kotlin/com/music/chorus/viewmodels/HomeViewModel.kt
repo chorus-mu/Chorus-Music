@@ -101,10 +101,11 @@ class HomeViewModel @Inject constructor(
         Pair(prefs[HideExplicitKey] ?: false, prefs[HideVideoSongsKey] ?: false)
     }.distinctUntilChanged()
     val quickPicks: StateFlow<List<Song>?> =
-        combine(quickPicksSource, homeFilterPrefs) { songs, (hideExplicit, hideVideoSongs) ->
+        combine(quickPicksSource, homeFilterPrefs) { songs, (hideExplicit, _) ->
             songs?.filter { song ->
                 (!hideExplicit || !song.song.explicit) &&
-                    (!hideVideoSongs || !song.song.isVideo)
+                    !song.song.isVideo &&
+                    song.song.thumbnailUrl?.contains("ytimg.com", ignoreCase = true) != true
             }?.distinctBy { it.id }
         }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
@@ -257,19 +258,16 @@ class HomeViewModel @Inject constructor(
 
             pinned.forEach { entity ->
                 val ytItem = entity.toYTItem()
-                val artist = when (ytItem) {
-                    is SongItem -> ytItem.artists.firstOrNull()?.name
-                    is AlbumItem -> ytItem.artists?.firstOrNull()?.name
-                    else -> null
+                if (ytItem is SongItem) {
+                    tryAdd(ytItem, ytItem.artists.firstOrNull()?.name)
                 }
-                tryAdd(ytItem, artist)
             }
 
             if (filled.size < targetSize) {
                 keep.orEmpty().forEach { item ->
                     if (filled.size >= targetSize) return@forEach
-                    when (item) {
-                        is Song -> tryAdd(
+                    if (item is Song) {
+                        tryAdd(
                             SongItem(
                                 id = item.id,
                                 title = item.title,
@@ -279,23 +277,11 @@ class HomeViewModel @Inject constructor(
                             ),
                             item.artists.firstOrNull()?.name,
                         )
-                        is Album -> tryAdd(
-                            AlbumItem(
-                                browseId = item.id,
-                                playlistId = item.album.playlistId ?: "",
-                                title = item.title,
-                                artists = item.artists.map { Artist(name = it.name, id = it.id) },
-                                year = item.album.year,
-                                thumbnail = item.thumbnailUrl ?: "",
-                            ),
-                            item.artists.firstOrNull()?.name,
-                        )
-                        else -> {}
                     }
                 }
             }
 
-            if (filled.size < targetSize) {
+            if (filled.size < targetSize && (pinned.isNotEmpty() || keep.orEmpty().any { it is Song })) {
                 quick.orEmpty().forEach { song ->
                     if (filled.size >= targetSize) return@forEach
                     tryAdd(
@@ -431,6 +417,7 @@ class HomeViewModel @Inject constructor(
     val accountImageUrl = MutableStateFlow<String?>(null)
 
     fun togglePin(item: YTItem) {
+        if (item !is SongItem) return
         viewModelScope.launch(Dispatchers.IO) {
             val speedDialItem = SpeedDialItem.fromYTItem(item)
             val isPinned = database.speedDialDao.isPinned(speedDialItem.id).first()
@@ -513,7 +500,8 @@ class HomeViewModel @Inject constructor(
 
         fun List<Song>.filterQuickEligible() = filter { song ->
             (!hideExplicit || !song.song.explicit) &&
-                (!hideVideoSongs || !song.song.isVideo) &&
+                !song.song.isVideo &&
+                song.song.thumbnailUrl?.contains("ytimg.com", ignoreCase = true) != true &&
                 song.id !in usedIds
         }
 
@@ -528,7 +516,7 @@ class HomeViewModel @Inject constructor(
             HomeAlgorithm.diversifyByKey(
                 items = HomeAlgorithm.seededShuffle(relatedLocal, daySeed + 1),
                 idOf = { it.id },
-                keyOf = { it.song.thumbnailUrl },
+                keyOf = { HomeAlgorithm.normalizeArtworkKey(it.song.thumbnailUrl) },
                 limit = HomeAlgorithm.QUICK_PICKS_MAX,
             )
         } else {
@@ -554,7 +542,7 @@ class HomeViewModel @Inject constructor(
             HomeAlgorithm.diversifyByKey(
                 items = interleaved,
                 idOf = { it.id },
-                keyOf = { it.song.thumbnailUrl },
+                keyOf = { HomeAlgorithm.normalizeArtworkKey(it.song.thumbnailUrl) },
                 limit = HomeAlgorithm.QUICK_PICKS_MAX,
             )
         }.upgradeThumbs()
@@ -567,7 +555,7 @@ class HomeViewModel @Inject constructor(
             HomeAlgorithm.diversifyByKey(
                 items = HomeAlgorithm.seededShuffle(localFallback, daySeed + 7),
                 idOf = { it.id },
-                keyOf = { it.song.thumbnailUrl },
+                keyOf = { HomeAlgorithm.normalizeArtworkKey(it.song.thumbnailUrl) },
                 limit = HomeAlgorithm.QUICK_PICKS_MAX,
             ).upgradeThumbs()
         }
@@ -598,26 +586,108 @@ class HomeViewModel @Inject constructor(
             },
     )
 
+    private fun sectionPriorityScore(title: String): Int {
+        val lower = title.lowercase()
+        return when {
+            "quick pick" in lower -> 100
+            "trending" in lower || "chart" in lower || "hotlist" in lower -> 90
+            "top" in lower || "hit" in lower || "popular" in lower -> 80
+            "new release" in lower || "recommended" in lower -> 70
+            else -> 10
+        }
+    }
+
+    private fun SongItem.isAudioOnlyQuickPick(): Boolean =
+        !isVideoSong && !thumbnail.contains("ytimg.com", ignoreCase = true)
+
     /**
-     * Fresh-install fallback: when the user has zero listening history and zero local DB songs,
-     * populate Quick Picks purely in memory from the live Home feed (no Room writes).
+     * Fresh-install & sparse-history fallback: whenever Quick Picks has fewer than
+     * [HomeAlgorithm.QUICK_PICKS_MAX] songs (empty DB or only 1-2 played songs), top it up
+     * purely in memory from the live Home feed (no Room writes), prioritizing Quick Picks,
+     * Trending, Charts, and Top Hits shelves in their natural ranked order.
      */
-    private fun seedQuickPicksFromHomePageIfEmpty(page: HomePage) {
-        if (!quickPicksSource.value.isNullOrEmpty()) return
-        val daySeed = LocalDate.now().toEpochDay().toInt()
-        val homeSongs = page.sections
+    private fun topUpQuickPicksFromHomePage(page: HomePage) {
+        val current = quickPicksSource.value.orEmpty()
+        if (current.size >= HomeAlgorithm.QUICK_PICKS_MAX) return
+
+        val rankedSections = page.sections
+            .sortedByDescending { sectionPriorityScore(it.title) }
+        val homeSongs = rankedSections
             .flatMap { it.items }
             .filterIsInstance<SongItem>()
+            .filter { it.isAudioOnlyQuickPick() }
             .distinctBy { it.id }
         if (homeSongs.isEmpty()) return
-        val seeded = HomeAlgorithm.diversifyByKey(
-            items = HomeAlgorithm.seededShuffle(homeSongs, daySeed + 9),
+
+        val existingIds = current.mapTo(HashSet()) { it.id }
+        val candidates = current + homeSongs
+            .filter { it.id !in existingIds }
+            .map { it.toInMemorySong() }
+
+        val toppedUp = HomeAlgorithm.diversifyByKey(
+            items = candidates,
             idOf = { it.id },
-            keyOf = { it.thumbnail },
+            keyOf = { HomeAlgorithm.normalizeArtworkKey(it.song.thumbnailUrl) },
             limit = HomeAlgorithm.QUICK_PICKS_MAX,
-        ).map { it.toInMemorySong() }
+        )
         quickPicksSource.update { existing ->
-            if (existing.isNullOrEmpty()) seeded else existing
+            val base = existing.orEmpty()
+            if (base.size >= HomeAlgorithm.QUICK_PICKS_MAX) base
+            else if (base.isEmpty()) toppedUp
+            else {
+                val baseIds = base.mapTo(HashSet()) { it.id }
+                val extras = toppedUp.filter { it.id !in baseIds }
+                (base + extras).take(HomeAlgorithm.QUICK_PICKS_MAX)
+            }
+        }
+    }
+
+    private suspend fun topUpQuickPicksFromPlaylistsIfSparse(page: HomePage) {
+        if (quickPicksSource.value.orEmpty().size >= 3) return
+        val playlists = page.sections
+            .sortedByDescending { sectionPriorityScore(it.title) }
+            .flatMap { section ->
+                section.items
+                    .filterIsInstance<PlaylistItem>()
+                    .map { it to (sectionPriorityScore(section.title) + sectionPriorityScore(it.title)) }
+            }
+            .sortedByDescending { it.second }
+            .map { it.first }
+            .distinctBy { it.id }
+            .take(2)
+        if (playlists.isEmpty()) return
+
+        val fetchedSongs = mutableListOf<SongItem>()
+        for (playlist in playlists) {
+            if (fetchedSongs.size >= HomeAlgorithm.QUICK_PICKS_MAX) break
+            throttledNetworkCall { YouTube.playlist(playlist.id).getOrNull() }
+                ?.songs
+                ?.filter { it.isAudioOnlyQuickPick() }
+                ?.let { fetchedSongs.addAll(it) }
+        }
+        if (fetchedSongs.isEmpty()) return
+
+        val current = quickPicksSource.value.orEmpty()
+        val existingIds = current.mapTo(HashSet()) { it.id }
+        val candidates = current + fetchedSongs
+            .distinctBy { it.id }
+            .filter { it.id !in existingIds }
+            .map { it.toInMemorySong() }
+
+        val toppedUp = HomeAlgorithm.diversifyByKey(
+            items = candidates,
+            idOf = { it.id },
+            keyOf = { HomeAlgorithm.normalizeArtworkKey(it.song.thumbnailUrl) },
+            limit = HomeAlgorithm.QUICK_PICKS_MAX,
+        )
+        quickPicksSource.update { existing ->
+            val base = existing.orEmpty()
+            if (base.size >= HomeAlgorithm.QUICK_PICKS_MAX) base
+            else if (base.isEmpty()) toppedUp
+            else {
+                val baseIds = base.mapTo(HashSet()) { it.id }
+                (base + toppedUp.filter { it.id !in baseIds }).take(HomeAlgorithm.QUICK_PICKS_MAX)
+            }
         }
     }
 
@@ -637,8 +707,10 @@ class HomeViewModel @Inject constructor(
         val extras = mutableListOf<Song>()
         for (ytSong in relatedPage.songs.take(12)) {
             if (current.size + extras.size >= HomeAlgorithm.QUICK_PICKS_MAX) break
+            if (!ytSong.isAudioOnlyQuickPick()) continue
             if (ytSong.id in existingIds) continue
             val localSong = database.song(ytSong.id).first() ?: continue
+            if (localSong.song.isVideo || localSong.song.thumbnailUrl?.contains("ytimg.com", ignoreCase = true) == true) continue
             val upgraded = localSong.copy(
                 song = localSong.song.copy(
                     thumbnailUrl = localSong.song.thumbnailUrl?.replace(Regex("=w\\d+-h\\d+"), "=w544-h544")
@@ -745,6 +817,7 @@ class HomeViewModel @Inject constructor(
         usedIds.addAll(existingPinIds)
 
         getQuickPicks(usedIds)
+        homePage.value?.let { topUpQuickPicksFromHomePage(it) }
 
         val daySeed = LocalDate.now().toEpochDay().toInt()
         val forgotten = pushkar.chorus.music.home.HomeAlgorithm
@@ -899,7 +972,8 @@ class HomeViewModel @Inject constructor(
                     )
                     homePage.value = filteredHome
                     pushkar.chorus.music.ui.utils.MediaMetadataResolver.putCachedHomePage(filteredHome)
-                    seedQuickPicksFromHomePageIfEmpty(filteredHome)
+                    topUpQuickPicksFromHomePage(filteredHome)
+                    topUpQuickPicksFromPlaylistsIfSparse(filteredHome)
                     allYtItems.value = similarRecommendations.value?.flatMap { it.items }.orEmpty() +
                         filteredHome.sections.flatMap { it.items }
                 }.onFailure { reportException(it) }
@@ -940,7 +1014,9 @@ class HomeViewModel @Inject constructor(
                     } catch (e: Exception) {
                         reportException(e)
                     } finally {
-                        isLoading.value = false
+                        if (!isConnected || !quickPicksSource.value.isNullOrEmpty() || homePage.value != null) {
+                            isLoading.value = false
+                        }
                     }
                 }
                 if (isConnected) {
@@ -951,6 +1027,8 @@ class HomeViewModel @Inject constructor(
                             throw e
                         } catch (e: Exception) {
                             reportException(e)
+                        } finally {
+                            isLoading.value = false
                         }
                     }
                 }

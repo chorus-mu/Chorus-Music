@@ -28,6 +28,19 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.SolidColor
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import com.music.chorus.auth.ChorusAccountManager
+import com.music.chorus.sync.AvatarSync
+import pushkar.chorus.music.ui.component.TopBarAccountButton
+import pushkar.chorus.music.viewmodels.HomeViewModel
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Clear
@@ -98,7 +111,8 @@ fun SettingsScreen(
     val context = LocalContext.current
     val isUpdateAvailable = getUpdateAvailableState(context) && getAutoUpdateCheckSetting(context)
 
-    var searchQuery by rememberSaveable { mutableStateOf("") }
+    val searchState = rememberTextFieldState()
+    val searchQuery = searchState.text.toString()
     var selectedCategory by rememberSaveable { mutableStateOf(SettingsCategory.ALL) }
     val searchLower = searchQuery.lowercase()
 
@@ -120,6 +134,15 @@ fun SettingsScreen(
     val (accountEmail) = rememberPreference(AccountEmailKey, "")
     val isLoggedIn = remember(innerTubeCookie) {
         innerTubeCookie.isNotEmpty() && "SAPISID" in parseCookieString(innerTubeCookie)
+    }
+    val homeViewModel: HomeViewModel = hiltViewModel()
+    val ytmAccountImageUrl by homeViewModel.accountImageUrl.collectAsState()
+    val chorusAccount by remember(context) {
+        ChorusAccountManager.observeActiveAccount(context)
+    }.collectAsState(initial = null)
+    val effectiveAvatarUrl = remember(chorusAccount?.avatarUrl, ytmAccountImageUrl) {
+        AvatarSync.resolveAvatarUrl(chorusAccount?.avatarUrl)?.takeIf { it.isNotBlank() }
+            ?: ytmAccountImageUrl
     }
 
     val accountItems = buildList {
@@ -375,46 +398,67 @@ fun SettingsScreen(
                 .verticalScroll(scrollState)
                 .padding(horizontal = 16.dp),
         ) {
-            Spacer(modifier = Modifier.height(statusBarTop + AppBarHeight + 8.dp))
+            Spacer(modifier = Modifier.height(statusBarTop + AppBarHeight + 4.dp))
 
-            // Pill search bar
-            TextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                placeholder = {
-                    Text(
-                        text = if (isNothing) stringResource(R.string.search).uppercase() else stringResource(R.string.search),
-                        style = if (isNothing) NothingTextStyles.monoTimer else MaterialTheme.typography.bodyLarge,
-                        color = if (isNothing) tokens.textSecondary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                },
-                leadingIcon = {
+            val searchBgColor = if (isNothing) tokens.surface1 else MaterialTheme.colorScheme.surfaceContainerHigh
+            val searchShape = if (isNothing) CircleShape else RoundedCornerShape(21.dp)
+            Surface(
+                shape = searchShape,
+                color = searchBgColor,
+                border = if (isNothing) BorderStroke(1.dp, tokens.border) else null,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(42.dp)
+                    .padding(horizontal = 4.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 14.dp),
+                ) {
                     Icon(
                         imageVector = Icons.Rounded.Search,
                         contentDescription = stringResource(R.string.search),
+                        tint = if (isNothing) tokens.textSecondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
                     )
-                },
-                trailingIcon = {
+                    Spacer(modifier = Modifier.size(10.dp))
+                    Box(
+                        contentAlignment = Alignment.CenterStart,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        if (searchQuery.isEmpty()) {
+                            Text(
+                                text = if (isNothing) stringResource(R.string.search).uppercase() else stringResource(R.string.search),
+                                style = if (isNothing) NothingTextStyles.monoTimer else MaterialTheme.typography.bodyMedium,
+                                color = if (isNothing) tokens.textSecondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
+                        BasicTextField(
+                            state = searchState,
+                            lineLimits = TextFieldLineLimits.SingleLine,
+                            textStyle = (if (isNothing) NothingTextStyles.monoTimer else MaterialTheme.typography.bodyMedium)
+                                .copy(color = if (isNothing) tokens.textPrimary else MaterialTheme.colorScheme.onSurface),
+                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                     if (searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { searchQuery = "" }) {
-                            Icon(imageVector = Icons.Rounded.Clear, contentDescription = "Clear")
+                        IconButton(
+                            onClick = { searchState.clearText() },
+                            modifier = Modifier.size(28.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Clear,
+                                contentDescription = "Clear",
+                                modifier = Modifier.size(16.dp),
+                            )
                         }
                     }
-                },
-                singleLine = true,
-                shape = if (isNothing) CircleShape else RoundedCornerShape(28.dp),
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = if (isNothing) tokens.surface2 else TextFieldDefaults.colors().focusedContainerColor,
-                    unfocusedContainerColor = if (isNothing) tokens.surface1 else TextFieldDefaults.colors().unfocusedContainerColor,
-                    focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent,
-                    disabledIndicatorColor = Color.Transparent,
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 4.dp, vertical = 4.dp)
-                    .then(if (isNothing) Modifier.border(1.dp, tokens.border, CircleShape) else Modifier),
-            )
+                }
+            }
 
             // Horizontal category filter chips
             if (searchQuery.isEmpty()) {
@@ -522,13 +566,11 @@ fun SettingsScreen(
             )
         }
 
-        // Preserved Chorus haze blur overlay & centered title bar
-        TopFadeBlur(
+        // Scroll-activated haze blur overlay & centered title bar
+        pushkar.chorus.music.ui.component.TopBarHazeOverlay(
             hazeState = hazeState,
             pageColor = MaterialTheme.colorScheme.background,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(statusBarTop + AppBarHeight + 16.dp),
+            visible = scrollState.value > 0,
         )
 
         CenterAlignedTopAppBar(
@@ -537,6 +579,13 @@ fun SettingsScreen(
             },
             navigationIcon = {
                 TopBarBackButton(navController = navController)
+            },
+            actions = {
+                TopBarAccountButton(
+                    accountImageUrl = effectiveAvatarUrl,
+                    onClick = { navController.navigate("settings/account") },
+                    modifier = Modifier.padding(end = 8.dp),
+                )
             },
             colors = TopAppBarDefaults.topAppBarColors(
                 containerColor = Color.Transparent,

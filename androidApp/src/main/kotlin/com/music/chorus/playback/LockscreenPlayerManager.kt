@@ -217,36 +217,33 @@ class LockscreenPlayerManager(
                 Settings.canDrawOverlays(service)
             } else true
 
-            // 1. Direct startActivity (unrestricted if overlay permission is granted or allowed by OEM)
+            val canUseFsi = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                notificationManager?.canUseFullScreenIntent() == true
+            } else true
+
+            // 1. Direct startActivity (unrestricted on API <= 28 or when Overlay permission is granted)
             var directStarted = false
-            try {
-                service.startActivity(intent)
-                directStarted = true
-                Timber.tag(TAG).d("Started LockscreenActivity directly (hasOverlay=$hasOverlay)")
-            } catch (e: Exception) {
-                Timber.tag(TAG).d("Direct startActivity failed: ${e.message}")
+            if (hasOverlay || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                try {
+                    service.startActivity(intent)
+                    directStarted = true
+                    Timber.tag(TAG).d("Started LockscreenActivity directly (hasOverlay=$hasOverlay)")
+                } catch (e: Exception) {
+                    Timber.tag(TAG).d("Direct startActivity failed: ${e.message}")
+                }
             }
 
             if (!directStarted) {
-                // 2. PendingIntent.send fallback with background launch options (Android 14+ and below)
-                var pendingSent = false
-                try {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                        val options = android.app.ActivityOptions.makeBasic().apply {
-                            @Suppress("DEPRECATION")
-                            setPendingIntentBackgroundActivityStartMode(
-                                android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
-                            )
-                        }
-                        pendingIntent.send(service, 0, null, null, null, null, options.toBundle())
-                    } else {
+                // 2. Always post fullScreenIntent notification on API 29+ when direct launch wasn't used
+                // (Android 14+ can silently ignore PendingIntent.send() without throwing).
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                    try {
                         pendingIntent.send()
-                    }
-                    pendingSent = true
-                } catch (_: Exception) {}
+                        return
+                    } catch (_: Exception) {}
+                }
 
-                // 3. Full-Screen Intent fallback only when direct/PendingIntent launch could not run
-                if (!pendingSent) {
+                if (canUseFsi) {
                     val currentMediaItem = player.currentMediaItem
                     val songTitle = currentMediaItem?.mediaMetadata?.title?.toString() ?: "Chorus Music"
                     val songArtist = currentMediaItem?.mediaMetadata?.artist?.toString() ?: "Now Playing"
@@ -265,6 +262,23 @@ class LockscreenPlayerManager(
 
                     notificationManager?.notify(LOCKSCREEN_NOTIFICATION_ID, notification)
                     Timber.tag(TAG).d("Dispatched lockscreen launch via fullScreenIntent notification")
+                } else {
+                    // Best-effort PendingIntent fallback when FSI permission is revoked on Android 14+.
+                    try {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                            val options = android.app.ActivityOptions.makeBasic().apply {
+                                @Suppress("DEPRECATION")
+                                setPendingIntentBackgroundActivityStartMode(
+                                    android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                                )
+                            }
+                            pendingIntent.send(service, 0, null, null, null, null, options.toBundle())
+                        } else {
+                            pendingIntent.send()
+                        }
+                    } catch (e: Exception) {
+                        Timber.tag(TAG).d("Fallback PendingIntent.send failed: ${e.message}")
+                    }
                 }
             }
         } catch (e: Exception) {

@@ -92,7 +92,7 @@ fun VoiceSearchSheet(
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
-    val sheetState = androidx.compose.material3.rememberBottomSheetState(initialValue = androidx.compose.material3.SheetValue.Hidden, confirmValueChange = { it != androidx.compose.material3.SheetValue.PartiallyExpanded })
+    val sheetState = rememberExpandedSheetState()
     val recognitionLanguage = Locale.getDefault().toLanguageTag()
 
     var listenState by remember { mutableStateOf(VoiceListenState.LISTENING) }

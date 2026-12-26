@@ -69,9 +69,9 @@ fun PillSegmentedControl(
     val isNothing = MaterialTheme.isNothingTheme
     val nothingTokens = MaterialTheme.nothing
     val trackColor = if (isNothing) nothingTokens.surface1 else MaterialTheme.colorScheme.surfaceContainerHigh
-    val pillColor = if (isNothing) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.secondaryContainer
+    val pillColor = if (isNothing) nothingTokens.accentRed else MaterialTheme.colorScheme.secondaryContainer
     val activeLabelColor = if (isNothing) {
-        if (nothingTokens.isDark) MaterialTheme.colorScheme.primary else Color.White
+        Color.White
     } else {
         MaterialTheme.colorScheme.onSecondaryContainer
     }

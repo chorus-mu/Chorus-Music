@@ -37,6 +37,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import dev.chrisbanes.haze.ExperimentalHazeApi
+import dev.chrisbanes.haze.HazeInput
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.blur.HazeBlurStyle
+import dev.chrisbanes.haze.blur.HazeColorEffect
+import dev.chrisbanes.haze.blur.hazeBlur
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -117,6 +124,9 @@ fun MoreActionsButton(
     }
 }
 
+internal val LocalPlayerMenuHazeState = staticCompositionLocalOf<HazeState?> { null }
+
+@OptIn(ExperimentalHazeApi::class)
 @Composable
 internal fun PlayerMoreMenuButton(
     mediaMetadata: MediaMetadata,
@@ -278,8 +288,9 @@ internal fun PlayerMoreMenuButton(
             val shape = RoundedCornerShape(22.dp)
             val useChrome = LocalDefaultChrome.current
             val meshColors = LocalDefaultGradientColors.current
+            val hazeState = LocalPlayerMenuHazeState.current
             val rowContentColor = if (useChrome) defaultChromeWhite(0.95f) else popoverContentColor
-            val effectiveSurfaceColor = if (useChrome) Color(0xFF16161B).copy(alpha = 0.94f) else popoverSurfaceColor.copy(alpha = 0.96f)
+            val effectiveSurfaceColor = if (hazeState != null) Color.Transparent else popoverSurfaceColor
             Popup(
                 alignment = Alignment.TopEnd,
                 onDismissRequest = { showPopover = false },
@@ -310,22 +321,40 @@ internal fun PlayerMoreMenuButton(
                     Box(
                         modifier = Modifier
                             .clip(shape)
-                            .drawBehind {
-                                if (useChrome && meshColors.isNotEmpty()) {
-                                    val c0 = meshColors.getOrElse(0) { effectiveSurfaceColor }
-                                    val c1 = meshColors.getOrElse(1) { c0 }
-                                    val c2 = meshColors.getOrElse(2) { c1 }
-                                    drawRect(
-                                        brush = Brush.verticalGradient(
-                                            colors = listOf(
-                                                c0.copy(alpha = 0.22f),
-                                                c1.copy(alpha = 0.16f),
-                                                c2.copy(alpha = 0.24f),
-                                            )
-                                        )
+                            .then(
+                                if (hazeState != null) {
+                                    Modifier.hazeBlur(
+                                        input = HazeInput.Sources(hazeState),
+                                        style = HazeBlurStyle {
+                                            backgroundColor(Color(0xFF141418))
+                                            colorEffects(listOf(HazeColorEffect.tint(Color.Black.copy(alpha = 0.24f))))
+                                            blurRadius(28.dp)
+                                            noiseFactor(0f)
+                                        },
                                     )
+                                } else {
+                                    Modifier.drawBehind {
+                                        if (meshColors.isNotEmpty()) {
+                                            val c0 = meshColors[0]
+                                            val c1 = meshColors.getOrElse(1) { c0 }
+                                            val c2 = meshColors.getOrElse(2) { c1 }
+                                            val c3 = meshColors.getOrElse(3) { c0 }
+                                            drawRect(
+                                                brush = Brush.linearGradient(
+                                                    colors = listOf(
+                                                        c0.copy(alpha = 0.90f),
+                                                        c1.copy(alpha = 0.86f),
+                                                        c2.copy(alpha = 0.90f),
+                                                        c3.copy(alpha = 0.92f),
+                                                    ),
+                                                    start = Offset(0f, 0f),
+                                                    end = Offset(size.width, size.height),
+                                                )
+                                            )
+                                        }
+                                    }
                                 }
-                            }
+                            )
                     ) {
                     Column(modifier = Modifier.padding(vertical = 4.dp)) {
                         PopoverMenuRow(

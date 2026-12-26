@@ -94,6 +94,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -125,7 +126,9 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.toArgb
 import coil3.size.Size as CoilSize
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
+import pushkar.chorus.music.extensions.metadata
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -323,6 +326,55 @@ internal fun ColumnScope.PlayerControls(
                     label = "playPauseRoundness",
                 )
 
+                val (showBestPart) = rememberPreference(ShowBestPartKey, defaultValue = true)
+                val lyricsForBestPart by playerConnection.currentLyrics.collectAsState(initial = null)
+                val isCrossmixTransitioning by playerConnection.isCrossmixTransitioning.collectAsState()
+                var heatmapForBestPart by remember(mediaMetadata.id) {
+                    mutableStateOf<pushkar.chorus.music.playback.ReplayHeatmap?>(null)
+                }
+                LaunchedEffect(mediaMetadata.id, showBestPart) {
+                    if (showBestPart && mediaMetadata.id.isNotBlank()) {
+                        heatmapForBestPart = BestPartDetector.fetchHeatmap(context, mediaMetadata.id)
+                    }
+                }
+                val bestPartStartMs = remember(mediaMetadata.id, heatmapForBestPart, lyricsForBestPart?.lyrics, duration) {
+                    if (duration <= 0L || duration == C.TIME_UNSET) null
+                    else {
+                        val parsedLines = BestPartDetector.parseLrcLines(lyricsForBestPart?.lyrics)
+                        val picked = BestPartDetector.pick(heatmapForBestPart, parsedLines, duration)
+                        picked.startMs.takeIf { picked.source != pushkar.chorus.music.playback.BestPartStart.Source.FALLBACK }
+                    }
+                }
+
+                // Fixed-height slot right under the album card so appearing/vanishing
+                // never shifts the title, progress bar, or playback controls.
+                if (showHeaderRow) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(34.dp)
+                            .graphicsLayer {
+                                val collapseP = defaultCollapseProgress()
+                                alpha = (1f - 2f * collapseP).coerceIn(0f, 1f)
+                            },
+                    ) {
+                        BestPartPill(
+                            songId = mediaMetadata.id,
+                            bestPartMs = bestPartStartMs,
+                            enabled = showBestPart,
+                            isMixing = isCrossmixTransitioning,
+                            contentColor = TextBackgroundColor,
+                            positionProvider = { sliderPosition ?: effectivePosition },
+                            onSeek = { targetMs ->
+                                onLastManualSeekTimeChange(System.currentTimeMillis())
+                                onPositionChange(targetMs)
+                                playerConnection.player.seekTo(targetMs)
+                            },
+                        )
+                    }
+                }
+
                 if (showHeaderRow) {
                     Row(
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -363,135 +415,191 @@ internal fun ColumnScope.PlayerControls(
                             Spacer(modifier = Modifier.width(0.dp))
                         }
                     }
-                    Column(
+                    val infoScope = rememberCoroutineScope()
+                    val songInfoTransition = remember(infoScope) { SongInfoTransition(infoScope) }
+                    SideEffect { songInfoTransition.observe(mediaMetadata) }
+                    DisposableEffect(songInfoTransition) { onDispose { songInfoTransition.clear() } }
+                    val currentMediaMetadata by rememberUpdatedState(mediaMetadata)
+                    val currentCanSkipNext by rememberUpdatedState(canSkipNext)
+                    val currentCanSkipPrev by rememberUpdatedState(canSkipPrevious)
+                    val currentSongForArtist by playerConnection.currentSong.collectAsState(initial = null)
+
+                    SlidingSongInfo(
+                        metadata = mediaMetadata,
+                        transition = songInfoTransition,
                         modifier = Modifier
                             .weight(1f)
-                    ) {
-                        val playerScope = rememberCoroutineScope()
-                        AnimatedContent(
-                            targetState = mediaMetadata.title,
-                            transitionSpec = { fadeIn() togetherWith fadeOut() },
-                            label = "",
-                        ) { title ->
-                            val albumId = mediaMetadata.album?.id
-                            val fallbackArtistId = mediaMetadata.artists.firstOrNull { !it.id.isNullOrBlank() }?.id
+                            .pointerInput(Unit) {
+                                var totalDrag = 0f
+                                var dragging = false
+                                detectHorizontalDragGestures(
+                                    onDragStart = {
+                                        totalDrag = 0f
+                                        val player = playerConnection.player
+                                        val idx = player.currentMediaItemIndex
+                                        val count = player.mediaItemCount
+                                        val nextMeta = if (currentCanSkipNext && idx in 0 until count) {
+                                            val nextIdx = if (idx + 1 < count) idx + 1 else 0
+                                            runCatching { player.getMediaItemAt(nextIdx).metadata }.getOrNull()
+                                        } else null
+                                        val prevMeta = if (currentCanSkipPrev && idx in 0 until count) {
+                                            val prevIdx = if (idx - 1 >= 0) idx - 1 else count - 1
+                                            runCatching { player.getMediaItemAt(prevIdx).metadata }.getOrNull()
+                                        } else null
+                                        dragging = songInfoTransition.beginDrag(
+                                            current = currentMediaMetadata,
+                                            next = nextMeta,
+                                            previous = prevMeta,
+                                        )
+                                    },
+                                    onDragCancel = {
+                                        if (dragging) songInfoTransition.cancelDrag()
+                                        dragging = false
+                                    },
+                                    onDragEnd = {
+                                        if (!dragging) return@detectHorizontalDragGestures
+                                        dragging = false
+                                        val width = songInfoTransition.width.coerceAtLeast(1f)
+                                        val threshold = width * 0.22f
+                                        when {
+                                            totalDrag < -threshold -> songInfoTransition.finishDrag(
+                                                next = true,
+                                                currentMetadata = { currentMediaMetadata },
+                                                canSlide = { currentCanSkipNext },
+                                                action = { playerConnection.seekToNext() },
+                                            )
+                                            totalDrag > threshold -> songInfoTransition.finishDrag(
+                                                next = false,
+                                                currentMetadata = { currentMediaMetadata },
+                                                canSlide = { currentCanSkipPrev },
+                                                action = { playerConnection.seekToPrevious() },
+                                            )
+                                            else -> songInfoTransition.cancelDrag()
+                                        }
+                                    },
+                                    onHorizontalDrag = { _, delta ->
+                                        if (!dragging) return@detectHorizontalDragGestures
+                                        totalDrag += delta
+                                        songInfoTransition.dragBy(totalDrag)
+                                    },
+                                )
+                            },
+                    ) { itemMeta ->
+                        Column(modifier = Modifier.fillMaxWidth()) {
                             Text(
-                                text = title,
+                                text = itemMeta.title,
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 color = TextBackgroundColor,
-                                modifier =
-                                    Modifier
-                                        .combinedClickable(
-                                            enabled = true,
-                                            indication = null,
-                                            interactionSource = remember { MutableInteractionSource() },
-                                            onClick = {
-                                                pushkar.chorus.music.ui.utils.MediaMetadataResolver.navigateToAlbum(
-                                                    navController = navController,
-                                                    bottomSheetState = state,
-                                                    mediaMetadata = mediaMetadata,
-                                                    coroutineScope = playerScope,
-                                                )
-                                            },
-                                            onLongClick = {
-                                                val clip =
-                                                    ClipData.newPlainText(
-                                                        context.getString(R.string.copied_title),
-                                                        title
-                                                    )
-                                                clipboardManager.setPrimaryClip(clip)
-                                                Toast
-                                                    .makeText(
-                                                        context,
-                                                        context.getString(R.string.copied_title),
-                                                        Toast.LENGTH_SHORT
-                                                    )
-                                                    .show()
-                                            }
-                                        )
-                                        .basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 2000, velocity = 30.dp),
-                            )
-                        }
-
-                        Spacer(Modifier.height(4.dp))
-
-                        Row(
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (mediaMetadata.explicit) MIcon.Explicit()
-
-                            val currentSongForArtist by playerConnection.currentSong.collectAsState(initial = null)
-                            val visibleArtists = remember(mediaMetadata.artists, currentSongForArtist?.artists) {
-                                val fromMeta = mediaMetadata.artists.filter { it.name.isNotBlank() }
-                                if (fromMeta.isNotEmpty()) fromMeta
-                                else currentSongForArtist?.artists.orEmpty()
-                                    .filter { it.name.isNotBlank() }
-                                    .map { pushkar.chorus.music.models.MediaMetadata.Artist(id = it.id, name = it.name) }
-                            }
-                            if (visibleArtists.isNotEmpty()) {
-                                val fullArtistText = remember(visibleArtists) {
-                                    visibleArtists.joinToString(", ") { it.name }
-                                }
-                                val copyAllArtists: () -> Unit = {
-                                    val clip = ClipData.newPlainText(
-                                        context.getString(R.string.copied_artist),
-                                        fullArtistText
+                                modifier = Modifier
+                                    .combinedClickable(
+                                        enabled = itemMeta.id == mediaMetadata.id,
+                                        indication = null,
+                                        interactionSource = remember(itemMeta.id) { MutableInteractionSource() },
+                                        onClick = {
+                                            pushkar.chorus.music.ui.utils.MediaMetadataResolver.navigateToAlbum(
+                                                navController = navController,
+                                                bottomSheetState = state,
+                                                mediaMetadata = itemMeta,
+                                                coroutineScope = infoScope,
+                                            )
+                                        },
+                                        onLongClick = {
+                                            val clip = ClipData.newPlainText(
+                                                context.getString(R.string.copied_title),
+                                                itemMeta.title,
+                                            )
+                                            clipboardManager.setPrimaryClip(clip)
+                                            Toast.makeText(
+                                                context,
+                                                context.getString(R.string.copied_title),
+                                                Toast.LENGTH_SHORT,
+                                            ).show()
+                                        },
                                     )
-                                    clipboardManager.setPrimaryClip(clip)
-                                    Toast.makeText(
-                                        context,
-                                        context.getString(R.string.copied_artist),
-                                        Toast.LENGTH_SHORT
-                                    ).show()
-                                }
+                                    .basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 2000, velocity = 30.dp),
+                            )
 
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(end = 12.dp)
-                                        .basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 2000, velocity = 30.dp),
-                                ) {
-                                    visibleArtists.forEachIndexed { index, artist ->
-                                        Text(
-                                            text = artist.name,
-                                            style = MaterialTheme.typography.titleMedium.copy(
-                                                color = TextBackgroundColor,
-                                                fontSize = 16.sp,
-                                            ),
-                                            maxLines = 1,
-                                            modifier = Modifier
-                                                .combinedClickable(
-                                                    enabled = true,
-                                                    indication = null,
-                                                    interactionSource = remember(artist.id, artist.name) { MutableInteractionSource() },
-                                                    onClick = {
-                                                        pushkar.chorus.music.ui.utils.MediaMetadataResolver.navigateToArtist(
-                                                            navController = navController,
-                                                            bottomSheetState = state,
-                                                            artistName = artist.name,
-                                                            artistId = artist.id,
-                                                            mediaMetadata = mediaMetadata,
-                                                            coroutineScope = playerScope,
-                                                        )
-                                                    },
-                                                    onLongClick = copyAllArtists,
-                                                )
-                                                .padding(vertical = 2.dp),
+                            Spacer(Modifier.height(4.dp))
+
+                            Row(
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (itemMeta.explicit) MIcon.Explicit()
+
+                                val visibleArtists = remember(itemMeta.id, itemMeta.artists, currentSongForArtist?.artists) {
+                                    val fromMeta = itemMeta.artists.filter { it.name.isNotBlank() }
+                                    if (fromMeta.isNotEmpty()) fromMeta
+                                    else if (itemMeta.id == mediaMetadata.id) {
+                                        currentSongForArtist?.artists.orEmpty()
+                                            .filter { it.name.isNotBlank() }
+                                            .map { pushkar.chorus.music.models.MediaMetadata.Artist(id = it.id, name = it.name) }
+                                    } else emptyList()
+                                }
+                                if (visibleArtists.isNotEmpty()) {
+                                    val fullArtistText = remember(visibleArtists) {
+                                        visibleArtists.joinToString(", ") { it.name }
+                                    }
+                                    val copyAllArtists: () -> Unit = {
+                                        val clip = ClipData.newPlainText(
+                                            context.getString(R.string.copied_artist),
+                                            fullArtistText,
                                         )
-                                        if (index != visibleArtists.lastIndex) {
+                                        clipboardManager.setPrimaryClip(clip)
+                                        Toast.makeText(
+                                            context,
+                                            context.getString(R.string.copied_artist),
+                                            Toast.LENGTH_SHORT,
+                                        ).show()
+                                    }
+
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(end = 12.dp)
+                                            .basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 2000, velocity = 30.dp),
+                                    ) {
+                                        visibleArtists.forEachIndexed { index, artist ->
                                             Text(
-                                                text = ", ",
+                                                text = artist.name,
                                                 style = MaterialTheme.typography.titleMedium.copy(
                                                     color = TextBackgroundColor,
                                                     fontSize = 16.sp,
                                                 ),
                                                 maxLines = 1,
+                                                modifier = Modifier
+                                                    .combinedClickable(
+                                                        enabled = itemMeta.id == mediaMetadata.id,
+                                                        indication = null,
+                                                        interactionSource = remember(artist.id, artist.name) { MutableInteractionSource() },
+                                                        onClick = {
+                                                            pushkar.chorus.music.ui.utils.MediaMetadataResolver.navigateToArtist(
+                                                                navController = navController,
+                                                                bottomSheetState = state,
+                                                                artistName = artist.name,
+                                                                artistId = artist.id,
+                                                                mediaMetadata = itemMeta,
+                                                                coroutineScope = infoScope,
+                                                            )
+                                                        },
+                                                        onLongClick = copyAllArtists,
+                                                    )
+                                                    .padding(vertical = 2.dp),
                                             )
+                                            if (index != visibleArtists.lastIndex) {
+                                                Text(
+                                                    text = ", ",
+                                                    style = MaterialTheme.typography.titleMedium.copy(
+                                                        color = TextBackgroundColor,
+                                                        fontSize = 16.sp,
+                                                    ),
+                                                    maxLines = 1,
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -719,16 +827,16 @@ internal fun ColumnScope.PlayerControls(
                 }
 
                 if (playerStyle == PlayerStyle.DEFAULT) {
-                    if (showInlineLyrics) {
+                    if (showInlineLyrics || showInlineQueue) {
                         Spacer(Modifier.height(4.dp))
                     } else {
-                        Spacer(Modifier.height(if (showInlineQueue) 4.dp else 10.dp))
+                        Spacer(Modifier.height(10.dp))
                         DefaultLyricPreviewStrip(
                             positionProvider = { effectivePosition },
                             textColor = TextBackgroundColor,
                             onClick = onToggleInlineLyrics,
                         )
-                        Spacer(Modifier.height(if (showInlineQueue) 4.dp else 8.dp))
+                        Spacer(Modifier.height(8.dp))
                     }
                 } else {
                     Spacer(Modifier.height(if (showInlineLyrics) 4.dp else 16.dp))
@@ -1102,38 +1210,6 @@ internal fun ColumnScope.PlayerControls(
                                 }
                             }
                         }
-                        val (showBestPart) = rememberPreference(ShowBestPartKey, defaultValue = true)
-                        val lyricsForBestPart by playerConnection.currentLyrics.collectAsState(initial = null)
-                        val isCrossmixTransitioning by playerConnection.isCrossmixTransitioning.collectAsState()
-                        var heatmapForBestPart by remember(mediaMetadata.id) {
-                            mutableStateOf<pushkar.chorus.music.playback.ReplayHeatmap?>(null)
-                        }
-                        LaunchedEffect(mediaMetadata.id, showBestPart) {
-                            if (showBestPart && mediaMetadata.id.isNotBlank()) {
-                                heatmapForBestPart = BestPartDetector.fetchHeatmap(context, mediaMetadata.id)
-                            }
-                        }
-                        val bestPartStartMs = remember(mediaMetadata.id, heatmapForBestPart, lyricsForBestPart?.lyrics, duration) {
-                            if (duration <= 0L || duration == C.TIME_UNSET) null
-                            else {
-                                val parsedLines = BestPartDetector.parseLrcLines(lyricsForBestPart?.lyrics)
-                                val picked = BestPartDetector.pick(heatmapForBestPart, parsedLines, duration)
-                                picked.startMs.takeIf { picked.source != pushkar.chorus.music.playback.BestPartStart.Source.FALLBACK }
-                            }
-                        }
-                        BestPartPill(
-                            songId = mediaMetadata.id,
-                            bestPartMs = bestPartStartMs,
-                            enabled = showBestPart,
-                            isMixing = isCrossmixTransitioning,
-                            contentColor = TextBackgroundColor,
-                            positionProvider = { sliderPosition ?: effectivePosition },
-                            onSeek = { targetMs ->
-                                onLastManualSeekTimeChange(System.currentTimeMillis())
-                                onPositionChange(targetMs)
-                                playerConnection.player.seekTo(targetMs)
-                            },
-                        )
                     }
 
                     Text(

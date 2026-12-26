@@ -437,9 +437,29 @@ enum class PlayerStyle {
 
 enum class DefaultPlayerTheme {
     MESH,
+    LIVING_MESH,
     LEGACY,
     SIMPLE,
 }
+
+enum class SurfaceBackdropTheme {
+    MATCH_PLAYER,
+    MESH,
+    LIVING_MESH,
+    LEGACY,
+    SIMPLE;
+
+    fun resolve(defaultTheme: DefaultPlayerTheme): DefaultPlayerTheme = when (this) {
+        MATCH_PLAYER -> defaultTheme
+        MESH -> DefaultPlayerTheme.MESH
+        LIVING_MESH -> DefaultPlayerTheme.LIVING_MESH
+        LEGACY -> DefaultPlayerTheme.LEGACY
+        SIMPLE -> DefaultPlayerTheme.SIMPLE
+    }
+}
+
+val LockscreenPlayerThemeKey = stringPreferencesKey("lockscreenPlayerTheme")
+val AmbientPlayerThemeKey = stringPreferencesKey("ambientPlayerTheme")
 
 enum class PlayerButtonsStyle {
     DEFAULT,

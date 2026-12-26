@@ -530,6 +530,10 @@ object BlendApi {
     }
 
     private suspend fun currentUserId(context: Context): String {
+        val chorusAcct = runCatching {
+            com.music.chorus.auth.ChorusAccountManager.observeActiveAccount(context).first()
+        }.getOrNull()
+        if (chorusAcct != null && chorusAcct.userId.isNotBlank()) return chorusAcct.userId
         val syncCfg = runCatching { com.music.chorus.sync.SyncPreferences.getOrCreate(context) }.getOrNull()
         return syncCfg?.deviceId?.takeIf { it.isNotBlank() } ?: BlendStore.getOrCreateUserId(context)
     }
@@ -539,11 +543,19 @@ object BlendApi {
         database: MusicDatabase,
         displayNameOverride: String? = null,
     ): TasteSnapshot = withContext(Dispatchers.IO) {
+        val identity = runCatching {
+            com.music.chorus.auth.ChorusAccountManager.observeIdentity(context).first()
+        }.getOrNull()
         val syncCfg = runCatching { com.music.chorus.sync.SyncPreferences.getOrCreate(context) }.getOrNull()
-        val userId = syncCfg?.deviceId?.takeIf { it.isNotBlank() } ?: BlendStore.getOrCreateUserId(context)
+        val userId = identity?.userId?.takeIf { it.isNotBlank() }
+            ?: syncCfg?.deviceId?.takeIf { it.isNotBlank() }
+            ?: BlendStore.getOrCreateUserId(context)
         val displayName = displayNameOverride?.trim()?.takeIf { it.isNotEmpty() }
+            ?: identity?.displayName?.takeIf { it.isNotBlank() }
             ?: BlendStore.getDisplayName(context).ifBlank { syncCfg?.displayName ?: "You" }
-        val avatar = BlendStore.getAvatarUrl(context) ?: syncCfg?.avatarUrl?.takeIf { it.isNotBlank() }
+        val avatar = identity?.avatarUrl?.takeIf { it.isNotBlank() }
+            ?: BlendStore.getAvatarUrl(context)
+            ?: syncCfg?.avatarUrl?.takeIf { it.isNotBlank() }
 
         val liked = runCatching { database.likedSongsByPlayTimeAsc().first() }.getOrDefault(emptyList()).asReversed()
         val likedIds = liked.mapTo(HashSet()) { it.id }

@@ -106,20 +106,31 @@ private val moodThumbnailCache = ConcurrentHashMap<String, String>()
 private suspend fun fetchMoodThumbnail(endpoint: BrowseEndpoint): String? {
     val key = "${endpoint.browseId}:${endpoint.params.orEmpty()}"
     moodThumbnailCache[key]?.let { return it }
+    pushkar.chorus.music.ui.utils.PageCache.getCachedBrowse(endpoint.browseId, endpoint.params)
+        ?.items
+        ?.asSequence()
+        ?.flatMap { it.items.asSequence() }
+        ?.mapNotNull { it.thumbnail }
+        ?.firstOrNull()
+        ?.let { cachedThumb ->
+            moodThumbnailCache[key] = cachedThumb
+            return cachedThumb
+        }
     return withContext(Dispatchers.IO) {
-        YouTube.browse(endpoint.browseId, endpoint.params)
-            .getOrNull()
-            ?.items
-            ?.asSequence()
-            ?.flatMap { it.items.asSequence() }
-            ?.mapNotNull { it.thumbnail }
-            ?.firstOrNull()
+        val result = YouTube.browse(endpoint.browseId, endpoint.params).getOrNull() ?: return@withContext null
+        pushkar.chorus.music.ui.utils.PageCache.putCachedBrowse(endpoint.browseId, endpoint.params, result)
+        result.items
+            .asSequence()
+            .flatMap { it.items.asSequence() }
+            .mapNotNull { it.thumbnail }
+            .firstOrNull()
             ?.also { moodThumbnailCache[key] = it }
     }
 }
 
 @Composable
 private fun MoodThumbnail(endpoint: BrowseEndpoint, modifier: Modifier = Modifier) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val key = remember(endpoint) { "${endpoint.browseId}:${endpoint.params.orEmpty()}" }
     var url by remember(key) { mutableStateOf(moodThumbnailCache[key]) }
     LaunchedEffect(key) {
@@ -128,8 +139,16 @@ private fun MoodThumbnail(endpoint: BrowseEndpoint, modifier: Modifier = Modifie
         }
     }
     if (url != null) {
+        val request = remember(url, context) {
+            coil3.request.ImageRequest.Builder(context)
+                .data(url)
+                .size(160, 160)
+                .memoryCachePolicy(coil3.request.CachePolicy.ENABLED)
+                .diskCachePolicy(coil3.request.CachePolicy.ENABLED)
+                .build()
+        }
         AsyncImage(
-            model = url,
+            model = request,
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = modifier
@@ -385,21 +404,31 @@ internal fun ExploreTabContent(
         if (moodAndGenresList == null) {
             item {
                 pushkar.chorus.music.ui.component.shimmer.ShimmerHost(
-                    modifier = Modifier.fillMaxWidth().padding(16.dp)
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    repeat(3) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            repeat(2) {
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(54.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(MaterialTheme.colorScheme.onSurface)
-                                )
+                    repeat(2) {
+                        pushkar.chorus.music.ui.component.shimmer.TextPlaceholder(
+                            height = 24.dp,
+                            modifier = Modifier
+                                .padding(horizontal = 12.dp, vertical = 12.dp)
+                                .width(160.dp)
+                        )
+                        repeat(3) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                repeat(2) {
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .aspectRatio(1.55f)
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .background(MaterialTheme.colorScheme.onSurface)
+                                    )
+                                }
                             }
                         }
                     }
@@ -523,7 +552,7 @@ private fun AlbumsTabContent(
                     modifier = Modifier
                         .combinedClickable(
                             onClick = {
-                                navController.navigateToAlbum(album.id)
+                                navController.navigateToAlbum(album)
                             },
                             onLongClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)

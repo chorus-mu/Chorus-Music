@@ -5,6 +5,8 @@ import android.net.Uri
 import android.os.SystemClock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 
@@ -21,6 +23,7 @@ object CipherDeobfuscator {
     }
 
     private val rendererRecoveryPolicy = RendererRecoveryPolicy()
+    private val webViewMutex = Mutex()
     private var cipherWebView: CipherWebView? = null
     private var currentPlayerHash: String? = null
     private var builtConfigEpoch = -1
@@ -140,32 +143,32 @@ object CipherDeobfuscator {
         closeWebView()
     }
 
-    private suspend fun getOrCreateWebView(forceRefresh: Boolean): CipherWebView? {
+    private suspend fun getOrCreateWebView(forceRefresh: Boolean): CipherWebView? = webViewMutex.withLock {
         if (cipherWebView?.isDead == true) {
             Timber.tag(TAG).w("Cached cipher WebView renderer is dead — discarding")
-            closeWebView()
+            closeWebViewLocked()
         }
 
         if (!rendererRecoveryPolicy.shouldAttempt(SystemClock.elapsedRealtime())) {
             Timber.tag(TAG).w("Skipping cipher WebView creation: ${rendererRecoveryPolicy.consecutiveFailures} consecutive renderer deaths, in backoff window")
-            return null
+            return@withLock null
         }
 
         val epochAtStart = PlayerConfigStore.configEpoch
         if (!forceRefresh && cipherWebView != null && builtConfigEpoch == epochAtStart) {
-            return cipherWebView
+            return@withLock cipherWebView
         }
 
         var builtEpoch = epochAtStart
 
         if (cipherWebView != null) {
-            closeWebView()
+            closeWebViewLocked()
         }
 
         val result = PlayerJsFetcher.getPlayerJs(forceRefresh = forceRefresh)
         if (result == null) {
             Timber.tag(TAG).e("Failed to get player JS")
-            return null
+            return@withLock null
         }
         val (playerJs, hash) = result
         val playerHash = FunctionNameExtractor.extractPlayerHash(playerJs)
@@ -213,7 +216,7 @@ object CipherDeobfuscator {
 
         if (sigInfo == null) {
             Timber.tag(TAG).e("Could not extract signature function info from player JS")
-            return null
+            return@withLock null
         }
 
         val webView = CipherWebView.create(
@@ -226,10 +229,14 @@ object CipherDeobfuscator {
         cipherWebView = webView
         currentPlayerHash = playerHash ?: hash
         builtConfigEpoch = builtEpoch
-        return webView
+        webView
     }
 
-    private suspend fun closeWebView() {
+    private suspend fun closeWebView() = webViewMutex.withLock {
+        closeWebViewLocked()
+    }
+
+    private suspend fun closeWebViewLocked() {
         withContext(Dispatchers.Main) {
             runCatching { cipherWebView?.close() }
                 .onFailure { Timber.tag(TAG).w("closeWebView threw: $it") }

@@ -419,7 +419,7 @@ fun TopPlaylistScreen(
         )
 
         val topBlurAlpha by androidx.compose.animation.core.animateFloatAsState(
-            targetValue = if (showCollapsedTitle || isSearching) 1f else 0f,
+            targetValue = if (showCollapsedTitle) 1f else 0f,
             animationSpec = androidx.compose.animation.core.tween(durationMillis = 220),
             label = "topPlaylistTopBlurAlpha",
         )

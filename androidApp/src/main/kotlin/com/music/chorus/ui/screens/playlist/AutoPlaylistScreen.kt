@@ -498,7 +498,7 @@ fun AutoPlaylistScreen(
             androidx.compose.runtime.derivedStateOf { state.firstVisibleItemIndex > 0 || state.firstVisibleItemScrollOffset > 0 }
         }
         val topBlurAlpha by androidx.compose.animation.core.animateFloatAsState(
-            targetValue = if (isScrolled || isSearching) 1f else 0f,
+            targetValue = if (isScrolled) 1f else 0f,
             animationSpec = androidx.compose.animation.core.tween(durationMillis = 220),
             label = "autoPlaylistTopBlurAlpha",
         )

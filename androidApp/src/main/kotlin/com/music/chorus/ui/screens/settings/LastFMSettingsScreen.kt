@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -71,6 +73,8 @@ import pushkar.chorus.music.ui.component.IconButton
 import pushkar.chorus.music.ui.component.Material3SettingsGroup
 import pushkar.chorus.music.ui.component.Material3SettingsItem
 import pushkar.chorus.music.ui.utils.backToMain
+import pushkar.chorus.music.ui.theme.isNothingTheme
+import pushkar.chorus.music.ui.theme.nothing
 import pushkar.chorus.music.utils.makeTimeString
 import pushkar.chorus.music.utils.rememberPreference
 import pushkar.chorus.music.utils.reportException
@@ -127,159 +131,198 @@ fun LastFMSettingsScreen(
     var loginError by rememberSaveable { mutableStateOf<String?>(null) }
 
     if (showLoginDialog) {
-        var tempUsername by rememberSaveable { mutableStateOf("") }
-        var tempPassword by rememberSaveable { mutableStateOf("") }
+        var tempUsername by remember { mutableStateOf("") }
+        val tempPasswordState = remember { androidx.compose.foundation.text.input.TextFieldState() }
+        var showPassword by remember { mutableStateOf(false) }
+        val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
 
-        AlertDialog(
-            shape = AlertDialogDefaults.shape,
-            properties = DialogProperties(usePlatformDefaultWidth = false),
+        val submitLastFm: () -> Unit = {
+            val tempPassword = tempPasswordState.text.toString()
+            if (!isLoggingIn) {
+                if (tempUsername.isBlank() || tempPassword.isBlank()) {
+                    loginError = "Please enter both username and password"
+                } else {
+                    isLoggingIn = true
+                    loginError = null
+                    focusManager.clearFocus()
+                    coroutineScope.launch(Dispatchers.IO) {
+                        try {
+                            LastFM.getMobileSession(tempUsername.trim(), tempPassword)
+                                .onSuccess { auth ->
+                                    lastfmUsername = auth.session.name
+                                    lastfmSession = auth.session.key
+                                    LastFM.sessionKey = auth.session.key
+                                    coroutineScope.launch(Dispatchers.Main) {
+                                        isLoggingIn = false
+                                        showLoginDialog = false
+                                        loginError = null
+                                    }
+                                }
+                                .onFailure { exception ->
+                                    coroutineScope.launch(Dispatchers.Main) {
+                                        isLoggingIn = false
+                                        loginError = when (exception) {
+                                            is LastFM.LastFmException -> {
+                                                when (exception.code) {
+                                                    4 -> "Invalid username or password"
+                                                    6 -> "Invalid parameters"
+                                                    9 -> "Invalid session key"
+                                                    10 -> "Invalid API key"
+                                                    13 -> "Invalid method signature"
+                                                    14 -> "Unauthorized token"
+                                                    15 -> "Service temporarily unavailable"
+                                                    else -> "Login failed: ${exception.message}"
+                                                }
+                                            }
+                                            else -> "Network error. Please check your connection."
+                                        }
+                                    }
+                                    reportException(exception)
+                                }
+                        } catch (e: Exception) {
+                            coroutineScope.launch(Dispatchers.Main) {
+                                isLoggingIn = false
+                                loginError = "Unexpected error occurred"
+                            }
+                            reportException(e)
+                        }
+                    }
+                }
+            }
+        }
+
+        val isNothingSheet = MaterialTheme.isNothingTheme
+        val sheetTokens = MaterialTheme.nothing
+        @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+        androidx.compose.material3.ModalBottomSheet(
             onDismissRequest = {
                 if (!isLoggingIn) {
                     showLoginDialog = false
                     loginError = null
                 }
             },
-            title = { Text(stringResource(R.string.login)) },
-            text = {
-                Column(
-                    modifier = Modifier
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+            sheetState = pushkar.chorus.music.ui.component.rememberExpandedSheetState(),
+            containerColor = if (isNothingSheet) sheetTokens.surface1 else MaterialTheme.colorScheme.surfaceContainerLow,
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .padding(horizontal = 24.dp)
+                    .padding(bottom = 28.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    OutlinedTextField(
-                        value = tempUsername,
-                        onValueChange = {
-                            tempUsername = it
-                            loginError = null
-                        },
-                        label = { Text(stringResource(R.string.username)) },
-                        singleLine = true,
-                        enabled = !isLoggingIn,
-                        shape = OutlinedTextFieldDefaults.shape,
+                    Icon(
+                        painter = painterResource(R.drawable.ic_lastfm),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(28.dp),
                     )
-                    val passwordFieldState = androidx.compose.foundation.text.input.rememberTextFieldState(initialText = tempPassword)
-                    androidx.compose.runtime.LaunchedEffect(passwordFieldState) {
-                        androidx.compose.runtime.snapshotFlow { passwordFieldState.text.toString() }
-                            .collect { current ->
-                                if (tempPassword != current) {
-                                    tempPassword = current
-                                    loginError = null
-                                }
-                            }
-                    }
-                    androidx.compose.material3.OutlinedSecureTextField(
-                        state = passwordFieldState,
-                        label = { Text(stringResource(R.string.password)) },
-                        enabled = !isLoggingIn,
-                        shape = OutlinedTextFieldDefaults.shape,
-                    )
-
-                    loginError?.let { error ->
+                    Column {
                         Text(
-                            text = error,
-                            color = MaterialTheme.colorScheme.error,
+                            text = "Connect Last.fm",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = "Sign in to scrobble your plays automatically",
                             style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.padding(top = 8.dp)
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                }
 
-                    if (isLoggingIn) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.size(8.dp))
-                            Text(
-                                text = stringResource(R.string.logging_in),
-                                style = MaterialTheme.typography.bodySmall
-                            )
+                OutlinedTextField(
+                    value = tempUsername,
+                    onValueChange = {
+                        tempUsername = it
+                        loginError = null
+                    },
+                    label = { Text(stringResource(R.string.username)) },
+                    singleLine = true,
+                    enabled = !isLoggingIn,
+                    keyboardOptions = KeyboardOptions(
+                        autoCorrectEnabled = false,
+                        imeAction = androidx.compose.ui.text.input.ImeAction.Next,
+                    ),
+                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(
+                        onNext = { focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Down) },
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                androidx.compose.material3.OutlinedSecureTextField(
+                    state = tempPasswordState,
+                    label = { Text(stringResource(R.string.password)) },
+                    enabled = !isLoggingIn,
+                    textObfuscationMode = if (showPassword) {
+                        androidx.compose.foundation.text.input.TextObfuscationMode.Visible
+                    } else {
+                        androidx.compose.foundation.text.input.TextObfuscationMode.RevealLastTyped
+                    },
+                    trailingIcon = {
+                        TextButton(onClick = { showPassword = !showPassword }) {
+                            Text(if (showPassword) "Hide" else "Show")
                         }
+                    },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        autoCorrectEnabled = false,
+                        imeAction = androidx.compose.ui.text.input.ImeAction.Done,
+                    ),
+                    onKeyboardAction = { submitLastFm() },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                loginError?.let { error ->
+                    androidx.compose.material3.Surface(
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = error,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        )
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(
-                    shape = ButtonDefaults.textShape,
-                    onClick = {
-                        if (tempUsername.isBlank() || tempPassword.isBlank()) {
-                            loginError = "Please enter both username and password"
-                            return@TextButton
-                        }
 
-                        isLoggingIn = true
-                        loginError = null
-
-                        coroutineScope.launch(Dispatchers.IO) {
-                            try {
-                                LastFM.getMobileSession(tempUsername, tempPassword)
-                                    .onSuccess { auth ->
-                                        lastfmUsername = auth.session.name
-                                        lastfmSession = auth.session.key
-                                        LastFM.sessionKey = auth.session.key
-
-                                        coroutineScope.launch(Dispatchers.Main) {
-                                            isLoggingIn = false
-                                            showLoginDialog = false
-                                            loginError = null
-                                        }
-                                    }
-                                    .onFailure { exception ->
-                                        coroutineScope.launch(Dispatchers.Main) {
-                                            isLoggingIn = false
-                                            loginError = when (exception) {
-                                                is LastFM.LastFmException -> {
-                                                    when (exception.code) {
-                                                        4 -> "Invalid username or password"
-                                                        6 -> "Invalid parameters"
-                                                        9 -> "Invalid session key"
-                                                        10 -> "Invalid API key"
-                                                        13 -> "Invalid method signature"
-                                                        14 -> "Unauthorized token"
-                                                        15 -> "Service temporarily unavailable"
-                                                        else -> "Login failed: ${exception.message}"
-                                                    }
-                                                }
-                                                else -> "Network error. Please check your connection."
-                                            }
-                                        }
-                                        reportException(exception)
-                                    }
-                            } catch (e: Exception) {
-                                coroutineScope.launch(Dispatchers.Main) {
-                                    isLoggingIn = false
-                                    loginError = "Unexpected error occurred"
-                                }
-                                reportException(e)
-                            }
-                        }
-                    },
-                    enabled = !isLoggingIn
+                androidx.compose.material3.Button(
+                    onClick = submitLastFm,
+                    enabled = !isLoggingIn,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp),
                 ) {
-                    Text(stringResource(R.string.login))
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    shape = ButtonDefaults.textShape,
-                    onClick = {
-                        if (!isLoggingIn) {
-                            showLoginDialog = false
-                            loginError = null
+                    if (isLoggingIn) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                            )
+                            Spacer(modifier = Modifier.size(10.dp))
+                            Text(stringResource(R.string.logging_in))
                         }
-                    },
-                    enabled = !isLoggingIn
-                ) {
-                    Text(stringResource(R.string.cancel))
+                    } else {
+                        Text(stringResource(R.string.login))
+                    }
                 }
             }
-        )
+        }
     }
 
     val hazeState = remember { dev.chrisbanes.haze.HazeState() }
+    val scrollState = rememberScrollState()
 
     Box(modifier = Modifier.fillMaxSize()) {
     Column(
@@ -291,7 +334,7 @@ fun LastFMSettingsScreen(
                     WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom
                 )
             )
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scrollState)
             .padding(horizontal = 16.dp)
     ) {
         Spacer(
@@ -631,7 +674,10 @@ fun LastFMSettingsScreen(
         )
     }
 
-    pushkar.chorus.music.ui.component.TopBarHazeOverlay(hazeState = hazeState)
+    pushkar.chorus.music.ui.component.TopBarHazeOverlay(
+        hazeState = hazeState,
+        visible = scrollState.value > 0,
+    )
 
     CenterAlignedTopAppBar(
         title = {

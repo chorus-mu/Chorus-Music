@@ -9,18 +9,6 @@ import coil3.size.Dimension
 import pushkar.chorus.music.playback.OfflineBundleManager
 import java.util.concurrent.ConcurrentHashMap
 
-/**
- * Size-aware artwork resolver with offline-pinned bundle fast path and 404 negative caching
- * (inspired by BitChord's `YouTubeThumbnailFallback` + `artworkAt`).
- *
- * - Pinned offline artwork (`filesDir/offline_art/<songId>.jpg`) short-circuits immediately
- *   with zero network calls for instant airplane-mode rendering.
- * - List rows and grid cards (`<= 600px`) keep compact thumbnail sizes (`<= 544px`
- *   / `hqdefault.jpg`) instead of forcing 1920x1920 / `maxresdefault.jpg` downloads.
- * - Large hero/player surfaces (`> 600px` or unconstrained) upgrade to high-res.
- * - Any URL that returns HTTP 404 is remembered in [missing404Urls] for the
- *   process lifetime so scrolling or recomposing never repeats dead 404 requests.
- */
 class ArtworkQualityInterceptor : Interceptor {
 
     override suspend fun intercept(chain: Interceptor.Chain): ImageResult {

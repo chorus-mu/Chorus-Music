@@ -81,11 +81,14 @@ class PoTokenWebView private constructor(
 
                 if (msg.contains("Uncaught")) {
                     val fmt = "\"$msg\", source: ${m.sourceId()} (${m.lineNumber()})"
-                    val exception = BadWebViewException(fmt)
-                    Timber.tag(TAG).e("This WebView implementation is broken: $fmt")
+                    val exception = PoTokenException("Uncaught JS error in PoToken WebView: $fmt")
+                    Timber.tag(TAG).e("PoToken WebView JS error (marking dead for recreation): $fmt")
+                    isDead = true
 
                     onInitializationErrorCloseAndCancel(exception)
-                    popAllPoTokenContinuations().forEach { (_, cont) -> cont.resumeWithException(exception) }
+                    popAllPoTokenContinuations().forEach { (_, cont) ->
+                        val _ = runCatching { cont.resumeWithException(exception) }
+                    }
                 }
                 return super.onConsoleMessage(m)
             }
@@ -300,7 +303,7 @@ class PoTokenWebView private constructor(
                 ).toHeaders())
                 .url(url)
             val response = withContext(Dispatchers.IO) {
-                httpClient.newCall(requestBuilder.build()).execute()
+                currentHttpClient().newCall(requestBuilder.build()).execute()
             }
             val httpCode = response.code
             if (httpCode != 200) {
@@ -353,9 +356,29 @@ class PoTokenWebView private constructor(
         private const val JS_INTERFACE = "PoTokenWebView"
         private const val GENERATE_TIMEOUT_MS = 10_000L
 
-        private val httpClient = OkHttpClient.Builder()
-            .proxy(YouTube.proxy)
-            .build()
+        @Volatile
+        private var cachedProxy: java.net.Proxy? = null
+        @Volatile
+        private var cachedClient: OkHttpClient? = null
+
+        private fun currentHttpClient(): OkHttpClient {
+            val proxy = YouTube.proxy
+            val existing = cachedClient
+            if (existing != null && cachedProxy == proxy) return existing
+            return synchronized(this) {
+                if (cachedClient != null && cachedProxy == proxy) {
+                    cachedClient!!
+                } else {
+                    OkHttpClient.Builder()
+                        .proxy(proxy)
+                        .build()
+                        .also {
+                            cachedProxy = proxy
+                            cachedClient = it
+                        }
+                }
+            }
+        }
 
         suspend fun getNewPoTokenGenerator(context: Context): PoTokenWebView {
             return withContext(Dispatchers.Main) {

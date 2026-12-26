@@ -16,6 +16,8 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -30,25 +32,26 @@ class CipherWebView private constructor(
     private val webView = WebView(context)
 
     private var initContinuation: Continuation<CipherWebView>? = initContinuation
-    private val sigSlot = RequestSlot<String>()
-    private val nSlot = RequestSlot<String>()
+    private val sigSlot = RequestMap<String>()
+    private val nSlot = RequestMap<String>()
 
-    private class RequestSlot<T> {
-        private var continuation: Continuation<T>? = null
-        private var requestId = 0
+    private class RequestMap<T> {
+        private val pending = ConcurrentHashMap<Int, Continuation<T>>()
+        private val nextId = AtomicInteger(0)
 
-        @Synchronized
         fun arm(cont: Continuation<T>): Int {
-            continuation = cont
-            return ++requestId
+            val id = nextId.incrementAndGet()
+            pending[id] = cont
+            return id
         }
 
-        @Synchronized
-        fun takeIfCurrent(id: Int): Continuation<T>? =
-            if (id == requestId) continuation.also { continuation = null } else null
+        fun take(id: Int): Continuation<T>? = pending.remove(id)
 
-        @Synchronized
-        fun takeAny(): Continuation<T>? = continuation.also { continuation = null }
+        fun takeAll(): List<Continuation<T>> {
+            val snapshot = pending.values.toList()
+            pending.clear()
+            return snapshot
+        }
     }
 
     @Volatile
@@ -100,8 +103,8 @@ class CipherWebView private constructor(
         isDead = true
         val e = CipherRendererGoneException(reason)
         takeInitContinuation()?.resumeSafely { it.resumeWithException(e) }
-        sigSlot.takeAny()?.resumeSafely { it.resumeWithException(e) }
-        nSlot.takeAny()?.resumeSafely { it.resumeWithException(e) }
+        sigSlot.takeAll().forEach { it.resumeSafely { c -> c.resumeWithException(e) } }
+        nSlot.takeAll().forEach { it.resumeSafely { c -> c.resumeWithException(e) } }
         destroyWebView()
     }
 
@@ -153,7 +156,7 @@ class CipherWebView private constructor(
 
         val cacheDir = File(webView.context.cacheDir, "cipher")
         cacheDir.mkdirs()
-        File(cacheDir, "player.js").writeText(modifiedJs)
+        PlayerConfigStore.writeAtomic(File(cacheDir, "player.js"), modifiedJs)
 
         val html = """<!DOCTYPE html>
 <html><head><script>
@@ -161,7 +164,7 @@ function deobfuscateSig(reqId, funcName, constantArg, obfuscatedSig) {
     try {
         var func = window._cipherSigFunc;
         if (typeof func !== 'function') {
-            CipherBridge.onSigError("Sig func not found on window (type: " + typeof func + ")");
+            CipherBridge.onSigError(reqId, "Sig func not found on window (type: " + typeof func + ")");
             return;
         }
         var result;
@@ -186,7 +189,7 @@ function transformN(reqId, nValue) {
     try {
         var func = window._nTransformFunc;
         if (typeof func !== 'function') {
-            CipherBridge.onNError("N-transform func not available (type: " + typeof func + ")");
+            CipherBridge.onNError(reqId, "N-transform func not available (type: " + typeof func + ")");
             return;
         }
         var result = func(nValue);
@@ -304,9 +307,10 @@ function discoverAndInit() {
                 withContext(Dispatchers.Main) {
                     suspendCancellableCoroutine { cont ->
                         val reqId = sigSlot.arm(cont)
+                        cont.invokeOnCancellation { sigSlot.take(reqId) }
                         val constArgJs = if (sigInfo.constantArg != null) "${sigInfo.constantArg}" else "null"
                         webView.evaluateJavascript(
-                            "deobfuscateSig('$reqId', '${sigInfo.name}', $constArgJs, '${escapeJsString(obfuscatedSig)}')",
+                            "deobfuscateSig($reqId, '${sigInfo.name}', $constArgJs, '${escapeJsString(obfuscatedSig)}')",
                             null
                         )
                     }
@@ -321,13 +325,13 @@ function discoverAndInit() {
     @JavascriptInterface
     fun onSigResult(reqId: Int, result: String) {
         Timber.tag(TAG).d("Signature deobfuscated: ${result.take(30)}...")
-        sigSlot.takeIfCurrent(reqId)?.resumeSafely { it.resume(result) }
+        sigSlot.take(reqId)?.resumeSafely { it.resume(result) }
     }
 
     @JavascriptInterface
     fun onSigError(reqId: Int, error: String) {
         Timber.tag(TAG).e("Signature deobfuscation error: $error")
-        sigSlot.takeIfCurrent(reqId)?.resumeSafely { it.resumeWithException(CipherException("Sig deobfuscation failed: $error")) }
+        sigSlot.take(reqId)?.resumeSafely { it.resumeWithException(CipherException("Sig deobfuscation failed: $error")) }
     }
 
     suspend fun transformN(nValue: String): String {
@@ -341,8 +345,9 @@ function discoverAndInit() {
                 withContext(Dispatchers.Main) {
                     suspendCancellableCoroutine { cont ->
                         val reqId = nSlot.arm(cont)
+                        cont.invokeOnCancellation { nSlot.take(reqId) }
                         webView.evaluateJavascript(
-                            "transformN('$reqId', '${escapeJsString(nValue)}')",
+                            "transformN($reqId, '${escapeJsString(nValue)}')",
                             null
                         )
                     }
@@ -357,13 +362,13 @@ function discoverAndInit() {
     @JavascriptInterface
     fun onNResult(reqId: Int, result: String) {
         Timber.tag(TAG).d("N-transform result: ${result.take(50)}...")
-        nSlot.takeIfCurrent(reqId)?.resumeSafely { it.resume(result) }
+        nSlot.take(reqId)?.resumeSafely { it.resume(result) }
     }
 
     @JavascriptInterface
     fun onNError(reqId: Int, error: String) {
         Timber.tag(TAG).e("N-transform error: $error")
-        nSlot.takeIfCurrent(reqId)?.resumeSafely { it.resumeWithException(CipherException("N-transform failed: $error")) }
+        nSlot.take(reqId)?.resumeSafely { it.resumeWithException(CipherException("N-transform failed: $error")) }
     }
 
     private fun throwIfDead() {
@@ -374,8 +379,8 @@ function discoverAndInit() {
 
     private fun failAsRendererGone(reason: String): Nothing {
         isDead = true
-        sigSlot.takeAny()
-        nSlot.takeAny()
+        sigSlot.takeAll()
+        nSlot.takeAll()
         throw CipherRendererGoneException(reason)
     }
 

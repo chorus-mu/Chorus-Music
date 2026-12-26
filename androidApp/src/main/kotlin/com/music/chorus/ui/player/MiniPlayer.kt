@@ -29,6 +29,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.horizontalDrag
+import androidx.compose.foundation.gestures.verticalDrag
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -246,15 +247,7 @@ private fun NewMiniPlayer(
         PlayerStyleKey,
         defaultValue = PlayerStyle.DEFAULT
     )
-    val miniPlayerBackgroundPref by rememberEnumPreference(
-        MiniPlayerBackgroundStyleKey,
-        defaultValue = PlayerBackgroundStyle.DEFAULT
-    )
-    val miniPlayerBackground = if (playerStyle == PlayerStyle.CLASSIC) {
-        miniPlayerBackgroundPref
-    } else {
-        PlayerBackgroundStyle.DEFAULT
-    }
+    val miniPlayerBackground = PlayerBackgroundStyle.DEFAULT
     var gradientColors by remember { mutableStateOf<List<Color>>(emptyList()) }
 
     val playbackState by playerConnection.playbackState.collectAsState()
@@ -287,23 +280,29 @@ private fun NewMiniPlayer(
     }
 
     val offsetXAnimatable = remember { Animatable(0f) }
+    val pullLiftY = remember { mutableFloatStateOf(0f) }
+    var isTrayPressed by remember { mutableStateOf(false) }
+    var pullSettleJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var dragStartTime by remember { mutableLongStateOf(0L) }
     var totalDragDistance by remember { mutableFloatStateOf(0f) }
 
     val animationSpec = remember {
-        spring<Float>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessLow)
+        spring<Float>(dampingRatio = 0.65f, stiffness = Spring.StiffnessMediumLow)
     }
+    val pressScale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (isTrayPressed) 0.965f else 1f,
+        animationSpec = animationSpec,
+        label = "miniPlayerPressScale",
+    )
 
     val autoSwipeThreshold = remember(swipeSensitivity) {
         (600 / (1f + kotlin.math.exp(-(-11.44748 * swipeSensitivity + 9.04945)))).roundToInt()
     }
 
-    val backgroundColor = if (playerStyle == PlayerStyle.DEFAULT && useDarkTheme) {
-        Color.Black
-    } else if (pureBlack && useDarkTheme) {
+    val backgroundColor = if (useDarkTheme) {
         Color.Black
     } else {
-        MaterialTheme.colorScheme.surfaceContainer
+        MaterialTheme.colorScheme.surface
     }
 
     MiniPlayerColorExtractor(
@@ -314,7 +313,7 @@ private fun NewMiniPlayer(
 
     val isNothing = MaterialTheme.isNothingTheme
     val nothingTokens = MaterialTheme.nothing
-    val isDynamicBackground = !isNothing && playerStyle == PlayerStyle.CLASSIC && miniPlayerBackground != PlayerBackgroundStyle.DEFAULT
+    val isDynamicBackground = false
 
     val primaryColor = when {
         isNothing -> NothingRed
@@ -348,15 +347,64 @@ private fun NewMiniPlayer(
             .let { baseModifier ->
                 if (swipeThumbnail) {
                     baseModifier.pointerInput(canSkipPrevious, canSkipNext, swipeSensitivity, layoutDirection) {
+                        val liftEasePx = 72.dp.toPx()
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
+                            isTrayPressed = true
                             dragStartTime = System.currentTimeMillis()
                             totalDragDistance = 0f
-                            var initialDelta = 0f
-                            val slop = awaitHorizontalTouchSlopOrCancellation(down.id) { change, over ->
-                                change.consume()
-                                initialDelta = over
-                            } ?: return@awaitEachGesture
+                            var verticalPullMode = false
+                            var lockedAxis = false
+                            var pulledUp = 0f
+                            val touchSlop = viewConfiguration.touchSlop
+                            val activePointerId = down.id
+                            var startDragOffset = androidx.compose.ui.geometry.Offset.Zero
+
+                            while (!lockedAxis) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == activePointerId } ?: break
+                                if (!change.pressed) {
+                                    isTrayPressed = false
+                                    return@awaitEachGesture
+                                }
+                                val delta = change.position - down.position
+                                if (delta.getDistance() >= touchSlop) {
+                                    verticalPullMode = delta.y < 0f && kotlin.math.abs(delta.x) < -delta.y * 1.5f
+                                    if (!verticalPullMode && kotlin.math.abs(delta.x) < kotlin.math.abs(delta.y)) {
+                                        isTrayPressed = false
+                                        return@awaitEachGesture
+                                    }
+                                    lockedAxis = true
+                                    startDragOffset = delta
+                                    change.consume()
+                                }
+                            }
+
+                            if (!lockedAxis) {
+                                isTrayPressed = false
+                                return@awaitEachGesture
+                            }
+
+                            if (verticalPullMode) {
+                                pullSettleJob?.cancel()
+                                pulledUp = (-startDragOffset.y).coerceAtLeast(0f)
+                                pullLiftY.floatValue = 0.5f * 2f * liftEasePx * (kotlin.math.sqrt(1f + pulledUp / liftEasePx) - 1f)
+                                verticalDrag(activePointerId) { change ->
+                                    val dy = change.positionChange().y
+                                    pulledUp = (pulledUp - dy).coerceAtLeast(0f)
+                                    pullLiftY.floatValue = 0.5f * 2f * liftEasePx * (kotlin.math.sqrt(1f + pulledUp / liftEasePx) - 1f)
+                                }
+                                isTrayPressed = false
+                                val from = pullLiftY.floatValue
+                                pullSettleJob = coroutineScope.launch {
+                                    androidx.compose.animation.core.animate(
+                                        initialValue = from,
+                                        targetValue = 0f,
+                                        animationSpec = animationSpec,
+                                    ) { value, _ -> pullLiftY.floatValue = value }
+                                }
+                                return@awaitEachGesture
+                            }
 
                             fun applyDrag(rawDelta: Float) {
                                 val adjustedDragAmount =
@@ -376,13 +424,14 @@ private fun NewMiniPlayer(
                                 }
                             }
 
-                            if (initialDelta != 0f) applyDrag(initialDelta)
+                            if (startDragOffset.x != 0f) applyDrag(startDragOffset.x)
 
-                            val completed = horizontalDrag(slop.id) { change ->
+                            val completed = horizontalDrag(activePointerId) { change ->
                                 val delta = change.positionChange().x
                                 change.consume()
                                 if (delta != 0f) applyDrag(delta)
                             }
+                            isTrayPressed = false
 
                             if (completed) {
                                 val dragDuration = System.currentTimeMillis() - dragStartTime
@@ -428,7 +477,7 @@ private fun NewMiniPlayer(
 
         val clampedCollapse = navBarCollapseFraction.coerceIn(0f, 1f)
         val sideOffsetPx = with(androidx.compose.ui.platform.LocalDensity.current) {
-            (MiniPlayerHeight + 12.dp).toPx() * clampedCollapse
+            (MiniPlayerHeight + 8.dp).toPx() * clampedCollapse
         }
 
         Row(
@@ -437,9 +486,6 @@ private fun NewMiniPlayer(
                 .widthIn(max = 420.dp)
                 .fillMaxWidth()
                 .layout { measurable, constraints ->
-                    // Reserve equal room on both sides when collapsed: active tab circle on the
-                    // left, Search circle on the right — matching BitChord while reporting exact
-                    // screen coordinates to PlayerArtworkDockOverlay with zero recomposition.
                     val sidePx = sideOffsetPx.roundToInt().coerceIn(0, ((constraints.maxWidth - 1) / 2).coerceAtLeast(0))
                     val targetMaxWidth = (constraints.maxWidth - sidePx * 2).coerceAtLeast(0)
                     val targetMinWidth = (constraints.minWidth - sidePx * 2).coerceIn(0, targetMaxWidth)
@@ -455,7 +501,13 @@ private fun NewMiniPlayer(
                 modifier = Modifier
                     .weight(1f)
                     .height(MiniPlayerHeight)
-                    .offset { IntOffset(offsetXAnimatable.value.roundToInt(), 0) }
+                    .graphicsLayer {
+                        translationX = offsetXAnimatable.value
+                        translationY = -pullLiftY.floatValue
+                        scaleX = pressScale
+                        scaleY = pressScale
+                        compositingStrategy = CompositingStrategy.Auto
+                    }
                     .clip(miniPlayerShape)
                     .background(color = containerFillColor)
                     .border(
@@ -476,8 +528,12 @@ private fun NewMiniPlayer(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(
-                            start = if (playerStyle == PlayerStyle.DEFAULT) 18.dp else 8.dp,
-                            end = 8.dp,
+                            start = androidx.compose.ui.unit.lerp(
+                                if (playerStyle == PlayerStyle.DEFAULT) 18.dp else 8.dp,
+                                10.dp,
+                                clampedCollapse,
+                            ),
+                            end = androidx.compose.ui.unit.lerp(8.dp, 4.dp, clampedCollapse),
                             top = 8.dp,
                             bottom = 8.dp,
                         ),
@@ -491,7 +547,15 @@ private fun NewMiniPlayer(
                     playerStyle = playerStyle,
                 )
 
-                Spacer(modifier = Modifier.width(if (playerStyle == PlayerStyle.DEFAULT) 12.dp else 16.dp))
+                Spacer(
+                    modifier = Modifier.width(
+                        androidx.compose.ui.unit.lerp(
+                            if (playerStyle == PlayerStyle.DEFAULT) 12.dp else 16.dp,
+                            8.dp,
+                            clampedCollapse,
+                        )
+                    )
+                )
 
                 NewMiniPlayerSongInfo(
                     mediaMetadata = mediaMetadata,
@@ -650,13 +714,28 @@ private fun NewMiniPlayerThumbnail(
                     enabled = mediaMetadata.thumbnailUrl.isNullOrBlank() || loadFailed,
                 )
                 if (!mediaMetadata.thumbnailUrl.isNullOrBlank() && !loadFailed) {
-                    AsyncImage(
-                        model = ImageRequest.Builder(LocalContext.current)
-                            .data(mediaMetadata.thumbnailUrl)
+                    val artContext = LocalContext.current
+                    val artRequest = remember(mediaMetadata.thumbnailUrl, artContext) {
+                        val rawUrl = mediaMetadata.thumbnailUrl
+                        val memoryCache = coil3.SingletonImageLoader.get(artContext).memoryCache
+                        val placeholderKey = memoryCache?.keys?.firstOrNull {
+                            it.key == rawUrl || (rawUrl.isNotBlank() && it.key.startsWith(rawUrl))
+                        }
+                        ImageRequest.Builder(artContext)
+                            .data(rawUrl)
+                            .size(160, 160)
+                            .apply {
+                                if (placeholderKey != null) {
+                                    placeholderMemoryCacheKey(placeholderKey)
+                                }
+                            }
                             .memoryCachePolicy(coil3.request.CachePolicy.ENABLED)
                             .diskCachePolicy(coil3.request.CachePolicy.ENABLED)
                             .networkCachePolicy(coil3.request.CachePolicy.ENABLED)
-                            .build(),
+                            .build()
+                    }
+                    AsyncImage(
+                        model = artRequest,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         onSuccess = { loadFailed = false },
@@ -697,7 +776,24 @@ private fun NewMiniPlayerSongInfo(
     val error by playerConnection?.error?.collectAsState() ?: remember { mutableStateOf(null) }
 
     Column(
-        modifier = modifier,
+        modifier = modifier
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithContent {
+                drawContent()
+                val rightFadePx = 14.dp.toPx().coerceAtMost(size.width * 0.25f)
+                if (rightFadePx > 0f && size.width > rightFadePx) {
+                    drawRect(
+                        brush = Brush.horizontalGradient(
+                            colorStops = arrayOf(
+                                0f to Color.Black,
+                                ((size.width - rightFadePx) / size.width) to Color.Black,
+                                1f to Color.Transparent,
+                            ),
+                        ),
+                        blendMode = BlendMode.DstIn,
+                    )
+                }
+            },
         verticalArrangement = Arrangement.Center
     ) {
         mediaMetadata?.let { metadata ->
@@ -1009,7 +1105,7 @@ private fun MiniPlayerColorExtractor(
     onGradientColorsChange: (List<Color>) -> Unit
 ) {
     val context = LocalContext.current
-    val fallbackColor = MaterialTheme.colorScheme.surfaceContainer
+    val fallbackColor = MaterialTheme.colorScheme.surface
 
     LaunchedEffect(mediaMetadata?.id, miniPlayerBackground) {
         if (miniPlayerBackground == PlayerBackgroundStyle.GRADIENT || miniPlayerBackground == PlayerBackgroundStyle.GLOW_ANIMATED) {
@@ -1052,6 +1148,7 @@ private fun MiniPlayerBackgroundLayer(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .fillMaxSize()
+                        .graphicsLayer { compositingStrategy = CompositingStrategy.Auto }
                         .blur(30.dp)
                 )
                 Box(
@@ -1133,45 +1230,6 @@ private fun MiniPlayerBackgroundLayer(
                             drawRect(b2)
                         }
                 )
-            }
-        }
-
-        PlayerBackgroundStyle.LIVE_MESH -> {
-            val infiniteTransition = rememberInfiniteTransition(label = "liveMesh")
-            val rotation = infiniteTransition.animateFloat(
-                initialValue = 0f,
-                targetValue = 360f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(60000, easing = LinearEasing),
-                    repeatMode = RepeatMode.Restart
-                ),
-                label = "rotation"
-            )
-
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        scaleX = 1.5f
-                        scaleY = 1.5f
-                    }
-            ) {
-                val matrix = remember { ColorMatrix().apply { setToSaturation(1.6f) } }
-                AsyncImage(
-                    model = ImageRequest.Builder(context)
-                        .data(mediaMetadata?.thumbnailUrl)
-                        .size(128, 128)
-                        .allowHardware(false)
-                        .build(),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    colorFilter = ColorFilter.colorMatrix(matrix),
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .blur(40.dp)
-                        .graphicsLayer { rotationZ = rotation.value }
-                )
-                Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.3f)))
             }
         }
 

@@ -1,12 +1,71 @@
 import { PairDO, RoomDO, randomCode, type Env } from "./room";
 import { BlendDO, parseInviteCode, randomBlendToken } from "./blend";
 import { AvatarDO } from "./avatar";
+import {
+  AccountDO,
+  SessionDO,
+  MAX_AUTH_BODY_BYTES,
+  SESSION_TOKEN_RE,
+  authJson,
+  generateSessionToken,
+  isValidUsername,
+  normalizeUsername,
+  sha256Hex,
+  type PublicUser,
+  type StoredSession,
+} from "./account";
 
-export { AvatarDO, BlendDO, PairDO, RoomDO };
+export { AccountDO, AvatarDO, BlendDO, PairDO, RoomDO, SessionDO };
 
-async function sha256Hex(input: string): Promise<string> {
-  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(input));
-  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+type AuthEnv = Env & {
+  AVATAR_DO: DurableObjectNamespace;
+  ACCOUNT_DO: DurableObjectNamespace;
+  SESSION_DO: DurableObjectNamespace;
+};
+
+function extractBearerToken(request: Request): string | null {
+  const header = request.headers.get("Authorization") ?? "";
+  if (!header.startsWith("Bearer ")) return null;
+  const token = header.slice(7).trim();
+  return SESSION_TOKEN_RE.test(token) ? token : null;
+}
+
+async function resolveSession(env: AuthEnv, request: Request): Promise<{
+  tokenHash: string;
+  session: StoredSession;
+  user: PublicUser;
+} | null> {
+  const token = extractBearerToken(request);
+  if (!token) return null;
+  const tokenHash = await sha256Hex(token);
+  const sessStub = env.SESSION_DO.get(env.SESSION_DO.idFromName(`session:${tokenHash}`));
+  const sessRes = await sessStub.fetch("https://session/", { method: "GET" });
+  if (!sessRes.ok) return null;
+  const { session } = (await sessRes.json()) as { session: StoredSession };
+  const acctStub = env.ACCOUNT_DO.get(env.ACCOUNT_DO.idFromName(`handle:${session.username}`));
+  const acctRes = await acctStub.fetch(
+    `https://account/?action=get&epoch=${encodeURIComponent(String(session.sessionEpoch))}`,
+    { method: "GET" },
+  );
+  if (!acctRes.ok) return null;
+  const { user } = (await acctRes.json()) as { user: PublicUser };
+  return { tokenHash, session, user };
+}
+
+async function createSession(env: AuthEnv, user: PublicUser, sessionEpoch: number): Promise<string> {
+  const token = generateSessionToken();
+  const tokenHash = await sha256Hex(token);
+  const sessStub = env.SESSION_DO.get(env.SESSION_DO.idFromName(`session:${tokenHash}`));
+  await sessStub.fetch("https://session/", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      userId: user.userId,
+      username: user.username,
+      sessionEpoch,
+    }),
+  });
+  return token;
 }
 
 function sendJson(ws: WebSocket, payload: unknown): void {
@@ -103,6 +162,128 @@ export default {
       });
     }
 
+    // First-party Chorus Account auth routes (no wildcard CORS; no-store cache headers).
+    if (url.pathname.startsWith("/auth/")) {
+      const authEnv = env as AuthEnv;
+      const contentLen = Number(request.headers.get("Content-Length") ?? "0");
+      if (contentLen > MAX_AUTH_BODY_BYTES) {
+        return authJson({ error: "payload_too_large" }, 413);
+      }
+
+      if (url.pathname === "/auth/check-username" && request.method === "GET") {
+        const username = normalizeUsername(url.searchParams.get("u"));
+        if (!isValidUsername(username)) {
+          return authJson({ available: false, reason: "3–24 characters (a–z, 0–9, . or _)." });
+        }
+        const stub = authEnv.ACCOUNT_DO.get(authEnv.ACCOUNT_DO.idFromName(`handle:${username}`));
+        return stub.fetch("https://account/?action=check", { method: "GET" });
+      }
+
+      if (url.pathname === "/auth/register" && request.method === "POST") {
+        const raw = await request.text();
+        if (raw.length > MAX_AUTH_BODY_BYTES) return authJson({ error: "payload_too_large" }, 413);
+        let body: Record<string, unknown>;
+        try {
+          body = JSON.parse(raw || "{}") as Record<string, unknown>;
+        } catch {
+          return authJson({ error: "invalid_json" }, 400);
+        }
+        const username = normalizeUsername(body.username);
+        if (!isValidUsername(username)) {
+          return authJson(
+            { error: "invalid_username", message: "Username must be 3–24 characters (a–z, 0–9, . or _)." },
+            400,
+          );
+        }
+        const stub = authEnv.ACCOUNT_DO.get(authEnv.ACCOUNT_DO.idFromName(`handle:${username}`));
+        const res = await stub.fetch("https://account/?action=register", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        if (!res.ok) return res;
+        const { user, sessionEpoch } = (await res.json()) as { user: PublicUser; sessionEpoch: number };
+        const sessionToken = await createSession(authEnv, user, sessionEpoch);
+        return authJson({ user, sessionToken }, 201);
+      }
+
+      if (url.pathname === "/auth/login" && request.method === "POST") {
+        const raw = await request.text();
+        if (raw.length > MAX_AUTH_BODY_BYTES) return authJson({ error: "payload_too_large" }, 413);
+        let body: Record<string, unknown>;
+        try {
+          body = JSON.parse(raw || "{}") as Record<string, unknown>;
+        } catch {
+          return authJson({ error: "invalid_json" }, 400);
+        }
+        const username = normalizeUsername(body.username);
+        if (!isValidUsername(username)) {
+          return authJson({ error: "invalid_credentials", message: "Invalid username or password." }, 401);
+        }
+        const stub = authEnv.ACCOUNT_DO.get(authEnv.ACCOUNT_DO.idFromName(`handle:${username}`));
+        const res = await stub.fetch("https://account/?action=login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        if (!res.ok) return res;
+        const { user, sessionEpoch } = (await res.json()) as { user: PublicUser; sessionEpoch: number };
+        const sessionToken = await createSession(authEnv, user, sessionEpoch);
+        return authJson({ user, sessionToken });
+      }
+
+      if (url.pathname === "/auth/me" && request.method === "GET") {
+        const resolved = await resolveSession(authEnv, request);
+        if (!resolved) return authJson({ error: "unauthorized" }, 401);
+        return authJson({ user: resolved.user });
+      }
+
+      if (url.pathname === "/auth/profile" && request.method === "POST") {
+        const resolved = await resolveSession(authEnv, request);
+        if (!resolved) return authJson({ error: "unauthorized" }, 401);
+        const raw = await request.text();
+        if (raw.length > MAX_AUTH_BODY_BYTES) return authJson({ error: "payload_too_large" }, 413);
+        let body: Record<string, unknown>;
+        try {
+          body = JSON.parse(raw || "{}") as Record<string, unknown>;
+        } catch {
+          return authJson({ error: "invalid_json" }, 400);
+        }
+        const stub = authEnv.ACCOUNT_DO.get(authEnv.ACCOUNT_DO.idFromName(`handle:${resolved.user.username}`));
+        return stub.fetch("https://account/?action=profile", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...body, expectedEpoch: resolved.session.sessionEpoch }),
+        });
+      }
+
+      if (url.pathname === "/auth/logout" && request.method === "POST") {
+        const token = extractBearerToken(request);
+        if (token) {
+          const tokenHash = await sha256Hex(token);
+          const sessStub = authEnv.SESSION_DO.get(authEnv.SESSION_DO.idFromName(`session:${tokenHash}`));
+          await sessStub.fetch("https://session/", { method: "DELETE" });
+        }
+        return authJson({ ok: true });
+      }
+
+      if (url.pathname === "/auth/logout-all" && request.method === "POST") {
+        const resolved = await resolveSession(authEnv, request);
+        if (!resolved) return authJson({ error: "unauthorized" }, 401);
+        const stub = authEnv.ACCOUNT_DO.get(authEnv.ACCOUNT_DO.idFromName(`handle:${resolved.user.username}`));
+        const res = await stub.fetch("https://account/?action=revoke_all", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ expectedEpoch: resolved.session.sessionEpoch }),
+        });
+        const sessStub = authEnv.SESSION_DO.get(authEnv.SESSION_DO.idFromName(`session:${resolved.tokenHash}`));
+        await sessStub.fetch("https://session/", { method: "DELETE" });
+        return res;
+      }
+
+      return authJson({ error: "not_found" }, 404);
+    }
+
     // Chorus Blend & Avatar CORS preflight
     if (request.method === "OPTIONS" && (url.pathname.startsWith("/blend") || url.pathname.startsWith("/avatar"))) {
       return new Response(null, { status: 204, headers: BLEND_CORS_HEADERS });
@@ -112,7 +293,17 @@ export default {
     const avatarMatch = url.pathname.match(/^\/avatar\/([A-Za-z0-9._-]{2,64})$/);
     if (avatarMatch) {
       const userId = avatarMatch[1];
-      const avatarEnv = env as Env & { AVATAR_DO: DurableObjectNamespace };
+      const avatarEnv = env as AuthEnv;
+      // Enforce ownership check for authenticated Chorus Account avatars (c_* IDs) on write/delete.
+      if ((request.method === "POST" || request.method === "DELETE") && userId.startsWith("c_")) {
+        const resolved = await resolveSession(avatarEnv, request);
+        if (!resolved) {
+          return withBlendCors(authJson({ error: "unauthorized" }, 401));
+        }
+        if (resolved.user.userId !== userId) {
+          return withBlendCors(authJson({ error: "forbidden" }, 403));
+        }
+      }
       const id = avatarEnv.AVATAR_DO.idFromName(`avatar:${userId}`);
       const res = await avatarEnv.AVATAR_DO.get(id).fetch(
         `https://avatar/?userId=${encodeURIComponent(userId)}`,

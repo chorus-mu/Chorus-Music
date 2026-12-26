@@ -197,7 +197,16 @@ constructor(
             val expiresAtMs = (System.currentTimeMillis() + (playbackData.streamExpiresInSeconds * 1000L) - 60_000L)
                 .coerceAtLeast(System.currentTimeMillis() + 30_000L)
             songUrlCache["${mediaId}_${downloadQuality.name}"] = streamUrl to expiresAtMs
-            dataSpec.withUri(streamUrl.toUri())
+            val headers = mutableMapOf(
+                "User-Agent" to playbackData.userAgent.ifBlank { com.music.innertube.models.YouTubeClient.USER_AGENT_WEB }
+            )
+            if (playbackData.includeCookie) {
+                com.music.innertube.YouTube.cookie?.let { cookie -> headers["Cookie"] = cookie }
+            }
+            dataSpec.buildUpon()
+                .setUri(streamUrl.toUri())
+                .setHttpRequestHeaders(headers)
+                .build()
         }
 
     val downloadNotificationHelper =

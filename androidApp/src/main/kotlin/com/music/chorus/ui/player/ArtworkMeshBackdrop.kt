@@ -62,12 +62,14 @@ import kotlin.random.Random
 
 internal val FallbackBackdropColor = Color(0xFF121212)
 
-private const val MESH_PX = 160
-private const val MESH_GRID = 8
-private const val MESH_SAMPLE = 160
-private const val MESH_TEX = 128
-private const val MESH_BLUR_PASSES = 4
-private const val MESH_BLUR_RADIUS = 2
+private const val MESH_PX = 120
+private const val MESH_GRID = 6
+private const val MESH_SAMPLE = 120
+private const val MESH_TEX = 32
+private const val MESH_BLUR_PASSES = 3
+private const val MESH_BLUR_RADIUS = 1
+private const val MESH_FADE_MS = 900
+private const val MESH_LIVE_FADE_MS = 100
 private const val MESH_DEFAULT_VIBRANCE = 1.12f
 private const val MESH_FLOOR = 0.045f
 private const val MESH_ATTEMPTS = 4
@@ -76,6 +78,15 @@ private const val FADE_CURVE_STOPS = 16
 const val HERO_FADE_FRACTION = 0.42f
 
 private val meshCache = LruCache<String, ImageBitmap>(64)
+
+fun cachedArtworkMesh(
+    artworkUrl: String?,
+    vibranceMultiplier: Float = 1.0f,
+): ImageBitmap? {
+    if (artworkUrl.isNullOrBlank()) return null
+    val vibrance = (MESH_DEFAULT_VIBRANCE * vibranceMultiplier).coerceIn(0.5f, 1.8f)
+    return meshCache.get("$artworkUrl|$vibrance")
+}
 
 @Composable
 fun rememberArtworkMesh(
@@ -159,126 +170,58 @@ private fun isLikelyBlackFrame(bitmap: Bitmap): Boolean {
     return (sumLuma.toFloat() / count) < 8f
 }
 
-private const val AMBIENT_MESH_AGSL = """
-    uniform shader uTexA;
-    uniform shader uTexB;
-    uniform float2 uResolution;
-    uniform float uSeamY;
-    uniform float uTime;
-    uniform float uBlend;
-    uniform float uMotion;
-    uniform float uTexSize;
-    uniform float uBeat;
-
-    half4 main(float2 fragCoord) {
-        float2 res = max(uResolution, float2(1.0, 1.0));
-        float uvX = fragCoord.x / res.x;
-        float seam = clamp(uSeamY, 0.0, res.y);
-        float bodyH = max(res.y - seam, 1.0);
-        float bodyV = clamp((fragCoord.y - seam) / bodyH, 0.0, 1.0);
-        float seamMask = smoothstep(0.0, 0.24, bodyV);
-
-        float2 p = float2(uvX, bodyV);
-        float t = uTime;
-        float beat = clamp(uBeat, 0.0, 1.0) * uMotion;
-
-        p = float2(0.5, 0.5) + (p - float2(0.5, 0.5)) * (1.0 - beat * 0.045 * seamMask);
-
-        float2 c1 = float2(0.32 + 0.14 * sin(t * 0.27), 0.36 + 0.14 * cos(t * 0.23));
-        float2 c2 = float2(0.68 + 0.14 * cos(t * 0.31), 0.68 + 0.14 * sin(t * 0.19));
-
-        float2 d1 = p - c1;
-        float r1 = length(d1);
-        float a1 = uMotion * seamMask * (0.55 + beat * 0.22) * exp(-r1 * 2.2) * sin(t * 0.35 + r1 * 2.0);
-        float s1 = sin(a1);
-        float co1 = cos(a1);
-        p = c1 + float2(d1.x * co1 - d1.y * s1, d1.x * s1 + d1.y * co1);
-
-        float2 d2 = p - c2;
-        float r2 = length(d2);
-        float a2 = -uMotion * seamMask * (0.50 + beat * 0.20) * exp(-r2 * 2.1) * cos(t * 0.29 + r2 * 2.2);
-        float s2 = sin(a2);
-        float co2 = cos(a2);
-        p = c2 + float2(d2.x * co2 - d2.y * s2, d2.x * s2 + d2.y * co2);
-
-        p.x += uMotion * (0.055 * sin(t * 0.41 + p.y * 3.2) + 0.03 * cos(t * 0.23));
-        p.y += uMotion * seamMask * (0.055 * cos(t * 0.37 + p.x * 3.1) + 0.03 * sin(t * 0.21));
-
-        float2 finalUV = clamp(p, float2(0.02, 0.02), float2(0.98, 0.98));
-        if (fragCoord.y < seam) {
-            finalUV.y = 0.015;
-        }
-        float2 samplePos = finalUV * uTexSize;
-        half4 colA = uTexA.eval(samplePos);
-        half4 colB = uTexB.eval(samplePos);
-        half4 col = mix(colA, colB, clamp(uBlend, 0.0, 1.0));
-        col.rgb *= (1.0 + beat * 0.16 * seamMask);
-        return col;
-    }
-"""
-
 /**
- * Renders the artwork mesh backdrop with continuous ambient fluid motion:
- * - Row 0 (the artwork's bottom edge) is stretched from `y = 0` down to [seamY]
- *   so the background emerges seamlessly from the cover's bottom edge.
- * - Below [seamY], the high-resolution mesh drifts and swirls organically.
- * - Smoothly crossfades between artwork meshes as the track changes.
+ * Renders the artwork mesh backdrop anchored cleanly to the sleeve's bottom edge:
+ * - Row 0 (the artwork's bottom edge) is held from `y = 0` down to [seamY]
+ *   with zero horizontal or vertical drift so the join stays invisible.
+ * - Below [seamY], the pre-blurred 32x32 mesh stretches via hardware bilinear sampling.
+ * - Rapid track skips and live canvas updates bake the in-flight blend before fading,
+ *   preventing flicker or black flashes.
  */
 @Composable
 fun ArtworkMeshBackdrop(
     mesh: ImageBitmap?,
     seamY: () -> Float,
-    fadeDurationMs: Int = 900,
+    fadeDurationMs: Int = MESH_FADE_MS,
     reduceMotion: Boolean = false,
+    live: Boolean = false,
     alpha: () -> Float = { 1f },
     modifier: Modifier = Modifier,
 ) {
     var shown by remember { mutableStateOf<ImageBitmap?>(mesh) }
     var incoming by remember { mutableStateOf<ImageBitmap?>(null) }
     val fade = remember { Animatable(0f) }
-    val effectiveFadeMs = minOf(fadeDurationMs, 360).coerceAtLeast(240)
-
-    var ambientTime by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(reduceMotion) {
-        if (reduceMotion) {
-            ambientTime = 0f
-            return@LaunchedEffect
-        }
-        var startNanos = -1L
-        while (isActive) {
-            withFrameNanos { frameNanos ->
-                if (startNanos < 0L) startNanos = frameNanos
-                ambientTime = (frameNanos - startNanos) / 1_000_000_000f
-            }
-        }
-    }
+    val effectiveFadeMs = if (live) MESH_LIVE_FADE_MS else fadeDurationMs.coerceIn(240, 1400)
+    val following by rememberUpdatedState(live)
 
     LaunchedEffect(mesh, reduceMotion, effectiveFadeMs) {
-        if (mesh == null) {
-            if (shown == null) return@LaunchedEffect
-            incoming = null
-            fade.snapTo(0f)
+        val next = mesh
+        val interrupted = incoming != null
+        incoming?.let { pending ->
+            val base = shown
+            shown = if (base != null) blendedMesh(base, pending, fade.value) else pending
+        }
+        incoming = null
+        fade.snapTo(0f)
+
+        if (next == null) {
             return@LaunchedEffect
         }
+        if (next === shown) return@LaunchedEffect
         if (shown == null || reduceMotion || effectiveFadeMs <= 0) {
-            shown = mesh
-            incoming = null
-            fade.snapTo(0f)
+            shown = next
             return@LaunchedEffect
         }
-        if (mesh === shown) return@LaunchedEffect
-        if (incoming != null && fade.value >= 0.5f) {
-            shown = incoming
-            fade.snapTo(0f)
-        } else if (incoming != null) {
-            fade.snapTo(0f)
-        }
-        incoming = mesh
+        incoming = next
         fade.animateTo(
             targetValue = 1f,
-            animationSpec = tween(durationMillis = effectiveFadeMs, easing = FastOutSlowInEasing),
+            animationSpec = if (interrupted || following) {
+                tween(durationMillis = MESH_LIVE_FADE_MS, easing = androidx.compose.animation.core.LinearEasing)
+            } else {
+                tween(durationMillis = effectiveFadeMs, easing = FastOutSlowInEasing)
+            },
         )
-        shown = mesh
+        shown = next
         incoming = null
         fade.snapTo(0f)
     }
@@ -290,16 +233,8 @@ fun ArtworkMeshBackdrop(
             .background(FallbackBackdropColor),
     ) {
         val currentSeam = seamY().coerceIn(0f, size.height)
-        val driftX = if (reduceMotion) 0f else sin(ambientTime * 0.35f) * size.width * 0.035f
-        val driftY = if (reduceMotion) 0f else cos(ambientTime * 0.29f) * size.height * 0.025f
-        val driftScale = if (reduceMotion) 1f else 1.08f
-        withTransform({
-            scale(driftScale, driftScale, pivot = center)
-            translate(left = driftX, top = driftY)
-        }) {
-            shown?.let { drawMeshImage(it, currentSeam, 1f) }
-            incoming?.let { drawMeshImage(it, currentSeam, fade.value) }
-        }
+        shown?.let { drawMeshImage(it, currentSeam, 1f) }
+        incoming?.let { drawMeshImage(it, currentSeam, fade.value) }
         drawRect(
             brush = Brush.verticalGradient(
                 0f to Color.Black.copy(alpha = 0.06f),
@@ -309,12 +244,38 @@ fun ArtworkMeshBackdrop(
     }
 }
 
+private fun blendedMesh(from: ImageBitmap, to: ImageBitmap, amount: Float): ImageBitmap {
+    val t = amount.coerceIn(0f, 1f)
+    if (t >= 1f) return to
+    if (t <= 0f) return from
+    val a = from.asAndroidBitmap()
+    val b = to.asAndroidBitmap()
+    if (a.width != b.width || a.height != b.height) return to
+    val w = a.width
+    val h = a.height
+    val count = w * h
+    val left = IntArray(count)
+    val right = IntArray(count)
+    a.getPixels(left, 0, w, 0, 0, w, h)
+    b.getPixels(right, 0, w, 0, 0, w, h)
+    val out = IntArray(count) { i ->
+        val l = left[i]
+        val r = right[i]
+        val ca = (((l ushr 24) and 0xFF) + (((r ushr 24) and 0xFF) - ((l ushr 24) and 0xFF)) * t).roundToInt().coerceIn(0, 255)
+        val cr = (((l ushr 16) and 0xFF) + (((r ushr 16) and 0xFF) - ((l ushr 16) and 0xFF)) * t).roundToInt().coerceIn(0, 255)
+        val cg = (((l ushr 8) and 0xFF) + (((r ushr 8) and 0xFF) - ((l ushr 8) and 0xFF)) * t).roundToInt().coerceIn(0, 255)
+        val cb = ((l and 0xFF) + ((r and 0xFF) - (l and 0xFF)) * t).roundToInt().coerceIn(0, 255)
+        (ca shl 24) or (cr shl 16) or (cg shl 8) or cb
+    }
+    return Bitmap.createBitmap(out, w, h, Bitmap.Config.ARGB_8888).asImageBitmap()
+}
+
 private fun DrawScope.drawMeshImage(
     image: ImageBitmap,
     seamY: Float,
     alpha: Float,
 ) {
-    if (alpha <= 0f) return
+    if (alpha <= 0.001f) return
     val w = size.width.roundToInt().coerceAtLeast(1)
     val h = size.height.roundToInt().coerceAtLeast(1)
     val seamPx = seamY.roundToInt().coerceIn(0, h)
@@ -326,7 +287,7 @@ private fun DrawScope.drawMeshImage(
             dstOffset = IntOffset.Zero,
             dstSize = IntSize(w, seamPx),
             alpha = alpha,
-            filterQuality = FilterQuality.High,
+            filterQuality = FilterQuality.Low,
         )
     }
     val bodyH = (h - seamPx).coerceAtLeast(0)
@@ -338,7 +299,7 @@ private fun DrawScope.drawMeshImage(
             dstOffset = IntOffset(0, seamPx),
             dstSize = IntSize(w, bodyH),
             alpha = alpha,
-            filterQuality = FilterQuality.High,
+            filterQuality = FilterQuality.Low,
         )
     }
 }

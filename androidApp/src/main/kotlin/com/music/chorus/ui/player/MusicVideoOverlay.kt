@@ -179,7 +179,7 @@ internal fun VideoQualitySheet(
     onDismiss: () -> Unit,
 ) {
     val quality by MusicVideoEngine.quality.collectAsState()
-    val sheetState = androidx.compose.material3.rememberBottomSheetState(initialValue = androidx.compose.material3.SheetValue.Hidden, confirmValueChange = { it != androidx.compose.material3.SheetValue.PartiallyExpanded })
+    val sheetState = pushkar.chorus.music.ui.component.rememberExpandedSheetState()
     val selected = if (quality.held == null || quality.held !in quality.heights) {
         quality.activeHeight
     } else {

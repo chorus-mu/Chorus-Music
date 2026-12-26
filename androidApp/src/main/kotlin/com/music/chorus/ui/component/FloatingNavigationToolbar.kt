@@ -52,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -139,8 +140,11 @@ fun FloatingNavigationToolbar(
             ) {
                 val expandedWidth = maxWidth
                 val currentWidth = androidx.compose.ui.unit.lerp(expandedWidth, collapsedSize, clampedCollapse)
-                val expandedAlpha = (1f - clampedCollapse * 2.4f).coerceIn(0f, 1f)
-                val collapsedAlpha = ((clampedCollapse - 0.32f) / 0.68f).coerceIn(0f, 1f)
+                val expandedRaw = ((1f - clampedCollapse) / 0.72f).coerceIn(0f, 1f)
+                val expandedAlpha = expandedRaw * expandedRaw * (3f - 2f * expandedRaw)
+                val collapsedRaw = ((clampedCollapse - 0.18f) / 0.62f).coerceIn(0f, 1f)
+                val collapsedAlpha = collapsedRaw * collapsedRaw * (3f - 2f * collapsedRaw)
+                val isCollapsedInteractive = clampedCollapse > 0.5f
                 val activeIconTint = when {
                     isNothing -> nothingTokens.textPrimary
                     pureBlack -> Color.White
@@ -159,12 +163,17 @@ fun FloatingNavigationToolbar(
                     modifier = Modifier
                         .width(currentWidth)
                         .height(collapsedSize)
-                        .clip(toolbarShape)
+                        .graphicsLayer { compositingStrategy = CompositingStrategy.Auto }
+                        // No parent .clip(toolbarShape) so the lifted selection pill can
+                        // smoothly expand slightly past the bar edges during motion.
                         .background(toolbarContainerColor, toolbarShape)
                         .border(width = toolbarBorderWidth, color = toolbarBorderColor, shape = toolbarShape)
                         .then(
-                            if (clampedCollapse > 0.5f) {
-                                Modifier.clickable {
+                            if (isCollapsedInteractive) {
+                                Modifier.clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                ) {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onExpandClick()
                                 }
@@ -173,40 +182,64 @@ fun FloatingNavigationToolbar(
                             }
                         ),
                 ) {
-                    if (expandedAlpha > 0.01f) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .graphicsLayer { alpha = expandedAlpha },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            ToolbarItemsContainer(
-                                items = items,
-                                pureBlack = pureBlack,
-                                showSelectedLabels = showSelectedLabels,
-                                isSelected = isSelected,
-                                onItemClick = onItemClick,
-                            )
-                        }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .graphicsLayer {
+                                alpha = expandedAlpha
+                                val s = 0.94f + 0.06f * expandedAlpha
+                                scaleX = s
+                                scaleY = s
+                                compositingStrategy = CompositingStrategy.Auto
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        ToolbarItemsContainer(
+                            items = items,
+                            pureBlack = pureBlack,
+                            showSelectedLabels = showSelectedLabels,
+                            isSelected = isSelected,
+                            onItemClick = onItemClick,
+                            isInteractive = !isCollapsedInteractive,
+                            isCollapsed = isCollapsedInteractive,
+                        )
                     }
                     if (collapsedAlpha > 0.01f) {
                         Icon(
-                            painter = painterResource(leftCollapsedTab.iconIdActive),
+                            painter = painterResource(
+                                if (isLeftTabActive) leftCollapsedTab.iconIdActive else leftCollapsedTab.iconIdInactive
+                            ),
                             contentDescription = stringResource(leftCollapsedTab.titleId),
-                            tint = if (isLeftTabActive) dynamicActiveIconTint else activeIconTint,
+                            tint = dynamicActiveIconTint,
                             modifier = Modifier
                                 .size(24.dp)
                                 .graphicsLayer {
                                     alpha = collapsedAlpha
-                                    val scale = 0.78f + 0.22f * collapsedAlpha
+                                    val scale = 0.80f + 0.20f * collapsedAlpha
                                     scaleX = scale
                                     scaleY = scale
+                                    compositingStrategy = CompositingStrategy.Auto
+                                },
+                        )
+                    }
+                    if (isCollapsedInteractive) {
+                        // Top hit-target overlay ensures taps anywhere on the collapsed circle
+                        // always expand the bar and are never swallowed by hidden tab children.
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    role = Role.Button,
+                                ) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onExpandClick()
                                 },
                         )
                     }
                 }
 
-                // Collapsed standalone Search circle pinned to the extreme right (matching BitChord).
                 if (trailingCollapsedTab != null && collapsedAlpha > 0.01f) {
                     val isTrailingSelected = isSelected(trailingCollapsedTab)
                     Box(
@@ -216,14 +249,15 @@ fun FloatingNavigationToolbar(
                             .size(collapsedSize)
                             .graphicsLayer {
                                 alpha = collapsedAlpha
-                                val scale = 0.78f + 0.22f * collapsedAlpha
+                                val scale = 0.80f + 0.20f * collapsedAlpha
                                 scaleX = scale
                                 scaleY = scale
+                                compositingStrategy = CompositingStrategy.Auto
                             }
                             .clip(toolbarShape)
                             .background(toolbarContainerColor, toolbarShape)
                             .border(width = toolbarBorderWidth, color = toolbarBorderColor, shape = toolbarShape)
-                            .clickable {
+                            .clickable(enabled = collapsedAlpha > 0.3f) {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onItemClick(trailingCollapsedTab, isTrailingSelected)
                             },
@@ -292,7 +326,9 @@ private fun ToolbarItemsContainer(
     pureBlack: Boolean,
     showSelectedLabels: Boolean,
     isSelected: (Screens) -> Boolean,
-    onItemClick: (Screens, Boolean) -> Unit
+    onItemClick: (Screens, Boolean) -> Unit,
+    isInteractive: Boolean = true,
+    isCollapsed: Boolean = false,
 ) {
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
@@ -300,7 +336,14 @@ private fun ToolbarItemsContainer(
     val coroutineScope = androidx.compose.runtime.rememberCoroutineScope()
     var rowWidthPx by remember { mutableIntStateOf(0) }
     var rowHeightPx by remember { mutableIntStateOf(0) }
-    val activeIndex = items.indexOfFirst { isSelected(it) }.coerceAtLeast(0)
+    val rawActiveIndex = items.indexOfFirst { isSelected(it) }
+    val hasSelection = rawActiveIndex >= 0
+    val activeIndex = rawActiveIndex.coerceAtLeast(0)
+    val pillVisibility by animateFloatAsState(
+        targetValue = if (hasSelection) 1f else 0f,
+        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        label = "navPillVisibility",
+    )
     val tabWidthPx = if (rowWidthPx > 0 && items.isNotEmpty()) {
         rowWidthPx.toFloat() / items.size
     } else 0f
@@ -317,10 +360,10 @@ private fun ToolbarItemsContainer(
 
     var lastHapticTab by remember { mutableIntStateOf(activeIndex) }
     var hasSnappedOnExpand by remember { mutableStateOf(false) }
-    LaunchedEffect(activeIndex, tabWidthPx) {
+    LaunchedEffect(activeIndex, tabWidthPx, isCollapsed, hasSelection) {
+        if (!hasSelection) return@LaunchedEffect
         lastHapticTab = activeIndex
-        if (!hasSnappedOnExpand && tabWidthPx > 0f) {
-            // Snap immediately when expanding from collapsed so the pill is already on the active tab.
+        if ((isCollapsed || !hasSnappedOnExpand) && tabWidthPx > 0f) {
             pillMotion.snapTo(activeIndex)
             hasSnappedOnExpand = true
         } else if (hasSnappedOnExpand) {
@@ -340,6 +383,7 @@ private fun ToolbarItemsContainer(
         modifier = Modifier
             .fillMaxWidth()
             .height(56.dp)
+            .padding(horizontal = 4.dp)
             .onSizeChanged {
                 rowWidthPx = it.width
                 rowHeightPx = it.height
@@ -370,10 +414,12 @@ private fun ToolbarItemsContainer(
                         },
                     )
                     .graphicsLayer {
-                        val liftAlpha = pillMotion.material * rimOf(pillMotion.liftPresence)
+                        alpha = pillVisibility
+                        val liftAlpha = pillMotion.material * rimOf(pillMotion.liftPresence) * pillVisibility
                         shadowElevation = 6.dp.toPx() * liftAlpha
                         shape = RoundedCornerShape(percent = 50)
                         clip = false
+                        compositingStrategy = CompositingStrategy.Auto
                     }
                     .background(
                         color = baseFillColor,
@@ -393,51 +439,57 @@ private fun ToolbarItemsContainer(
             modifier = Modifier
                 .fillMaxWidth()
                 .fillMaxHeight()
-                .pointerInput(Unit) {
-                    var totalDrag = 0f
-                    var dragStartIndex = currentActiveIndex
-                    detectHorizontalDragGestures(
-                        onDragStart = {
-                            totalDrag = 0f
-                            dragStartIndex = currentActiveIndex
-                            pillMotion.startDrag()
-                        },
-                        onDragCancel = {
-                            pillMotion.release(currentActiveIndex)
-                        },
-                        onDragEnd = {
-                            val step = currentTabWidthPx
-                            val lastIndex = currentLastIndex
-                            val targetIndex = if (step > 0f && lastIndex > 0) {
-                                (dragStartIndex + totalDrag / step)
-                                    .coerceIn(0f, lastIndex.toFloat())
-                                    .roundToInt()
-                            } else {
-                                currentActiveIndex
-                            }
-                            pillMotion.release(targetIndex)
-                            if (targetIndex != currentActiveIndex) {
-                                currentOnItemClick(currentItems[targetIndex], false)
-                            }
-                        },
-                        onHorizontalDrag = { _, delta ->
-                            val step = currentTabWidthPx
-                            val lastIndex = currentLastIndex
-                            if (step <= 0f || lastIndex <= 0) return@detectHorizontalDragGestures
-                            val adjustedDelta = if (currentIsRtl) -delta else delta
-                            totalDrag += adjustedDelta
-                            val absoluteIndexFloat = (dragStartIndex + totalDrag / step)
-                                .coerceIn(0f, lastIndex.toFloat())
-                            pillMotion.dragTo(absoluteIndexFloat)
+                .then(
+                    if (isInteractive) {
+                        Modifier.pointerInput(Unit) {
+                            var totalDrag = 0f
+                            var dragStartIndex = currentActiveIndex
+                            detectHorizontalDragGestures(
+                                onDragStart = {
+                                    totalDrag = 0f
+                                    dragStartIndex = currentActiveIndex
+                                    pillMotion.startDrag()
+                                },
+                                onDragCancel = {
+                                    pillMotion.release(currentActiveIndex)
+                                },
+                                onDragEnd = {
+                                    val step = currentTabWidthPx
+                                    val lastIndex = currentLastIndex
+                                    val targetIndex = if (step > 0f && lastIndex > 0) {
+                                        (dragStartIndex + totalDrag / step)
+                                            .coerceIn(0f, lastIndex.toFloat())
+                                            .roundToInt()
+                                    } else {
+                                        currentActiveIndex
+                                    }
+                                    pillMotion.release(targetIndex)
+                                    if (targetIndex != currentActiveIndex) {
+                                        currentOnItemClick(currentItems[targetIndex], false)
+                                    }
+                                },
+                                onHorizontalDrag = { _, delta ->
+                                    val step = currentTabWidthPx
+                                    val lastIndex = currentLastIndex
+                                    if (step <= 0f || lastIndex <= 0) return@detectHorizontalDragGestures
+                                    val adjustedDelta = if (currentIsRtl) -delta else delta
+                                    totalDrag += adjustedDelta
+                                    val absoluteIndexFloat = (dragStartIndex + totalDrag / step)
+                                        .coerceIn(0f, lastIndex.toFloat())
+                                    pillMotion.dragTo(absoluteIndexFloat)
 
-                            val approxTab = absoluteIndexFloat.roundToInt()
-                            if (approxTab != lastHapticTab) {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                lastHapticTab = approxTab
-                            }
-                        },
-                    )
-                },
+                                    val approxTab = absoluteIndexFloat.roundToInt()
+                                    if (approxTab != lastHapticTab) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        lastHapticTab = approxTab
+                                    }
+                                },
+                            )
+                        }
+                    } else {
+                        Modifier
+                    }
+                ),
             verticalAlignment = Alignment.CenterVertically
         ) {
             items.forEach { screen ->
@@ -447,7 +499,10 @@ private fun ToolbarItemsContainer(
                     selected = selected,
                     showSelectedLabel = showSelectedLabels,
                     pureBlack = pureBlack,
-                    onClick = { onItemClick(screen, selected) },
+                    enabled = isInteractive,
+                    onClick = {
+                        if (isInteractive) onItemClick(screen, selected)
+                    },
                     modifier = Modifier.weight(1f).fillMaxHeight()
                 )
             }
@@ -485,6 +540,7 @@ private fun FloatingNavigationToolbarItem(
     selected: Boolean,
     showSelectedLabel: Boolean,
     pureBlack: Boolean,
+    enabled: Boolean = true,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -529,6 +585,7 @@ private fun FloatingNavigationToolbarItem(
             }
             .clip(shape)
             .clickable(
+                enabled = enabled,
                 interactionSource = interactionSource,
                 indication = null,
                 role = Role.Tab,

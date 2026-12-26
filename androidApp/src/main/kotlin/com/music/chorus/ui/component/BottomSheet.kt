@@ -10,6 +10,7 @@ import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.DraggableState
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.systemGestures
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.ui.Alignment
@@ -38,6 +40,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -48,6 +51,7 @@ import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import pushkar.chorus.music.constants.NavigationBarAnimationSpec
@@ -55,9 +59,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.pow
 
+private const val SHEET_FADE_LEAD = 0.15f
+
 val PlayerSheetMotionSpec: AnimationSpec<Dp> = spring(
     dampingRatio = Spring.DampingRatioNoBouncy,
-    stiffness = 195f,
+    stiffness = 130f,
     visibilityThreshold = 0.5.dp,
 )
 
@@ -71,6 +77,7 @@ fun BottomSheet(
     isExpandable: Boolean = true,
     overlayContent: (@Composable BoxScope.() -> Unit)? = null,
     pinnedCollapsedContent: (@Composable BoxScope.() -> Unit)? = null,
+    pinnedCollapsedOffsetY: Density.() -> Float = { 0f },
     content: @Composable BoxScope.() -> Unit,
 ) {
     val density = LocalDensity.current
@@ -81,19 +88,22 @@ fun BottomSheet(
     if (!state.isDismissed) {
         Box(
             modifier = modifier
+                .fillMaxSize()
                 .graphicsLayer {
                     val p = state.progress.coerceIn(0f, 1f)
-                    alpha = when {
-                        p <= 0.001f -> 0f
-                        p >= 0.08f -> 1f
-                        else -> (p / 0.08f).coerceIn(0f, 1f)
-                    }
+                    alpha = (p * 0.42f).coerceIn(0f, 0.42f)
+                    compositingStrategy = CompositingStrategy.Auto
                 }
-                .fillMaxSize(),
-            content = background
+                .background(androidx.compose.ui.graphics.Color.Black)
         )
     }
     val sheetShape = remember { RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp) }
+    val isPartiallyOrCollapsed by remember(state) {
+        derivedStateOf { !state.isExpanded && state.progress < 0.999f }
+    }
+    val isPinnedMiniInteractive by remember(state) {
+        derivedStateOf { !state.isExpanded && state.progress < 0.45f }
+    }
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -102,9 +112,7 @@ fun BottomSheet(
                     .toPx()
                     .coerceAtLeast(0f)
                 translationY = y
-                // Keep shape/clip stable during transitions to avoid GPU clipping-surface thrashing.
-                shape = sheetShape
-                clip = state.progress < 0.999f
+                compositingStrategy = CompositingStrategy.Auto
             }
             .sheetVerticalDrag(
                 state = state,
@@ -118,31 +126,46 @@ fun BottomSheet(
         }
 
         if (!state.isDismissed) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val p = state.progress.coerceIn(0f, 1f)
+                        alpha = ((p - SHEET_FADE_LEAD) / (1f - SHEET_FADE_LEAD)).coerceIn(0f, 1f)
+                        shape = sheetShape
+                        clip = true
+                        compositingStrategy = CompositingStrategy.Auto
+                    },
+                content = background,
+            )
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        alpha = when {
-                            state.progress <= 0.01f -> 0f
-                            state.progress >= 0.15f -> 1f
-                            else -> ((state.progress - 0.01f) / 0.14f).coerceIn(0f, 1f)
-                        }
+                        val p = state.progress.coerceIn(0f, 1f)
+                        alpha = ((p - SHEET_FADE_LEAD) / (1f - SHEET_FADE_LEAD)).coerceIn(0f, 1f)
+                        compositingStrategy = CompositingStrategy.Auto
                     },
                 content = content
             )
         }
 
-        if (!state.isExpanded && state.progress < 1f && (onDismiss == null || !state.isDismissed)) {
+        if (isPartiallyOrCollapsed && (onDismiss == null || !state.isDismissed)) {
             Box(
                 modifier =
                     Modifier
+                        .offset {
+                            if (state.progress < 0.45f) IntOffset.Zero else IntOffset(0, 100_000)
+                        }
                         .graphicsLayer {
-                            alpha = if (state.progress >= 1f) {
+                            val p = state.progress.coerceIn(0f, 1f)
+                            alpha = if (p >= 1f) {
                                 0f
                             } else {
-                                val t = (1f - (state.progress / 0.45f)).coerceIn(0f, 1f)
+                                val t = (1f - (p / 0.45f)).coerceIn(0f, 1f)
                                 t * t * (3f - 2f * t)
                             }
+                            compositingStrategy = CompositingStrategy.Auto
                         }
                         .fillMaxWidth()
                         .height(state.collapsedBound),
@@ -162,42 +185,66 @@ fun BottomSheet(
         }
     }
 
-    if (pinnedCollapsedContent != null &&
-        !state.isExpanded &&
-        state.progress < 0.45f &&
-        (onDismiss == null || !state.isDismissed)
-    ) {
+    if (pinnedCollapsedContent != null && (onDismiss == null || !state.isDismissed)) {
         Box(modifier = Modifier.fillMaxSize()) {
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .height(state.collapsedBound)
+                    .offset {
+                        if (isPinnedMiniInteractive) IntOffset.Zero else IntOffset(0, 100_000)
+                    }
                     .graphicsLayer {
+                        val p = state.progress.coerceIn(0f, 1f)
+                        val travelPx = (state.expandedBound - state.collapsedBound).toPx().coerceAtLeast(1f)
+                        val pulledPx = p * travelPx
+                        val liftEasePx = 72.dp.toPx()
+                        val rubberBandLift = if (pulledPx > 0f) {
+                            0.5f * 2f * liftEasePx * (kotlin.math.sqrt(1f + pulledPx / liftEasePx) - 1f)
+                        } else {
+                            0f
+                        }
                         val dismissDrop = (state.collapsedBound - state.value).toPx().coerceAtLeast(0f)
-                        translationY = dismissDrop
-                        alpha = if (state.progress >= 1f) {
+                        translationY = dismissDrop + pinnedCollapsedOffsetY() - rubberBandLift
+                        val liftScale = 1f - 0.03f * (p / 0.25f).coerceIn(0f, 1f)
+                        scaleX = liftScale
+                        scaleY = liftScale
+                        alpha = if (p >= 0.45f) {
                             0f
                         } else {
-                            val t = (1f - (state.progress / 0.45f)).coerceIn(0f, 1f)
+                            val t = (1f - (p / 0.45f)).coerceIn(0f, 1f)
                             t * t * (3f - 2f * t)
                         }
+                        compositingStrategy = CompositingStrategy.Auto
                     }
-                    .sheetVerticalDrag(
-                        state = state,
-                        isExpandable = isExpandable,
-                        bottomSystemGesturePx = bottomSystemGesturePx,
-                        onDismiss = onDismiss,
+                    .then(
+                        if (isPinnedMiniInteractive) {
+                            Modifier.sheetVerticalDrag(
+                                state = state,
+                                isExpandable = isExpandable,
+                                bottomSystemGesturePx = bottomSystemGesturePx,
+                                onDismiss = onDismiss,
+                            )
+                        } else {
+                            Modifier
+                        }
                     ),
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .wrapContentHeight(Alignment.Top)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = { if (isExpandable) state.expandSoft() },
+                        .then(
+                            if (isPinnedMiniInteractive) {
+                                Modifier.clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = { if (isExpandable) state.expandSoft() },
+                                )
+                            } else {
+                                Modifier
+                            }
                         ),
                     content = pinnedCollapsedContent,
                 )
@@ -237,8 +284,11 @@ private fun Modifier.sheetVerticalDrag(
                     if (!change.pressed || change.isConsumed) break
                     val moved = change.position - down.position
                     if (moved.getDistance() < touchSlop) continue
-                    val isVerticalPull = moved.y < 0f &&
+                    val isUpwardPull = moved.y < 0f &&
                         kotlin.math.abs(moved.x) < -moved.y * 1.5f
+                    val isDownwardDismiss = onDismiss != null && moved.y > 0f &&
+                        kotlin.math.abs(moved.x) < moved.y * 1.2f
+                    val isVerticalPull = isUpwardPull || isDownwardDismiss
                     if (!isVerticalPull) break
                     velocityTracker.addPointerInputChange(down)
                     velocityTracker.addPointerInputChange(change)
@@ -318,11 +368,8 @@ class BottomSheetState(
     private var activeTarget: Dp? = null
 
     fun collapse(animationSpec: AnimationSpec<Dp>) {
-        // Ignore duplicate collapse requests while already settling toward collapsedBound (prevents stutter on rapid taps).
         if (activeTarget == collapsedBound && activeAnimationJob?.isActive == true) return
         if (value == collapsedBound && activeAnimationJob?.isActive != true) return
-        // Cancel any competing in-flight transition and carry current velocity into the new spring.
-        // Only notify anchor listeners when the animation completes cleanly (never on cancellation).
         activeAnimationJob?.cancel()
         activeTarget = collapsedBound
         activeAnimationJob = coroutineScope.launch {
@@ -370,7 +417,7 @@ class BottomSheetState(
     fun collapseSoft() {
         collapse(
             playerMotionSpec ?: tween(
-                durationMillis = 300,
+                durationMillis = 460,
                 easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f),
             )
         )
@@ -378,8 +425,8 @@ class BottomSheetState(
 
     fun collapseForNavigation() {
         collapse(
-            tween(
-                durationMillis = 340,
+            playerMotionSpec ?: tween(
+                durationMillis = 460,
                 easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f),
             )
         )
@@ -388,7 +435,7 @@ class BottomSheetState(
     fun expandSoft() {
         expand(
             playerMotionSpec ?: tween(
-                durationMillis = 300,
+                durationMillis = 460,
                 easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f),
             )
         )

@@ -65,6 +65,32 @@ fun resetAuthWebViewSession(
     }
 }
 
+/**
+ * Clears cookies only for the specified domains so logging in to one service
+ * (e.g. Spotify) never wipes WebView sessions for YouTube Music or Discord.
+ */
+fun clearCookiesForDomains(
+    domains: List<String>,
+    onComplete: () -> Unit = {},
+) {
+    val cookieManager = CookieManager.getInstance()
+    domains.forEach { rawDomain ->
+        val domain = rawDomain.trim().trimStart('.')
+        if (domain.isBlank()) return@forEach
+        val url = "https://$domain"
+        val existing = cookieManager.getCookie(url).orEmpty()
+        existing.split(";").forEach { entry ->
+            val name = entry.substringBefore("=").trim()
+            if (name.isNotEmpty()) {
+                cookieManager.setCookie(url, "$name=; Max-Age=0; Path=/")
+                cookieManager.setCookie(url, "$name=; Max-Age=0; Path=/; Domain=.$domain")
+            }
+        }
+    }
+    cookieManager.flush()
+    onComplete()
+}
+
 private fun clearWebAuthStorage(context: Context) {
     val appContext = context.applicationContext
     WebStorage.getInstance().deleteAllData()

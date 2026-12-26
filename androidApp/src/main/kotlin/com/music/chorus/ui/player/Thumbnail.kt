@@ -117,6 +117,7 @@ import pushkar.chorus.music.utils.rememberPreference
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 import pushkar.chorus.music.applecanvas.AppleMusicCanvasProvider
 import java.util.Locale
 
@@ -324,6 +325,7 @@ fun Thumbnail(
     horizontalPadding: Dp = PlayerHorizontalPadding,
     suppressCanvas: Boolean = false,
     swipeEnabled: Boolean = true,
+    collapseCornerRadiusDp: (() -> Float)? = null,
 ) {
     val playerConnection = LocalPlayerConnection.current ?: return
     val context = LocalContext.current
@@ -506,6 +508,7 @@ fun Thumbnail(
                                 onToggleVideoFullscreen = onToggleVideoFullscreen,
                                 onOpenVideoQuality = onOpenVideoQuality,
                                 suppressCanvas = suppressCanvas,
+                                collapseCornerRadiusDp = collapseCornerRadiusDp,
                             )
                         }
                     }
@@ -600,9 +603,19 @@ private fun ThumbnailItem(
     horizontalPadding: Dp = PlayerHorizontalPadding,
     suppressCanvas: Boolean = false,
     swipeEnabled: Boolean = true,
+    collapseCornerRadiusDp: (() -> Float)? = null,
 ) {
     val (rawArtworkStyle) = rememberEnumPreference(PlayerArtworkStyleKey, defaultValue = PlayerArtworkStyle.CARD)
-    val artworkStyle = rawArtworkStyle
+    val isNothingTheme = pushkar.chorus.music.ui.theme.LocalNothingTokens.current.let { MaterialTheme.isNothingTheme }
+    val artworkStyle = if (
+        isNothingTheme &&
+        rawArtworkStyle != PlayerArtworkStyle.CARD &&
+        rawArtworkStyle != PlayerArtworkStyle.FULL_BLEED
+    ) {
+        PlayerArtworkStyle.CARD
+    } else {
+        rawArtworkStyle
+    }
     val coverStyle = artworkStyle.coverStyle()
     val vinylTonearm by rememberPreference(VinylTonearmKey, defaultValue = true)
     val isPlaying by playerConnection.isPlaying.collectAsState()
@@ -718,6 +731,7 @@ private fun ThumbnailItem(
             else -> dimensions.cornerRadius
         }
         val activeCardCornerRadius = if (videoActive) 10.dp else dockCornerRadius
+        val cachedCollapseShapes = remember { HashMap<Int, RoundedCornerShape>(64) }
         val cardContent: @Composable () -> Unit = {
             Box(
                 modifier = Modifier
@@ -735,8 +749,20 @@ private fun ThumbnailItem(
                     )
                     .graphicsLayer {
                         rotationZ = if (videoActive || !shapeSpins || !coverStyle.spins) 0f else rotation.value
+                        val dynamicDp = collapseCornerRadiusDp?.invoke()
+                        if (dynamicDp != null && (videoActive || artworkStyle == PlayerArtworkStyle.CARD || artworkStyle == PlayerArtworkStyle.VINYL_SLEEVE)) {
+                            val bucket = dynamicDp.roundToInt().coerceAtLeast(0)
+                            shape = cachedCollapseShapes.getOrPut(bucket) { RoundedCornerShape(bucket.dp) }
+                            clip = true
+                        }
                     }
-                    .clip(if (videoActive) RoundedCornerShape(10.dp) else coverStyle.shape(dimensions.cornerRadius))
+                    .then(
+                        if (collapseCornerRadiusDp != null && (videoActive || artworkStyle == PlayerArtworkStyle.CARD || artworkStyle == PlayerArtworkStyle.VINYL_SLEEVE)) {
+                            Modifier
+                        } else {
+                            Modifier.clip(if (videoActive) RoundedCornerShape(10.dp) else coverStyle.shape(dimensions.cornerRadius))
+                        }
+                    )
                 .then(
                     if (isVinylSleeve) {
                         Modifier.border(
@@ -758,6 +784,7 @@ private fun ThumbnailItem(
                 ) {
                     ThumbnailImage(
                         artworkUri = artworkUriToUse?.resize(1200, 1200),
+                        rawArtworkUri = artworkUriToUse,
                         cropArtwork = true,
                         fallbackLocalAudioUri = if (item.mediaId.startsWith("content://")) item.mediaId else null,
                     )
@@ -841,6 +868,7 @@ private fun ThumbnailImage(
     modifier: Modifier = Modifier,
     crossfadeMillis: Int = 450,
     fallbackLocalAudioUri: String? = null,
+    rawArtworkUri: String? = null,
 ) {
     val resolvedCrossfadeMillis = crossfadeMillis.coerceIn(450, 4_000)
     var currentUrl by remember { mutableStateOf(artworkUri) }
@@ -875,14 +903,27 @@ private fun ThumbnailImage(
         val context = LocalContext.current
         val contentScale = if (cropArtwork) ContentScale.Crop else ContentScale.Fit
 
+        val placeholderKey = remember(rawArtworkUri, currentUrl, context) {
+            val memoryCache = SingletonImageLoader.get(context).memoryCache
+            val raw = rawArtworkUri?.takeIf { it.isNotBlank() }
+            val curr = currentUrl?.takeIf { it.isNotBlank() }
+            memoryCache?.keys?.firstOrNull { key ->
+                (raw != null && (key.key == raw || key.key.startsWith(raw))) ||
+                    (curr != null && key.key.startsWith(curr.substringBefore("=")))
+            }
+        }
+
         if (outgoingUrl != null && morph.value < 1f) {
-            AsyncImage(
-                model = ImageRequest.Builder(context)
+            val outgoingRequest = remember(outgoingUrl, context) {
+                ImageRequest.Builder(context)
                     .data(outgoingUrl)
                     .memoryCachePolicy(CachePolicy.ENABLED)
                     .diskCachePolicy(CachePolicy.ENABLED)
                     .networkCachePolicy(CachePolicy.ENABLED)
-                    .build(),
+                    .build()
+            }
+            AsyncImage(
+                model = outgoingRequest,
                 contentDescription = null,
                 contentScale = contentScale,
                 error = painterResource(R.drawable.ic_launcher_nobg),
@@ -903,13 +944,23 @@ private fun ThumbnailImage(
                     .graphicsLayer { alpha = morph.value }
             )
         } else {
-            AsyncImage(
-                model = ImageRequest.Builder(context)
+            val currentRequest = remember(currentUrl, placeholderKey, context) {
+                ImageRequest.Builder(context)
                     .data(currentUrl)
+                    .size(1200)
+                    .memoryCacheKeyExtra("chorus_player_art_px", "1200")
+                    .apply {
+                        if (placeholderKey != null) {
+                            placeholderMemoryCacheKey(placeholderKey)
+                        }
+                    }
                     .memoryCachePolicy(CachePolicy.ENABLED)
                     .diskCachePolicy(CachePolicy.ENABLED)
                     .networkCachePolicy(CachePolicy.ENABLED)
-                    .build(),
+                    .build()
+            }
+            AsyncImage(
+                model = currentRequest,
                 contentDescription = null,
                 contentScale = contentScale,
                 error = painterResource(R.drawable.ic_launcher_nobg),

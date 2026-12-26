@@ -351,12 +351,13 @@ fun AlbumScreen(
                     }
             ) {
                 AsyncImage(
-                    model = albumThumbnail,
+                    model = albumThumbnail.resize(400, 400),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     alignment = Alignment.Center,
                     modifier = Modifier
                         .fillMaxSize()
+                        .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Auto }
                         .blur(55.dp, BlurredEdgeTreatment.Unbounded)
                 )
                 Box(
@@ -887,7 +888,7 @@ fun AlbumScreen(
                                 modifier =
                                     Modifier
                                         .combinedClickable(
-                                            onClick = { navController.navigateToAlbum(item.id) },
+                                            onClick = { navController.navigateToAlbum(item) },
                                             onLongClick = {
                                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                                 menuState.show {
@@ -929,7 +930,7 @@ fun AlbumScreen(
                                 modifier =
                                     Modifier
                                         .combinedClickable(
-                                            onClick = { navController.navigateToAlbum(item.id) },
+                                            onClick = { navController.navigateToAlbum(item) },
                                             onLongClick = {
                                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                                 menuState.show {
@@ -956,9 +957,71 @@ fun AlbumScreen(
                 val configuration = LocalConfiguration.current
                 val isTablet = configuration.screenWidthDp > 600
                 val artSizeDp = if (isTablet) 300.dp else configuration.screenWidthDp.dp
+                val routeAlbumId = remember(navController.currentBackStackEntry) {
+                    navController.currentBackStackEntry?.arguments?.getString("albumId")
+                }
+                val heroSeed = remember(routeAlbumId) {
+                    pushkar.chorus.music.ui.utils.PageHeroSeedStore.get(routeAlbumId)
+                }
+                if (heroSeed != null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(artSizeDp)
+                    ) {
+                        if (!heroSeed.thumbnailUrl.isNullOrBlank()) {
+                            AsyncImage(
+                                model = heroSeed.thumbnailUrl,
+                                contentDescription = heroSeed.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .fadingEdge(bottom = 140.dp)
+                            )
+                        } else {
+                            Spacer(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                    .fadingEdge(bottom = 140.dp)
+                            )
+                        }
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .align(Alignment.BottomCenter)
+                                .padding(horizontal = 24.dp)
+                                .padding(bottom = 8.dp),
+                        ) {
+                            if (!heroSeed.title.isNullOrBlank()) {
+                                Text(
+                                    text = heroSeed.title,
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center,
+                                )
+                            }
+                            if (!heroSeed.subtitle.isNullOrBlank()) {
+                                Text(
+                                    text = heroSeed.subtitle,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
                 pushkar.chorus.music.ui.component.shimmer.ShimmerHost(
                     modifier = Modifier.fillMaxWidth()
                 ) {
+                    if (heroSeed == null) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1006,6 +1069,7 @@ fun AlbumScreen(
                                     .background(MaterialTheme.colorScheme.onSurface)
                             )
                         }
+                    }
                     }
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),

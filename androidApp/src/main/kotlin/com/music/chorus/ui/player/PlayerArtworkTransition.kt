@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -53,6 +54,11 @@ import pushkar.chorus.music.constants.PlayerArtworkStyle
 import pushkar.chorus.music.utils.rememberEmbeddedAudioArtwork
 import kotlin.math.roundToInt
 
+private const val MAX_VALID_MINI_COORD_PX = 10_000f
+
+private fun Rect.isValidMiniBounds(): Boolean =
+    width > 0f && height > 0f && top > -MAX_VALID_MINI_COORD_PX && top < MAX_VALID_MINI_COORD_PX
+
 @Stable
 internal class PlayerArtworkDock(
     private val progress: () -> Float,
@@ -75,8 +81,19 @@ internal class PlayerArtworkDock(
 
     fun reportMiniArt(coordinates: LayoutCoordinates, circular: Boolean) {
         if (miniCoordinates !== coordinates) miniCoordinates = coordinates
-        miniBounds = coordinates.unclippedBoundsInRoot()
+        val bounds = coordinates.unclippedBoundsInRoot()
+        if (bounds.isValidMiniBounds()) {
+            miniBounds = bounds
+        }
         if (miniIsCircular != circular) miniIsCircular = circular
+    }
+
+    private fun resolveMiniBounds(): Rect? {
+        val live = miniCoordinates
+            ?.takeIf { it.isAttached }
+            ?.unclippedBoundsInRoot()
+            ?.takeIf { it.isValidMiniBounds() }
+        return live ?: miniBounds?.takeIf { it.isValidMiniBounds() }
     }
 
     fun releaseMiniArt(coordinates: LayoutCoordinates) {
@@ -113,21 +130,16 @@ internal class PlayerArtworkDock(
         val fraction = progress().coerceIn(0f, 1f)
         if (fraction <= 0f || fraction >= 1f) return null
 
-        val mini = miniCoordinates
-            ?.takeIf { it.isAttached }
-            ?.unclippedBoundsInRoot()
-            ?: miniBounds
-            ?: return null
+        val mini = resolveMiniBounds() ?: return null
         val player = (if (fullBleedTarget) fullBleedCoordinates else cardCoordinates)
             ?.takeIf { it.isAttached }
             ?.unclippedBoundsInRoot()
             ?: return null
 
-        val offset = sheetOffsetPx()
-        val sheetTravel = (mini.top - player.top).coerceAtLeast(1f)
-        val ride = ((mini.top + offset - player.top) / sheetTravel).coerceIn(0f, 1f)
-        val unridden = offset * (1f - ride)
-        val target = player.translate(0f, -unridden)
+        val offset = sheetOffsetPx().coerceAtLeast(0f)
+        // Remove the sheet's live translationY so target is always the true resting
+        // artwork position (card, full-bleed hero, or Queue/Lyrics 48.dp header thumb).
+        val target = player.translate(0f, -offset)
 
         return ArtworkDockPose(
             bounds = Rect(
@@ -141,7 +153,7 @@ internal class PlayerArtworkDock(
     }
 
     fun cornerRadiusPx(pose: ArtworkDockPose): Float {
-        val mini = miniCoordinates?.takeIf { it.isAttached }?.unclippedBoundsInRoot() ?: miniBounds ?: return 0f
+        val mini = resolveMiniBounds() ?: return 0f
         val start = if (miniIsCircular) {
             minOf(mini.width, mini.height) / 2f
         } else {
@@ -270,7 +282,7 @@ internal fun PlayerArtworkDockOverlay(
         ImageRequest.Builder(context)
             .data(artworkUrl)
             .placeholderMemoryCacheKey(artworkUrl)
-            .size(1200)
+            .size(768)
             .memoryCachePolicy(CachePolicy.ENABLED)
             .diskCachePolicy(CachePolicy.ENABLED)
             .build()
@@ -294,105 +306,105 @@ internal fun PlayerArtworkDockOverlay(
         )
     }
 
-    val cachedShapes = remember { HashMap<Int, RoundedCornerShape>(64) }
+    val cachedShapes = remember { HashMap<Int, RoundedCornerShape>(48) }
 
     Layout(
         content = {
-            Box(modifier = Modifier.fillMaxSize()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            val pose = dock.currentPose()
-                            if (pose != null) {
-                                shape = if (isClover) {
-                                    CloverMorphShape(cloverMorph, pose.fraction)
-                                } else {
-                                    val radiusDp = with(density) { dock.cornerRadiusPx(pose).toDp() }
-                                    val bucket = (radiusDp.value * 2f).roundToInt().coerceAtLeast(0)
-                                    cachedShapes.getOrPut(bucket) { RoundedCornerShape((bucket * 0.5f).dp) }
-                                }
-                                clip = true
-                            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val pose = dock.currentPose()
+                        if (pose == null || size.width <= 0f || size.height <= 0f) {
+                            alpha = 0f
+                            return@graphicsLayer
                         }
-                        .artworkBottomFade {
-                            val pose = dock.currentPose()
-                            if (pose != null && dock.fullBleedTarget) {
-                                HERO_FADE_FRACTION * pose.fraction
-                            } else {
-                                0f
-                            }
+                        alpha = 1f
+                        val sx = (pose.bounds.width / size.width).coerceAtLeast(0.01f)
+                        val sy = (pose.bounds.height / size.height).coerceAtLeast(0.01f)
+                        transformOrigin = TransformOrigin(0f, 0f)
+                        translationX = pose.bounds.left
+                        translationY = pose.bounds.top
+                        scaleX = sx
+                        scaleY = sy
+                        shape = if (isClover) {
+                            CloverMorphShape(cloverMorph, pose.fraction)
+                        } else {
+                            val unscaledRadiusPx = dock.cornerRadiusPx(pose) / minOf(sx, sy)
+                            val radiusDp = with(density) { unscaledRadiusPx.toDp() }
+                            val bucket = radiusDp.value.roundToInt().coerceAtLeast(0)
+                            cachedShapes.getOrPut(bucket) { RoundedCornerShape(bucket.dp) }
                         }
-                        .background(Color.Transparent),
-                ) {
-                    when {
-                        embeddedArtwork != null -> {
-                            Image(
-                                bitmap = embeddedArtwork,
-                                contentDescription = null,
-                                contentScale = contentScale,
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                        }
-
-                        !artworkUrl.isNullOrBlank() -> {
-                            AsyncImage(
-                                model = artworkRequest,
-                                contentDescription = null,
-                                contentScale = contentScale,
-                                onSuccess = { loadFailed = false },
-                                onError = { loadFailed = true },
-                                error = painterResource(R.drawable.music_note),
-                                fallback = painterResource(R.drawable.music_note),
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                        }
-
-                        else -> {
-                            Image(
-                                painter = painterResource(R.drawable.music_note),
-                                contentDescription = null,
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier.fillMaxSize(),
-                            )
+                        clip = true
+                    }
+                    .artworkBottomFade {
+                        val pose = dock.currentPose()
+                        if (pose != null && dock.fullBleedTarget) {
+                            HERO_FADE_FRACTION * pose.fraction
+                        } else {
+                            0f
                         }
                     }
-
-                    if (isVinyl) {
-                        VinylCoverStyle.Decoration(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .graphicsLayer {
-                                    val fraction = dock.currentPose()?.fraction ?: 0f
-                                    alpha = dockSmoothstep(0.15f, 0.85f, fraction)
-                                },
-                            accentColor = vinylAccentColor,
+                    .background(Color.Transparent),
+            ) {
+                when {
+                    embeddedArtwork != null -> {
+                        Image(
+                            bitmap = embeddedArtwork,
+                            contentDescription = null,
+                            contentScale = contentScale,
+                            modifier = Modifier.fillMaxSize(),
                         )
                     }
+
+                    !artworkUrl.isNullOrBlank() -> {
+                        AsyncImage(
+                            model = artworkRequest,
+                            contentDescription = null,
+                            contentScale = contentScale,
+                            onSuccess = { loadFailed = false },
+                            onError = { loadFailed = true },
+                            error = painterResource(R.drawable.music_note),
+                            fallback = painterResource(R.drawable.music_note),
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+
+                    else -> {
+                        Image(
+                            painter = painterResource(R.drawable.music_note),
+                            contentDescription = null,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
+
+                if (isVinyl) {
+                    VinylCoverStyle.Decoration(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                val fraction = dock.currentPose()?.fraction ?: 0f
+                                alpha = dockSmoothstep(0.15f, 0.85f, fraction)
+                            },
+                        accentColor = vinylAccentColor,
+                    )
                 }
             }
         },
         modifier = Modifier.fillMaxSize(),
     ) { measurables, constraints ->
-        val pose = dock.currentPose()
         val width = constraints.maxWidth.takeUnless { it == Constraints.Infinity }
             ?: constraints.minWidth
         val height = constraints.maxHeight.takeUnless { it == Constraints.Infinity }
             ?: constraints.minHeight
-        if (pose == null) {
-            layout(width, height) {}
-        } else {
-            val bounds = pose.bounds
-            val childWidth = bounds.width.roundToInt().coerceAtLeast(1)
-            val childHeight = bounds.height.roundToInt().coerceAtLeast(1)
-            val placeable = measurables.single().measure(
-                Constraints.fixed(childWidth, childHeight),
-            )
-            layout(width, height) {
-                placeable.place(
-                    IntOffset(bounds.left.roundToInt(), bounds.top.roundToInt()),
-                )
-            }
+        val baseSize = minOf(width, height).coerceIn(1, 768)
+        val placeable = measurables.single().measure(
+            Constraints.fixed(baseSize, baseSize),
+        )
+        layout(width, height) {
+            placeable.place(0, 0)
         }
     }
 }

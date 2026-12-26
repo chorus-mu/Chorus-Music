@@ -171,8 +171,10 @@ class LockscreenActivity : ComponentActivity() {
         }
 
         // Dismiss launch notification immediately so status bar remains clean
-        val nm = getSystemService(NotificationManager::class.java)
-        nm?.cancel(LockscreenPlayerManager.LOCKSCREEN_NOTIFICATION_ID)
+        val _ = runCatching {
+            val nm = getSystemService(NotificationManager::class.java)
+            nm?.cancel(LockscreenPlayerManager.LOCKSCREEN_NOTIFICATION_ID)
+        }
 
         // Monitor if lockscreen player is disabled while activity is open
         lifecycleScope.launch {

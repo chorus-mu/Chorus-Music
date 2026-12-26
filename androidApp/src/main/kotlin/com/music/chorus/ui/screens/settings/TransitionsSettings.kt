@@ -19,7 +19,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -31,12 +36,16 @@ import dev.chrisbanes.haze.hazeSource
 import pushkar.chorus.music.LocalPlayerAwareWindowInsets
 import pushkar.chorus.music.R
 import pushkar.chorus.music.constants.AppBarHeight
+import pushkar.chorus.music.constants.BeatTrackerModelEnabledKey
 import pushkar.chorus.music.constants.DjMixEnabledKey
 import pushkar.chorus.music.constants.DjMixLengthKey
 import pushkar.chorus.music.constants.DjMixStuntsKey
 import pushkar.chorus.music.constants.DjMixStyleKey
-import pushkar.chorus.music.ml.BeatTrackerEngine
-import pushkar.chorus.music.ml.OnDemandModelManager
+import pushkar.chorus.music.constants.LyricsConvertedSyllableKey
+import pushkar.chorus.music.constants.LyricsConvertedSyncedKey
+import pushkar.chorus.music.constants.NeuralForcedAlignmentKey
+import pushkar.chorus.music.constants.VocalSeparationModelEnabledKey
+import pushkar.chorus.music.ml.MlSuiteManager
 import pushkar.chorus.music.playback.CrossmixLength
 import pushkar.chorus.music.playback.CrossmixStyle
 import pushkar.chorus.music.ui.component.AppTopBarTitle
@@ -46,6 +55,7 @@ import pushkar.chorus.music.ui.component.Material3SettingsItem
 import pushkar.chorus.music.ui.component.TopBarHazeOverlay
 import pushkar.chorus.music.ui.utils.backToMain
 import pushkar.chorus.music.utils.rememberPreference
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -54,17 +64,42 @@ fun TransitionsSettings(navController: NavController) {
     val (styleName, onStyleChange) = rememberPreference(DjMixStyleKey, defaultValue = CrossmixStyle.AUTO.name)
     val (lengthName, onLengthChange) = rememberPreference(DjMixLengthKey, defaultValue = CrossmixLength.MEDIUM.name)
     val (stunts, onStuntsChange) = rememberPreference(DjMixStuntsKey, defaultValue = true)
+    val (convertedSyllable, _) = rememberPreference(LyricsConvertedSyllableKey, defaultValue = false)
+    val (convertedSynced, _) = rememberPreference(LyricsConvertedSyncedKey, defaultValue = false)
+    val (neuralEnabled, onNeuralEnabledChange) = rememberPreference(NeuralForcedAlignmentKey, defaultValue = true)
+    val (umxEnabled, onUmxEnabledChange) = rememberPreference(VocalSeparationModelEnabledKey, defaultValue = true)
+    val (beatEnabled, onBeatEnabledChange) = rememberPreference(BeatTrackerModelEnabledKey, defaultValue = true)
     val context = LocalContext.current
-    val activeModelsSummary = remember(context.filesDir) {
-        val active = buildList {
-            if (BeatTrackerEngine.isAnyModelDownloaded(context.filesDir)) add("Beat This!")
-            if (OnDemandModelManager.isModelDownloaded(context.filesDir, OnDemandModelManager.SILERO_VAD)) add("Silero VAD")
-            if (OnDemandModelManager.isModelDownloaded(context.filesDir, OnDemandModelManager.VOCALS_UMXHQ)) add("UMX-HQ")
+    val mlDownloadState by MlSuiteManager.downloadState.collectAsState()
+    var mlReadyCount by remember { mutableIntStateOf(MlSuiteManager.readyCount(context.filesDir)) }
+    val allMlReady = mlReadyCount == MlSuiteManager.CORE_MODELS.size
+    val anyMlDownloading = mlDownloadState.isDownloading
+    val allMlEnabled = MlSuiteManager.isCoreSuiteEnabled(neuralEnabled, umxEnabled, beatEnabled)
+    val mlRequired = MlSuiteManager.isCoreSuiteRequired(convertedSyllable, convertedSynced, djMixEnabled)
+    val mlRequiredReason = MlSuiteManager.requiredReasonLabel(convertedSyllable, convertedSynced, djMixEnabled)
+
+    fun setAllMlEnabled(enabled: Boolean) {
+        onNeuralEnabledChange(enabled)
+        onUmxEnabledChange(enabled)
+        onBeatEnabledChange(enabled)
+    }
+
+    fun enableAllMlAndDownload() {
+        setAllMlEnabled(true)
+        MlSuiteManager.startDownloadIfMissing(context.filesDir) {
+            mlReadyCount = MlSuiteManager.readyCount(context.filesDir)
         }
-        if (active.isEmpty()) {
-            "Using built-in DSP (optional ONNX models available in Appearance settings)"
-        } else {
-            "Enhanced by on-device ${active.joinToString(" & ")}"
+    }
+
+    LaunchedEffect(mlDownloadState.isDownloading) {
+        if (!mlDownloadState.isDownloading) {
+            mlReadyCount = MlSuiteManager.readyCount(context.filesDir)
+        }
+    }
+
+    LaunchedEffect(djMixEnabled, convertedSyllable, convertedSynced, neuralEnabled, umxEnabled, beatEnabled) {
+        if (mlRequired && !allMlEnabled) {
+            setAllMlEnabled(true)
         }
     }
     val scrollState = rememberScrollState()
@@ -87,11 +122,21 @@ fun TransitionsSettings(navController: NavController) {
                     Material3SettingsItem(
                         icon = painterResource(R.drawable.equalizer),
                         title = { Text("Enable Mix") },
-                        description = { Text("Smooth styled crossmix transitions between tracks in your queue") },
+                        description = { Text("Dual-deck styled crossmix transitions between tracks in your queue") },
                         trailingContent = {
-                            Switch(checked = djMixEnabled, onCheckedChange = onDjMixEnabledChange)
+                            Switch(
+                                checked = djMixEnabled,
+                                onCheckedChange = { enable ->
+                                    onDjMixEnabledChange(enable)
+                                    if (enable) enableAllMlAndDownload()
+                                },
+                            )
                         },
-                        onClick = { onDjMixEnabledChange(!djMixEnabled) },
+                        onClick = {
+                            val next = !djMixEnabled
+                            onDjMixEnabledChange(next)
+                            if (next) enableAllMlAndDownload()
+                        },
                     ),
                     Material3SettingsItem(
                         icon = painterResource(R.drawable.sparks),
@@ -104,9 +149,40 @@ fun TransitionsSettings(navController: NavController) {
                     ),
                     Material3SettingsItem(
                         icon = painterResource(R.drawable.tune),
-                        title = { Text("Analysis engine") },
-                        description = { Text(activeModelsSummary) },
-                        onClick = {},
+                        title = { Text("Unified ML suite (ONNX)") },
+                        description = {
+                            Text(
+                                when {
+                                    anyMlDownloading -> {
+                                        val label = mlDownloadState.activeModelLabel?.let { " ($it)" }.orEmpty()
+                                        "Downloading ONNX models$label… ${(mlDownloadState.combinedProgress * 100).roundToInt()}%"
+                                    }
+                                    mlRequired && allMlReady -> "$mlRequiredReason · All 4 models ready (${MlSuiteManager.APPROX_TOTAL_MB})"
+                                    mlRequired -> "$mlRequiredReason · Tap to download all 4 models (${MlSuiteManager.APPROX_TOTAL_MB})"
+                                    allMlReady && allMlEnabled -> "All 4 models ready & active (${MlSuiteManager.APPROX_TOTAL_MB})"
+                                    allMlReady -> "All 4 models ready (${MlSuiteManager.APPROX_TOTAL_MB})"
+                                    else -> "Download Silero VAD, UMX-HQ, Beat This! & SCNet Stems (${MlSuiteManager.APPROX_TOTAL_MB})"
+                                },
+                            )
+                        },
+                        trailingContent = {
+                            Switch(
+                                checked = (allMlEnabled || mlRequired) && allMlReady,
+                                enabled = !anyMlDownloading && (!mlRequired || !allMlReady),
+                                onCheckedChange = { enable ->
+                                    if (mlRequired && !enable) return@Switch
+                                    if (enable) enableAllMlAndDownload() else setAllMlEnabled(false)
+                                },
+                            )
+                        },
+                        onClick = {
+                            if (anyMlDownloading) return@Material3SettingsItem
+                            if (!allMlReady) {
+                                enableAllMlAndDownload()
+                            } else if (!mlRequired) {
+                                setAllMlEnabled(!allMlEnabled)
+                            }
+                        },
                     ),
                 ),
             )

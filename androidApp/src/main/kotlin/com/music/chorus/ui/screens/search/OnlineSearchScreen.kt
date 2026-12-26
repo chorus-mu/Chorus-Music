@@ -259,9 +259,28 @@ fun OnlineSearchScreen(
                                     )
                                 }
                             }
-                            "ALBUM" -> navController.navigateToAlbum(history.entityId)
-                            "ARTIST" -> navController.navigateToArtist(history.entityId)
-                            "PLAYLIST" -> navController.navigate("online_playlist/${history.entityId}")
+                            "ALBUM" -> navController.navigateToAlbum(
+                                albumId = history.entityId,
+                                title = history.title,
+                                subtitle = history.subtitle,
+                                thumbnailUrl = history.thumbnailUrl,
+                            )
+                            "ARTIST" -> navController.navigateToArtist(
+                                artistId = history.entityId,
+                                title = history.title,
+                                thumbnailUrl = history.thumbnailUrl,
+                            )
+                            "PLAYLIST" -> {
+                                history.entityId?.let { pid ->
+                                    pushkar.chorus.music.ui.utils.PageHeroSeedStore.record(
+                                        id = pid,
+                                        title = history.title,
+                                        subtitle = history.subtitle,
+                                        thumbnailUrl = history.thumbnailUrl,
+                                    )
+                                }
+                                navController.navigate("online_playlist/${history.entityId}")
+                            }
                         }
                         onDismiss()
                     },
@@ -452,14 +471,29 @@ fun OnlineSearchScreen(
                                     }
                                 }
                                 is AlbumItem -> {
-                                    navController.navigateToAlbum(item.id)
+                                    navController.navigateToAlbum(
+                                        albumId = item.id,
+                                        title = item.title,
+                                        subtitle = item.artists?.joinToString(", ") { it.name },
+                                        thumbnailUrl = item.thumbnail,
+                                    )
                                     onDismiss()
                                 }
                                 is ArtistItem -> {
-                                    navController.navigateToArtist(item.id)
+                                    navController.navigateToArtist(
+                                        artistId = item.id,
+                                        title = item.title,
+                                        thumbnailUrl = item.thumbnail,
+                                    )
                                     onDismiss()
                                 }
                                 is PlaylistItem -> {
+                                    pushkar.chorus.music.ui.utils.PageHeroSeedStore.record(
+                                        id = item.id,
+                                        title = item.title,
+                                        subtitle = item.author?.name,
+                                        thumbnailUrl = item.thumbnail,
+                                    )
                                     navController.navigate("online_playlist/${item.id}")
                                     onDismiss()
                                 }

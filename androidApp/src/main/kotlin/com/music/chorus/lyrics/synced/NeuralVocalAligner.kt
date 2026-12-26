@@ -548,7 +548,12 @@ object NeuralVocalAligner {
                 }
                 w.copy(startMs = newStart, endMs = newEnd, syllables = alignedSyllables)
             }
-            line.copy(words = alignedWords, sungUntilMs = alignedWords.last().endMs)
+            val resolvedEnd = listOfNotNull(
+                line.sungUntilMs,
+                alignedWords.last().endMs,
+                line.background?.sungUntilMs,
+            ).maxOrNull()
+            line.copy(words = alignedWords, sungUntilMs = resolvedEnd)
         }
     }
 

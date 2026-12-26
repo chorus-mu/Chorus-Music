@@ -121,15 +121,20 @@ internal class PlayerArtworkDock(
         val player = (if (fullBleedTarget) fullBleedCoordinates else cardCoordinates)
             ?.takeIf { it.isAttached }
             ?.unclippedBoundsInRoot()
-            ?.translate(0f, -sheetOffsetPx())
             ?: return null
+
+        val offset = sheetOffsetPx()
+        val sheetTravel = (mini.top - player.top).coerceAtLeast(1f)
+        val ride = ((mini.top + offset - player.top) / sheetTravel).coerceIn(0f, 1f)
+        val unridden = offset * (1f - ride)
+        val target = player.translate(0f, -unridden)
 
         return ArtworkDockPose(
             bounds = Rect(
-                left = lerp(mini.left, player.left, fraction),
-                top = lerp(mini.top, player.top, fraction),
-                right = lerp(mini.right, player.right, fraction),
-                bottom = lerp(mini.bottom, player.bottom, fraction),
+                left = lerp(mini.left, target.left, fraction),
+                top = lerp(mini.top, target.top, fraction),
+                right = lerp(mini.right, target.right, fraction),
+                bottom = lerp(mini.bottom, target.bottom, fraction),
             ),
             fraction = fraction,
         )
@@ -264,6 +269,7 @@ internal fun PlayerArtworkDockOverlay(
     val artworkRequest = remember(context, artworkUrl) {
         ImageRequest.Builder(context)
             .data(artworkUrl)
+            .placeholderMemoryCacheKey(artworkUrl)
             .size(1200)
             .memoryCachePolicy(CachePolicy.ENABLED)
             .diskCachePolicy(CachePolicy.ENABLED)
@@ -288,6 +294,8 @@ internal fun PlayerArtworkDockOverlay(
         )
     }
 
+    val cachedShapes = remember { HashMap<Int, RoundedCornerShape>(64) }
+
     Layout(
         content = {
             Box(modifier = Modifier.fillMaxSize()) {
@@ -300,9 +308,9 @@ internal fun PlayerArtworkDockOverlay(
                                 shape = if (isClover) {
                                     CloverMorphShape(cloverMorph, pose.fraction)
                                 } else {
-                                    RoundedCornerShape(
-                                        with(density) { dock.cornerRadiusPx(pose).toDp() },
-                                    )
+                                    val radiusDp = with(density) { dock.cornerRadiusPx(pose).toDp() }
+                                    val bucket = (radiusDp.value * 2f).roundToInt().coerceAtLeast(0)
+                                    cachedShapes.getOrPut(bucket) { RoundedCornerShape((bucket * 0.5f).dp) }
                                 }
                                 clip = true
                             }

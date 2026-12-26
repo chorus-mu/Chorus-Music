@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package pushkar.chorus.music.ui.screens.search.suggestions
 
 import androidx.compose.animation.animateContentSize
@@ -107,7 +109,7 @@ fun SuggestionsTabContent(
                         .height(300.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    CircularWavyProgressIndicator()
+                    androidx.compose.material3.CircularProgressIndicator()
                 }
             }
         }

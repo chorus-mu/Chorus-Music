@@ -51,6 +51,8 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.music.chorus.sync.AvatarSync
 import kotlinx.coroutines.launch
+import androidx.compose.ui.res.painterResource
+import pushkar.chorus.music.R
 import pushkar.chorus.music.blend.BlendApi
 import pushkar.chorus.music.blend.BlendEventBus
 import pushkar.chorus.music.blend.BlendStore
@@ -281,14 +283,17 @@ fun CreateBlendScreen(
     }
 
     if (showJoinDialog) {
+        val clipboardManager = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+        val isNothingJoin = MaterialTheme.isNothingTheme
         AlertDialog(
             onDismissRequest = { showJoinDialog = false },
             title = { Text("Join a Chorus Blend") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         text = "Paste an invite link or Blend code shared by a friend.",
                         style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     OutlinedTextField(
                         value = joinInput,
@@ -297,7 +302,49 @@ fun CreateBlendScreen(
                             joinError = null
                         },
                         singleLine = true,
+                        label = { Text("Invite link or code") },
                         placeholder = { Text("Paste link or code") },
+                        leadingIcon = {
+                            Icon(
+                                painter = painterResource(R.drawable.link),
+                                contentDescription = null,
+                            )
+                        },
+                        trailingIcon = {
+                            if (joinInput.isNotBlank()) {
+                                androidx.compose.material3.IconButton(onClick = {
+                                    joinInput = ""
+                                    joinError = null
+                                }) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.close),
+                                        contentDescription = "Clear",
+                                    )
+                                }
+                            } else {
+                                TextButton(
+                                    onClick = {
+                                        val pasted = clipboardManager?.primaryClip
+                                            ?.getItemAt(0)
+                                            ?.text
+                                            ?.toString()
+                                            ?.trim()
+                                            .orEmpty()
+                                        if (pasted.isNotBlank()) {
+                                            joinInput = pasted
+                                            joinError = null
+                                        }
+                                    },
+                                ) {
+                                    Text("Paste")
+                                }
+                            }
+                        },
+                        shape = RoundedCornerShape(16.dp),
+                        colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = if (isNothingJoin) pushkar.chorus.music.ui.theme.NothingRed else MaterialTheme.colorScheme.onSurface,
+                            unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                        ),
                         isError = joinError != null,
                         supportingText = joinError?.let { msg -> { Text(msg) } },
                         modifier = Modifier.fillMaxWidth(),

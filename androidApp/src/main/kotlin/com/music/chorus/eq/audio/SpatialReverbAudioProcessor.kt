@@ -39,6 +39,9 @@ class SpatialReverbAudioProcessor : BaseAudioProcessor() {
         settings = next
     }
 
+    override fun isActive(): Boolean =
+        super.isActive() && settings.enabled && settings.wet > 0
+
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT || inputAudioFormat.channelCount < 2) {
             return AudioProcessor.AudioFormat.NOT_SET
@@ -67,7 +70,7 @@ class SpatialReverbAudioProcessor : BaseAudioProcessor() {
         dampR = FloatArray(4)
     }
 
-    override fun onFlush() {
+    override fun onFlush(streamMetadata: AudioProcessor.StreamMetadata) {
         preDelayBufL.fill(0f)
         preDelayBufR.fill(0f)
         preDelayIdx = 0

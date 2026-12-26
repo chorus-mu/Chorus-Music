@@ -189,7 +189,7 @@ fun YouTubePlaylistMenu(
             }
         }
     )
-    HorizontalDivider()
+    pushkar.chorus.music.ui.component.ChorusSheetDivider()
 
     var downloadState by remember {
         mutableIntStateOf(Download.STATE_STOPPED)
@@ -278,7 +278,7 @@ fun YouTubePlaylistMenu(
         ) {
             item {
                 ListItem(
-                    headlineContent = { Text(text = stringResource(R.string.already_in_playlist)) },
+                    content = { Text(text = stringResource(R.string.already_in_playlist)) },
                     leadingContent = {
                         Image(
                             painter = painterResource(R.drawable.close),
@@ -293,7 +293,7 @@ fun YouTubePlaylistMenu(
 
             items(notAddedList) { song ->
                 ListItem(
-                    headlineContent = { Text(text = song.title) },
+                    content = { Text(text = song.title) },
                     leadingContent = {
                         Box(
                             contentAlignment = Alignment.Center,
@@ -343,7 +343,7 @@ fun YouTubePlaylistMenu(
                                         Icon(
                                             painter = painterResource(R.drawable.play),
                                             contentDescription = null,
-                                            modifier = Modifier.size(28.dp),
+                                            modifier = Modifier.size(20.dp),
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     },
@@ -362,7 +362,7 @@ fun YouTubePlaylistMenu(
                                         Icon(
                                             painter = painterResource(R.drawable.shuffle),
                                             contentDescription = null,
-                                            modifier = Modifier.size(28.dp),
+                                            modifier = Modifier.size(20.dp),
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     },
@@ -381,7 +381,7 @@ fun YouTubePlaylistMenu(
                                         Icon(
                                             painter = painterResource(R.drawable.radio),
                                             contentDescription = null,
-                                            modifier = Modifier.size(28.dp),
+                                            modifier = Modifier.size(20.dp),
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     },

@@ -546,22 +546,34 @@ class SpotifyImportRepository @Inject constructor(
         database.withTransaction {
             val existing = getPlaylistById(source.localPlaylistId)
             val now = LocalDateTime.now()
+            val derivedBrowseId = when (source) {
+                is SpotifyImportSource.Playlist -> "SP:${source.spotifyId}"
+                is SpotifyImportSource.LikedSongs -> "SP_LIKED"
+                is SpotifyImportSource.UniversalPlaylist -> existing?.playlist?.browseId
+            }
+            val derivedSyncUrl = if (source is SpotifyImportSource.UniversalPlaylist) {
+                source.playlist.serviceUrl
+            } else {
+                existing?.playlist?.syncUrl
+            }
             val entity =
                 existing?.playlist?.copy(
                     name = source.title,
+                    browseId = derivedBrowseId ?: existing.playlist.browseId,
                     bookmarkedAt = existing.playlist.bookmarkedAt ?: now,
                     lastUpdateTime = now,
                     thumbnailUrl = source.thumbnailUrl,
                     isEditable = true,
-                    syncUrl = if (source is SpotifyImportSource.UniversalPlaylist) source.playlist.serviceUrl else null
+                    syncUrl = derivedSyncUrl,
                 ) ?: PlaylistEntity(
                     id = source.localPlaylistId,
                     name = source.title,
+                    browseId = derivedBrowseId,
                     bookmarkedAt = now,
                     lastUpdateTime = now,
                     thumbnailUrl = source.thumbnailUrl,
                     isEditable = true,
-                    syncUrl = if (source is SpotifyImportSource.UniversalPlaylist) source.playlist.serviceUrl else null
+                    syncUrl = derivedSyncUrl,
                 )
 
             if (existing == null) {
@@ -589,7 +601,7 @@ class SpotifyImportRepository @Inject constructor(
         }
 
         if (tracks.isNotEmpty()) {
-            runCatching {
+            val _ = runCatching {
                 context.dataStore.edit { preferences ->
                     val current = preferences[ExportedSongIdsKey].orEmpty()
                         .split(',')

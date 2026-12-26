@@ -38,6 +38,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -86,10 +87,11 @@ import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import dev.chrisbanes.haze.ExperimentalHazeApi
-import dev.chrisbanes.haze.HazeInputScale
+import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeTint
-import dev.chrisbanes.haze.hazeEffect
+import dev.chrisbanes.haze.blur.HazeBlurStyle
+import dev.chrisbanes.haze.blur.HazeColorEffect
+import dev.chrisbanes.haze.blur.hazeBlur
 import dev.chrisbanes.haze.hazeSource
 import pushkar.chorus.music.LocalPlayerConnection
 import pushkar.chorus.music.R
@@ -1040,13 +1042,15 @@ internal fun LockscreenPlayerTemplateCard(
             .clip(cardShape)
             .then(
                 if (!reduceDynamicBlur) {
-                    Modifier.hazeEffect(state = hazeState) {
-                        backgroundColor = Color.Transparent
-                        tints = listOf(HazeTint(glassTintBase.copy(alpha = 0.22f)))
-                        blurRadius = 28.dp
-                        noiseFactor = 0f
-                        inputScale = HazeInputScale.Fixed(0.33f)
-                    }
+                    Modifier.hazeBlur(
+                        input = HazeInput.Sources(hazeState),
+                        style = HazeBlurStyle {
+                            backgroundColor(Color.Transparent)
+                            colorEffects(listOf(HazeColorEffect.tint(glassTintBase.copy(alpha = 0.22f))))
+                            blurRadius(28.dp)
+                            noiseFactor(0f)
+                        },
+                    )
                 } else {
                     Modifier.background(glassTintBase.copy(alpha = 0.48f))
                 }
@@ -1105,7 +1109,7 @@ internal fun LockscreenPlayerTemplateCard(
                         fontWeight = FontWeight.Bold,
                         fontSize = titleFontSize
                     ),
-                    color = Color.White.copy(alpha = contentAlpha),
+                    color = rowInk,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = if (isDimmedAod) Modifier else Modifier.basicMarquee(iterations = Int.MAX_VALUE)
@@ -1118,7 +1122,7 @@ internal fun LockscreenPlayerTemplateCard(
                             fontFamily = if (MaterialTheme.isNothingTheme) NothingFonts.Sans else SFProDisplay,
                             fontSize = artistFontSize
                         ),
-                        color = Color.White.copy(alpha = 0.74f * contentAlpha),
+                        color = if (isNothing && !isDimmedAod) nothingTokens.textSecondary else Color.White.copy(alpha = 0.74f * contentAlpha),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = if (isDimmedAod) Modifier else Modifier.basicMarquee(iterations = Int.MAX_VALUE)
@@ -1133,23 +1137,47 @@ internal fun LockscreenPlayerTemplateCard(
                     .clip(CircleShape)
                     .clickable(onClick = onToggleLike),
             ) {
-                Box(
-                    Modifier
-                        .matchParentSize()
-                        .vibrantChrome(useChrome)
-                        .background(defaultDiscFill(useChrome, if (isLiked) 0.34f else 0.18f)),
-                )
-                Box(
-                    Modifier
-                        .matchParentSize()
-                        .border(0.5.dp, Color.White.copy(alpha = if (useChrome) 0.18f else 0.10f), CircleShape),
-                )
-                Icon(
-                    imageVector = if (isLiked) Icons.Rounded.Star else Icons.Rounded.StarOutline,
-                    contentDescription = null,
-                    tint = Color.White.copy(alpha = contentAlpha),
-                    modifier = Modifier.size(starIconSize)
-                )
+                if (isNothing && !isDimmedAod) {
+                    val likedRed = pushkar.chorus.music.ui.theme.NothingRed
+                    Box(
+                        Modifier
+                            .matchParentSize()
+                            .background(if (isLiked) likedRed.copy(alpha = 0.14f) else nothingTokens.surface2),
+                    )
+                    Box(
+                        Modifier
+                            .matchParentSize()
+                            .border(
+                                width = 1.dp,
+                                color = if (isLiked) likedRed else nothingTokens.border,
+                                shape = CircleShape,
+                            ),
+                    )
+                    Icon(
+                        imageVector = if (isLiked) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                        contentDescription = null,
+                        tint = if (isLiked) likedRed else nothingTokens.textPrimary,
+                        modifier = Modifier.size(starIconSize)
+                    )
+                } else {
+                    Box(
+                        Modifier
+                            .matchParentSize()
+                            .vibrantChrome(useChrome)
+                            .background(defaultDiscFill(useChrome, if (isLiked) 0.34f else 0.18f)),
+                    )
+                    Box(
+                        Modifier
+                            .matchParentSize()
+                            .border(0.5.dp, Color.White.copy(alpha = if (useChrome) 0.18f else 0.10f), CircleShape),
+                    )
+                    Icon(
+                        imageVector = if (isLiked) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = contentAlpha),
+                        modifier = Modifier.size(starIconSize)
+                    )
+                }
             }
         }
 
@@ -1180,9 +1208,17 @@ internal fun LockscreenPlayerTemplateCard(
                 )
             } else when (sliderStyle) {
                 SliderStyle.DEFAULT -> {
+                    val defaultSliderState = remember(seekRange) {
+                        SliderState(
+                            value = seekValue.coerceIn(seekRange.start, seekRange.endInclusive),
+                            trackRange = seekRange,
+                        )
+                    }
+                    if (!defaultSliderState.isDragging) {
+                        defaultSliderState.value = seekValue.coerceIn(seekRange.start, seekRange.endInclusive)
+                    }
                     Slider(
-                        value = seekValue,
-                        valueRange = seekRange,
+                        state = defaultSliderState,
                         onValueChange = onValueChangeFloat,
                         onValueChangeFinished = onSeekFinish,
                         thumb = {
@@ -1231,9 +1267,17 @@ internal fun LockscreenPlayerTemplateCard(
                     }
                 }
                 SliderStyle.SLIM -> {
+                    val slimSliderState = remember(seekRange) {
+                        SliderState(
+                            value = seekValue.coerceIn(seekRange.start, seekRange.endInclusive),
+                            trackRange = seekRange,
+                        )
+                    }
+                    if (!slimSliderState.isDragging) {
+                        slimSliderState.value = seekValue.coerceIn(seekRange.start, seekRange.endInclusive)
+                    }
                     Slider(
-                        value = seekValue,
-                        valueRange = seekRange,
+                        state = slimSliderState,
                         onValueChange = onValueChangeFloat,
                         onValueChangeFinished = onSeekFinish,
                         thumb = { Spacer(modifier = Modifier.size(0.dp)) },
@@ -1348,7 +1392,7 @@ internal fun LockscreenPlayerTemplateCard(
                 Icon(
                     painter = painterResource(R.drawable.skip_previous),
                     contentDescription = "Previous",
-                    tint = Color.White.copy(alpha = contentAlpha),
+                    tint = rowInk,
                     modifier = Modifier.size(skipIconSize)
                 )
             }
@@ -1369,7 +1413,7 @@ internal fun LockscreenPlayerTemplateCard(
                 Icon(
                     painter = painterResource(R.drawable.skip_next),
                     contentDescription = "Next",
-                    tint = Color.White.copy(alpha = contentAlpha),
+                    tint = rowInk,
                     modifier = Modifier.size(skipIconSize)
                 )
             }

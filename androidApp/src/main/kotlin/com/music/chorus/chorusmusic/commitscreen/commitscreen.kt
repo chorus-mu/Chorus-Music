@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package pushkar.chorus.music.chorusmusic.commitscreen
 
 import android.content.Intent

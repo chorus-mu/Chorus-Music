@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package pushkar.chorus.music.ui.utils
 
 import android.content.ClipData
@@ -56,6 +58,8 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.music.innertube.YouTube
 import com.music.innertube.models.MediaInfo
+import pushkar.chorus.metadata.TrackVersionClassifier
+import pushkar.chorus.metadata.TrackVersionType
 import pushkar.chorus.music.LocalDatabase
 import pushkar.chorus.music.LocalPlayerConnection
 import pushkar.chorus.music.R
@@ -120,11 +124,11 @@ fun ShowMediaInfo(videoId: String) {
 
     val isNothing = MaterialTheme.isNothingTheme
     val tokens = MaterialTheme.nothing
-    val cardColor = if (isNothing) tokens.canvas else MaterialTheme.colorScheme.surfaceContainerHigh
+    val cardColor = if (isNothing) tokens.surface1 else MaterialTheme.colorScheme.surfaceContainer
     val cardBorder = if (isNothing) {
         BorderStroke(tokens.borderWidth, tokens.border)
     } else {
-        BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
+        BorderStroke(0.dp, androidx.compose.ui.graphics.Color.Transparent)
     }
     val cardShape = RoundedCornerShape(if (isNothing) 16.dp else 18.dp)
     val primaryInk = if (isNothing) tokens.textPrimary else MaterialTheme.colorScheme.onSurface
@@ -152,6 +156,10 @@ fun ShowMediaInfo(videoId: String) {
         ?: stringResource(R.string.unknown)
 
     val qualityChips = buildList {
+        val version = TrackVersionClassifier.classify(titleText)
+        if (version != TrackVersionType.ORIGINAL && version != TrackVersionType.OTHER_VERSION) {
+            add(version.name.replace('_', ' '))
+        }
         currentFormat?.codecs?.substringBefore(".")?.takeIf { it.isNotBlank() }?.let { add(it.uppercase()) }
         currentFormat?.bitrate?.takeIf { it > 0 }?.let { add("${it / 1000} KBPS") }
         currentFormat?.sampleRate?.takeIf { it > 0 }?.let { add("${it / 1000} KHZ") }
@@ -164,7 +172,6 @@ fun ShowMediaInfo(videoId: String) {
             .padding(bottom = windowInsets.asPaddingValues().calculateBottomPadding()),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // Header row
         item {
             Row(
                 modifier = Modifier
@@ -197,7 +204,6 @@ fun ShowMediaInfo(videoId: String) {
         }
 
         if (song != null || info != null) {
-            // Hero card (square artwork + title + artist + quality pills)
             item {
                 Surface(
                     shape = cardShape,
@@ -284,8 +290,6 @@ fun ShowMediaInfo(videoId: String) {
                     }
                 }
             }
-
-            // 3-card Stats row
             item {
                 val viewVal = info?.viewCount?.let { shortNumberFormatter(it) } ?: "N/A"
                 val likeVal = info?.like?.let { shortNumberFormatter(it) } ?: "N/A"

@@ -3,6 +3,7 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import java.util.Properties
 import java.net.URL
+import java.time.MonthDay
 
 val localProperties = Properties()
 val localPropertiesFile = rootProject.file("local.properties")
@@ -20,7 +21,11 @@ plugins {
 
 android {
     namespace = "pushkar.chorus.music"
-    compileSdk = 36
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
     ndkVersion = "27.0.12077973"
 
     sourceSets {
@@ -63,7 +68,79 @@ android {
         buildConfigField("Boolean", "CAST_AVAILABLE", "false")
         manifestPlaceholders["discordRedirectScheme"] = discordRedirectScheme
 
-        buildConfigField("String", "ARCHITECTURE", "\"universal\"")
+        // Dynamic build-time seasonal launcher icon from seasonal/config.json (or -PseasonalIcon=...)
+        val seasonalOverride = (project.findProperty("seasonalIcon") as? String)
+            ?.trim()?.lowercase()?.replace("-", "_")
+        val activeSeasonalIcon = run {
+            if (seasonalOverride in setOf("christmas", "new_year", "default")) {
+                return@run seasonalOverride!!
+            }
+            val cfgFile = rootProject.file("seasonal/config.json")
+            fun parseMonthDay(raw: String, fallback: MonthDay): MonthDay =
+                runCatching {
+                    val parts = raw.trim().split("-")
+                    MonthDay.of(parts[0].toInt(), parts[1].toInt())
+                }.getOrDefault(fallback)
+            fun inWindow(today: MonthDay, start: MonthDay, end: MonthDay): Boolean =
+                if (!start.isAfter(end)) !today.isBefore(start) && !today.isAfter(end)
+                else !today.isBefore(start) || !today.isAfter(end)
+
+            var mode = "auto"
+            var xmasStart = MonthDay.of(12, 20)
+            var xmasEnd = MonthDay.of(12, 30)
+            var nyStart = MonthDay.of(12, 31)
+            var nyEnd = MonthDay.of(1, 5)
+            if (cfgFile.exists()) {
+                runCatching {
+                    val text = cfgFile.readText()
+                    fun jsonVal(key: String): String? =
+                        Regex("\"$key\"\\s*:\\s*\"([^\"]+)\"").find(text)?.groupValues?.getOrNull(1)
+                    jsonVal("active_icon")?.let { mode = it.trim().lowercase().replace("-", "_") }
+                    jsonVal("christmas_start")?.let { xmasStart = parseMonthDay(it, xmasStart) }
+                    jsonVal("christmas_end")?.let { xmasEnd = parseMonthDay(it, xmasEnd) }
+                    jsonVal("new_year_start")?.let { nyStart = parseMonthDay(it, nyStart) }
+                    jsonVal("new_year_end")?.let { nyEnd = parseMonthDay(it, nyEnd) }
+                }
+            }
+            when (mode) {
+                "christmas", "xmas" -> "christmas"
+                "new_year", "newyear" -> "new_year"
+                "default", "none", "off" -> "default"
+                else -> {
+                    val today = MonthDay.now()
+                    when {
+                        inWindow(today, nyStart, nyEnd) -> "new_year"
+                        inWindow(today, xmasStart, xmasEnd) -> "christmas"
+                        else -> "default"
+                    }
+                }
+            }
+        }
+        val (resolvedAppIcon, resolvedAppRoundIcon) = when (activeSeasonalIcon) {
+            "christmas" -> "@mipmap/ic_launcher_christmas" to "@mipmap/ic_launcher_christmas_round"
+            "new_year" -> "@mipmap/ic_launcher_new_year" to "@mipmap/ic_launcher_new_year_round"
+            else -> "@mipmap/ic_launcher" to "@mipmap/ic_launcher_round"
+        }
+        manifestPlaceholders["appIcon"] = resolvedAppIcon
+        manifestPlaceholders["appRoundIcon"] = resolvedAppRoundIcon
+        manifestPlaceholders["defaultAliasEnabled"] = (activeSeasonalIcon == "default").toString()
+        manifestPlaceholders["christmasAliasEnabled"] = (activeSeasonalIcon == "christmas").toString()
+        manifestPlaceholders["newYearAliasEnabled"] = (activeSeasonalIcon == "new_year").toString()
+        logger.lifecycle("Chorus seasonal APK icon: {} ({})", activeSeasonalIcon, resolvedAppIcon)
+    }
+
+    flavorDimensions += "abi"
+    productFlavors {
+        create("universal") {
+            dimension = "abi"
+            isDefault = true
+            buildConfigField("String", "ARCHITECTURE", "\"universal\"")
+        }
+        create("arm64") {
+            dimension = "abi"
+            buildConfigField("String", "ARCHITECTURE", "\"arm64\"")
+            ndk { abiFilters.add("arm64-v8a") }
+        }
     }
 
     signingConfigs {
@@ -87,12 +164,30 @@ android {
         }
     }
 
+    val sdkDirPath = localProperties.getProperty("sdk.dir")
+        ?: System.getenv("ANDROID_HOME")
+        ?: System.getenv("ANDROID_SDK_ROOT")
+    val hasLocalNdk = sdkDirPath?.let { file("$it/ndk/$ndkVersion").exists() } == true
+    val hasLocalCmake = sdkDirPath?.let { file("$it/cmake").listFiles()?.isNotEmpty() == true } == true
+    val enableNativeGuard = hasLocalNdk && hasLocalCmake
+
+    if (enableNativeGuard) {
+        externalNativeBuild {
+            cmake {
+                path = file("src/main/cpp/CMakeLists.txt")
+            }
+        }
+    } else {
+        logger.lifecycle("Chorus NativeGuard: NDK/CMake not found locally; skipping libchorus_guard.so build (Kotlin RASP fallback active).")
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             isCrunchPngs = false
             isDebuggable = false
+            isJniDebuggable = false
 
             signingConfig = if (file("keystore/release.keystore").exists()) {
                 signingConfigs.getByName("release")
@@ -123,7 +218,6 @@ android {
     kotlin {
         jvmToolchain(21)
         compilerOptions {
-            freeCompilerArgs.add("-Xannotation-default-target=param-property")
             freeCompilerArgs.add("-Xmetadata-version=2.0.0")
             freeCompilerArgs.add("-opt-in=kotlin.RequiresOptIn")
             freeCompilerArgs.add("-opt-in=kotlinx.coroutines.ExperimentalCoroutinesApi")
@@ -159,26 +253,17 @@ android {
             keepDebugSymbols += listOf(
                 "**/libandroidx.graphics.path.so",
                 "**/libdatastore_shared_counter.so",
-                "**/libavcodec.so",
-                "**/libavcodec_neon.so",
-                "**/libavdevice.so",
-                "**/libavdevice_neon.so",
-                "**/libavfilter.so",
-                "**/libavfilter_neon.so",
-                "**/libavformat.so",
-                "**/libavformat_neon.so",
-                "**/libavutil.so",
-                "**/libavutil_neon.so",
+                // Prebuilt upstream libraries (already stripped or non-strippable without custom NDK)
+                "**/libavcodec*.so",
+                "**/libavdevice*.so",
+                "**/libavfilter*.so",
+                "**/libavformat*.so",
+                "**/libavutil*.so",
                 "**/libc++_shared.so",
-                "**/libffmpegkit.so",
-                "**/libffmpegkit_abidetect.so",
-                "**/libffmpegkit_armv7a_neon.so",
-                "**/libswresample.so",
-                "**/libswresample_neon.so",
-                "**/libswscale.so",
-                "**/libswscale_neon.so",
-                "**/libonnxruntime.so",
-                "**/libonnxruntime4j_jni.so"
+                "**/libffmpegkit*.so",
+                "**/libonnxruntime*.so",
+                "**/libswresample*.so",
+                "**/libswscale*.so",
             )
         }
         resources {
@@ -215,6 +300,15 @@ ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
 }
 
+// Opt-in Compose compiler stability/metrics reports: pass -PcomposeReports=true
+val enableComposeReports = (project.findProperty("composeReports") as? String)?.toBoolean() == true
+if (enableComposeReports) {
+    composeCompiler {
+        reportsDestination.set(layout.buildDirectory.dir("compose_reports"))
+        metricsDestination.set(layout.buildDirectory.dir("compose_metrics"))
+    }
+}
+
 tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
     compilerOptions {
         freeCompilerArgs.addAll(
@@ -241,7 +335,7 @@ dependencies {
     implementation(libs.compose.foundation)
     implementation(libs.compose.ui)
     implementation(libs.compose.ui.util)
-    implementation(libs.compose.ui.tooling)
+    debugImplementation(libs.compose.ui.tooling)
     implementation(libs.compose.animation)
     implementation(libs.compose.reorderable)
 
@@ -258,6 +352,7 @@ dependencies {
     implementation(libs.androidx.browser)
 
     implementation(libs.appcompat)
+    implementation("androidx.documentfile:documentfile:1.1.0")
 
     implementation(libs.coil)
     implementation(libs.coil.network.okhttp)
@@ -266,14 +361,14 @@ dependencies {
 
     implementation(libs.shimmer)
     implementation(libs.haze)
-    implementation(libs.haze.materials)
+    implementation(libs.haze.blur)
 
     implementation(libs.media3)
     implementation(libs.media3.session)
     implementation(libs.media3.hls)
     implementation(libs.media3.ui)
     implementation(libs.media3.okhttp)
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
 
     implementation(libs.room.runtime)
     ksp(libs.room.compiler)
@@ -296,6 +391,8 @@ dependencies {
     implementation(project(":chorusmusiccanvas"))
     implementation(project(":paxsenixlyrics"))
     implementation(project(":unison"))
+    implementation(project(":metadata"))
+    implementation(project(":dsp-core"))
     implementation(project(":shared"))
 
     implementation(libs.ktor.client.core)

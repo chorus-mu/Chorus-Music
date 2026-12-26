@@ -22,11 +22,12 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.ExperimentalHazeApi
-import dev.chrisbanes.haze.HazeInputScale
+import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeProgressive
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeTint
-import dev.chrisbanes.haze.hazeEffect
+import dev.chrisbanes.haze.blur.HazeBlurStyle
+import dev.chrisbanes.haze.blur.HazeColorEffect
+import dev.chrisbanes.haze.blur.hazeBlur
 import pushkar.chorus.music.constants.AppBarHeight
 
 private const val FOOT_FADE_START = 0.72f
@@ -65,18 +66,22 @@ fun TopFadeBlur(
                 drawContent()
                 drawRect(FootFade, blendMode = BlendMode.DstIn)
             }
-            .hazeEffect(state = hazeState) {
-                backgroundColor = pageColor
-                tints = listOf(HazeTint(pageColor.copy(alpha = 0.36f)))
-                blurRadius = 26.dp
-                noiseFactor = 0f
-                inputScale = HazeInputScale.Fixed(0.35f)
-                progressive = HazeProgressive.verticalGradient(
-                    easing = EaseInOut,
-                    startIntensity = 1f,
-                    endIntensity = 0f,
-                )
-            },
+            .hazeBlur(
+                input = HazeInput.Sources(hazeState),
+                style = HazeBlurStyle {
+                    backgroundColor(pageColor)
+                    colorEffects(listOf(HazeColorEffect.tint(pageColor.copy(alpha = 0.36f))))
+                    blurRadius(26.dp)
+                    noiseFactor(0f)
+                    progressive(
+                        HazeProgressive.verticalGradient(
+                            easing = EaseInOut,
+                            startIntensity = 1f,
+                            endIntensity = 0f,
+                        ),
+                    )
+                },
+            ),
     )
 }
 

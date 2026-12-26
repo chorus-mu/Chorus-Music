@@ -275,32 +275,20 @@ internal fun PlayerMoreMenuButton(
             }
         }
         if (usePopover && popoverMounted) {
-            val shape = RoundedCornerShape(18.dp)
+            val shape = RoundedCornerShape(22.dp)
             val useChrome = LocalDefaultChrome.current
             val meshColors = LocalDefaultGradientColors.current
             val rowContentColor = if (useChrome) defaultChromeWhite(0.95f) else popoverContentColor
-            val effectiveSurfaceColor = if (useChrome) Color(0xFF16161B).copy(alpha = 0.96f) else popoverSurfaceColor.copy(alpha = 0.96f)
+            val effectiveSurfaceColor = if (useChrome) Color(0xFF16161B).copy(alpha = 0.94f) else popoverSurfaceColor.copy(alpha = 0.96f)
             Popup(
                 alignment = Alignment.TopEnd,
                 onDismissRequest = { showPopover = false },
                 properties = PopupProperties(focusable = true)
             ) {
-                val popupView = LocalView.current
-                SideEffect {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        val lp = popupView.rootView.layoutParams as? WindowManager.LayoutParams
-                        if (lp != null && lp.blurBehindRadius != 56) {
-                            lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
-                            lp.blurBehindRadius = 56
-                            val wm = popupView.context.getSystemService(android.content.Context.WINDOW_SERVICE) as? WindowManager
-                            runCatching { wm?.updateViewLayout(popupView.rootView, lp) }
-                        }
-                    }
-                }
                 Surface(
                     shape = shape,
                     color = effectiveSurfaceColor,
-                    shadowElevation = 18.dp,
+                    shadowElevation = 12.dp,
                     modifier = Modifier
                         .width(240.dp)
                         .graphicsLayer {
@@ -311,9 +299,9 @@ internal fun PlayerMoreMenuButton(
                             transformOrigin = TransformOrigin(0.90f, 0f)
                         }
                         .border(
-                            width = 0.8.dp,
+                            width = 0.75.dp,
                             brush = Brush.verticalGradient(
-                                0f to Color.White.copy(alpha = 0.14f),
+                                0f to Color.White.copy(alpha = 0.16f),
                                 1f to Color.White.copy(alpha = 0.06f),
                             ),
                             shape = shape,

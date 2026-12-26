@@ -48,12 +48,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
-import dev.chrisbanes.haze.ExperimentalHazeApi
-import dev.chrisbanes.haze.HazeInputScale
-import dev.chrisbanes.haze.HazeProgressive
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeTint
-import dev.chrisbanes.haze.hazeEffect
 import pushkar.chorus.music.ui.theme.SFProDisplay
 import androidx.compose.ui.Alignment
 import androidx.compose.runtime.Composable
@@ -103,6 +98,7 @@ fun AppTopBar(
     onSettingsClick: () -> Unit,
     onCreatePlaylistClick: () -> Unit,
     onCreateBlendClick: () -> Unit = {},
+    onJammingClick: () -> Unit = {},
     modifier: Modifier = Modifier,
     hazeState: HazeState? = null,
 ) {
@@ -152,7 +148,7 @@ fun AppTopBar(
                         when (key) {
                             "home" -> {
                                 TopBarIconButton(
-                                    onClick = { showJammingSheet = true },
+                                    onClick = onJammingClick,
                                 ) {
                                     Icon(
                                         painter = painterResource(R.drawable.group),
@@ -267,11 +263,6 @@ fun AppTopBar(
                 }
             )
     )
-        if (showJammingSheet) {
-            com.music.chorus.ui.components.ListenTogetherSheet(
-                onDismiss = { showJammingSheet = false },
-            )
-        }
     }
 }
 

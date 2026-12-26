@@ -22,6 +22,7 @@ import pushkar.chorus.music.extensions.currentMetadata
 import pushkar.chorus.music.extensions.getCurrentQueueIndex
 import pushkar.chorus.music.extensions.getQueueWindows
 import pushkar.chorus.music.extensions.metadata
+import pushkar.chorus.music.extensions.resolvedMetadata
 import pushkar.chorus.music.extensions.toMediaItem
 import pushkar.chorus.music.extensions.togglePlayPause
 import pushkar.chorus.music.models.MediaMetadata
@@ -200,6 +201,7 @@ class PlayerConnection(
     private var sponsorBlockJob: Job? = null
     private val sponsorBlockSegments = MutableStateFlow<List<SponsorBlockSegment>>(emptyList())
     val sponsorSegments: StateFlow<List<SponsorBlockSegment>> = sponsorBlockSegments.asStateFlow()
+    val isCrossmixTransitioning: StateFlow<Boolean> = service.isCrossmixTransitioning
     private var sponsorBlockAutoSkip = false
 
     init {
@@ -259,7 +261,7 @@ class PlayerConnection(
 
     fun prewarmTracks(mediaIds: List<String>) {
         if (!playerReadinessFlow.value || mediaIds.isEmpty()) return
-        runCatching { service.prewarmCandidateTracks(mediaIds) }
+        val _ = runCatching { service.prewarmCandidateTracks(mediaIds) }
     }
 
     fun startRadioSeamlessly() {
@@ -461,7 +463,7 @@ class PlayerConnection(
         mediaItem: MediaItem?,
         reason: Int,
     ) {
-        mediaMetadata.value = mediaItem?.metadata
+        mediaMetadata.value = mediaItem?.resolvedMetadata()
         currentMediaItemIndex.value = player.currentMediaItemIndex
         currentWindowIndex.value = player.getCurrentQueueIndex()
         updateCanSkipPreviousAndNext()

@@ -14,7 +14,11 @@ kotlin {
 
     android {
         namespace = "pushkar.chorus.music.shared"
-        compileSdk = 36
+        compileSdk {
+            version = release(37) {
+                minorApiLevel = 1
+            }
+        }
         minSdk = 26
     }
 
@@ -43,6 +47,7 @@ kotlin {
             api(libs.cmp.resources)
             implementation(libs.coil)
             implementation(libs.haze)
+            implementation(libs.haze.blur)
             implementation(libs.shimmer)
         }
 

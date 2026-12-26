@@ -240,10 +240,15 @@ object IconUtils {
         targetAlias: String,
     ): Boolean {
         return allAliases().all { alias ->
-            val state = pm.getComponentEnabledSetting(ComponentName(context, alias))
+            val component = ComponentName(context, alias)
+            val state = pm.getComponentEnabledSetting(component)
             val isEnabled = when (state) {
                 PackageManager.COMPONENT_ENABLED_STATE_ENABLED -> true
-                PackageManager.COMPONENT_ENABLED_STATE_DEFAULT -> alias == ALIAS_DYNAMIC
+                PackageManager.COMPONENT_ENABLED_STATE_DEFAULT -> {
+                    runCatching {
+                        pm.getActivityInfo(component, PackageManager.MATCH_DISABLED_COMPONENTS).enabled
+                    }.getOrDefault(alias == ALIAS_DYNAMIC)
+                }
                 else -> false
             }
             isEnabled == (alias == targetAlias)

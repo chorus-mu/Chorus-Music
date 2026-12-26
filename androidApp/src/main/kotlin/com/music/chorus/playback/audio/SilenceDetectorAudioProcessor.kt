@@ -72,7 +72,6 @@ object VocalEnergyMonitor {
 }
 
 @UnstableApi
-@Suppress("DEPRECATION")
 class SilenceDetectorAudioProcessor(
     private val minSilenceDurationUs: Long = 2_000_000L,
     private val silenceThreshold: Int = 256,
@@ -139,7 +138,8 @@ class SilenceDetectorAudioProcessor(
         return inputAudioFormat
     }
 
-    override fun isActive(): Boolean = true
+    override fun isActive(): Boolean =
+        instantModeEnabled || VocalEnergyMonitor.isObserved()
 
     override fun queueInput(inputBuffer: ByteBuffer) {
         if (!inputBuffer.hasRemaining()) {
@@ -447,17 +447,15 @@ class SilenceDetectorAudioProcessor(
 
     override fun isEnded(): Boolean = inputEnded && outputBuffer === EMPTY_BUFFER
 
-    @Deprecated("Deprecated in AudioProcessor")
-    override fun flush() {
+    override fun flush(streamMetadata: AudioProcessor.StreamMetadata) {
         outputBuffer = EMPTY_BUFFER
         inputEnded = false
         clearSilenceState()
         resetVocalFilters()
     }
 
-    @Deprecated("Deprecated in AudioProcessor")
     override fun reset() {
-        flush()
+        flush(AudioProcessor.StreamMetadata.DEFAULT)
         internalBuffer = EMPTY_BUFFER
         sampleRate = 0
         channelCount = 0

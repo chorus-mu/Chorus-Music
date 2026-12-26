@@ -10,4 +10,7 @@ internal actual fun <K : Any, V : Any> lruMap(maxSize: Int): LruMap<K, V> =
         override fun put(key: K, value: V) {
             cache.put(key, value)
         }
+        override fun clear() {
+            cache.evictAll()
+        }
     }

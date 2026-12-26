@@ -2,13 +2,11 @@ package pushkar.chorus.music.home
 
 import kotlin.random.Random
 
-/**
- * Canonical Home feed algorithm constants & deterministic helpers shared across
- * Android, Desktop (mirrored in `homeFeed.svelte.ts`), and future iOS clients.
- */
 object HomeAlgorithm {
     const val SPEED_DIAL_AUTO_MAX = 10
+    const val SPEED_DIAL_TOTAL_MAX = 27
     const val QUICK_PICKS_MAX = 20
+    const val QUICK_PICKS_FORGOTTEN_SLICE = 8
     const val FORGOTTEN_FAVORITES_MAX = 20
     const val KEEP_LISTENING_SONGS = 10
     const val KEEP_LISTENING_ALBUMS = 5
@@ -20,6 +18,8 @@ object HomeAlgorithm {
     const val SIMILAR_ARTIST_SEEDS = 4
     const val SIMILAR_SONG_SEEDS = 3
     const val SIMILAR_ALBUM_SEEDS = 2
+    const val NETWORK_CONCURRENCY_LIMIT = 4
+    const val NETWORK_CALL_TIMEOUT_MS = 12_000L
 
     fun mulberry32(seed: Int): () -> Double {
         var a = seed
@@ -60,7 +60,6 @@ object HomeAlgorithm {
         return sections.sortedByDescending { score(keyOf(it)) }
     }
 
-    /** 80% bias to user's own songs (Quick Picks + Keep Listening), 20% to discovery/other sources. */
     fun <T> pickSurpriseItem(
         userSongs: List<T>,
         otherSources: List<T>,
@@ -71,5 +70,47 @@ object HomeAlgorithm {
         }
         return otherSources.takeIf { it.isNotEmpty() }?.let { it[random.nextInt(it.size)] }
             ?: userSongs.firstOrNull()
+    }
+
+    /** Round-robin interleave across multiple ranked candidate lists while preserving per-list order. */
+    fun <T> interleave(groups: List<List<T>>): List<T> {
+        val maxSize = groups.maxOfOrNull { it.size } ?: return emptyList()
+        val result = ArrayList<T>(groups.sumOf { it.size })
+        for (index in 0 until maxSize) {
+            for (group in groups) {
+                if (index < group.size) {
+                    result.add(group[index])
+                }
+            }
+        }
+        return result
+    }
+
+    fun <T> diversifyByKey(
+        items: List<T>,
+        idOf: (T) -> String,
+        keyOf: (T) -> String?,
+        limit: Int,
+    ): List<T> {
+        if (limit <= 0) return emptyList()
+        val seenIds = HashSet<String>()
+        val seenKeys = HashSet<String>()
+        val primary = ArrayList<T>(limit)
+        val deferred = ArrayList<T>()
+        for (item in items) {
+            if (!seenIds.add(idOf(item))) continue
+            val key = keyOf(item)?.takeIf { it.isNotBlank() }
+            if (key == null || seenKeys.add(key)) {
+                primary.add(item)
+                if (primary.size >= limit) return primary
+            } else {
+                deferred.add(item)
+            }
+        }
+        for (item in deferred) {
+            primary.add(item)
+            if (primary.size >= limit) break
+        }
+        return primary
     }
 }

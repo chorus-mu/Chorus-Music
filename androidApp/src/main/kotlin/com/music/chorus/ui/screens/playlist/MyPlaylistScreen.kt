@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+
 package pushkar.chorus.music.ui.screens.playlist
 
 import androidx.compose.foundation.clickable
@@ -629,7 +631,7 @@ fun MyPlaylistScreen(
                                             if (!refreshing) {
                                                 refreshing = true
                                                 blendSyncScope.launch {
-                                                    runCatching {
+                                                    val _ = runCatching {
                                                         val snap = pushkar.chorus.music.blend.BlendApi.buildLocalSnapshot(context, database)
                                                         pushkar.chorus.music.blend.BlendApi.syncBlend(context, blendToken, snap)
                                                             .onSuccess { fresh ->

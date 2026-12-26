@@ -260,8 +260,7 @@ class CustomEqualizerAudioProcessor : AudioProcessor {
 
     override fun isEnded(): Boolean = inputEnded && outputBuffer.remaining() == 0
 
-    @Deprecated("Deprecated in Java")
-    override fun flush() {
+    override fun flush(streamMetadata: AudioProcessor.StreamMetadata) {
         outputBuffer = EMPTY_BUFFER
         inputEnded = false
         limiterGain = 1.0
@@ -279,8 +278,7 @@ class CustomEqualizerAudioProcessor : AudioProcessor {
     }
 
     override fun reset() {
-        @Suppress("DEPRECATION")
-        flush()
+        flush(AudioProcessor.StreamMetadata.DEFAULT)
         internalBuffer = EMPTY_BUFFER
         sampleRate = 0
         channelCount = 0

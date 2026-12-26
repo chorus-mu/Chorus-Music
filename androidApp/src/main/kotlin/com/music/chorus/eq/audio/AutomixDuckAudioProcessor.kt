@@ -153,8 +153,7 @@ class AutomixDuckAudioProcessor(
 
     override fun isEnded(): Boolean = inputEnded && outputBuffer.remaining() == 0
 
-    @Deprecated("Deprecated in Java")
-    override fun flush() {
+    override fun flush(streamMetadata: AudioProcessor.StreamMetadata) {
         outputBuffer = EMPTY_BUFFER
         inputEnded = false
         x1L = 0.0; x2L = 0.0; y1L = 0.0; y2L = 0.0
@@ -162,8 +161,7 @@ class AutomixDuckAudioProcessor(
     }
 
     override fun reset() {
-        @Suppress("DEPRECATION")
-        flush()
+        flush(AudioProcessor.StreamMetadata.DEFAULT)
         inputBuffer = EMPTY_BUFFER
         sampleRate = 0
         channelCount = 0

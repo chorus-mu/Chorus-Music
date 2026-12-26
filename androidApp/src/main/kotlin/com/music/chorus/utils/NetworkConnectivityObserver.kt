@@ -5,23 +5,42 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
+/**
+ * Multi-collector connectivity observer backed by a [StateFlow].
+ * Previously used a single-consumer `Channel`, which caused Activity, Service,
+ * and ViewModels to steal online/offline events from each other.
+ */
 class NetworkConnectivityObserver(context: Context) {
     private val connectivityManager =
         context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
 
-    private val _networkStatus = Channel<Boolean>(Channel.CONFLATED)
-    val networkStatus = _networkStatus.receiveAsFlow()
+    private val _networkStatus = MutableStateFlow(isCurrentlyConnected())
+    val networkStatus: StateFlow<Boolean> = _networkStatus.asStateFlow()
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
-            _networkStatus.trySend(true)
+            refreshState()
         }
 
         override fun onLost(network: Network) {
-            _networkStatus.trySend(false)
+            refreshState()
+        }
+
+        override fun onCapabilitiesChanged(
+            network: Network,
+            networkCapabilities: NetworkCapabilities,
+        ) {
+            val hasInternet = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            val isValidated = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            if (hasInternet && isValidated) {
+                _networkStatus.value = true
+            } else {
+                refreshState()
+            }
         }
     }
 
@@ -33,31 +52,29 @@ class NetworkConnectivityObserver(context: Context) {
 
         try {
             connectivityManager.registerNetworkCallback(request, networkCallback)
-        } catch (e: Exception) {
-
-            _networkStatus.trySend(true)
+        } catch (_: Exception) {
+            _networkStatus.value = true
         }
 
-        val isInitiallyConnected = isCurrentlyConnected()
-        _networkStatus.trySend(isInitiallyConnected)
+        refreshState()
+    }
+
+    private fun refreshState() {
+        _networkStatus.value = isCurrentlyConnected()
     }
 
     fun unregister() {
-        connectivityManager.unregisterNetworkCallback(networkCallback)
+        val _ = runCatching { connectivityManager.unregisterNetworkCallback(networkCallback) }
     }
 
     fun isCurrentlyConnected(): Boolean {
         return try {
-            val activeNetwork = connectivityManager.activeNetwork
-            val networkCapabilities = connectivityManager.getNetworkCapabilities(activeNetwork)
-
-            val hasInternet = networkCapabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
-
-            val isValidated =
-                networkCapabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
-
+            val activeNetwork = connectivityManager.activeNetwork ?: return false
+            val networkCapabilities = connectivityManager.getNetworkCapabilities(activeNetwork) ?: return false
+            val hasInternet = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            val isValidated = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
             hasInternet && isValidated
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             false
         }
     }

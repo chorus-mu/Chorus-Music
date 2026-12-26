@@ -133,16 +133,56 @@ object YouTube {
 
     suspend fun searchSuggestions(query: String): Result<SearchSuggestions> = runCatching {
         val response = innerTube.getSearchSuggestions(WEB_REMIX, query).body<GetSearchSuggestionsResponse>()
+        val allContents = response.contents.orEmpty()
+            .mapNotNull { it.searchSuggestionsSectionRenderer?.contents }
+            .flatten()
+
+        val queries = allContents.mapNotNull { content ->
+            val renderer = content.searchSuggestionRenderer ?: return@mapNotNull null
+            val endpointQuery = renderer.navigationEndpoint?.searchEndpoint?.query
+            val runQuery = renderer.suggestion?.runs?.joinToString(separator = "") { it.text }
+            (endpointQuery ?: runQuery)?.trim()?.takeIf { it.isNotBlank() }
+        }.distinct()
+
+        val recommendedItems = allContents.mapNotNull { content ->
+            content.musicResponsiveListItemRenderer?.let { renderer ->
+                SearchSuggestionPage.fromMusicResponsiveListItemRenderer(renderer)
+            }
+        }.distinctBy { it.id }
+
         SearchSuggestions(
-            queries = response.contents?.getOrNull(0)?.searchSuggestionsSectionRenderer?.contents?.mapNotNull { content ->
-                content.searchSuggestionRenderer?.suggestion?.runs?.joinToString(separator = "") { it.text }
-            }.orEmpty(),
-            recommendedItems = response.contents?.getOrNull(1)?.searchSuggestionsSectionRenderer?.contents?.mapNotNull {
-                it.musicResponsiveListItemRenderer?.let { renderer ->
-                    SearchSuggestionPage.fromMusicResponsiveListItemRenderer(renderer)
-                }
-            }.orEmpty()
+            queries = queries,
+            recommendedItems = recommendedItems,
         )
+    }
+
+    /**
+     * Unauthenticated typeahead search so live suggestions while typing never pollute
+     * the signed-in account's server-side search history.
+     */
+    suspend fun searchTypeahead(query: String): Result<List<YTItem>> = runCatching {
+        val response = innerTube.search(WEB_REMIX, query = query, setLogin = false).body<SearchResponse>()
+        val contents = response.contents?.tabbedSearchResultsRenderer?.tabs?.firstOrNull()
+            ?.tabRenderer?.content?.sectionListRenderer?.contents.orEmpty()
+        buildList {
+            for (section in contents) {
+                section.musicCardShelfRenderer?.let { card ->
+                    SearchSummaryPage.fromMusicCardShelfRenderer(card)?.let(::add)
+                    card.contents
+                        ?.mapNotNull { it.musicResponsiveListItemRenderer }
+                        ?.mapNotNull(SearchSummaryPage.Companion::fromMusicResponsiveListItemRenderer)
+                        ?.forEach(::add)
+                }
+                section.musicShelfRenderer?.contents?.getItems()
+                    ?.mapNotNull(SearchSummaryPage.Companion::fromMusicResponsiveListItemRenderer)
+                    ?.forEach(::add)
+                section.itemSectionRenderer?.contents.orEmpty()
+                    .mapNotNull { it.musicResponsiveListItemRenderer }
+                    .mapNotNull(SearchSummaryPage.Companion::fromMusicResponsiveListItemRenderer)
+                    .forEach(::add)
+            }
+        }.filter { it.id.isNotBlank() && it.title.isNotBlank() }
+            .distinctBy { it.id }
     }
 
     suspend fun searchSummary(query: String): Result<SearchSummaryPage> = runCatching {
@@ -667,12 +707,16 @@ object YouTube {
         )
     }
 
-    suspend fun home(continuation: String? = null, params: String? = null): Result<HomePage> = runCatching {
+    suspend fun home(
+        continuation: String? = null,
+        params: String? = null,
+        browseId: String = "FEmusic_home",
+    ): Result<HomePage> = runCatching {
         if (continuation != null) {
             return@runCatching homeContinuation(continuation).getOrThrow()
         }
 
-        val response = innerTube.browse(WEB_REMIX, browseId = "FEmusic_home", params = params).body<BrowseResponse>()
+        val response = innerTube.browse(WEB_REMIX, browseId = browseId, params = params).body<BrowseResponse>()
         val continuation = response.contents?.singleColumnBrowseResultsRenderer?.tabs?.firstOrNull()
             ?.tabRenderer?.content?.sectionListRenderer?.continuations?.getContinuation()
         val sectionListRender = response.contents?.singleColumnBrowseResultsRenderer?.tabs?.firstOrNull()

@@ -174,9 +174,29 @@ private fun SearchBarInputField(
             leadingIcon()
         }
 
+        val searchFieldState = androidx.compose.foundation.text.input.rememberTextFieldState(
+            initialText = query.text,
+            initialSelection = query.selection,
+        )
+        androidx.compose.runtime.LaunchedEffect(query) {
+            if (searchFieldState.text.toString() != query.text) {
+                searchFieldState.edit {
+                    replace(0, length, query.text)
+                    selection = query.selection
+                }
+            }
+        }
+        androidx.compose.runtime.LaunchedEffect(searchFieldState) {
+            androidx.compose.runtime.snapshotFlow {
+                searchFieldState.text.toString() to searchFieldState.selection
+            }.collect { (text, selection) ->
+                if (text != query.text || selection != query.selection) {
+                    onQueryChange(TextFieldValue(text = text, selection = selection))
+                }
+            }
+        }
         BasicTextField(
-            value = query,
-            onValueChange = onQueryChange,
+            state = searchFieldState,
             modifier = Modifier
                 .weight(1f)
                 .focusRequester(focusRequester)
@@ -197,32 +217,29 @@ private fun SearchBarInputField(
                 }
                 .onKeyEvent {
                     if (it.key == Key.Enter) {
-                        onSearch(query.text)
+                        onSearch(searchFieldState.text.toString())
                         return@onKeyEvent true
                     }
                     false
                 },
             enabled = enabled,
-            singleLine = true,
+            lineLimits = androidx.compose.foundation.text.input.TextFieldLineLimits.SingleLine,
             textStyle = LocalTextStyle.current.merge(TextStyle(color = textColor)),
             cursorBrush = SolidColor(colors.cursorColor),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { onSearch(query.text) }),
+            onKeyboardAction = { onSearch(searchFieldState.text.toString()) },
             interactionSource = interactionSource,
-            decorationBox = @Composable { innerTextField ->
-                TextFieldDefaults.DecorationBox(
-                    value = query.text,
-                    innerTextField = innerTextField,
-                    enabled = enabled,
-                    singleLine = true,
-                    visualTransformation = VisualTransformation.None,
-                    interactionSource = interactionSource,
-                    placeholder = placeholder,
-                    shape = RoundedCornerShape(0.dp),
-                    colors = colors,
-                    contentPadding = PaddingValues(),
-                    container = {},
-                )
+            decorator = { innerTextField ->
+                Box(contentAlignment = Alignment.CenterStart) {
+                    if (searchFieldState.text.isEmpty() && placeholder != null) {
+                        androidx.compose.runtime.CompositionLocalProvider(
+                            androidx.compose.material3.LocalContentColor provides colors.unfocusedPlaceholderColor
+                        ) {
+                            placeholder()
+                        }
+                    }
+                    innerTextField()
+                }
             },
         )
 

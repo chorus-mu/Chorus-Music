@@ -87,7 +87,7 @@ constructor(
         var skipped = 0
 
         uris.distinct().forEach { uri ->
-            runCatching {
+            val _ = runCatching {
                 context.contentResolver.takePersistableUriPermission(
                     uri,
                     Intent.FLAG_GRANT_READ_URI_PERMISSION,
@@ -144,7 +144,7 @@ constructor(
     ): LocalTrackRecord? {
         var displayName: String? = null
         var sizeBytes = 0L
-        runCatching {
+        val _ = runCatching {
             context.contentResolver.query(
                 uri,
                 arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
@@ -196,7 +196,7 @@ constructor(
         } catch (_: Exception) {
             // Fall back to display name metadata when retriever cannot read tags.
         } finally {
-            runCatching { retriever.release() }
+            val _ = runCatching { retriever.release() }
         }
 
         val artistValue = normalizeArtistName(metaArtist, unknownArtist)

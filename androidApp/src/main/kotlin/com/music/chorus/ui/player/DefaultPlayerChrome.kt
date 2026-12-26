@@ -360,8 +360,7 @@ private fun LegacyMeshGradientBackdrop(
                 scaleX = 1.3f
                 scaleY = 1.3f
             }
-            .background(baseColor)
-            .blur(64.dp),
+            .background(baseColor),
     ) {
         val anchors = listOf(
             Offset(0.20f, 0.25f),

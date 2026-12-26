@@ -88,6 +88,7 @@ import androidx.compose.material3.OutlinedIconButton
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.runtime.produceState
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -423,8 +424,13 @@ internal fun ColumnScope.PlayerControls(
                         ) {
                             if (mediaMetadata.explicit) MIcon.Explicit()
 
-                            val visibleArtists = remember(mediaMetadata.artists) {
-                                mediaMetadata.artists.filter { it.name.isNotBlank() }
+                            val currentSongForArtist by playerConnection.currentSong.collectAsState(initial = null)
+                            val visibleArtists = remember(mediaMetadata.artists, currentSongForArtist?.artists) {
+                                val fromMeta = mediaMetadata.artists.filter { it.name.isNotBlank() }
+                                if (fromMeta.isNotEmpty()) fromMeta
+                                else currentSongForArtist?.artists.orEmpty()
+                                    .filter { it.name.isNotBlank() }
+                                    .map { pushkar.chorus.music.models.MediaMetadata.Artist(id = it.id, name = it.name) }
                             }
                             if (visibleArtists.isNotEmpty()) {
                                 val fullArtistText = remember(visibleArtists) {
@@ -804,9 +810,17 @@ internal fun ColumnScope.PlayerControls(
                         )
                     } else when (sliderStyle) {
                         SliderStyle.DEFAULT -> {
+                            val defaultSliderState = remember(seekRange) {
+                                SliderState(
+                                    value = seekValue.coerceIn(seekRange.start, seekRange.endInclusive),
+                                    trackRange = seekRange,
+                                )
+                            }
+                            if (!defaultSliderState.isDragging) {
+                                defaultSliderState.value = seekValue.coerceIn(seekRange.start, seekRange.endInclusive)
+                            }
                             Slider(
-                                value = seekValue,
-                                valueRange = seekRange,
+                                state = defaultSliderState,
                                 onValueChange = onSeekChange,
                                 onValueChangeFinished = onSeekFinished,
                                 thumb = {
@@ -871,9 +885,18 @@ internal fun ColumnScope.PlayerControls(
                                 label = "trackHeight"
                             )
 
+                            val slimSliderState = remember(seekRange) {
+                                SliderState(
+                                    value = seekValue.coerceIn(seekRange.start, seekRange.endInclusive),
+                                    trackRange = seekRange,
+                                )
+                            }
+                            if (!slimSliderState.isDragging) {
+                                slimSliderState.value = seekValue.coerceIn(seekRange.start, seekRange.endInclusive)
+                            }
+
                             Slider(
-                                value = seekValue,
-                                valueRange = seekRange,
+                                state = slimSliderState,
                                 onValueChange = onSeekChange,
                                 onValueChangeFinished = onSeekFinished,
                                 interactionSource = trackInteractionSource,
@@ -1081,38 +1104,36 @@ internal fun ColumnScope.PlayerControls(
                         }
                         val (showBestPart) = rememberPreference(ShowBestPartKey, defaultValue = true)
                         val lyricsForBestPart by playerConnection.currentLyrics.collectAsState(initial = null)
+                        val isCrossmixTransitioning by playerConnection.isCrossmixTransitioning.collectAsState()
                         var heatmapForBestPart by remember(mediaMetadata.id) {
                             mutableStateOf<pushkar.chorus.music.playback.ReplayHeatmap?>(null)
                         }
                         LaunchedEffect(mediaMetadata.id, showBestPart) {
                             if (showBestPart && mediaMetadata.id.isNotBlank()) {
-                                heatmapForBestPart = BestPartDetector.fetchHeatmap(mediaMetadata.id)
+                                heatmapForBestPart = BestPartDetector.fetchHeatmap(context, mediaMetadata.id)
                             }
                         }
                         val bestPartStartMs = remember(mediaMetadata.id, heatmapForBestPart, lyricsForBestPart?.lyrics, duration) {
                             if (duration <= 0L || duration == C.TIME_UNSET) null
                             else {
                                 val parsedLines = BestPartDetector.parseLrcLines(lyricsForBestPart?.lyrics)
-                                BestPartDetector.pick(heatmapForBestPart, parsedLines, duration).startMs
+                                val picked = BestPartDetector.pick(heatmapForBestPart, parsedLines, duration)
+                                picked.startMs.takeIf { picked.source != pushkar.chorus.music.playback.BestPartStart.Source.FALLBACK }
                             }
                         }
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier.height(34.dp),
-                        ) {
-                            BestPartPill(
-                                songId = mediaMetadata.id,
-                                bestPartMs = bestPartStartMs,
-                                enabled = showBestPart,
-                                contentColor = TextBackgroundColor,
-                                positionProvider = { sliderPosition ?: effectivePosition },
-                                onSeek = { targetMs ->
-                                    onLastManualSeekTimeChange(System.currentTimeMillis())
-                                    onPositionChange(targetMs)
-                                    playerConnection.player.seekTo(targetMs)
-                                },
-                            )
-                        }
+                        BestPartPill(
+                            songId = mediaMetadata.id,
+                            bestPartMs = bestPartStartMs,
+                            enabled = showBestPart,
+                            isMixing = isCrossmixTransitioning,
+                            contentColor = TextBackgroundColor,
+                            positionProvider = { sliderPosition ?: effectivePosition },
+                            onSeek = { targetMs ->
+                                onLastManualSeekTimeChange(System.currentTimeMillis())
+                                onPositionChange(targetMs)
+                                playerConnection.player.seekTo(targetMs)
+                            },
+                        )
                     }
 
                     Text(

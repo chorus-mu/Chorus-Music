@@ -48,10 +48,17 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Observer
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.RoundedCornerShape
 import pushkar.chorus.music.R
 import pushkar.chorus.music.chorusmusic.updater.ChangelogSection
 import pushkar.chorus.music.chorusmusic.updater.enqueueUpdateDownload
 import pushkar.chorus.music.chorusmusic.updater.installDownloadedApk
+import pushkar.chorus.music.chorusmusic.updater.parseSimpleMarkdown
+import pushkar.chorus.music.chorusmusic.updater.splitChangelogItem
+import pushkar.chorus.music.ui.theme.NothingRed
+import pushkar.chorus.music.ui.theme.isNothingTheme
+import pushkar.chorus.music.ui.theme.nothing
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 import java.io.File
 
@@ -210,18 +217,24 @@ fun StartupUpdateDialog(
         }
     }
 
-    val cardShape = AbsoluteSmoothCornerShape(30.dp, 60)
-    val blockShape = AbsoluteSmoothCornerShape(20.dp, 60)
-    val actionShape = AbsoluteSmoothCornerShape(18.dp, 60)
+    val isNothing = MaterialTheme.isNothingTheme
+    val tokens = MaterialTheme.nothing
+    val accentColor = if (isNothing) NothingRed else MaterialTheme.colorScheme.primary
+    var showFullChangelog by remember { mutableStateOf(false) }
+
+    val cardShape = if (isNothing) AbsoluteSmoothCornerShape(24.dp, 0) else AbsoluteSmoothCornerShape(30.dp, 60)
+    val blockShape = if (isNothing) AbsoluteSmoothCornerShape(18.dp, 0) else AbsoluteSmoothCornerShape(20.dp, 60)
+    val actionShape = if (isNothing) AbsoluteSmoothCornerShape(50.dp, 0) else AbsoluteSmoothCornerShape(18.dp, 60)
 
     BasicAlertDialog(onDismissRequest = onLater) {
         Surface(
             modifier = Modifier
                 .padding(horizontal = 20.dp)
-                .widthIn(max = 360.dp),
+                .widthIn(max = 380.dp),
             shape = cardShape,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 8.dp,
+            color = if (isNothing) tokens.surface1 else MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = if (isNothing) 0.dp else 8.dp,
+            border = if (isNothing) BorderStroke(1.dp, tokens.border) else null,
         ) {
             Column(
                 modifier = Modifier.padding(18.dp),
@@ -229,7 +242,7 @@ fun StartupUpdateDialog(
             ) {
                 Surface(
                     shape = blockShape,
-                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    color = if (isNothing) tokens.surface2 else MaterialTheme.colorScheme.surfaceContainer,
                 ) {
                     Column(
                         modifier = Modifier
@@ -333,13 +346,70 @@ fun StartupUpdateDialog(
                                 )
                             }
                         }
-                        if (summary.omittedCount > 0) {
-                            Text(
-                                text = stringResource(R.string.update_popup_more_changes, summary.omittedCount),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 4.dp),
-                            )
+                        if (summary.omittedCount > 0 || showFullChangelog) {
+                            TextButton(
+                                onClick = { showFullChangelog = !showFullChangelog },
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                            ) {
+                                Text(
+                                    text = if (showFullChangelog) {
+                                        "Hide full changelog"
+                                    } else {
+                                        stringResource(R.string.update_popup_more_changes, summary.omittedCount) + " · Show all"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = accentColor,
+                                )
+                            }
+                        }
+                        if (showFullChangelog && changelog.isNotEmpty()) {
+                            Surface(
+                                shape = blockShape,
+                                color = if (isNothing) tokens.canvas else MaterialTheme.colorScheme.surfaceContainerLow,
+                                border = if (isNothing) BorderStroke(1.dp, tokens.border) else null,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                ) {
+                                    changelog.forEach { section ->
+                                        if (section.title.isNotBlank()) {
+                                            Text(
+                                                text = if (isNothing) section.title.uppercase() else section.title,
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.Bold,
+                                                color = accentColor,
+                                            )
+                                        }
+                                        section.items.forEach { item ->
+                                            val (itemTitle, itemDetail) = splitChangelogItem(item)
+                                            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                                if (itemTitle != null) {
+                                                    Text(
+                                                        text = "• $itemTitle",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = MaterialTheme.colorScheme.onSurface,
+                                                    )
+                                                    Text(
+                                                        text = parseSimpleMarkdown(itemDetail, accentColor),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        modifier = Modifier.padding(start = 10.dp),
+                                                    )
+                                                } else {
+                                                    Text(
+                                                        text = parseSimpleMarkdown("• $itemDetail", accentColor),
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }

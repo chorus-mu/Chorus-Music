@@ -111,11 +111,17 @@ fun BackupAndRestore(
                 }
             }
         }
+    var isRestoring by rememberSaveable { mutableStateOf(false) }
     val restoreLauncher =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) {
+                isRestoring = true
                 coroutineScope.launch {
-                    viewModel.restore(context, uri)
+                    try {
+                        viewModel.restore(context, uri)
+                    } finally {
+                        isRestoring = false
+                    }
                 }
             }
         }
@@ -204,10 +210,12 @@ fun BackupAndRestore(
                         title = "Import Data",
                         items = listOf(
                             Material3SettingsItem(
-                                title = { Text("Import from local file") },
+                                title = { Text(if (isRestoring) "Restoring backup..." else "Import from local file") },
                                 icon = painterResource(R.drawable.restore),
                                 onClick = {
-                                    restoreLauncher.launch(arrayOf("application/octet-stream"))
+                                    if (!isRestoring) {
+                                        restoreLauncher.launch(arrayOf("application/octet-stream", "application/zip", "*/*"))
+                                    }
                                 }
                             ),
                             Material3SettingsItem(

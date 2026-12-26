@@ -16,18 +16,24 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import coil3.compose.AsyncImage
 import com.music.innertube.utils.parseCookieString
 import pushkar.chorus.music.constants.InnerTubeCookieKey
 import pushkar.chorus.music.utils.rememberPreference
@@ -58,6 +64,21 @@ import pushkar.chorus.music.ui.theme.nothing
  * Dedicated Android Library Imports hub (Spotify, YouTube Music, Apple Music, Amazon Music, CSV/M3U).
  * Zero hard-coded colors: reads strictly from MaterialTheme.colorScheme / MaterialTheme.nothing.
  */
+private enum class ImportPlaylistFilter(val label: String) {
+    IMPORTED("Imported"),
+    LOCAL("Local"),
+    ALL("All"),
+}
+
+private fun isImportedPlaylist(pl: pushkar.chorus.music.db.entities.Playlist): Boolean =
+    !pl.playlist.isLocal && (
+        pl.playlist.browseId != null ||
+            !pl.playlist.syncUrl.isNullOrBlank() ||
+            pl.playlist.id.startsWith("SPOTIFY_PLAYLIST_") ||
+            pl.playlist.id == "SPOTIFY_LIKED_SONGS" ||
+            pl.playlist.id.startsWith("UNIVERSAL_PLAYLIST_")
+    )
+
 @Composable
 fun LibraryImportsScreen(
     navController: NavController,
@@ -70,13 +91,20 @@ fun LibraryImportsScreen(
     val colors = MaterialTheme.colorScheme
 
     var query by remember { mutableStateOf("") }
+    var activeFilter by remember { mutableStateOf(ImportPlaylistFilter.IMPORTED) }
     var showYoutubeImportDialog by remember { mutableStateOf(false) }
     val (innerTubeCookie) = rememberPreference(InnerTubeCookieKey, "")
     val isLoggedIn = remember(innerTubeCookie) { "SAPISID" in parseCookieString(innerTubeCookie) }
     val playlists by database.playlistsByCreateDateAsc().collectAsState(initial = emptyList())
-    val filteredPlaylists = remember(playlists, query) {
-        if (query.isBlank()) playlists
-        else playlists.filter { it.playlist.name.contains(query, ignoreCase = true) }
+    val filteredPlaylists = remember(playlists, query, activeFilter) {
+        playlists.filter { pl ->
+            val matchesFilter = when (activeFilter) {
+                ImportPlaylistFilter.IMPORTED -> isImportedPlaylist(pl)
+                ImportPlaylistFilter.LOCAL -> !isImportedPlaylist(pl)
+                ImportPlaylistFilter.ALL -> true
+            }
+            matchesFilter && (query.isBlank() || pl.playlist.name.contains(query, ignoreCase = true))
+        }
     }
 
     val insets = LocalPlayerAwareWindowInsets.current.only(
@@ -161,12 +189,27 @@ fun LibraryImportsScreen(
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = { Text("Filter imported playlists") },
+                placeholder = { Text("Filter playlists") },
                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                 singleLine = true,
                 shape = RoundedCornerShape(999.dp),
                 modifier = Modifier.fillMaxWidth(),
             )
+        }
+
+        item {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                ImportPlaylistFilter.entries.forEach { filter ->
+                    FilterChip(
+                        selected = activeFilter == filter,
+                        onClick = { activeFilter = filter },
+                        label = { Text(filter.label) },
+                    )
+                }
+            }
         }
 
         if (filteredPlaylists.isEmpty()) {
@@ -185,13 +228,21 @@ fun LibraryImportsScreen(
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Text(
-                            text = "No imported playlists yet",
+                            text = when (activeFilter) {
+                                ImportPlaylistFilter.IMPORTED -> "No imported playlists yet"
+                                ImportPlaylistFilter.LOCAL -> "No local playlists yet"
+                                ImportPlaylistFilter.ALL -> "No playlists yet"
+                            },
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = if (isNothing) tokens.textPrimary else colors.onSurface,
                         )
                         Text(
-                            text = "Import your playlists from Account or the Import page to see them here.",
+                            text = if (activeFilter == ImportPlaylistFilter.IMPORTED) {
+                                "Import your playlists from Account or the Import page to see them here."
+                            } else {
+                                "Playlists you create inside Chorus will appear here."
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = if (isNothing) tokens.textSecondary else colors.onSurfaceVariant,
                             textAlign = TextAlign.Center,
@@ -201,20 +252,83 @@ fun LibraryImportsScreen(
             }
         } else {
             item {
-                Material3SettingsGroup(
-                    title = "Imported Playlists (${filteredPlaylists.size})",
-                    items = filteredPlaylists.map { pl ->
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "${activeFilter.label} Playlists (${filteredPlaylists.size})",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (isNothing) tokens.textSecondary else colors.primary,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                    )
+                    filteredPlaylists.forEach { pl ->
                         val sourceLabel = when {
-                            pl.playlist.browseId?.startsWith("SP") == true -> "Spotify"
-                            pl.playlist.browseId?.startsWith("VL") == true -> "YouTube"
-                            pl.playlist.browseId != null -> "Synced"
+                            pl.playlist.browseId?.startsWith("BLEND:") == true -> "Blend"
+                            pl.playlist.browseId?.startsWith("SP") == true ||
+                                pl.playlist.id.startsWith("SPOTIFY_PLAYLIST_") ||
+                                pl.playlist.id == "SPOTIFY_LIKED_SONGS" -> "Spotify"
+                            pl.playlist.browseId?.startsWith("VL") == true || pl.playlist.browseId?.startsWith("PL") == true -> "YouTube"
+                            pl.playlist.id.startsWith("UNIVERSAL_PLAYLIST_") -> "Imported"
+                            !pl.playlist.syncUrl.isNullOrBlank() || pl.playlist.browseId != null -> "Synced"
                             else -> "Local"
                         }
-                        Material3SettingsItem(
-                            icon = painterResource(R.drawable.playlist_play),
-                            title = { Text(pl.playlist.name) },
-                            description = { Text("${pl.songCount} songs") },
-                            trailingContent = {
+                        val thumbUrl = pl.playlist.thumbnailUrl?.takeIf { it.isNotBlank() }
+                            ?: pl.thumbnails.firstOrNull()
+                        Surface(
+                            onClick = { navController.navigate("my_playlist/${pl.id}") },
+                            shape = RoundedCornerShape(if (isNothing) tokens.cardRadius else 16.dp),
+                            color = if (isNothing) tokens.surface1 else colors.surfaceContainerLow,
+                            border = if (isNothing) BorderStroke(tokens.borderWidth, tokens.border) else null,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                            ) {
+                                if (thumbUrl != null) {
+                                    AsyncImage(
+                                        model = thumbUrl,
+                                        contentDescription = null,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .clip(RoundedCornerShape(12.dp)),
+                                    )
+                                } else {
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = if (isNothing) tokens.surface2 else colors.surfaceContainerHigh,
+                                        modifier = Modifier.size(48.dp),
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                painter = painterResource(R.drawable.playlist_play),
+                                                contentDescription = null,
+                                                tint = if (isNothing) tokens.textSecondary else colors.onSurfaceVariant,
+                                                modifier = Modifier.size(22.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = pl.playlist.name,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (isNothing) tokens.textPrimary else colors.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = "${pl.songCount} songs",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (isNothing) tokens.textSecondary else colors.onSurfaceVariant,
+                                        maxLines = 1,
+                                    )
+                                }
+                                Spacer(Modifier.width(8.dp))
                                 Surface(
                                     shape = RoundedCornerShape(999.dp),
                                     color = if (isNothing) tokens.surface2 else colors.secondaryContainer,
@@ -227,11 +341,10 @@ fun LibraryImportsScreen(
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                     )
                                 }
-                            },
-                            onClick = { navController.navigate("my_playlist/${pl.id}") },
-                        )
-                    },
-                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }

@@ -25,6 +25,9 @@ fun DiscordTokenWebView(
                 )
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
+                settings.allowFileAccess = false
+                settings.allowContentAccess = false
+                settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 settings.loadWithOverviewMode = true
                 settings.useWideViewPort = true
                 settings.userAgentString = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
@@ -32,19 +35,37 @@ fun DiscordTokenWebView(
                 addJavascriptInterface(object : Any() {
                     @JavascriptInterface
                     fun onToken(token: String?) {
-                        if (!token.isNullOrBlank() && token != "null") {
-                            val cleanToken = token.replace("\"", "")
-                            if (cleanToken.isNotBlank()) {
-                                post { onTokenExtracted(cleanToken) }
+                        val currentHost = post {
+                            val host = runCatching { android.net.Uri.parse(url).host?.lowercase() }.getOrNull()
+                            if (host != "discord.com" && host?.endsWith(".discord.com") != true) return@post
+                            if (!token.isNullOrBlank() && token != "null") {
+                                val cleanToken = token.replace("\"", "")
+                                if (cleanToken.isNotBlank()) {
+                                    onTokenExtracted(cleanToken)
+                                }
                             }
                         }
+                        if (!currentHost) return
                     }
                 }, "DiscordInterface")
 
                 webChromeClient = WebChromeClient()
                 webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(
+                        view: WebView,
+                        request: android.webkit.WebResourceRequest,
+                    ): Boolean {
+                        val target = request.url
+                        val host = target.host?.lowercase().orEmpty()
+                        val allowed = target.scheme == "https" &&
+                            (host == "discord.com" || host.endsWith(".discord.com"))
+                        return !allowed
+                    }
+
                     override fun onPageFinished(view: WebView, url: String) {
                         super.onPageFinished(view, url)
+                        val host = runCatching { android.net.Uri.parse(url).host?.lowercase() }.getOrNull()
+                        if (host != "discord.com") return
                         if (url.contains("discord.com/channels") || url.contains("discord.com/app")) {
                             view.evaluateJavascript(
                                 """

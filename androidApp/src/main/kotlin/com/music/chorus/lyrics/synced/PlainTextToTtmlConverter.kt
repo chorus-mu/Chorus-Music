@@ -21,9 +21,24 @@ import java.util.Locale
 object PlainTextToTtmlConverter {
 
     private val SECTION_HEADER_REGEX = Regex("^\\s*\\[(.+?)]\\s*$")
-    private val INLINE_AGENT_PREFIX_REGEX = Regex("^([A-Za-z0-9][A-Za-z0-9 .,'&-]{0,28}):\\s+(.+)$")
+    private val LRC_META_TAG_REGEX = Regex("^\\s*\\[(ar|ti|al|au|by|offset|length|re|ve|la|id):.*]\\s*$", RegexOption.IGNORE_CASE)
+    private val INLINE_AGENT_PREFIX_REGEX = Regex("^([A-Za-z][A-Za-z0-9 .,'&-]{0,28}):\\s+(.+)$")
+    private val METADATA_PREFIX_KEYS = setOf(
+        "title", "artist", "artists", "album", "writer", "writers", "songwriter", "songwriters",
+        "composer", "composers", "producer", "producers", "lyrics", "lyric", "translation",
+        "translated", "english", "credit", "credits", "released", "length", "duration",
+        "source", "copyright", "by", "feat", "ft", "recorded", "mixed", "mastered", "label",
+    )
+    private val INLINE_TIMESTAMP_REGEX = Regex("<\\d{1,3}:\\d{2}[.:]\\d{2,3}>|\\[\\d{1,3}:\\d{2}[.:]\\d{2,3}]")
+    private val LEADING_TIMESTAMP_REGEX = Regex("^\\s*\\d{1,2}:\\d{2}(?:[.:]\\d{1,3})?\\s+")
+    private val NOISE_ONLY_LINE_REGEX = Regex(
+        "^\\s*(?:0+|\\d{1,2}:\\d{2}(?:[.:]\\d{1,3})?|[.…·•\\-—_\\s]+)\\s*$",
+    )
     private val WORD_TOKEN_REGEX = Regex("\\S+")
-    private val FOOTER_NOISE_REGEX = Regex("^(\\d*\\s*Contributors?(\\s*Embed)?|Embed|You might also like|See .* Live|Get tickets as low as.*)$", RegexOption.IGNORE_CASE)
+    private val FOOTER_NOISE_REGEX = Regex(
+        "^(\\d*\\s*Contributors?(\\s*Embed)?|Embed|You might also like|See .* Live|Get tickets as low as.*|Read More|Translations?)$",
+        RegexOption.IGNORE_CASE,
+    )
 
     internal data class ParsedPlainLine(
         val text: String,
@@ -32,9 +47,12 @@ object PlainTextToTtmlConverter {
         val syllableWeight: Float = 1f,
     )
 
-    internal fun isPlainTextOnly(lines: List<LyricLine>): Boolean =
-        lines.any { !it.isGap && it.text.isNotBlank() } &&
-            lines.none { !it.isGap && it.timeMs > 0L }
+    internal fun isPlainTextOnly(lines: List<LyricLine>): Boolean {
+        val content = lines.filter { !it.isGap && it.text.isNotBlank() }
+        if (content.isEmpty()) return false
+        val timedCount = content.count { it.timeMs > 0L }
+        return timedCount == 0
+    }
 
     internal fun extractSingableLines(rawText: String): List<ParsedPlainLine> {
         if (rawText.isBlank()) return emptyList()
@@ -68,6 +86,8 @@ object PlainTextToTtmlConverter {
                 continue
             }
             if (FOOTER_NOISE_REGEX.matches(trimmed)) continue
+            if (LRC_META_TAG_REGEX.matches(trimmed)) continue
+            if (NOISE_ONLY_LINE_REGEX.matches(trimmed)) continue
 
             val headerMatch = SECTION_HEADER_REGEX.matchEntire(trimmed)
             if (headerMatch != null) {
@@ -84,16 +104,28 @@ object PlainTextToTtmlConverter {
             }
 
             var lineText = trimmed
+                .replace(INLINE_TIMESTAMP_REGEX, "")
+                .replace(LEADING_TIMESTAMP_REGEX, "")
+                .replace(Regex("\\s{2,}"), " ")
+                .trim()
+            if (lineText.isEmpty() || NOISE_ONLY_LINE_REGEX.matches(lineText) || FOOTER_NOISE_REGEX.matches(lineText)) {
+                continue
+            }
             var lineAgent = currentAgent
-            val inlineSpeaker = INLINE_AGENT_PREFIX_REGEX.matchEntire(trimmed)
+            val inlineSpeaker = INLINE_AGENT_PREFIX_REGEX.matchEntire(lineText)
             if (inlineSpeaker != null) {
                 val speaker = inlineSpeaker.groupValues[1].trim()
+                val speakerKey = speaker.lowercase(Locale.ROOT)
+                if (speakerKey in METADATA_PREFIX_KEYS) {
+                    continue
+                }
                 val spoken = inlineSpeaker.groupValues[2].trim()
                 if (spoken.isNotBlank() && speaker.split(' ').size <= 3) {
                     lineAgent = agentForLabel(speaker)
                     lineText = spoken
                 }
             }
+            if (lineText.isEmpty() || NOISE_ONLY_LINE_REGEX.matches(lineText)) continue
 
             val weight = estimateLineWeight(lineText)
             out += ParsedPlainLine(
@@ -145,9 +177,13 @@ object PlainTextToTtmlConverter {
 
         val durationMs = trackDurationMs.takeIf { it > 15_000L }
             ?: (parsed.size * 3_400L).coerceIn(30_000L, 420_000L)
-        val defaultIntroMs = minOf((durationMs * 0.08).toLong(), 12_000L).coerceAtLeast(1_200L)
-        val introMs = maxOf(defaultIntroMs, introOffsetMs.coerceIn(0L, (durationMs * 0.5).toLong()))
-        val outroMs = minOf((durationMs * 0.06).toLong(), 10_000L).coerceAtLeast(1_000L)
+        val defaultIntroMs = minOf((durationMs * 0.025).toLong(), 2_500L).coerceAtLeast(600L)
+        val introMs = if (introOffsetMs > 0L) {
+            introOffsetMs.coerceIn(200L, (durationMs * 0.5).toLong())
+        } else {
+            defaultIntroMs
+        }
+        val outroMs = minOf((durationMs * 0.05).toLong(), 8_000L).coerceAtLeast(1_000L)
         val activeSpanMs = (durationMs - introMs - outroMs).coerceAtLeast(parsed.size * 1_200L)
 
         val stanzaPauseWeight = 0.85f
@@ -209,12 +245,14 @@ object PlainTextToTtmlConverter {
         frameMs: Float = 32f,
         trackDurationMs: Long = 0L,
         wordByWord: Boolean = true,
+        beatAnchorsMs: LongArray = LongArray(0),
+        downbeatAnchorsMs: LongArray = LongArray(0),
     ): List<LyricLine> {
         if (parsed.isEmpty()) return emptyList()
         if (probs.isEmpty()) {
             val fallbackTotal = parsed.sumOf { it.syllableWeight.toDouble() }.toFloat().coerceAtLeast(1f)
             val fallbackDur = trackDurationMs.takeIf { it > 15_000L } ?: (fallbackTotal * 600L).toLong()
-            val introMs = minOf((fallbackDur * 0.08).toLong(), 12_000L).coerceAtLeast(1_200L)
+            val introMs = minOf((fallbackDur * 0.025).toLong(), 2_500L).coerceAtLeast(600L)
             val span = (fallbackDur - introMs - 1_000L).coerceAtLeast(parsed.size * 1_000L)
             var acc = 0f
             val fallback = parsed.map { line ->
@@ -232,9 +270,15 @@ object PlainTextToTtmlConverter {
             return if (wordByWord) LrcToTtmlConverter.convertToTtmlLines(withBg) else withBg
         }
 
+        // Adaptive threshold based on the track's own vocal probability distribution so
+        // loud instrumental intros/beats don't masquerade as singing.
+        val sortedProbs = probs.copyOf().apply { sort() }
+        val p65 = sortedProbs[(sortedProbs.size * 0.65).toInt().coerceIn(0, sortedProbs.lastIndex)]
+        val activeThreshold = maxOf(0.40f, p65 * 0.78f).coerceAtMost(0.65f)
+
         // Smooth short <650ms breaths (~20 frames) inside vocal phrases, and zero out
         // extended instrumental breaks so lyrics pause across solos & intros.
-        val active = BooleanArray(probs.size) { idx -> probs[idx] >= 0.35f }
+        val active = BooleanArray(probs.size) { idx -> probs[idx] >= activeThreshold }
         val maxBridgeFrames = (650f / frameMs).toInt().coerceAtLeast(1)
         var i = 0
         while (i < active.size) {
@@ -300,14 +344,33 @@ object PlainTextToTtmlConverter {
         }.toFloat().coerceAtLeast(1f)
 
         var cursorWeight = 0f
+        var prevEndMs = 0L
         val timedLines = parsed.mapIndexed { idx, line ->
             if (line.stanzaBreakBefore && idx > 0) {
                 cursorWeight += stanzaPauseWeight
             }
-            val startMs = timeAtWeightRatio(cursorWeight / totalLineWeight)
+            var startMs = timeAtWeightRatio(cursorWeight / totalLineWeight)
+            // When Beat This! anchors are available, gently snap stanza/phrase starts to real
+            // musical downbeats (or beats) without violating monotonicity.
+            if (idx == 0 || line.stanzaBreakBefore) {
+                val snapped = pushkar.chorus.music.ml.BeatTrackerEngine.snapToNearestAnchor(
+                    timeMs = startMs,
+                    anchorsMs = if (downbeatAnchorsMs.isNotEmpty()) downbeatAnchorsMs else beatAnchorsMs,
+                    maxShiftMs = 350L,
+                )
+                if (snapped >= prevEndMs) startMs = snapped
+            } else if (beatAnchorsMs.isNotEmpty()) {
+                val snapped = pushkar.chorus.music.ml.BeatTrackerEngine.snapToNearestAnchor(
+                    timeMs = startMs,
+                    anchorsMs = beatAnchorsMs,
+                    maxShiftMs = 160L,
+                )
+                if (snapped >= prevEndMs) startMs = snapped
+            }
             cursorWeight += line.syllableWeight
             val rawEndMs = timeAtWeightRatio(cursorWeight / totalLineWeight)
             val endMs = rawEndMs.coerceAtLeast(startMs + 600L).coerceAtMost(maxAudioMs)
+            prevEndMs = endMs
             LyricLine(
                 timeMs = startMs.coerceAtLeast(1L),
                 text = line.text,
@@ -321,7 +384,45 @@ object PlainTextToTtmlConverter {
     }
 
     /**
-     * Full on-device neural alignment for plain-text lyrics against a local/cached audio file.
+     * Single-pass hybrid alignment for plain-text lyrics against precomputed 32 ms vocal
+     * probabilities (DSP formant curve or fused ONNX + DSP).
+     */
+    suspend fun alignPlainTextWithProbs(
+        rawText: String,
+        probs: FloatArray,
+        trackDurationMs: Long = 0L,
+        wordByWord: Boolean = true,
+        frameMs: Float = 32f,
+        beatAnchorsMs: LongArray = LongArray(0),
+        downbeatAnchorsMs: LongArray = LongArray(0),
+    ): List<LyricLine> = withContext(Dispatchers.Default) {
+        val parsed = extractSingableLines(rawText)
+        if (parsed.isEmpty()) return@withContext emptyList()
+        fun fallback(): List<LyricLine> =
+            if (wordByWord) convertToTtmlLines(rawText, trackDurationMs) else convertToSyncedLines(rawText, trackDurationMs)
+        if (probs.isEmpty()) return@withContext fallback()
+
+        val mapped = alignWithVocalProbs(
+            parsed = parsed,
+            probs = probs,
+            frameMs = frameMs,
+            trackDurationMs = trackDurationMs,
+            wordByWord = wordByWord,
+            beatAnchorsMs = beatAnchorsMs,
+            downbeatAnchorsMs = downbeatAnchorsMs,
+        )
+        if (mapped.isEmpty()) return@withContext fallback()
+        if (wordByWord) {
+            NeuralVocalAligner.alignLinesWithProbs(mapped, probs, frameMs)
+        } else {
+            mapped
+        }
+    }
+
+    /**
+     * Full single-pass alignment for plain-text lyrics against a local/cached audio file.
+     * Uses fast DSP formant energy even when ONNX is off/unavailable, and fuses Silero VAD
+     * ONNX when enabled and downloaded.
      */
     suspend fun alignPlainTextWithAudio(
         filesDir: File,
@@ -330,28 +431,17 @@ object PlainTextToTtmlConverter {
         trackDurationMs: Long = 0L,
         maxSeconds: Int = 300,
         wordByWord: Boolean = true,
+        useNeural: Boolean = true,
     ): List<LyricLine> = withContext(Dispatchers.Default) {
         val parsed = extractSingableLines(rawText)
         if (parsed.isEmpty()) return@withContext emptyList()
         fun fallback(): List<LyricLine> =
             if (wordByWord) convertToTtmlLines(rawText, trackDurationMs) else convertToSyncedLines(rawText, trackDurationMs)
 
-        if (!NeuralVocalAligner.isModelDownloaded(filesDir)) {
-            return@withContext fallback()
-        }
         val pcm16k = NeuralVocalAligner.decodeTo16kMono(audioPath, maxSeconds)
             ?: return@withContext fallback()
-        val probs = NeuralVocalAligner.scoreFrames16k(filesDir, pcm16k)
-        if (probs.isEmpty()) {
-            return@withContext fallback()
-        }
-        val mapped = alignWithVocalProbs(parsed, probs, trackDurationMs = trackDurationMs, wordByWord = wordByWord)
-        if (mapped.isEmpty()) return@withContext fallback()
-        if (wordByWord) {
-            NeuralVocalAligner.alignFileLines(filesDir, audioPath, mapped, maxSeconds)
-        } else {
-            mapped
-        }
+        val probs = NeuralVocalAligner.computeHybridProbs16k(filesDir, pcm16k, useNeural)
+        alignPlainTextWithProbs(rawText, probs, trackDurationMs, wordByWord)
     }
 
     private fun estimateLineWeight(text: String): Float {
@@ -373,6 +463,10 @@ object PlainTextToTtmlConverter {
                 }
             }
             total += if (cjk > 0) cjk * 2.0f else syllables.coerceAtLeast(1) * 1.35f + 0.3f
+            when (token.lastOrNull()) {
+                ',', ';', ':' -> total += 0.45f
+                '.', '!', '?', '—', '…', '、', '。' -> total += 0.85f
+            }
         }
         return total.coerceAtLeast(1.2f)
     }

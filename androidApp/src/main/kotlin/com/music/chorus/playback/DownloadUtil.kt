@@ -232,7 +232,7 @@ constructor(
                                 Download.STATE_COMPLETED -> {
                                     database.updateDownloadedInfo(mediaId, true, LocalDateTime.now())
                                     // Deduplicate: drop duplicate audio span from LRU @PlayerCache.
-                                    runCatching { playerCache.removeResource(mediaId) }
+                                    val _ = runCatching { playerCache.removeResource(mediaId) }
                                     cacheQualityStore.remove(mediaId)
                                     // Bundle pinned offline artwork + lyrics for airplane-mode completeness.
                                     runCatching { offlineBundleManager.bundle(mediaId) }

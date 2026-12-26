@@ -5,7 +5,6 @@ package pushkar.chorus.music.ui.screens.lockscreen
 import android.app.KeyguardManager
 import android.content.Context
 import android.content.pm.PackageManager
-import android.hardware.fingerprint.FingerprintManager
 import android.os.Build
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -54,13 +53,6 @@ object LockscreenBiometricHelper {
                     val canAuth = biometricManager.canAuthenticate()
                     hasEnrolledBiometric = (canAuth == android.hardware.biometrics.BiometricManager.BIOMETRIC_SUCCESS)
                 }
-            } catch (_: Exception) {}
-        }
-
-        if (!hasEnrolledBiometric && hasFingerprintHardware) {
-            try {
-                val fingerprintManager = context.getSystemService(FingerprintManager::class.java)
-                hasEnrolledBiometric = fingerprintManager?.hasEnrolledFingerprints() == true
             } catch (_: Exception) {}
         }
 

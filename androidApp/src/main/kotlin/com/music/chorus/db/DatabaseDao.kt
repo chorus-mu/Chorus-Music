@@ -247,13 +247,15 @@ interface DatabaseDao : CommonDao {
             update(updatedSong)
         }
 
-        val realArtists = mediaMetadata.artists.filter { !it.id.isNullOrBlank() && !it.id.startsWith("LA") }
+        val realArtists = mediaMetadata.artists.filter {
+            it.name.isNotBlank() && !it.id.orEmpty().startsWith("LA")
+        }
         if (realArtists.isNotEmpty()) {
             val existingMaps = songArtistMap(mediaMetadata.id)
             val needsArtistFix = existingMaps.isEmpty() || existingMaps.any { it.artistId.isBlank() || it.artistId.startsWith("LA") }
             if (needsArtistFix) {
                 deleteSongArtistMaps(mediaMetadata.id)
-                mediaMetadata.artists.forEachIndexed { index, artist ->
+                realArtists.forEachIndexed { index, artist ->
                     val artistId = artist.id?.takeIf { it.isNotBlank() }
                         ?: artistByName(artist.name)?.id?.takeIf { it.isNotBlank() }
                         ?: ArtistEntity.generateArtistId()
@@ -283,25 +285,29 @@ interface DatabaseDao : CommonDao {
     ) {
         if (insert(mediaMetadata.toSongEntity().let(block)) == -1L) return
 
-        mediaMetadata.artists.forEachIndexed { index, artist ->
-            val artistId = artist.id ?: artistByName(artist.name)?.id ?: ArtistEntity.generateArtistId()
+        mediaMetadata.artists
+            .filter { it.name.isNotBlank() }
+            .forEachIndexed { index, artist ->
+                val artistId = artist.id?.takeIf { it.isNotBlank() }
+                    ?: artistByName(artist.name)?.id?.takeIf { it.isNotBlank() }
+                    ?: ArtistEntity.generateArtistId()
 
-            insert(
-                ArtistEntity(
-                    id = artistId,
-                    name = artist.name,
-                    channelId = artist.id,
+                insert(
+                    ArtistEntity(
+                        id = artistId,
+                        name = artist.name,
+                        channelId = artist.id?.takeIf { it.isNotBlank() },
+                    )
                 )
-            )
 
-            insert(
-                SongArtistMap(
-                    songId = mediaMetadata.id,
-                    artistId = artistId,
-                    position = index,
+                insert(
+                    SongArtistMap(
+                        songId = mediaMetadata.id,
+                        artistId = artistId,
+                        position = index,
+                    )
                 )
-            )
-        }
+            }
     }
 
     @Transaction

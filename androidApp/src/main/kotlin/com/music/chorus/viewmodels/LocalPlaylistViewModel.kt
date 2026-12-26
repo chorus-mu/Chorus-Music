@@ -105,9 +105,9 @@ constructor(
                 withContext(Dispatchers.IO) {
                     val cached = pushkar.chorus.music.blend.BlendStore.loadCachedBlend(context, token)
                     if (cached != null) {
-                        runCatching { pushkar.chorus.music.blend.BlendApi.ensureLocalPlaylist(database, cached) }
+                        val _ = runCatching { pushkar.chorus.music.blend.BlendApi.ensureLocalPlaylist(database, cached) }
                     }
-                    runCatching {
+                    val _ = runCatching {
                         pushkar.chorus.music.blend.BlendApi.syncIfStale(context, database, token)
                     }
                 }

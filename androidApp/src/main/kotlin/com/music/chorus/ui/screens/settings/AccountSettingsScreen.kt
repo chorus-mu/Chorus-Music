@@ -109,7 +109,9 @@ fun AccountSettingsScreen(
                 .fillMaxSize()
                 .hazeSource(state = hazeState)
                 .windowInsetsPadding(
-                    LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Horizontal)
+                    LocalPlayerAwareWindowInsets.current.only(
+                        WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom
+                    )
                 )
                 .verticalScroll(scrollState)
                 .padding(horizontal = 16.dp)

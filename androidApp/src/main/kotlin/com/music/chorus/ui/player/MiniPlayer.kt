@@ -14,6 +14,10 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
@@ -88,6 +92,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -210,20 +215,23 @@ class ProgressState(
 fun MiniPlayer(
     positionState: MutableLongState,
     durationState: MutableLongState,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    navBarCollapseFraction: Float = 0f,
 ) {
     val progressState = remember { ProgressState(positionState, durationState) }
 
     NewMiniPlayer(
         progressState = progressState,
-        modifier = modifier
+        modifier = modifier,
+        navBarCollapseFraction = navBarCollapseFraction,
     )
 }
 
 @Composable
 private fun NewMiniPlayer(
     progressState: ProgressState,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    navBarCollapseFraction: Float = 0f,
 ) {
     val playerConnection = LocalPlayerConnection.current ?: return
 
@@ -404,44 +412,76 @@ private fun NewMiniPlayer(
             }
     ) {
         val miniPlayerShape = CircleShape
+        val containerFillColor = if (isNothing) {
+            if (nothingTokens.isDark) nothingTokens.canvas else nothingTokens.surface1
+        } else {
+            backgroundColor
+        }
+        val containerBorderWidth = if (isNothing) 1.dp else 0.75.dp
+        val containerBorderColor = if (isNothing) {
+            nothingTokens.border
+        } else if (useDarkTheme) {
+            Color.White.copy(alpha = 0.14f)
+        } else {
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+        }
 
-        Box(
+        val clampedCollapse = navBarCollapseFraction.coerceIn(0f, 1f)
+        val sideOffsetPx = with(androidx.compose.ui.platform.LocalDensity.current) {
+            (MiniPlayerHeight + 12.dp).toPx() * clampedCollapse
+        }
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .widthIn(max = 420.dp)
                 .fillMaxWidth()
-                .height(MiniPlayerHeight)
-                .offset { IntOffset(offsetXAnimatable.value.roundToInt(), 0) }
-                .clip(miniPlayerShape)
-                .background(
-                    color = if (isNothing) {
-                        if (nothingTokens.isDark) nothingTokens.canvas else nothingTokens.surface1
-                    } else backgroundColor
-                )
-                .border(
-                    width = if (isNothing) 1.dp else 0.75.dp,
-                    color = if (isNothing) nothingTokens.border
-                    else if (useDarkTheme) Color.White.copy(alpha = 0.14f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-                    shape = miniPlayerShape,
-                )
+                .layout { measurable, constraints ->
+                    // Reserve equal room on both sides when collapsed: active tab circle on the
+                    // left, Search circle on the right — matching BitChord while reporting exact
+                    // screen coordinates to PlayerArtworkDockOverlay with zero recomposition.
+                    val sidePx = sideOffsetPx.roundToInt().coerceIn(0, ((constraints.maxWidth - 1) / 2).coerceAtLeast(0))
+                    val targetMaxWidth = (constraints.maxWidth - sidePx * 2).coerceAtLeast(0)
+                    val targetMinWidth = (constraints.minWidth - sidePx * 2).coerceIn(0, targetMaxWidth)
+                    val placeable = measurable.measure(
+                        constraints.copy(minWidth = targetMinWidth, maxWidth = targetMaxWidth)
+                    )
+                    layout(constraints.maxWidth, placeable.height) {
+                        placeable.placeRelative(sidePx, 0)
+                    }
+                },
         ) {
-            if (isDynamicBackground) {
-                MiniPlayerBackgroundLayer(
-                    style = miniPlayerBackground,
-                    mediaMetadata = mediaMetadata,
-                    gradientColors = gradientColors,
-                )
-            }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
+            Box(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(
-                        start = if (playerStyle == PlayerStyle.DEFAULT) 18.dp else 8.dp,
-                        end = 8.dp,
-                        top = 8.dp,
-                        bottom = 8.dp,
-                    ),
+                    .weight(1f)
+                    .height(MiniPlayerHeight)
+                    .offset { IntOffset(offsetXAnimatable.value.roundToInt(), 0) }
+                    .clip(miniPlayerShape)
+                    .background(color = containerFillColor)
+                    .border(
+                        width = containerBorderWidth,
+                        color = containerBorderColor,
+                        shape = miniPlayerShape,
+                    )
             ) {
+                if (isDynamicBackground) {
+                    MiniPlayerBackgroundLayer(
+                        style = miniPlayerBackground,
+                        mediaMetadata = mediaMetadata,
+                        gradientColors = gradientColors,
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(
+                            start = if (playerStyle == PlayerStyle.DEFAULT) 18.dp else 8.dp,
+                            end = 8.dp,
+                            top = 8.dp,
+                            bottom = 8.dp,
+                        ),
+                ) {
 
                 NewMiniPlayerThumbnail(
                     progressState = progressState,
@@ -482,9 +522,11 @@ private fun NewMiniPlayer(
                     onSurfaceColor = onSurfaceColor,
                     primaryColor = primaryColor,
                     onPrimaryColor = onPrimaryColor,
-                    playerStyle = playerStyle
+                    playerStyle = playerStyle,
+                    collapseFraction = clampedCollapse,
                 )
             }
+        }
         }
     }
 
@@ -651,13 +693,21 @@ private fun NewMiniPlayerSongInfo(
     errorColor: Color,
     modifier: Modifier = Modifier
 ) {
-    val error by LocalPlayerConnection.current?.error?.collectAsState() ?: remember { mutableStateOf(null) }
+    val playerConnection = LocalPlayerConnection.current
+    val error by playerConnection?.error?.collectAsState() ?: remember { mutableStateOf(null) }
 
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.Center
     ) {
         mediaMetadata?.let { metadata ->
+            val currentSong by playerConnection?.currentSong?.collectAsState(initial = null)
+                ?: remember { mutableStateOf(null) }
+            val artistDisplay = remember(metadata.artists, currentSong?.artists) {
+                val fromMeta = metadata.artists.filter { it.name.isNotBlank() }.joinToString { it.name }
+                if (fromMeta.isNotBlank()) fromMeta
+                else currentSong?.artists.orEmpty().filter { it.name.isNotBlank() }.joinToString { it.name }
+            }
             Text(
                 text = metadata.title,
                 style = MaterialTheme.typography.titleMedium,
@@ -669,18 +719,20 @@ private fun NewMiniPlayerSongInfo(
                 modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 2000, velocity = 30.dp),
             )
             Row(
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (metadata.explicit) MIcon.Explicit()
-                if (metadata.artists.any { it.name.isNotBlank() }) {
+                if (artistDisplay.isNotBlank()) {
                     Text(
-                        text = metadata.artists.joinToString { it.name },
+                        text = artistDisplay,
                         color = onSurfaceColor.copy(alpha = 0.7f),
                         fontSize = 12.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 2000, velocity = 30.dp),
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 2000, velocity = 30.dp),
                     )
                 }
             }
@@ -750,7 +802,8 @@ private fun MiniPlayerControls(
     onSurfaceColor: Color,
     primaryColor: Color,
     onPrimaryColor: Color,
-    playerStyle: PlayerStyle
+    playerStyle: PlayerStyle,
+    collapseFraction: Float = 0f,
 ) {
     val isPlaying by playerConnection.isPlaying.collectAsState()
     val castIsPlaying by castHandler?.castIsPlaying?.collectAsState() ?: remember { mutableStateOf(false) }
@@ -758,22 +811,31 @@ private fun MiniPlayerControls(
     val isMuted by playerConnection.isMuted.collectAsState()
 
     val secondaryChromeTint = onSurfaceColor
+    val sideControlsFactor = (1f - collapseFraction.coerceIn(0f, 1f)).coerceIn(0f, 1f)
 
     Row(verticalAlignment = Alignment.CenterVertically) {
-        IconButton(
-            enabled = canSkipPrevious,
-            onClick = { playerConnection.player.seekToPreviousMediaItem() },
-            modifier = Modifier.size(32.dp)
-        ) {
-            Icon(
-                painter = painterResource(R.drawable.skip_previous),
-                contentDescription = null,
-                tint = secondaryChromeTint,
-                modifier = Modifier.size(20.dp)
-            )
-        }
+        if (sideControlsFactor > 0.02f) {
+            IconButton(
+                enabled = canSkipPrevious && sideControlsFactor > 0.5f,
+                onClick = { playerConnection.player.seekToPreviousMediaItem() },
+                modifier = Modifier
+                    .size(width = 32.dp * sideControlsFactor, height = 32.dp)
+                    .graphicsLayer {
+                        alpha = sideControlsFactor
+                        scaleX = 0.7f + 0.3f * sideControlsFactor
+                        scaleY = 0.7f + 0.3f * sideControlsFactor
+                    }
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.skip_previous),
+                    contentDescription = null,
+                    tint = secondaryChromeTint,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
 
-        Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(12.dp * sideControlsFactor))
+        }
 
         val cookieIndent by androidx.compose.animation.core.animateFloatAsState(
             targetValue = if (effectiveIsPlaying) 0.08f else 0f,
@@ -915,19 +977,27 @@ private fun MiniPlayerControls(
         }
         }
 
-        Spacer(modifier = Modifier.width(12.dp))
+        if (sideControlsFactor > 0.02f) {
+            Spacer(modifier = Modifier.width(12.dp * sideControlsFactor))
 
-        IconButton(
-            enabled = canSkipNext,
-            onClick = { playerConnection.player.seekToNext() },
-            modifier = Modifier.size(32.dp)
-        ) {
-            Icon(
-                painter = painterResource(R.drawable.skip_next),
-                contentDescription = null,
-                tint = onSurfaceColor,
-                modifier = Modifier.size(20.dp)
-            )
+            IconButton(
+                enabled = canSkipNext && sideControlsFactor > 0.5f,
+                onClick = { playerConnection.player.seekToNext() },
+                modifier = Modifier
+                    .size(width = 32.dp * sideControlsFactor, height = 32.dp)
+                    .graphicsLayer {
+                        alpha = sideControlsFactor
+                        scaleX = 0.7f + 0.3f * sideControlsFactor
+                        scaleY = 0.7f + 0.3f * sideControlsFactor
+                    }
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.skip_next),
+                    contentDescription = null,
+                    tint = onSurfaceColor,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
         }
     }
 }
@@ -966,6 +1036,7 @@ private fun MiniPlayerBackgroundLayer(
     mediaMetadata: MediaMetadata?,
     gradientColors: List<Color>
 ) {
+    if (MaterialTheme.isNothingTheme) return
     val context = LocalContext.current
 
     when (style) {

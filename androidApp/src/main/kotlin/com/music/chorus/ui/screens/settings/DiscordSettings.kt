@@ -442,7 +442,7 @@ fun DiscordSettings(
                             isEnabled = discordRPC && isLoggedIn,
                             trailingContent = {
                                 if (isRefreshing) {
-                                    CircularWavyProgressIndicator(
+                                    CircularProgressIndicator(
                                         modifier = Modifier.size(28.dp),
                                     )
                                 } else {
@@ -869,7 +869,7 @@ private fun DiscordAccountGroupCard(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (authorizationUiMode == DiscordAuthorizationUiMode.Waiting) {
-                            CircularWavyProgressIndicator(
+                            CircularProgressIndicator(
                                 modifier = Modifier.size(24.dp),
                                 color = sessionContentColor,
                             )
@@ -1003,7 +1003,7 @@ private fun DiscordReauthorizeWarningRow(
         color = MaterialTheme.colorScheme.errorContainer,
     ) {
         ListItem(
-            headlineContent = {
+            content = {
                 Text(
                     text = stringResource(R.string.discord_reauthorize_required_title),
                     fontWeight = FontWeight.SemiBold,
@@ -1228,19 +1228,22 @@ fun RichPresence(
     val resolvedButton2Url = resolveUrl(button2UrlSource, song, button2CustomUrl)
     val activityTypeLabel = discordActivityTypeLabel(activityType)
 
+    val isNothingPreview = pushkar.chorus.music.ui.theme.LocalIsNothingTheme.current
+    val previewTokens = pushkar.chorus.music.ui.theme.LocalNothingTokens.current
     PreferenceEntry(
         title = {
             Text(
-                text = stringResource(R.string.preview),
+                text = if (isNothingPreview) stringResource(R.string.preview).uppercase() else stringResource(R.string.preview),
                 style = MaterialTheme.typography.headlineSmall,
                 modifier = Modifier.padding(bottom = 16.dp)
             )
         },
         content = {
             Surface(
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                shape = MaterialTheme.shapes.medium,
-                shadowElevation = 6.dp,
+                color = if (isNothingPreview) previewTokens.surface1 else MaterialTheme.colorScheme.surfaceContainer,
+                shape = if (isNothingPreview) RoundedCornerShape(16.dp) else MaterialTheme.shapes.medium,
+                shadowElevation = if (isNothingPreview) 0.dp else 6.dp,
+                border = if (isNothingPreview) androidx.compose.foundation.BorderStroke(previewTokens.borderWidth, previewTokens.border) else null,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -1435,13 +1438,14 @@ fun SongProgressBar(
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Spacer(modifier = Modifier.height(8.dp))
-        LinearWavyProgressIndicator(
-            progress = { progress.coerceIn(0f, 1f) },
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .height(6.dp)
-                    .clip(RoundedCornerShape(3.dp)),
+        pushkar.chorus.music.ui.component.ChorusProgressBar(
+            progress = progress.coerceIn(0f, 1f),
+            activeColor = MaterialTheme.colorScheme.primary,
+            trackColor = MaterialTheme.colorScheme.surfaceVariant,
+            height = 4.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(3.dp)),
         )
         Row(modifier = Modifier.fillMaxWidth()) {
             Text(

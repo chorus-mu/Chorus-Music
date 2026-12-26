@@ -91,8 +91,42 @@ fun Player.getCurrentQueueIndex(): Int {
     return index
 }
 
+fun MediaItem.resolvedMetadata(): MediaMetadata? {
+    val tagged = metadata
+    val mm = mediaMetadata
+    val fallbackArtistText = mm.artist?.toString()?.takeIf { it.isNotBlank() }
+        ?: mm.subtitle?.toString()?.takeIf { it.isNotBlank() }
+        ?: mm.albumArtist?.toString()?.takeIf { it.isNotBlank() }
+    val fallbackArtists = fallbackArtistText
+        ?.split(Regex("\\s*,\\s*"))
+        ?.map { it.trim() }
+        ?.filter { it.isNotBlank() }
+        ?.distinct()
+        ?.map { MediaMetadata.Artist(id = null, name = it) }
+        .orEmpty()
+
+    if (tagged != null) {
+        return if (tagged.artists.any { it.name.isNotBlank() } || fallbackArtists.isEmpty()) {
+            tagged
+        } else {
+            tagged.copy(artists = fallbackArtists)
+        }
+    }
+
+    val title = (mm.title ?: mm.displayTitle)?.toString()?.takeIf { it.isNotBlank() } ?: return null
+    val albumTitle = mm.albumTitle?.toString()?.takeIf { it.isNotBlank() }
+    return MediaMetadata(
+        id = mediaId,
+        title = title,
+        artists = fallbackArtists,
+        duration = -1,
+        thumbnailUrl = mm.artworkUri?.toString(),
+        album = albumTitle?.let { MediaMetadata.Album(id = "", title = it) },
+    )
+}
+
 val Player.currentMetadata: MediaMetadata?
-    get() = currentMediaItem?.metadata
+    get() = currentMediaItem?.resolvedMetadata()
 
 val Player.mediaItems: List<MediaItem>
     get() =

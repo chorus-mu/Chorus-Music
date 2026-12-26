@@ -28,9 +28,9 @@ object PetitLyrics {
     }
 
     private fun newDocumentBuilder() = DocumentBuilderFactory.newInstance().apply {
-        runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
-        runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
-        runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
+        val _ = runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
+        val _ = runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
+        val _ = runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
         isExpandEntityReferences = false
     }.newDocumentBuilder()
 

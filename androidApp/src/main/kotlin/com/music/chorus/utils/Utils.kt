@@ -1,7 +1,10 @@
 package pushkar.chorus.music.utils
 
+import android.app.LocaleManager
 import android.content.Context
 import android.content.res.Configuration
+import android.os.Build
+import android.os.LocaleList
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Density
@@ -26,11 +29,15 @@ fun TextStyle.lineHeightDp(
     }
 }
 
-@Suppress("DEPRECATION")
 fun setAppLocale(context: Context, locale: Locale) {
-    val config = Configuration(context.resources.configuration)
-    config.setLocale(locale)
-    context.resources.updateConfiguration(config, context.resources.displayMetrics)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        context.getSystemService(LocaleManager::class.java)?.applicationLocales = LocaleList(locale)
+    } else {
+        val config = Configuration(context.resources.configuration)
+        config.setLocale(locale)
+        @Suppress("DEPRECATION")
+        context.resources.updateConfiguration(config, context.resources.displayMetrics)
+    }
 }
 
 private val cachedListItemShapes = ConcurrentHashMap<Long, Shape>()

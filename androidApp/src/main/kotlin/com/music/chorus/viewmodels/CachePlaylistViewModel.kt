@@ -116,7 +116,7 @@ class CachePlaylistViewModel @Inject constructor(
 
     fun removeSongFromCache(songId: String) {
         viewModelScope.launch(Dispatchers.IO) {
-            runCatching { playerCache.removeResource(songId) }
+            val _ = runCatching { playerCache.removeResource(songId) }
             cacheQualityStore.remove(songId)
             cacheChangeBus.notifyChanged()
         }

@@ -19,10 +19,7 @@ class CompactWidgetReceiver : AppWidgetProvider() {
             val intent = Intent(context, MusicService::class.java).apply {
                 action = MusicWidgetReceiver.ACTION_UPDATE_WIDGET
             }
-            try {
-                context.startService(intent)
-            } catch (e: Exception) {
-            }
+            MusicWidgetReceiver.startMusicServiceSafely(context, intent, allowForeground = false)
         }
     }
 
@@ -37,10 +34,7 @@ class CompactWidgetReceiver : AppWidgetProvider() {
             val intent = Intent(context, MusicService::class.java).apply {
                 action = MusicWidgetReceiver.ACTION_UPDATE_WIDGET
             }
-            try {
-                context.startService(intent)
-            } catch (e: Exception) {
-            }
+            MusicWidgetReceiver.startMusicServiceSafely(context, intent, allowForeground = false)
         }
     }
 
@@ -53,10 +47,7 @@ class CompactWidgetReceiver : AppWidgetProvider() {
                     action = intent.action
                     putExtras(intent)
                 }
-                try {
-                    context.startService(serviceIntent)
-                } catch (e: Exception) {
-                }
+                MusicWidgetReceiver.startMusicServiceSafely(context, serviceIntent, allowForeground = true)
             }
         }
     }

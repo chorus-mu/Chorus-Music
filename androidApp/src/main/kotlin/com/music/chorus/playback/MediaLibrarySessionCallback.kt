@@ -119,10 +119,10 @@ constructor(
         return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
     }
 
-    @Deprecated("Deprecated in MediaLibrarySession.Callback")
     override fun onPlaybackResumption(
         mediaSession: MediaSession,
-        controller: MediaSession.ControllerInfo
+        controller: MediaSession.ControllerInfo,
+        isForPlayback: Boolean,
     ): ListenableFuture<MediaItemsWithStartPosition> {
         return SettableFuture.create<MediaItemsWithStartPosition>()
     }
@@ -872,6 +872,7 @@ constructor(
         return MediaItem
             .Builder()
             .setMediaId("$path/$id")
+            .setTag(toMediaMetadata())
             .setMediaMetadata(
                 MediaMetadata
                     .Builder()
@@ -889,6 +890,7 @@ constructor(
 
     private fun SongItem.toMediaItem(path: String) = MediaItem.Builder()
         .setMediaId("$path/$id")
+        .setTag(toMediaMetadata())
         .setMediaMetadata(
             MediaMetadata.Builder()
                 .setTitle(title)

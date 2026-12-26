@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -71,6 +72,9 @@ import pushkar.chorus.music.ui.menu.AlbumMenu
 import pushkar.chorus.music.ui.menu.ArtistMenu
 import pushkar.chorus.music.ui.menu.PlaylistMenu
 import pushkar.chorus.music.ui.menu.SongMenu
+import pushkar.chorus.music.ui.component.NothingDottedDivider
+import pushkar.chorus.music.ui.component.NothingSectionHeader
+import pushkar.chorus.music.ui.theme.isNothingTheme
 import pushkar.chorus.music.utils.listItemShape
 import pushkar.chorus.music.viewmodels.LibrarySearchFilter
 import pushkar.chorus.music.viewmodels.LibrarySearchViewModel
@@ -215,28 +219,41 @@ fun LibrarySearchScreen(
                     key = "section_header_${section.key}",
                     contentType = CONTENT_TYPE_HEADER,
                 ) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(ListItemHeight)
-                            .padding(start = 16.dp, end = 18.dp),
-                    ) {
-                        Text(
-                            text = section.title,
-                            style = MaterialTheme.typography.titleLarge,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Text(
-                            text = pluralStringResource(
+                    if (MaterialTheme.isNothingTheme) {
+                        NothingSectionHeader(
+                            title = section.title,
+                            subtitle = pluralStringResource(
                                 R.plurals.n_song,
                                 section.songs.size,
                                 section.songs.size,
                             ),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            showDivider = true,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                         )
+                    } else {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(ListItemHeight)
+                                .padding(start = 16.dp, end = 18.dp),
+                        ) {
+                            Text(
+                                text = section.title,
+                                style = MaterialTheme.typography.titleLarge,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = pluralStringResource(
+                                    R.plurals.n_song,
+                                    section.songs.size,
+                                    section.songs.size,
+                                ),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
 

@@ -81,10 +81,11 @@ import pushkar.chorus.music.db.entities.SearchHistory
 import pushkar.chorus.music.db.entities.toSearchHistory
 import pushkar.chorus.music.models.MediaMetadata
 import pushkar.chorus.music.utils.rememberPreference
-import pushkar.chorus.music.ui.menu.YouTubeAlbumMenu
+import pushkar.chorus.music.ui.menu.OnlineAlbumMenu
 import pushkar.chorus.music.ui.menu.YouTubeArtistMenu
 import pushkar.chorus.music.ui.menu.YouTubePlaylistMenu
 import pushkar.chorus.music.ui.menu.YouTubeSongMenu
+import pushkar.chorus.music.ui.theme.isNothingTheme
 import pushkar.chorus.music.viewmodels.OnlineSearchSuggestionViewModel
 import pushkar.chorus.music.viewmodels.HiltOnlineSearchSuggestionViewModel
 import kotlinx.coroutines.FlowPreview
@@ -140,13 +141,26 @@ fun OnlineSearchScreen(
     }
 
     LaunchedEffect(query) {
-        snapshotFlow { query }.collectLatest {
-            if (YouTubeUrlParser.isYouTubeUrl(it)) {
-                viewModel.query.value = it
-            } else {
-                kotlinx.coroutines.delay(300L)
-                viewModel.query.value = it
+        viewModel.query.value = query
+        if (lazyListState.firstVisibleItemIndex > 0 || lazyListState.firstVisibleItemScrollOffset > 0) {
+            lazyListState.scrollToItem(0)
+        }
+    }
+
+    val sortedItems = remember(viewState.items) {
+        // Keep songs (non-video) first, then videos/other items, preserving relative order inside each group.
+        viewState.items.sortedBy { item ->
+            when {
+                item is SongItem && !item.isVideoSong -> 0
+                item is SongItem && item.isVideoSong -> 1
+                else -> 2
             }
+        }
+    }
+
+    LaunchedEffect(sortedItems.firstOrNull()?.id) {
+        if (sortedItems.isNotEmpty() && !lazyListState.isScrollInProgress) {
+            lazyListState.scrollToItem(0)
         }
     }
 
@@ -180,13 +194,21 @@ fun OnlineSearchScreen(
                         .padding(start = 16.dp, end = 8.dp, top = 16.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = "Played from search",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.weight(1f),
-                    )
+                    val isNothingSearch = MaterialTheme.isNothingTheme
+                    if (isNothingSearch) {
+                        pushkar.chorus.music.ui.component.NothingSectionHeader(
+                            title = "Played from search",
+                            modifier = Modifier.weight(1f),
+                        )
+                    } else {
+                        Text(
+                            text = "Played from search",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                     if (query.isEmpty()) {
                         TextButton(
                             onClick = {
@@ -243,6 +265,29 @@ fun OnlineSearchScreen(
                         }
                         onDismiss()
                     },
+                    onLongClick = if (history.entityType == "SONG" && !history.entityId.isNullOrBlank() && !history.title.isNullOrBlank()) {
+                        {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            val songItem = SongItem(
+                                id = history.entityId!!,
+                                title = history.title!!,
+                                artists = history.subtitle
+                                    ?.split(", ")
+                                    ?.filter { it.isNotBlank() }
+                                    ?.map { com.music.innertube.models.Artist(name = it, id = null) }
+                                    .orEmpty(),
+                                thumbnail = history.thumbnailUrl.orEmpty(),
+                                explicit = false,
+                            )
+                            menuState.show {
+                                YouTubeSongMenu(
+                                    song = songItem,
+                                    navController = navController,
+                                    onDismiss = menuState::dismiss,
+                                )
+                            }
+                        }
+                    } else null,
                     onDelete = {
                         database.query {
                             delete(history)
@@ -331,7 +376,7 @@ fun OnlineSearchScreen(
             }
         }
 
-        itemsIndexed(viewState.items, key = { _, it -> "item_${it.id}" }) { index, item ->
+        itemsIndexed(sortedItems, key = { _, it -> "item_${it.id}" }) { index, item ->
             YouTubeListItem(
                 item = item,
                 isActive = when (item) {
@@ -340,7 +385,7 @@ fun OnlineSearchScreen(
                     else -> false
                 },
                 isPlaying = isPlaying,
-                shape = listItemShape(index, viewState.items.size),
+                shape = listItemShape(index, sortedItems.size),
                 trailingContent = {
                     IconButton(
                         onClick = {
@@ -354,7 +399,7 @@ fun OnlineSearchScreen(
                                             onDismiss()
                                         }
                                     )
-                                    is AlbumItem -> YouTubeAlbumMenu(
+                                    is AlbumItem -> OnlineAlbumMenu(
                                         albumItem = item,
                                         navController = navController,
                                         onDismiss = {
@@ -432,7 +477,7 @@ fun OnlineSearchScreen(
                                             onDismiss()
                                         }
                                     )
-                                    is AlbumItem -> YouTubeAlbumMenu(
+                                    is AlbumItem -> OnlineAlbumMenu(
                                         albumItem = item,
                                         navController = navController,
                                         onDismiss = {
@@ -567,6 +612,7 @@ private fun RecentSearchEntityItem(
     onClick: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
 ) {
     val thumbShape = if (history.entityType == "ARTIST") CircleShape else RoundedCornerShape(8.dp)
     val subtitleText = history.subtitle?.takeIf { it.isNotBlank() } ?: when (history.entityType) {
@@ -586,7 +632,10 @@ private fun RecentSearchEntityItem(
             .background(
                 if (pureBlack) Color(0xFF141414) else MaterialTheme.colorScheme.surfaceContainerLow
             )
-            .clickable(onClick = onClick)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick,
+            )
             .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)
     ) {
         AsyncImage(

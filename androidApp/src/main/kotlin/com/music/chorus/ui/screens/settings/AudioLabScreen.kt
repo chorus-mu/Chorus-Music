@@ -54,8 +54,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,11 +68,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.util.UnstableApi
 import androidx.navigation.NavController
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
+import pushkar.chorus.dsp.DspPresets
 import pushkar.chorus.music.LocalPlayerAwareWindowInsets
 import pushkar.chorus.music.LocalPlayerConnection
 import pushkar.chorus.music.R
@@ -78,6 +82,9 @@ import pushkar.chorus.music.constants.AppBarHeight
 import pushkar.chorus.music.eq.AudioEffectSettings
 import pushkar.chorus.music.eq.AudioLabController
 import pushkar.chorus.music.eq.EffectPresets
+import pushkar.chorus.music.ml.StemSeparatorEngine
+import pushkar.chorus.music.ui.screens.equalizer.EQViewModel
+import kotlinx.coroutines.launch
 import pushkar.chorus.music.ui.theme.NothingRed
 import pushkar.chorus.music.ui.theme.isNothingTheme
 import pushkar.chorus.music.ui.theme.nothing
@@ -88,19 +95,12 @@ import java.util.Locale
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
-/**
- * Full cross-platform Audio Lab & Signal Path screen with Desktop ↔ Android parity:
- * - One-tap presets: Original, Slowed + Reverb, Nightcore, Practice, Hall (+ saved custom presets)
- * - Tempo (0.5x–2.0x) & Pitch (-12..+12 semitones)
- * - 6 Studio Reverb rooms (Small/Medium/Large Room, Medium/Large Hall, Plate) + dry/wet/decay/preDelay/damping/reflections
- * - Spatial 8D Orbit (speed & depth)
- * - Stereo Widener
- */
 @androidx.annotation.OptIn(UnstableApi::class)
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AudioLabScreen(
     navController: NavController,
+    eqViewModel: EQViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
     val playerConnection = LocalPlayerConnection.current
@@ -108,6 +108,10 @@ fun AudioLabScreen(
     val customPresets by AudioLabController.customPresets.collectAsState()
 
     var showSaveDialog by remember { mutableStateOf(false) }
+    val coroutineScope = rememberCoroutineScope()
+    var stemModelDownloaded by remember { mutableStateOf(StemSeparatorEngine.isModelDownloaded(context.filesDir)) }
+    var stemDownloading by remember { mutableStateOf(false) }
+    var stemProgress by remember { mutableFloatStateOf(0f) }
 
     LaunchedEffect(Unit) {
         AudioLabController.load(context)
@@ -146,7 +150,6 @@ fun AudioLabScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(0.dp),
         ) {
-            // One-tap presets matching Desktop `effect-presets.ts`
             item(key = "presets") {
                 Card(
                     modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp),
@@ -185,6 +188,61 @@ fun AudioLabScreen(
                                     label = { Text(EffectPresets.labelFor(id)) },
                                 )
                             }
+                            val flatPreset = DspPresets.FLAT
+                            val isDspFlat = !settings.stereoWidener && !settings.reverb.enabled
+                            FilterChip(
+                                selected = isDspFlat,
+                                onClick = {
+                                    eqViewModel.applyDspConfig(flatPreset)
+                                    applySettings(
+                                        settings.copy(
+                                            stereoWidener = flatPreset.stereoWidth > 1.0f,
+                                            reverb = settings.reverb.copy(
+                                                enabled = flatPreset.reverbWetMix > 0f,
+                                                wet = (flatPreset.reverbWetMix * 100f).roundToInt(),
+                                            ),
+                                        ),
+                                    )
+                                },
+                                label = { Text("DSP Flat") },
+                            )
+                            val bassBoostPreset = DspPresets.BASS_BOOST
+                            FilterChip(
+                                selected = false,
+                                onClick = {
+                                    eqViewModel.applyDspConfig(bassBoostPreset)
+                                    applySettings(
+                                        settings.copy(
+                                            stereoWidener = bassBoostPreset.stereoWidth > 1.0f,
+                                            reverb = settings.reverb.copy(
+                                                enabled = bassBoostPreset.reverbWetMix > 0f,
+                                                wet = (bassBoostPreset.reverbWetMix * 100f).roundToInt(),
+                                            ),
+                                        ),
+                                    )
+                                },
+                                label = { Text("Bass Boost") },
+                            )
+                            val spatialWidePreset = DspPresets.SPATIAL_WIDE
+                            val spatialWideWet = (spatialWidePreset.reverbWetMix * 100f).roundToInt()
+                            val isSpatialWide = settings.stereoWidener &&
+                                settings.reverb.enabled &&
+                                settings.reverb.wet == spatialWideWet
+                            FilterChip(
+                                selected = isSpatialWide,
+                                onClick = {
+                                    applySettings(
+                                        settings.copy(
+                                            stereoWidener = spatialWidePreset.stereoWidth > 1.0f,
+                                            reverb = EffectPresets.withRoom(settings.reverb, 3).copy(
+                                                enabled = spatialWidePreset.reverbWetMix > 0f,
+                                                wet = spatialWideWet,
+                                            ),
+                                        ),
+                                    )
+                                },
+                                label = { Text("Spatial Wide") },
+                            )
                             customPresets.forEach { saved ->
                                 FilterChip(
                                     selected = false,
@@ -232,8 +290,6 @@ fun AudioLabScreen(
                 )
                 SignalConnector(active = settings.speed != 1.0f || settings.semitones != 0)
             }
-
-            // Stage: Tempo & Pitch (Desktop parity)
             item(key = "stage_tempo") {
                 val active = settings.speed != 1.0f || settings.semitones != 0
                 Card(
@@ -290,8 +346,6 @@ fun AudioLabScreen(
                 }
                 SignalConnector(active = settings.reverb.enabled)
             }
-
-            // Stage: 6-Room Studio Reverb (Desktop parity + live DSP)
             item(key = "stage_reverb") {
                 val r = settings.reverb
                 Card(
@@ -365,8 +419,6 @@ fun AudioLabScreen(
                 }
                 SignalConnector(active = settings.spatial8dEnabled)
             }
-
-            // Stage: Spatial 8D Orbit
             item(key = "stage_8d") {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -426,7 +478,6 @@ fun AudioLabScreen(
                 SignalConnector(active = settings.stereoWidener)
             }
 
-            // Stage: Stereo Widener
             item(key = "stage_widener") {
                 SignalNodeCard(
                     icon = Icons.Rounded.Headphones,
@@ -438,6 +489,56 @@ fun AudioLabScreen(
                             checked = settings.stereoWidener,
                             onCheckedChange = { applySettings(settings.copy(stereoWidener = it)) },
                         )
+                    },
+                )
+            }
+
+            item(key = "stem_model") {
+                Spacer(modifier = Modifier.height(14.dp))
+                SignalNodeCard(
+                    icon = Icons.Rounded.GraphicEq,
+                    title = "Stem Separation Model (SCNet)",
+                    subtitle = when {
+                        stemDownloading -> "Downloading… ${(stemProgress * 100f).roundToInt()}%"
+                        stemModelDownloaded -> "Downloaded · Ready for local stem separation"
+                        else -> "On-demand ONNX model (~26 MB)"
+                    },
+                    active = stemModelDownloaded,
+                    trailing = {
+                        when {
+                            stemDownloading -> {
+                                TextButton(onClick = {}, enabled = false) {
+                                    Text("${(stemProgress * 100f).roundToInt()}%")
+                                }
+                            }
+                            stemModelDownloaded -> {
+                                TextButton(
+                                    onClick = {
+                                        StemSeparatorEngine.deleteModel(context.filesDir)
+                                        stemModelDownloaded = false
+                                    },
+                                ) {
+                                    Text("Delete")
+                                }
+                            }
+                            else -> {
+                                TextButton(
+                                    onClick = {
+                                        stemDownloading = true
+                                        stemProgress = 0f
+                                        coroutineScope.launch {
+                                            val ok = StemSeparatorEngine.downloadModel(context.filesDir) { p ->
+                                                stemProgress = p
+                                            }
+                                            stemDownloading = false
+                                            stemModelDownloaded = ok && StemSeparatorEngine.isModelDownloaded(context.filesDir)
+                                        }
+                                    },
+                                ) {
+                                    Text("Download")
+                                }
+                            }
+                        }
                     },
                 )
             }

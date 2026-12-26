@@ -238,9 +238,10 @@ fun StorageSettings(
     }
     var neuralModelSize by remember {
         mutableLongStateOf(
-            File(context.filesDir, "models/lyrics_aligner/silero_vad.onnx")
-                .takeIf { it.exists() }
-                ?.length() ?: 0L,
+            pushkar.chorus.music.ml.OnDemandModelManager.totalDownloadedBytes(
+                context.filesDir,
+                pushkar.chorus.music.ml.OnDemandModelManager.ALL_MODELS,
+            ),
         )
     }
 
@@ -250,9 +251,10 @@ fun StorageSettings(
         downloadCacheSize = tryOrNull { downloadCache.cacheSpace } ?: 0L
         offlineArtworkSize = offlineBundleManager.getOfflineArtworkBytes()
         canvasCacheSize = directorySizeBytes(File(context.cacheDir, "canvas_video_cache"))
-        neuralModelSize = File(context.filesDir, "models/lyrics_aligner/silero_vad.onnx")
-            .takeIf { it.exists() }
-            ?.length() ?: 0L
+        neuralModelSize = pushkar.chorus.music.ml.OnDemandModelManager.totalDownloadedBytes(
+            context.filesDir,
+            pushkar.chorus.music.ml.OnDemandModelManager.ALL_MODELS,
+        )
     }
 
     val imageCacheProgress by animateFloatAsState(
@@ -478,7 +480,7 @@ fun StorageSettings(
                     add(
                         Material3SettingsItem(
                             icon = painterResource(R.drawable.graphic_eq),
-                            title = { Text("Neural Vocal Model") },
+                            title = { Text("On-Device Audio ML Models") },
                             description = {
                                 Text(text = formatFileSize(neuralModelSize))
                             }

@@ -3,8 +3,11 @@
 package pushkar.chorus.music.ui.component
 
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDp
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.background
@@ -60,6 +63,7 @@ fun AppBottomBar(
     topAppBarScrollBehavior: TopAppBarScrollBehavior,
     onShuffleClick: (() -> Unit)?,
     isNavBarHidden: Boolean = false,
+    onExpandNavBar: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val coroutineScope = rememberCoroutineScope()
@@ -83,7 +87,14 @@ fun AppBottomBar(
         if (visible && shouldShowNavigationBar && !showRail) NavigationBarHeight else 0.dp
     }
 
-    val scrollHideOffset = 0f
+    val scrollHideFraction by animateFloatAsState(
+        targetValue = if (isNavBarHidden) 1f else 0f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = 380f,
+        ),
+        label = "navBarScrollCollapse",
+    )
 
     var activeMainTabRoute by rememberSaveable { mutableStateOf(Screens.Home.route) }
     LaunchedEffect(currentRoute, navigationItems) {
@@ -98,25 +109,27 @@ fun AppBottomBar(
     }
 
     val onNavItemClick: (Screens, Boolean) -> Unit =
-        remember(navController, currentRoute, coroutineScope, topAppBarScrollBehavior, playerBottomSheetState) {
-            { screen: Screens, _ ->
+        remember(navController, coroutineScope, topAppBarScrollBehavior, playerBottomSheetState) {
+            { screen: Screens, isSelected: Boolean ->
                 if (playerBottomSheetState.isExpanded) {
                     playerBottomSheetState.collapseSoft()
                 }
 
-                if (currentRoute == screen.route) {
+                if (isSelected && navController.currentDestination?.route == screen.route) {
                     navController.currentBackStackEntry?.savedStateHandle?.set("scrollToTop", true)
                     coroutineScope.launch {
                         topAppBarScrollBehavior.state.resetHeightOffset()
                     }
                 } else {
-                    navController.navigate(screen.route) {
-                        popUpTo(navController.graph.findStartDestination().id) {
-                            inclusive = false
-                            saveState = false
+                    val popped = navController.popBackStack(screen.route, inclusive = false)
+                    if (!popped) {
+                        navController.navigate(screen.route) {
+                            popUpTo(navController.graph.startDestinationId) {
+                                saveState = true
+                            }
+                            launchSingleTop = true
+                            restoreState = true
                         }
-                        launchSingleTop = true
-                        restoreState = false
                     }
                 }
             }
@@ -128,20 +141,33 @@ fun AppBottomBar(
             val navBarZIndex = if (isPlayerExpandingOrExpanded) 1f else 3f
             val playerZIndex = 2f
             val chromeSlideDistance = bottomInset + FloatingToolbarBottomPadding + NavigationBarHeight + 84.dp
+            val activeTabScreen = navigationItems.firstOrNull { it.route == activeMainTabRoute }
+                ?: navigationItems.firstOrNull()
+            val collapseFractionForPlayer = if (shouldShowNavigationBar) {
+                scrollHideFraction.coerceIn(0f, 1f)
+            } else {
+                0f
+            }
+            val collapseDockDropPx = pushkar.chorus.music.constants.MiniPlayerHeight + 8.dp
 
             Box(
                 modifier = Modifier
                     .zIndex(playerZIndex)
                     .graphicsLayer {
                         val hide = 1f - miniPlayerVisibility
-                        translationY = chromeSlideDistance.toPx() * hide
+                        val p = playerBottomSheetState.progress.coerceIn(0f, 1f)
+                        val drop = if (shouldShowNavigationBar) {
+                            collapseDockDropPx.toPx() * scrollHideFraction * (1f - p)
+                        } else 0f
+                        translationY = chromeSlideDistance.toPx() * hide + drop
                         alpha = miniPlayerVisibility
                     }
             ) {
                 BottomSheetPlayer(
                     state = playerBottomSheetState,
                     navController = navController,
-                    pureBlack = pureBlack
+                    pureBlack = pureBlack,
+                    navBarCollapseFraction = collapseFractionForPlayer,
                 )
             }
 
@@ -153,15 +179,12 @@ fun AppBottomBar(
             if (playerBottomSheetState.progress < 1f && (shouldShowNavigationBar || navigationBarHeight > 0.dp)) {
                 Box(
                     modifier = Modifier
-                        .zIndex(navBarZIndex)
+                        .zIndex(if (playerBottomSheetState.progress > 0.001f) 1f else navBarZIndex)
                         .align(Alignment.BottomCenter)
                         .height(bottomInset + FloatingToolbarBottomPadding + NavigationBarHeight)
                         .graphicsLayer {
-                            val p = playerBottomSheetState.progress.coerceIn(0f, 1f)
-                            translationY = navSlideDistance.toPx() * (p + hideFraction)
-                            val playerAlpha = (1f - p * 3f).coerceIn(0f, 1f)
-                            val navAlpha = (1f - hideFraction).coerceIn(0f, 1f)
-                            alpha = playerAlpha * navAlpha
+                            translationY = navSlideDistance.toPx() * hideFraction
+                            alpha = (1f - hideFraction).coerceIn(0f, 1f)
                         },
                 ) {
                     FloatingNavigationToolbar(
@@ -171,6 +194,12 @@ fun AppBottomBar(
                             activeMainTabRoute == screen.route
                         },
                         onItemClick = onNavItemClick,
+                        collapseProgress = scrollHideFraction,
+                        activeTab = activeTabScreen,
+                        collapsedSize = pushkar.chorus.music.constants.MiniPlayerHeight,
+                        alignCollapsedToStart = shouldShowMiniPlayer,
+                        onExpandClick = onExpandNavBar,
+                        trailingCollapsedTab = Screens.Search.takeIf { shouldShowMiniPlayer },
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .padding(
@@ -178,7 +207,7 @@ fun AppBottomBar(
                                 end = FloatingToolbarHorizontalPadding,
                                 bottom = bottomInset + FloatingToolbarBottomPadding,
                             )
-                            .height(NavigationBarHeight)
+                            .height(pushkar.chorus.music.constants.MiniPlayerHeight)
                     )
                 }
             }

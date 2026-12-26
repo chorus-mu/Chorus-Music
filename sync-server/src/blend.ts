@@ -228,118 +228,6 @@ export function parseInviteCode(raw: string): { token: string; nonce: string | n
   return null;
 }
 
-function escapeHtml(input: string): string {
-  return input
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
-}
-
-export function renderBlendInviteHtml(params: {
-  status: "ok" | "full" | "expired" | "not_found";
-  inviteCode?: string;
-  blend?: BlendResponse;
-  publicBaseUrl: string;
-}): string {
-  const { status, inviteCode, blend, publicBaseUrl } = params;
-  const base = publicBaseUrl.replace(/\/+$/, "");
-  const shareUrl = inviteCode ? `${base}/b/${inviteCode}` : base;
-  const deepLink = inviteCode ? `chorus://blend/${inviteCode}` : "chorus://blend";
-  const title = blend?.playlistTitle || "Chorus Blend";
-  const memberCount = blend?.members.length ?? 0;
-  const inviterNames = blend?.members.map((m) => m.displayName).filter(Boolean) ?? [];
-  const leadInviter = inviterNames[0] || "A friend";
-  const heading =
-    status === "not_found"
-      ? "Blend invite not found"
-      : status === "expired"
-        ? "This invite link expired"
-        : status === "full"
-          ? `${title} is full`
-          : `Join ${title}`;
-  const description =
-    status === "not_found"
-      ? "This Chorus Blend link doesn't exist or was removed."
-      : status === "expired"
-        ? "Ask a member of this Blend to invite you with a fresh link."
-        : status === "full"
-          ? `This Blend already has ${memberCount}/${MAX_MEMBERS} members.`
-          : inviterNames.length >= 2
-            ? `${leadInviter} and ${inviterNames.length - 1} other${inviterNames.length > 2 ? "s" : ""} invited you to a shared Chorus Blend (${memberCount}/${MAX_MEMBERS} members).`
-            : `${leadInviter} invited you to combine your listening into a daily-updating Chorus Blend.`;
-  const canOpen = status === "ok";
-  const ogTitle = escapeHtml(heading);
-  const ogDesc = escapeHtml(description);
-  const ogUrl = escapeHtml(shareUrl);
-  const safeDeepLink = escapeHtml(deepLink);
-  const safeCode = escapeHtml(inviteCode || "");
-  const avatarInitials = (blend?.members ?? [])
-    .slice(0, 4)
-    .map((m) => escapeHtml((m.displayName.trim()[0] || "?").toUpperCase()));
-
-  return `<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>${ogTitle} — Chorus Blend</title>
-  <meta property="og:type" content="website" />
-  <meta property="og:title" content="${ogTitle}" />
-  <meta property="og:description" content="${ogDesc}" />
-  <meta property="og:url" content="${ogUrl}" />
-  <meta name="twitter:card" content="summary" />
-  <meta name="twitter:title" content="${ogTitle}" />
-  <meta name="twitter:description" content="${ogDesc}" />
-  <meta name="theme-color" content="#0a0a0c" />
-  <style>
-    :root { color-scheme: dark light; --bg:#0a0a0c; --card:#141418; --border:#27272c; --fg:#f4f4f6; --muted:#9a9aa4; --accent:#d71921; --btn:#f4f4f6; --btnfg:#0a0a0c; }
-    @media (prefers-color-scheme: light) {
-      :root { --bg:#f4f4f6; --card:#ffffff; --border:#d4d4d8; --fg:#0a0a0c; --muted:#636366; --btn:#0a0a0c; --btnfg:#ffffff; }
-    }
-    * { box-sizing:border-box; margin:0; padding:0; }
-    body { font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--fg); min-height:100vh; display:flex; align-items:center; justify-content:center; padding:24px; }
-    .card { width:100%; max-width:420px; background:var(--card); border:1px solid var(--border); border-radius:24px; padding:28px 24px; text-align:center; }
-    .badge { display:inline-flex; align-items:center; gap:6px; font-size:11px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); border:1px solid var(--border); border-radius:999px; padding:5px 12px; margin-bottom:18px; }
-    .dot { width:6px; height:6px; border-radius:999px; background:var(--accent); }
-    .avatars { display:flex; justify-content:center; margin-bottom:18px; }
-    .av { width:44px; height:44px; border-radius:999px; border:2px solid var(--card); background:var(--border); color:var(--fg); display:flex; align-items:center; justify-content:center; font-weight:700; font-size:16px; margin-left:-10px; }
-    .av:first-child { margin-left:0; }
-    h1 { font-size:22px; line-height:1.25; margin-bottom:10px; }
-    p { font-size:14px; line-height:1.5; color:var(--muted); margin-bottom:20px; }
-    .btn { display:block; width:100%; text-decoration:none; font-weight:600; font-size:14px; padding:13px 16px; border-radius:999px; cursor:pointer; border:1px solid transparent; }
-    .btn-primary { background:var(--btn); color:var(--btnfg); margin-bottom:10px; }
-    .btn-secondary { background:transparent; color:var(--fg); border-color:var(--border); }
-    .hint { margin-top:14px; font-size:12px; color:var(--muted); }
-  </style>
-</head>
-<body>
-  <main class="card">
-    <div class="badge"><span class="dot"></span>Chorus Blend</div>
-    ${avatarInitials.length ? `<div class="avatars">${avatarInitials.map((i) => `<div class="av">${i}</div>`).join("")}</div>` : ""}
-    <h1>${ogTitle}</h1>
-    <p>${ogDesc}</p>
-    ${canOpen ? `<a class="btn btn-primary" href="${safeDeepLink}">Open in Chorus</a>` : ""}
-    ${safeCode ? `<button class="btn btn-secondary" id="copyBtn" type="button">Copy Invite Link</button>` : ""}
-    <div class="hint">Install Chorus Music to join this Blend automatically.</div>
-  </main>
-  <script>
-    (function(){
-      var b = document.getElementById('copyBtn');
-      if (!b) return;
-      var text = ${JSON.stringify(shareUrl)};
-      b.addEventListener('click', function(){
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText(text).then(function(){ b.textContent = 'Copied!'; });
-        }
-      });
-    })();
-  </script>
-</body>
-</html>`;
-}
-
 function sanitizeAvatar(raw?: string): string | undefined {
   if (!raw || typeof raw !== "string") return undefined;
   const trimmed = raw.trim();
@@ -954,6 +842,15 @@ export class BlendDO extends DurableObject {
     await this.ctx.storage.delete(`member:${userId}`);
   }
 
+  private timingSafeEqualHex(a: string, b: string): boolean {
+    if (a.length !== b.length) return false;
+    let diff = 0;
+    for (let i = 0; i < a.length; i++) {
+      diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+    }
+    return diff === 0;
+  }
+
   private async extractBearerToken(request: Request): Promise<string | null> {
     const auth = request.headers.get("Authorization") || "";
     const m = auth.match(/^Bearer\s+(.+)$/i);
@@ -962,13 +859,12 @@ export class BlendDO extends DurableObject {
 
   private async verifyAnyMember(request: Request): Promise<{ ok: boolean; record?: BlendMemberRecord }> {
     const bearer = await this.extractBearerToken(request);
-    // Allow legacy records that have no token hash yet
     const hasAnyHashed = [...this.members.values()].some((m) => !!m.memberTokenHash);
     if (!hasAnyHashed) return { ok: true };
     if (!bearer) return { ok: false };
     const hash = await sha256Hex(bearer);
     for (const m of this.members.values()) {
-      if (m.memberTokenHash && m.memberTokenHash === hash) {
+      if (m.memberTokenHash && this.timingSafeEqualHex(m.memberTokenHash, hash)) {
         return { ok: true, record: m };
       }
     }
@@ -1090,7 +986,7 @@ export class BlendDO extends DurableObject {
       let memberTokenHash = existing?.memberTokenHash;
       if (existing && existing.memberTokenHash && action !== "join") {
         const bearer = await this.extractBearerToken(request);
-        if (!bearer || (await sha256Hex(bearer)) !== existing.memberTokenHash) {
+        if (!bearer || !this.timingSafeEqualHex(await sha256Hex(bearer), existing.memberTokenHash)) {
           return Response.json({ error: "unauthorized" }, { status: 401 });
         }
       } else if (!existing || !existing.memberTokenHash) {

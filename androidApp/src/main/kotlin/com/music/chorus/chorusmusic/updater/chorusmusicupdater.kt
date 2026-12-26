@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package pushkar.chorus.music.chorusmusic.updater
 
 import android.content.Context
@@ -859,3 +861,84 @@ fun String.extractUrls(): List<Pair<IntRange, String>> {
 
     return urlList
 }
+
+const val KEY_LAST_SEEN_CHANGELOG_VERSION = "last_seen_changelog_version"
+
+fun getLastSeenChangelogVersion(context: Context): String {
+    val sharedPrefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    return sharedPrefs.getString(KEY_LAST_SEEN_CHANGELOG_VERSION, "") ?: ""
+}
+
+fun saveLastSeenChangelogVersion(context: Context, version: String) {
+    val sharedPrefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    sharedPrefs.edit().putString(KEY_LAST_SEEN_CHANGELOG_VERSION, version).apply()
+}
+
+data class WhatsNewInfo(
+    val changelog: List<ChangelogSection>,
+    val description: String?,
+)
+
+private fun openTimedStream(url: String): java.io.InputStream =
+    (URL(url).openConnection() as java.net.URLConnection)
+        .apply {
+            connectTimeout = 15_000
+            readTimeout = 15_000
+        }
+        .getInputStream()
+
+/**
+ * Fetches release notes matching [currentVersion] from Chorus's GitHub releases.
+ * Returns null if offline or empty so `last_seen_changelog_version` is only saved once shown.
+ */
+suspend fun fetchChangelogForVersion(currentVersion: String): WhatsNewInfo? =
+    withContext(Dispatchers.IO) {
+        try {
+            val cleanCurrent = currentVersion.removePrefix("b").removePrefix("v").trim()
+            val releasesJson = openTimedStream("https://api.github.com/repos/chorus-mu/Chorus-Music/releases")
+                .bufferedReader()
+                .use { it.readText() }
+            val releases = org.json.JSONArray(releasesJson)
+
+            var matchedRelease: JSONObject? = null
+            for (i in 0 until releases.length()) {
+                val release = releases.getJSONObject(i)
+                val tagClean = release.getString("tag_name").removePrefix("b").removePrefix("v").trim()
+                if (tagClean == cleanCurrent) {
+                    matchedRelease = release
+                    break
+                }
+            }
+            val release = matchedRelease ?: return@withContext null
+            val tag = release.getString("tag_name")
+
+            val changelogList = mutableListOf<ChangelogSection>()
+            var description: String? = null
+            try {
+                val changelogJson = openTimedStream(
+                    "https://github.com/chorus-mu/Chorus-Music/releases/download/$tag/changelog.json",
+                ).bufferedReader().use { it.readText() }
+                val changelogData = JSONObject(changelogJson)
+                description = changelogData.optString("description").takeIf { it.isNotEmpty() }
+                val arr = changelogData.getJSONArray("changelog")
+                for (j in 0 until arr.length()) {
+                    val sec = arr.getJSONObject(j)
+                    val title = sec.getString("title")
+                    val itemsArr = sec.getJSONArray("items")
+                    val items = MutableList(itemsArr.length()) { k -> itemsArr.getString(k) }
+                    changelogList.add(ChangelogSection(title, items))
+                }
+            } catch (_: Exception) {
+                val body = release.optString("body", "").trim()
+                val (parsedDesc, parsedSections) = parseMarkdownToSections(body)
+                description = parsedDesc ?: body.takeIf { parsedSections.isEmpty() }
+                changelogList.addAll(parsedSections)
+            }
+
+            if (changelogList.isEmpty() && description.isNullOrBlank()) return@withContext null
+            WhatsNewInfo(changelogList, description)
+        } catch (e: Exception) {
+            Log.e("WhatsNew", "Failed to fetch changelog for $currentVersion: ${e.message}", e)
+            null
+        }
+    }

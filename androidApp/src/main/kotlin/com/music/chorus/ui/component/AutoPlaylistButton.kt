@@ -60,6 +60,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import pushkar.chorus.music.R
+import pushkar.chorus.music.constants.MonochromeModeKey
+import pushkar.chorus.music.ui.theme.LocalNothingTokens
+import pushkar.chorus.music.ui.theme.isNothingTheme
+import pushkar.chorus.music.utils.rememberPreference
 
 enum class LibraryCardStyle(
     val gradientStart: Color,
@@ -84,7 +88,7 @@ enum class LibraryCardStyle(
     IMPORT(
         gradientStart = Color(0xFF1565C0),
         gradientEnd = Color(0xFF29B6F6),
-        defaultSubtitle = "Spotify & YouTube",
+        defaultSubtitle = "External playlists",
     ),
     CACHED(
         gradientStart = Color(0xFFE65100),
@@ -135,18 +139,104 @@ fun AutoPlaylistButton(
         label = "LibraryCardScale",
     )
 
-    val cardShape = RoundedCornerShape(12.dp)
-    val backgroundBrush = remember(resolvedStyle) {
-        Brush.linearGradient(
-            colors = listOf(resolvedStyle.gradientStart, resolvedStyle.gradientEnd),
-        )
+    val isNothing = MaterialTheme.isNothingTheme
+    val isMono by rememberPreference(MonochromeModeKey, defaultValue = false)
+    val nothingTokens = LocalNothingTokens.current
+
+    val cardShape = RoundedCornerShape(if (isNothing) 16.dp else 12.dp)
+    if (isNothing) {
+        Surface(
+            shape = cardShape,
+            color = nothingTokens.surface1,
+            shadowElevation = 0.dp,
+            border = BorderStroke(nothingTokens.borderWidth, nothingTokens.border),
+            modifier = modifier
+                .height(76.dp)
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .clip(cardShape)
+                .clickable(
+                    interactionSource = interactionSource,
+                    onClick = onClick,
+                ),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(nothingTokens.surface2)
+                        .border(nothingTokens.borderWidth, nothingTokens.border, RoundedCornerShape(10.dp)),
+                ) {
+                    Icon(
+                        painter = painterResource(id = icon),
+                        contentDescription = null,
+                        tint = nothingTokens.textPrimary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(10.dp))
+
+                Column(
+                    verticalArrangement = Arrangement.Center,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(
+                        text = title.uppercase(),
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.8.sp,
+                        ),
+                        color = nothingTokens.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (resolvedSubtitle.isNotBlank()) {
+                        Text(
+                            text = resolvedSubtitle.uppercase(),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                letterSpacing = 0.4.sp,
+                            ),
+                            color = nothingTokens.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+        return
     }
-    val borderBrush = remember {
+
+    val monoStart = MaterialTheme.colorScheme.surfaceContainerHigh
+    val monoEnd = MaterialTheme.colorScheme.surfaceContainer
+    val backgroundBrush = remember(resolvedStyle, isMono, monoStart, monoEnd) {
+        if (isMono) {
+            Brush.linearGradient(colors = listOf(monoStart, monoEnd))
+        } else {
+            Brush.linearGradient(colors = listOf(resolvedStyle.gradientStart, resolvedStyle.gradientEnd))
+        }
+    }
+    val resolvedTextColor = if (isMono) MaterialTheme.colorScheme.onSurface else Color.White
+    val resolvedIconTint = if (isMono) MaterialTheme.colorScheme.onSurface else iconTint
+    val borderBrush = remember(isMono) {
         Brush.linearGradient(
-            colors = listOf(
-                Color.White.copy(alpha = 0.28f),
-                Color.White.copy(alpha = 0.06f),
-            ),
+            colors = if (isMono) {
+                listOf(Color.White.copy(alpha = 0.16f), Color.White.copy(alpha = 0.04f))
+            } else {
+                listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.06f))
+            },
         )
     }
 
@@ -193,7 +283,7 @@ fun AutoPlaylistButton(
                     Icon(
                         painter = painterResource(id = icon),
                         contentDescription = null,
-                        tint = iconTint,
+                        tint = resolvedIconTint,
                         modifier = Modifier.size(20.dp),
                     )
                 }
@@ -210,7 +300,7 @@ fun AutoPlaylistButton(
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
                         ),
-                        color = Color.White,
+                        color = resolvedTextColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -221,7 +311,7 @@ fun AutoPlaylistButton(
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Medium,
                             ),
-                            color = Color.White.copy(alpha = 0.82f),
+                            color = resolvedTextColor.copy(alpha = 0.82f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -537,6 +627,37 @@ fun LibraryPlaylistHeroCard(
     @DrawableRes icon: Int,
     modifier: Modifier = Modifier,
 ) {
+    val isNothing = MaterialTheme.isNothingTheme
+    val nothingTokens = LocalNothingTokens.current
+    if (isNothing) {
+        val cardShape = RoundedCornerShape(16.dp)
+        Surface(
+            shape = cardShape,
+            color = nothingTokens.surface1,
+            shadowElevation = 0.dp,
+            border = BorderStroke(nothingTokens.borderWidth, nothingTokens.border),
+            modifier = modifier.clip(cardShape),
+        ) {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(88.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(nothingTokens.surface2)
+                        .border(nothingTokens.borderWidth, nothingTokens.border, RoundedCornerShape(16.dp)),
+                ) {
+                    Icon(
+                        painter = painterResource(id = icon),
+                        contentDescription = null,
+                        tint = nothingTokens.textPrimary,
+                        modifier = Modifier.size(44.dp),
+                    )
+                }
+            }
+        }
+        return
+    }
     val cardShape = RoundedCornerShape(14.dp)
     val backgroundBrush = remember(style) {
         Brush.linearGradient(
@@ -597,6 +718,10 @@ fun LibraryCardBlurBackground(
     style: LibraryCardStyle,
     modifier: Modifier = Modifier,
 ) {
+    if (MaterialTheme.isNothingTheme) {
+        Box(modifier = modifier.background(MaterialTheme.colorScheme.background))
+        return
+    }
     val bgColor = MaterialTheme.colorScheme.background
     Box(modifier = modifier) {
         Box(

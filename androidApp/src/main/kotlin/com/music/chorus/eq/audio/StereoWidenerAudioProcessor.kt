@@ -26,6 +26,9 @@ class StereoWidenerAudioProcessor : BaseAudioProcessor() {
     private var channelCount = 2
     private var phase = 0.0
 
+    override fun isActive(): Boolean =
+        super.isActive() && (widenerEnabled || spatial8dEnabled)
+
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT || inputAudioFormat.channelCount < 2) {
             return AudioProcessor.AudioFormat.NOT_SET
@@ -35,7 +38,7 @@ class StereoWidenerAudioProcessor : BaseAudioProcessor() {
         return inputAudioFormat
     }
 
-    override fun onFlush() {
+    override fun onFlush(streamMetadata: AudioProcessor.StreamMetadata) {
         phase = 0.0
     }
 

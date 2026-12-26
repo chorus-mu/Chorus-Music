@@ -516,16 +516,16 @@ class EqualizerService @Inject constructor(
 
     private fun releaseSystemEffectsLocked() {
         systemEqualizer?.let { eq ->
-            runCatching { eq.enabled = false }
-            runCatching { eq.release() }
+            val _ = runCatching { eq.enabled = false }
+            val _ = runCatching { eq.release() }
         }
         systemEqualizer = null
         systemEqualizerSessionId = C.AUDIO_SESSION_ID_UNSET
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             dynamicsProcessing?.let { dp ->
-                runCatching { dp.enabled = false }
-                runCatching { dp.release() }
+                val _ = runCatching { dp.enabled = false }
+                val _ = runCatching { dp.release() }
             }
         }
         dynamicsProcessing = null

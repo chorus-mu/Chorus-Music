@@ -60,7 +60,7 @@ import pushkar.chorus.music.ui.component.YouTubeListItem
 import pushkar.chorus.music.ui.component.shimmer.GridItemPlaceHolder
 import pushkar.chorus.music.ui.component.shimmer.ListItemPlaceHolder
 import pushkar.chorus.music.ui.component.shimmer.ShimmerHost
-import pushkar.chorus.music.ui.menu.YouTubeAlbumMenu
+import pushkar.chorus.music.ui.menu.OnlineAlbumMenu
 import pushkar.chorus.music.ui.menu.YouTubeArtistMenu
 import pushkar.chorus.music.ui.menu.YouTubePlaylistMenu
 import pushkar.chorus.music.ui.menu.YouTubeSongMenu
@@ -154,7 +154,7 @@ fun ArtistItemsScreen(
                                             )
 
                                         is AlbumItem ->
-                                            YouTubeAlbumMenu(
+                                            OnlineAlbumMenu(
                                                 albumItem = item,
                                                 navController = navController,
                                                 onDismiss = menuState::dismiss,
@@ -264,7 +264,7 @@ fun ArtistItemsScreen(
                                             onDismiss = menuState::dismiss
                                         )
 
-                                        is AlbumItem -> YouTubeAlbumMenu(
+                                        is AlbumItem -> OnlineAlbumMenu(
                                             albumItem = item,
                                             navController = navController,
                                             onDismiss = menuState::dismiss

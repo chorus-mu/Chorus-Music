@@ -58,13 +58,13 @@ object MediaMetadataResolver {
         withContext(Dispatchers.IO) {
             val albumId = meta.album?.id?.takeIf { hasRealAlbumId(it) }
             if (albumId != null && PageCache.getCachedAlbumPage(albumId) == null) {
-                runCatching {
+                val _ = runCatching {
                     YouTube.album(albumId).getOrNull()?.let { PageCache.putCachedAlbumPage(albumId, it) }
                 }
             }
             val artistId = meta.artists.firstOrNull { hasRealArtistId(it.id) }?.id
             if (artistId != null && PageCache.getCachedArtistPage(artistId) == null) {
-                runCatching {
+                val _ = runCatching {
                     YouTube.artist(artistId).getOrNull()?.let { PageCache.putCachedArtistPage(artistId, it) }
                 }
             }

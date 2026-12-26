@@ -254,6 +254,29 @@ fun PlayerMenu(
     var showPitchTempoDialog by rememberSaveable {
         mutableStateOf(false)
     }
+
+    var showEqualizerAudioLabSheet by rememberSaveable {
+        mutableStateOf(false)
+    }
+
+    if (showEqualizerAudioLabSheet) {
+        pushkar.chorus.music.ui.player.EqualizerAudioLabSheet(
+            equalizerService = playerConnection.service.equalizerService,
+            onDismiss = { showEqualizerAudioLabSheet = false },
+            onOpenEqualizerSettings = {
+                showEqualizerAudioLabSheet = false
+                playerBottomSheetState.collapseSoft()
+                navController.navigate("settings/equalizer")
+                onDismiss()
+            },
+            onOpenAudioLabSettings = {
+                showEqualizerAudioLabSheet = false
+                playerBottomSheetState.collapseSoft()
+                navController.navigate("settings/audio_lab")
+                onDismiss()
+            },
+        )
+    }
     var showDevicePicker by remember { mutableStateOf(false) }
 
     if (showPitchTempoDialog) {
@@ -548,23 +571,6 @@ fun PlayerMenu(
                     }
                     add(
                         Material3MenuItemData(
-                            title = { Text(text = "Audio Lab & Signal Path") },
-                            icon = {
-                                Icon(
-                                    painter = painterResource(R.drawable.tune),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(24.dp),
-                                )
-                            },
-                            onClick = {
-                                navController.navigate("settings/audio_lab")
-                                playerBottomSheetState.collapseSoft()
-                                onDismiss()
-                            },
-                        ),
-                    )
-                    add(
-                        Material3MenuItemData(
                             title = { Text(text = "Ambient Mode") },
                             icon = {
                                 Icon(
@@ -766,8 +772,8 @@ fun PlayerMenu(
                     if (isQueueTrigger != true) {
                         add(
                             Material3MenuItemData(
-                                title = { Text(text = stringResource(R.string.equalizer)) },
-                                description = { Text(text = stringResource(R.string.equalizer_desc)) },
+                                title = { Text(text = "Audio & Equalizer") },
+                                description = { Text(text = "Equalizer, Reverb, Spatial & Widener") },
                                 icon = {
                                     Icon(
                                         painter = painterResource(R.drawable.equalizer),
@@ -776,8 +782,7 @@ fun PlayerMenu(
                                     )
                                 },
                                 onClick = {
-                                    navController.navigate("equalizer")
-                                    onDismiss()
+                                    showEqualizerAudioLabSheet = true
                                 }
                             )
                         )
@@ -908,7 +913,7 @@ fun <T> ValueAdjuster(
         Icon(
             painter = painterResource(icon),
             contentDescription = null,
-            modifier = Modifier.size(28.dp),
+            modifier = Modifier.size(20.dp),
         )
 
         IconButton(

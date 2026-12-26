@@ -176,6 +176,8 @@ fun Queue(
     hasLyrics: Boolean,
     playerBackground: PlayerBackgroundStyle = PlayerBackgroundStyle.DEFAULT,
     onToggleLyrics: () -> Unit = {},
+    isInlineFluid: Boolean = false,
+    onScrollHideDeck: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -300,190 +302,7 @@ fun Queue(
         }
     }
 
-    BottomSheet(
-        state = state,
-        modifier = modifier,
-        background = {
-            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f)))
-        },
-        collapsedContent = {
-
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 30.dp, vertical = 12.dp)
-                    .windowInsetsPadding(
-                        WindowInsets.systemBars.only(
-                            WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal
-                        ),
-                    ),
-            ) {
-                val buttonSize = 42.dp
-                val iconSize = 24.dp
-                val queueShape = RoundedCornerShape(
-                    topStart = 50.dp, bottomStart = 50.dp,
-                    topEnd = 3.dp, bottomEnd = 3.dp
-                )
-                val middleShape = RoundedCornerShape(3.dp)
-                val repeatShape = RoundedCornerShape(
-                    topStart = 3.dp, bottomStart = 3.dp,
-                    topEnd = 50.dp, bottomEnd = 50.dp
-                )
-
-                PlayerQueueButton(
-                    icon = R.drawable.queue_music,
-                    onClick = { state.expandSoft() },
-                    isActive = false,
-                    shape = queueShape,
-                    modifier = Modifier.size(buttonSize),
-                    textButtonColor = textButtonColor,
-                    iconButtonColor = iconButtonColor,
-                    iconSize = iconSize,
-                    textBackgroundColor = TextBackgroundColor,
-                    playerBackground = playerBackground
-                )
-
-                PlayerQueueButton(
-                    icon = R.drawable.bedtime,
-                    onClick = {
-                        if (sleepTimerEnabled) {
-                            playerConnection.service.sleepTimer.clear()
-                        } else {
-                            showSleepTimerDialog = true
-                        }
-                    },
-                    isActive = sleepTimerEnabled,
-                    enabled = true,
-                    shape = middleShape,
-                    modifier = Modifier.size(buttonSize),
-                    textButtonColor = textButtonColor,
-                    iconButtonColor = iconButtonColor,
-                    text = if (sleepTimerEnabled) makeTimeString(sleepTimerTimeLeft) else null,
-                    iconSize = iconSize,
-                    textBackgroundColor = TextBackgroundColor,
-                    playerBackground = playerBackground
-                )
-
-                PlayerQueueButton(
-                    icon = R.drawable.lyrics,
-                    onClick = { onToggleLyrics() },
-                    isActive = showInlineLyrics,
-                    shape = middleShape,
-                    modifier = Modifier.size(buttonSize),
-                    textButtonColor = textButtonColor,
-                    iconButtonColor = if (hasLyrics || showInlineLyrics) iconButtonColor else iconButtonColor.copy(alpha = 0.6f),
-                    iconSize = iconSize,
-                    textBackgroundColor = TextBackgroundColor,
-                    playerBackground = playerBackground
-                )
-
-                val shuffleModeEnabledInside by playerConnection.shuffleModeEnabled.collectAsState()
-                PlayerQueueButton(
-                    icon = R.drawable.shuffle,
-                    onClick = {
-                        playerConnection.player.shuffleModeEnabled = !shuffleModeEnabledInside
-                    },
-                    isActive = shuffleModeEnabledInside,
-                    enabled = true,
-                    shape = middleShape,
-                    modifier = Modifier.size(buttonSize),
-                    textButtonColor = textButtonColor,
-                    iconButtonColor = iconButtonColor,
-                    iconSize = iconSize,
-                    textBackgroundColor = TextBackgroundColor,
-                    playerBackground = playerBackground
-                )
-
-                PlayerQueueButton(
-                    icon = when (repeatMode) {
-                        Player.REPEAT_MODE_ALL -> R.drawable.repeat
-                        Player.REPEAT_MODE_ONE -> R.drawable.repeat_one
-                        else -> R.drawable.repeat
-                    },
-                    onClick = {
-                        playerConnection.player.toggleRepeatMode()
-                    },
-                    isActive = repeatMode != Player.REPEAT_MODE_OFF,
-                    enabled = true,
-                    shape = repeatShape,
-                    modifier = Modifier.size(buttonSize),
-                    textButtonColor = textButtonColor,
-                    iconButtonColor = iconButtonColor,
-                    iconSize = iconSize,
-                    textBackgroundColor = TextBackgroundColor,
-                    playerBackground = playerBackground
-                )
-
-            }
-            if (showAudioDeviceBottomSheet) {
-                AudioDeviceBottomSheet(onDismiss = { showAudioDeviceBottomSheet = false })
-            }
-
-            if (showSleepTimerDialog) {
-                ActionPromptDialog(
-                    titleBar = {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            Text(
-                                text = stringResource(R.string.sleep_timer),
-                                overflow = TextOverflow.Ellipsis,
-                                maxLines = 1,
-                                style = MaterialTheme.typography.headlineSmall,
-                            )
-                        }
-                    },
-                    onDismiss = { showSleepTimerDialog = false },
-                    onConfirm = {
-                        showSleepTimerDialog = false
-                        playerConnection.service.sleepTimer.start(sleepTimerValue.roundToInt())
-                    },
-                    onCancel = {
-                        showSleepTimerDialog = false
-                    },
-                    onReset = {
-                        sleepTimerValue = 30f
-                    },
-                    content = {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                text = pluralStringResource(
-                                    R.plurals.minute,
-                                    sleepTimerValue.roundToInt(),
-                                    sleepTimerValue.roundToInt()
-                                ),
-                                style = MaterialTheme.typography.bodyLarge,
-                            )
-
-                            Spacer(Modifier.height(16.dp))
-
-                            ChorusSlider(
-                                value = sleepTimerValue,
-                                onValueChange = { sleepTimerValue = it },
-                                valueRange = 5f..120f,
-                                steps = (120 - 5) / 5 - 1,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-
-                            Spacer(Modifier.height(8.dp))
-
-                            OutlinedButton(
-                                onClick = {
-                                    showSleepTimerDialog = false
-                                    playerConnection.service.sleepTimer.start(-1)
-                                }
-                            ) {
-                                Text(stringResource(R.string.end_of_song))
-                            }
-                        }
-                    }
-                )
-            }
-        },
-    ) {
+    val queueBody: @Composable () -> Unit = {
         val queueTitle by playerConnection.queueTitle.collectAsState()
         val queueWindows by playerConnection.queueWindows.collectAsState()
         val automix by playerConnection.service.automixItems.collectAsState()
@@ -572,6 +391,235 @@ fun Queue(
             }
         }
 
+        val queueControlsContent: @Composable () -> Unit = {
+            val isNothingCtrl = MaterialTheme.isNothingTheme
+            val useFrostedInline = isInlineFluid && !isNothingCtrl
+            val queueToggleColors = ToggleButtonDefaults.colors(
+                containerColor = when {
+                    isNothingCtrl -> MaterialTheme.nothing.surface1
+                    useFrostedInline -> onBackgroundColor.copy(alpha = 0.10f)
+                    else -> MaterialTheme.colorScheme.secondaryContainer
+                },
+                contentColor = when {
+                    isNothingCtrl -> MaterialTheme.nothing.textPrimary
+                    useFrostedInline -> onBackgroundColor
+                    else -> MaterialTheme.colorScheme.onSecondaryContainer
+                },
+                checkedContainerColor = when {
+                    isNothingCtrl -> NothingRed
+                    useFrostedInline -> onBackgroundColor.copy(alpha = 0.24f)
+                    else -> MaterialTheme.colorScheme.primaryContainer
+                },
+                checkedContentColor = when {
+                    isNothingCtrl -> Color.White
+                    useFrostedInline -> onBackgroundColor
+                    else -> MaterialTheme.colorScheme.onPrimaryContainer
+                },
+            )
+            val toggleHeight = if (isInlineFluid) 40.dp else 56.dp
+            val toggleIconSize = if (isInlineFluid) 18.dp else 22.dp
+
+            FlowRow(
+                modifier = Modifier
+                    .padding(horizontal = 12.dp, vertical = if (isInlineFluid) 4.dp else 8.dp)
+                    .fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+            ) {
+                ToggleButton(
+                    checked = shuffleModeEnabled,
+                    onCheckedChange = {
+                        playerConnection.player.shuffleModeEnabled = it
+                    },
+                    enabled = true,
+                    shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
+                    colors = queueToggleColors,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(toggleHeight),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.shuffle),
+                        contentDescription = null,
+                        modifier = Modifier.size(toggleIconSize)
+                    )
+                    Spacer(Modifier.size(ToggleButtonDefaults.IconSpacing))
+                    Text(
+                        text = stringResource(R.string.shuffle),
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                ToggleButton(
+                    checked = repeatMode != Player.REPEAT_MODE_OFF,
+                    onCheckedChange = {
+                        playerConnection.player.toggleRepeatMode()
+                    },
+                    enabled = true,
+                    shapes = ButtonGroupDefaults.connectedMiddleButtonShapes(),
+                    colors = queueToggleColors,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(toggleHeight),
+                ) {
+                    Icon(
+                        painter = painterResource(
+                            when (repeatMode) {
+                                Player.REPEAT_MODE_ALL -> R.drawable.repeat
+                                Player.REPEAT_MODE_ONE -> R.drawable.repeat_one
+                                else -> R.drawable.repeat
+                            }
+                        ),
+                        contentDescription = null,
+                        modifier = Modifier.size(toggleIconSize)
+                    )
+                    Spacer(Modifier.size(ToggleButtonDefaults.IconSpacing))
+                    Text(
+                        text = stringResource(R.string.repeat),
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                ToggleButton(
+                    checked = false,
+                    onCheckedChange = {
+                        Toast.makeText(context, context.getString(R.string.starting_radio), Toast.LENGTH_SHORT)
+                            .show()
+                        playerConnection.startRadioSeamlessly()
+                    },
+                    enabled = true,
+                    shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
+                    colors = queueToggleColors,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(toggleHeight),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            painter = painterResource(R.drawable.radio),
+                            contentDescription = null,
+                            modifier = Modifier.size(toggleIconSize)
+                        )
+                        Spacer(Modifier.size(ToggleButtonDefaults.IconSpacing))
+                        Text(
+                            text = stringResource(R.string.start_an_radio),
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            val (djMixPickBest, onDjMixPickBestChange) = rememberPreference(
+                pushkar.chorus.music.constants.DjMixPickBestKey,
+                defaultValue = true,
+            )
+            val mixAnalysis by playerConnection.service.mixAnalysisProgress.collectAsState()
+            pushkar.chorus.music.ui.component.MixQueueSwitches(
+                enabled = djMixEnabled,
+                pickBestNext = djMixPickBest,
+                onToggleEnabled = onDjMixEnabledChange,
+                onTogglePickBest = onDjMixPickBestChange,
+                analyzedCount = mixAnalysis.ready,
+                totalCount = mixAnalysis.total,
+                currentBpm = mixAnalysis.currentBpm,
+                currentKey = mixAnalysis.currentKey,
+                nextBpm = mixAnalysis.nextBpm,
+                nextKey = mixAnalysis.nextKey,
+                isInlineFluid = isInlineFluid,
+                onBackgroundColor = onBackgroundColor,
+            )
+
+            if (MaterialTheme.isNothingTheme) {
+                pushkar.chorus.music.ui.component.NothingDottedDivider(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+                )
+            }
+
+            Row(
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = if (isInlineFluid) 6.dp else 8.dp)
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        if (MaterialTheme.isNothingTheme) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(pushkar.chorus.music.ui.theme.NothingRed),
+                            )
+                        }
+                        Text(
+                            text = if (MaterialTheme.isNothingTheme) {
+                                stringResource(R.string.continue_playing).uppercase()
+                            } else {
+                                stringResource(R.string.continue_playing)
+                            },
+                            style = MaterialTheme.typography.titleMedium,
+                            color = if (useFrostedInline) onBackgroundColor else MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    Text(
+                        text = stringResource(R.string.next_in_queue),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (useFrostedInline) onBackgroundColor.copy(alpha = 0.65f) else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.End,
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = pluralStringResource(
+                                R.plurals.n_song,
+                                queueWindows.size,
+                                queueWindows.size
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (useFrostedInline) onBackgroundColor.copy(alpha = 0.7f) else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = makeTimeString(queueLength * 1000L),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (useFrostedInline) onBackgroundColor.copy(alpha = 0.7f) else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (isInlineFluid) {
+                        IconButton(
+                            onClick = { locked = !locked },
+                            modifier = Modifier.size(32.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(if (locked) R.drawable.lock else R.drawable.lock_open),
+                                contentDescription = if (locked) stringResource(R.string.unlock_queue) else stringResource(R.string.lock_queue),
+                                tint = if (locked && MaterialTheme.isNothingTheme) NothingRed else onBackgroundColor.copy(alpha = 0.85f),
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         Column(
             modifier =
                 Modifier
@@ -585,11 +633,18 @@ fun Queue(
                             indication = null,
                             interactionSource = remember { MutableInteractionSource() }
                         ) { }
-                        .windowInsetsPadding(
-                            WindowInsets.systemBars
-                                .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+                        .then(
+                            if (isInlineFluid) {
+                                Modifier
+                            } else {
+                                Modifier.windowInsetsPadding(
+                                    WindowInsets.systemBars
+                                        .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+                                )
+                            }
                         ),
             ) {
+                if (!isInlineFluid) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
@@ -630,6 +685,22 @@ fun Queue(
                         )
                     val isLiked = currentSong?.song?.liked == true
 
+                    val isNothingHdr = MaterialTheme.isNothingTheme
+                    val nothingHdrTokens = MaterialTheme.nothing
+                    val hdrBtnColors = if (isNothingHdr) {
+                        androidx.compose.material3.IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = nothingHdrTokens.surface1,
+                            contentColor = nothingHdrTokens.textPrimary,
+                        )
+                    } else {
+                        androidx.compose.material3.IconButtonDefaults.filledTonalIconButtonColors()
+                    }
+                    val hdrBtnBorder = if (isNothingHdr) {
+                        Modifier.border(nothingHdrTokens.borderWidth, nothingHdrTokens.border, CircleShape)
+                    } else {
+                        Modifier
+                    }
+
                     TooltipBox(
                         positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
                         tooltip = { PlainTooltip { Text(likeDescription) } },
@@ -637,7 +708,8 @@ fun Queue(
                     ) {
                         FilledTonalIconButton(
                             onClick = playerConnection::toggleLike,
-                            modifier = Modifier.padding(end = 8.dp)
+                            colors = hdrBtnColors,
+                            modifier = Modifier.padding(end = 8.dp).then(hdrBtnBorder),
                         ) {
                             Icon(
                                 painter = painterResource(
@@ -645,7 +717,11 @@ fun Queue(
                                     else R.drawable.favorite_border
                                 ),
                                 contentDescription = likeDescription,
-                                tint = if (isLiked) MaterialTheme.colorScheme.error else LocalContentColor.current
+                                tint = if (isLiked) {
+                                    if (isNothingHdr) NothingRed else MaterialTheme.colorScheme.error
+                                } else {
+                                    LocalContentColor.current
+                                }
                             )
                         }
                     }
@@ -659,202 +735,62 @@ fun Queue(
                     ) {
                         FilledTonalIconButton(
                             onClick = { locked = !locked },
-                            modifier = Modifier.padding(end = 8.dp)
+                            colors = hdrBtnColors,
+                            modifier = Modifier.padding(end = 8.dp).then(
+                                if (isNothingHdr) {
+                                    Modifier.border(
+                                        nothingHdrTokens.borderWidth,
+                                        if (locked) NothingRed else nothingHdrTokens.border,
+                                        CircleShape,
+                                    )
+                                } else {
+                                    Modifier
+                                }
+                            ),
                         ) {
                             Icon(
                                 painter = painterResource(if (locked) R.drawable.lock else R.drawable.lock_open),
                                 contentDescription = lockDescription,
+                                tint = if (isNothingHdr && locked) NothingRed else LocalContentColor.current,
                             )
                         }
                     }
 
-                }
-
-                val queueToggleColors = ToggleButtonDefaults.toggleButtonColors(
-                    containerColor = if (MaterialTheme.isNothingTheme) MaterialTheme.nothing.surface1 else MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = if (MaterialTheme.isNothingTheme) MaterialTheme.nothing.textPrimary else MaterialTheme.colorScheme.onSecondaryContainer,
-                    checkedContainerColor = if (MaterialTheme.isNothingTheme) NothingRed else MaterialTheme.colorScheme.primaryContainer,
-                    checkedContentColor = if (MaterialTheme.isNothingTheme) Color.White else MaterialTheme.colorScheme.onPrimaryContainer,
-                )
-
-                FlowRow(
-                    modifier = Modifier
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
-                        .fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
-                ) {
-                    ToggleButton(
-                        checked = shuffleModeEnabled,
-                        onCheckedChange = {
-                            playerConnection.player.shuffleModeEnabled = it
-                        },
-                        enabled = true,
-                        shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
-                        colors = queueToggleColors,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(56.dp),
+                    TooltipBox(
+                        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
+                        tooltip = { PlainTooltip { Text("More options") } },
+                        state = rememberTooltipState(),
                     ) {
-                        Icon(
-                            painter = painterResource(R.drawable.shuffle),
-                            contentDescription = null,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Spacer(Modifier.size(ToggleButtonDefaults.IconSpacing))
-                        Text(
-                            text = stringResource(R.string.shuffle),
-                            style = MaterialTheme.typography.labelMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    ToggleButton(
-                        checked = repeatMode != Player.REPEAT_MODE_OFF,
-                        onCheckedChange = {
-                            playerConnection.player.toggleRepeatMode()
-                        },
-                        enabled = true,
-                        shapes = ButtonGroupDefaults.connectedMiddleButtonShapes(),
-                        colors = queueToggleColors,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(56.dp),
-                    ) {
-                        Icon(
-                            painter = painterResource(
-                                when (repeatMode) {
-                                    Player.REPEAT_MODE_ALL -> R.drawable.repeat
-                                    Player.REPEAT_MODE_ONE -> R.drawable.repeat_one
-                                    else -> R.drawable.repeat
+                        FilledTonalIconButton(
+                            onClick = {
+                                menuState.show {
+                                    PlayerMenu(
+                                        mediaMetadata = mediaMetadata,
+                                        navController = navController,
+                                        playerBottomSheetState = playerBottomSheetState,
+                                        isQueueTrigger = true,
+                                        onShowDetailsDialog = {
+                                            mediaMetadata?.id?.let { id ->
+                                                bottomSheetPageState.show { ShowMediaInfo(id) }
+                                            }
+                                        },
+                                        onDismiss = menuState::dismiss,
+                                    )
                                 }
-                            ),
-                            contentDescription = null,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Spacer(Modifier.size(ToggleButtonDefaults.IconSpacing))
-                        Text(
-                            text = stringResource(R.string.repeat),
-                            style = MaterialTheme.typography.labelMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    ToggleButton(
-                        checked = false,
-                        onCheckedChange = {
-                            Toast.makeText(context, context.getString(R.string.starting_radio), Toast.LENGTH_SHORT)
-                                .show()
-                            playerConnection.startRadioSeamlessly()
-                        },
-                        enabled = true,
-                        shapes = ButtonGroupDefaults.connectedMiddleButtonShapes(),
-                        colors = queueToggleColors,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(56.dp),
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            },
+                            colors = hdrBtnColors,
+                            modifier = hdrBtnBorder,
+                        ) {
                             Icon(
-                                painter = painterResource(R.drawable.radio),
-                                contentDescription = null,
-                                modifier = Modifier.size(22.dp)
-                            )
-                            Spacer(Modifier.size(ToggleButtonDefaults.IconSpacing))
-                            Text(
-                                text = stringResource(R.string.start_an_radio),
-                                style = MaterialTheme.typography.labelMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                painter = painterResource(R.drawable.more_vert),
+                                contentDescription = "More options",
                             )
                         }
                     }
 
-                    var showMixDialog by remember { mutableStateOf(false) }
-                    val (_, onDjMixPickBestChange) = rememberPreference(
-                        pushkar.chorus.music.constants.DjMixPickBestKey,
-                        defaultValue = true,
-                    )
-                    ToggleButton(
-                        checked = djMixEnabled,
-                        onCheckedChange = { checked ->
-                            if (checked) showMixDialog = true else onDjMixEnabledChange(false)
-                        },
-                        enabled = true,
-                        shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
-                        colors = queueToggleColors,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(56.dp),
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.equalizer),
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        Spacer(Modifier.size(ToggleButtonDefaults.IconSpacing))
-                        Text(
-                            text = if (MaterialTheme.isNothingTheme) "MIX" else "Mix",
-                            style = MaterialTheme.typography.labelMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    if (showMixDialog) {
-                        pushkar.chorus.music.ui.component.MixStartDialog(
-                            onDismiss = { showMixDialog = false },
-                            onStart = { best ->
-                                showMixDialog = false
-                                onDjMixPickBestChange(best)
-                                onDjMixEnabledChange(true)
-                            },
-                        )
-                    }
                 }
 
-                Row(
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.continue_playing),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = stringResource(R.string.next_in_queue),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-
-                    Column(
-                        horizontalAlignment = Alignment.End,
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            text = pluralStringResource(
-                                R.plurals.n_song,
-                                queueWindows.size,
-                                queueWindows.size
-                            ),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = makeTimeString(queueLength * 1000L),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                queueControlsContent()
                 }
 
                 AnimatedVisibility(
@@ -949,6 +885,12 @@ fun Queue(
                         )
                     }
 
+                    if (isInlineFluid) {
+                        item(key = "inline_queue_controls") {
+                            queueControlsContent()
+                        }
+                    }
+
                     itemsIndexed(
                         items = mutableQueueWindows,
                         key = { _, item -> item.uid.toString() },
@@ -1018,6 +960,12 @@ fun Queue(
                                             isActive = isActive,
                                             isPlaying = isPlaying && isActive,
                                             shape = listItemShape(index, mutableQueueWindows.size),
+                                            color = if (isInlineFluid) {
+                                                if (isActive) onBackgroundColor.copy(alpha = 0.14f)
+                                                else Color.Transparent
+                                            } else {
+                                                MaterialTheme.colorScheme.surfaceContainer
+                                            },
                                             trailingContent = {
                                                 if (inSelectMode) {
                                                     Checkbox(
@@ -1227,6 +1175,198 @@ fun Queue(
             }
         }
     }
+    if (isInlineFluid) {
+        Box(modifier = modifier.fillMaxSize()) {
+            queueBody()
+        }
+    } else {
+    BottomSheet(
+        state = state,
+        modifier = modifier,
+        background = {
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f)))
+        },
+        collapsedContent = {
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 30.dp, vertical = 12.dp)
+                    .windowInsetsPadding(
+                        WindowInsets.systemBars.only(
+                            WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal
+                        ),
+                    ),
+            ) {
+                val buttonSize = 42.dp
+                val iconSize = 24.dp
+                val queueShape = RoundedCornerShape(
+                    topStart = 50.dp, bottomStart = 50.dp,
+                    topEnd = 3.dp, bottomEnd = 3.dp
+                )
+                val middleShape = RoundedCornerShape(3.dp)
+                val repeatShape = RoundedCornerShape(
+                    topStart = 3.dp, bottomStart = 3.dp,
+                    topEnd = 50.dp, bottomEnd = 50.dp
+                )
+
+                PlayerQueueButton(
+                    icon = R.drawable.queue_music,
+                    onClick = { state.expandSoft() },
+                    isActive = false,
+                    shape = queueShape,
+                    modifier = Modifier.size(buttonSize),
+                    textButtonColor = textButtonColor,
+                    iconButtonColor = iconButtonColor,
+                    iconSize = iconSize,
+                    textBackgroundColor = TextBackgroundColor,
+                    playerBackground = playerBackground
+                )
+
+                PlayerQueueButton(
+                    icon = R.drawable.bedtime,
+                    onClick = {
+                        if (sleepTimerEnabled) {
+                            playerConnection.service.sleepTimer.clear()
+                        } else {
+                            showSleepTimerDialog = true
+                        }
+                    },
+                    isActive = sleepTimerEnabled,
+                    enabled = true,
+                    shape = middleShape,
+                    modifier = Modifier.size(buttonSize),
+                    textButtonColor = textButtonColor,
+                    iconButtonColor = iconButtonColor,
+                    text = if (sleepTimerEnabled) makeTimeString(sleepTimerTimeLeft) else null,
+                    iconSize = iconSize,
+                    textBackgroundColor = TextBackgroundColor,
+                    playerBackground = playerBackground
+                )
+
+                PlayerQueueButton(
+                    icon = R.drawable.lyrics,
+                    onClick = { onToggleLyrics() },
+                    isActive = showInlineLyrics,
+                    shape = middleShape,
+                    modifier = Modifier.size(buttonSize),
+                    textButtonColor = textButtonColor,
+                    iconButtonColor = if (hasLyrics || showInlineLyrics) iconButtonColor else iconButtonColor.copy(alpha = 0.6f),
+                    iconSize = iconSize,
+                    textBackgroundColor = TextBackgroundColor,
+                    playerBackground = playerBackground
+                )
+
+                val shuffleModeEnabledInside by playerConnection.shuffleModeEnabled.collectAsState()
+                PlayerQueueButton(
+                    icon = R.drawable.shuffle,
+                    onClick = {
+                        playerConnection.player.shuffleModeEnabled = !shuffleModeEnabledInside
+                    },
+                    isActive = shuffleModeEnabledInside,
+                    enabled = true,
+                    shape = middleShape,
+                    modifier = Modifier.size(buttonSize),
+                    textButtonColor = textButtonColor,
+                    iconButtonColor = iconButtonColor,
+                    iconSize = iconSize,
+                    textBackgroundColor = TextBackgroundColor,
+                    playerBackground = playerBackground
+                )
+
+                PlayerQueueButton(
+                    icon = when (repeatMode) {
+                        Player.REPEAT_MODE_ALL -> R.drawable.repeat
+                        Player.REPEAT_MODE_ONE -> R.drawable.repeat_one
+                        else -> R.drawable.repeat
+                    },
+                    onClick = {
+                        playerConnection.player.toggleRepeatMode()
+                    },
+                    isActive = repeatMode != Player.REPEAT_MODE_OFF,
+                    enabled = true,
+                    shape = repeatShape,
+                    modifier = Modifier.size(buttonSize),
+                    textButtonColor = textButtonColor,
+                    iconButtonColor = iconButtonColor,
+                    iconSize = iconSize,
+                    textBackgroundColor = TextBackgroundColor,
+                    playerBackground = playerBackground
+                )
+
+            }
+            if (showAudioDeviceBottomSheet) {
+                AudioDeviceBottomSheet(onDismiss = { showAudioDeviceBottomSheet = false })
+            }
+
+            if (showSleepTimerDialog) {
+                ActionPromptDialog(
+                    titleBar = {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Text(
+                                text = stringResource(R.string.sleep_timer),
+                                overflow = TextOverflow.Ellipsis,
+                                maxLines = 1,
+                                style = MaterialTheme.typography.headlineSmall,
+                            )
+                        }
+                    },
+                    onDismiss = { showSleepTimerDialog = false },
+                    onConfirm = {
+                        showSleepTimerDialog = false
+                        playerConnection.service.sleepTimer.start(sleepTimerValue.roundToInt())
+                    },
+                    onCancel = {
+                        showSleepTimerDialog = false
+                    },
+                    onReset = {
+                        sleepTimerValue = 30f
+                    },
+                    content = {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = pluralStringResource(
+                                    R.plurals.minute,
+                                    sleepTimerValue.roundToInt(),
+                                    sleepTimerValue.roundToInt()
+                                ),
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
+
+                            Spacer(Modifier.height(16.dp))
+
+                            ChorusSlider(
+                                value = sleepTimerValue,
+                                onValueChange = { sleepTimerValue = it },
+                                valueRange = 5f..120f,
+                                steps = (120 - 5) / 5 - 1,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+
+                            Spacer(Modifier.height(8.dp))
+
+                            OutlinedButton(
+                                onClick = {
+                                    showSleepTimerDialog = false
+                                    playerConnection.service.sleepTimer.start(-1)
+                                }
+                            ) {
+                                Text(stringResource(R.string.end_of_song))
+                            }
+                        }
+                    }
+                )
+            }
+        },
+    ) {
+        queueBody()
+    }
+    }
 }
 
 @Composable
@@ -1245,19 +1385,32 @@ private fun PlayerQueueButton(
     playerBackground: PlayerBackgroundStyle
 ) {
     val alphaFactor = if (enabled) 1f else 0.35f
+    val isNothing = MaterialTheme.isNothingTheme
+    val nothingTokens = pushkar.chorus.music.ui.theme.LocalNothingTokens.current
+    val resolvedShape = if (isNothing) RoundedCornerShape(50) else shape
 
     val buttonModifier = Modifier
-        .clip(shape)
+        .clip(resolvedShape)
         .clickable(enabled = enabled, onClick = onClick)
 
-    val appliedModifier = if (isActive) {
+    val appliedModifier = if (isNothing) {
+        modifier.then(
+            buttonModifier
+                .background(if (isActive) NothingRed.copy(alpha = 0.16f) else nothingTokens.surface1)
+                .border(
+                    width = 1.dp,
+                    color = if (isActive) NothingRed.copy(alpha = 0.75f) else nothingTokens.border,
+                    shape = resolvedShape,
+                )
+        ).alpha(alphaFactor)
+    } else if (isActive) {
         modifier.then(buttonModifier.background(textButtonColor)).alpha(alphaFactor)
     } else {
         modifier.then(
             buttonModifier.border(
                 width = 1.dp,
                 color = textButtonColor.copy(alpha = 0.3f),
-                shape = shape
+                shape = resolvedShape
             )
         ).alpha(alphaFactor)
     }
@@ -1269,7 +1422,11 @@ private fun PlayerQueueButton(
         if (text != null) {
             Text(
                 text = text,
-                color = iconButtonColor.copy(alpha = if (enabled) 1f else 0.6f),
+                color = when {
+                    isNothing && isActive -> NothingRed
+                    isNothing -> nothingTokens.textPrimary
+                    else -> iconButtonColor.copy(alpha = if (enabled) 1f else 0.6f)
+                },
                 fontSize = 10.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -1279,7 +1436,9 @@ private fun PlayerQueueButton(
                     .basicMarquee()
             )
         } else {
-            val baseTint = if (isActive) {
+            val baseTint = if (isNothing) {
+                if (isActive) NothingRed else nothingTokens.textPrimary
+            } else if (isActive) {
                 iconButtonColor
             } else {
                 when (playerBackground) {

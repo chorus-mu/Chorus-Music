@@ -37,7 +37,7 @@ class CrashHandler private constructor(
                 putExtra(EXTRA_CRASH_PATH, crashFile(applicationContext).absolutePath)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
             }
-            runCatching { applicationContext.startActivity(intent) }
+            val _ = runCatching { applicationContext.startActivity(intent) }
 
             android.os.Process.killProcess(android.os.Process.myPid())
             exitProcess(1)
@@ -83,7 +83,7 @@ class CrashHandler private constructor(
             File(context.filesDir, CRASH_LOG_FILE)
 
         private fun persistCrashLog(context: Context, crashLog: String) {
-            runCatching {
+            val _ = runCatching {
                 val target = crashFile(context)
                 val tmp = File(context.filesDir, "$CRASH_LOG_FILE.tmp")
                 tmp.writeText(crashLog)
@@ -115,7 +115,7 @@ class CrashHandler private constructor(
         }
 
         fun clearPendingCrashReport(context: Context) {
-            runCatching { crashFile(context).delete() }
+            val _ = runCatching { crashFile(context).delete() }
         }
 
         fun install(context: Context) {

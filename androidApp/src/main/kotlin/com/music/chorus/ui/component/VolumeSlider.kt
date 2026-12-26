@@ -92,12 +92,21 @@ fun VolumeSlider(
         return
     }
 
+    val volumeSliderState = remember {
+        androidx.compose.material3.SliderState(
+            value = value.coerceIn(0f, 1f),
+            trackRange = 0f..1f,
+        )
+    }
+    if (!volumeSliderState.isDragging) {
+        volumeSliderState.value = value.coerceIn(0f, 1f)
+    }
+
     Slider(
-        value = value,
+        state = volumeSliderState,
         onValueChange = onValueChange,
         modifier = modifier,
         enabled = enabled,
-        valueRange = 0f..1f,
         onValueChangeFinished = onValueChangeFinished,
         colors = colors,
         interactionSource = interactionSource,

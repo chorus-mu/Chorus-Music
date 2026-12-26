@@ -115,12 +115,15 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
+import pushkar.chorus.music.di.LyricsHelperEntryPoint
 import pushkar.chorus.music.LocalDatabase
 import pushkar.chorus.music.LocalPlayerConnection
+import pushkar.chorus.music.constants.BeatTrackerModelEnabledKey
 import pushkar.chorus.music.constants.FullScreenLyricsKey
 import pushkar.chorus.music.constants.LyricsClickKey
 import pushkar.chorus.music.constants.LyricsConvertedSyllableKey
@@ -143,6 +146,9 @@ import pushkar.chorus.music.constants.LyricsRomanizeUkrainianKey
 import pushkar.chorus.music.constants.LyricsScrollKey
 import pushkar.chorus.music.constants.LyricsStandardBlurKey
 import pushkar.chorus.music.constants.NeuralForcedAlignmentKey
+import pushkar.chorus.music.constants.VocalSeparationModelEnabledKey
+import pushkar.chorus.music.ml.BeatTrackerEngine
+import pushkar.chorus.music.ml.VocalSeparationEngine
 import pushkar.chorus.music.lyrics.LyricsUtils
 import pushkar.chorus.music.lyrics.synced.NeuralVocalAligner
 import pushkar.chorus.music.lyrics.synced.CharGrowth
@@ -178,7 +184,7 @@ private const val UNSUNG_ALPHA = 0.45f
 private const val GLOW_ALPHA = 0.62f
 private val GLOW_RADIUS = 6.dp
 private val GLOW_ROOM = 10.dp
-private val WIPE_FEATHER = 30.dp
+private val WIPE_FEATHER = 18.dp
 private val WORD_RISE = 2.dp
 private const val GROW_HEADROOM = 3f
 private val DUET_LANE = 44.dp
@@ -452,6 +458,8 @@ fun SyncedLyricsView(
     val convertedSyllable by rememberPreference(LyricsConvertedSyllableKey, false)
     val convertedSynced by rememberPreference(LyricsConvertedSyncedKey, false)
     val neuralForcedAlignment by rememberPreference(NeuralForcedAlignmentKey, true)
+    val vocalSeparationEnabled by rememberPreference(VocalSeparationModelEnabledKey, true)
+    val beatTrackerEnabled by rememberPreference(BeatTrackerModelEnabledKey, true)
     val (fullScreenLyrics, onFullScreenLyricsChange) = rememberPreference(FullScreenLyricsKey, true)
     val (romanizationEnabled, onRomanizationEnabledChange) = rememberPreference(LyricsRomanizeEnabledKey, true)
     val romanizeAsMain by rememberPreference(LyricsRomanizeAsMainKey, false)
@@ -478,17 +486,26 @@ fun SyncedLyricsView(
             .maxOfOrNull { (it.segment[1] * 1000f).toLong() }
             ?: 0L
     }
+    val baseLines = remember(rawLyrics) { parseChorusLyricsToSynced(rawLyrics) }
+    val isPlainSource = remember(baseLines) { PlainTextToTtmlConverter.isPlainTextOnly(baseLines) }
     var lines by remember(rawLyrics, convertedSyllable, convertedSynced, trackDurationMs, sponsorIntroEndMs) {
-        val base = parseChorusLyricsToSynced(rawLyrics)
         val resolved = PlainTextToTtmlConverter.resolveLines(
             rawText = rawLyrics,
-            base = base,
+            base = baseLines,
             trackDurationMs = trackDurationMs,
             convertedSyllable = convertedSyllable,
             convertedSynced = convertedSynced,
             introOffsetMs = sponsorIntroEndMs,
         )
-        mutableStateOf(resolved.withInstrumentalGaps())
+        // Do not inject synthetic 3-dot instrumental gaps into unaligned plain-text guesses.
+        val finalLines = if (isPlainSource) resolved else resolved.withInstrumentalGaps()
+        mutableStateOf(finalLines)
+    }
+    var alignedFromAudio by remember(currentSong?.song?.id, rawLyrics, convertedSyllable, convertedSynced) {
+        mutableStateOf(false)
+    }
+    var liveOnsetAnchored by remember(currentSong?.song?.id, rawLyrics, convertedSyllable, convertedSynced) {
+        mutableStateOf(false)
     }
     val isSynced = remember(lines) { lines.any { it.timeMs > 0L } }
     val hasNonLatin = remember(lines) {
@@ -692,44 +709,150 @@ fun SyncedLyricsView(
     var pendingSeekTargetMs by remember(currentSong?.song?.id, rawLyrics) { mutableStateOf<Long?>(null) }
     var pendingSeekSetAtMs by remember(currentSong?.song?.id, rawLyrics) { mutableStateOf(0.0) }
 
-    LaunchedEffect(currentSong?.song?.id, rawLyrics, neuralForcedAlignment, convertedSyllable, convertedSynced) {
+    LaunchedEffect(
+        currentSong?.song?.id,
+        rawLyrics,
+        neuralForcedAlignment,
+        vocalSeparationEnabled,
+        beatTrackerEnabled,
+        convertedSyllable,
+        convertedSynced,
+    ) {
         VocalEnergyMonitor.resetTrackState()
+        val songId = currentSong?.song?.id
+        val shouldAlign = (isPlainSource && (convertedSyllable || convertedSynced)) ||
+            (!isPlainSource && convertedSyllable && lines.any { it.isWordSynced })
+
+        // Fast disk cache hit on repeat plays for converted syllable TTML.
+        if (convertedSyllable && !songId.isNullOrBlank()) {
+            val cached = withContext(Dispatchers.IO) {
+                LrcToTtmlConverter.loadCachedTtml(context.cacheDir, songId, rawLyrics.hashCode())
+            }
+            if (cached != null) {
+                lines = cached.withInstrumentalGaps()
+                alignedFromAudio = true
+            }
+        }
+
         if (neuralForcedAlignment) {
             if (!NeuralVocalAligner.isModelDownloaded(context.filesDir)) {
                 NeuralVocalAligner.downloadModel(context.filesDir)
             }
             NeuralVocalAligner.initLive(context.filesDir)
         }
+
+        if (!shouldAlign) return@LaunchedEffect
+
         val mediaUri = playerConnection.player.currentMediaItem?.localConfiguration?.uri
-        if (neuralForcedAlignment && mediaUri?.scheme == "file") {
-            val path = mediaUri.path
-            if (!path.isNullOrBlank() && NeuralVocalAligner.isModelDownloaded(context.filesDir)) {
-                val isPlain = PlainTextToTtmlConverter.isPlainTextOnly(parseChorusLyricsToSynced(rawLyrics))
-                val aligned = when {
-                    isPlain && (convertedSyllable || convertedSynced) -> {
-                        PlainTextToTtmlConverter.alignPlainTextWithAudio(
-                            filesDir = context.filesDir,
-                            audioPath = path,
-                            rawText = rawLyrics,
-                            trackDurationMs = trackDurationMs,
-                            wordByWord = convertedSyllable,
+        val entryPoint = if (mediaUri?.scheme != "file" && mediaUri?.scheme != "content" && !songId.isNullOrBlank()) {
+            runCatching {
+                EntryPointAccessors.fromApplication(
+                    context.applicationContext,
+                    LyricsHelperEntryPoint::class.java,
+                )
+            }.getOrNull()
+        } else {
+            null
+        }
+
+        val pcm16k = withContext(Dispatchers.IO) {
+            when {
+                mediaUri?.scheme == "file" && !mediaUri.path.isNullOrBlank() ->
+                    NeuralVocalAligner.decodeTo16kMono(mediaUri.path!!, maxSeconds = 300)
+                mediaUri?.scheme == "content" ->
+                    NeuralVocalAligner.decodeUriTo16kMono(context, mediaUri, maxSeconds = 300)
+                !songId.isNullOrBlank() && entryPoint != null ->
+                    NeuralVocalAligner.decodeCachedTo16kMono(
+                        mediaId = songId,
+                        downloadCache = entryPoint.downloadCache(),
+                        playerCache = entryPoint.playerCache(),
+                        maxSeconds = 300,
+                    )
+                else -> null
+            }
+        } ?: return@LaunchedEffect
+
+        val dspProbs = withContext(Dispatchers.Default) {
+            NeuralVocalAligner.scoreDspVocalProbs16k(pcm16k)
+        }
+        val sileroProbs = if (neuralForcedAlignment && NeuralVocalAligner.isModelDownloaded(context.filesDir)) {
+            withContext(Dispatchers.Default) {
+                NeuralVocalAligner.scoreFrames16k(context.filesDir, pcm16k)
+            }
+        } else {
+            FloatArray(0)
+        }
+
+        // Optional Open-Unmix UMX-HQ isolated vocal curve (strips drums/bass/guitars).
+        val umxVocalProbs = if (vocalSeparationEnabled && VocalSeparationEngine.isModelDownloaded(context.filesDir)) {
+            val stereo44k = withContext(Dispatchers.IO) {
+                when {
+                    mediaUri?.scheme == "file" && !mediaUri.path.isNullOrBlank() ->
+                        NeuralVocalAligner.decodeTo44kStereo(mediaUri.path!!, maxSeconds = 135)
+                    mediaUri?.scheme == "content" ->
+                        NeuralVocalAligner.decodeUriTo44kStereo(context, mediaUri, maxSeconds = 135)
+                    !songId.isNullOrBlank() && entryPoint != null ->
+                        NeuralVocalAligner.decodeCachedTo44kStereo(
+                            mediaId = songId,
+                            downloadCache = entryPoint.downloadCache(),
+                            playerCache = entryPoint.playerCache(),
+                            maxSeconds = 135,
                         )
-                    }
-                    !isPlain && lines.any { it.isWordSynced } -> {
-                        NeuralVocalAligner.alignFileLines(context.filesDir, path, lines)
-                    }
-                    else -> lines
-                }
-                if (aligned !== lines && aligned.isNotEmpty()) {
-                    lines = aligned.withInstrumentalGaps()
+                    else -> null
                 }
             }
+            if (stereo44k != null) {
+                VocalSeparationEngine.computeVocalCurve32ms(
+                    filesDir = context.filesDir,
+                    left44k = stereo44k.first,
+                    right44k = stereo44k.second,
+                )
+            } else {
+                FloatArray(0)
+            }
+        } else {
+            FloatArray(0)
+        }
+
+        val probs = NeuralVocalAligner.fuseMultiModelProbs(
+            dspProbs = dspProbs,
+            neuralProbs = sileroProbs,
+            umxVocalProbs = umxVocalProbs,
+        )
+        if (probs.isEmpty()) return@LaunchedEffect
+
+        // Optional Beat This! neural beat/downbeat tracking for gentle stanza/phrase snapping.
+        val beatResult = if (isPlainSource && beatTrackerEnabled && BeatTrackerEngine.isModelDownloaded(context.filesDir)) {
+            val mono22k = withContext(Dispatchers.Default) { BeatTrackerEngine.resample16kTo22k(pcm16k) }
+            BeatTrackerEngine.analyzeBeats22k(context.filesDir, mono22k)
+        } else {
+            null
+        }
+
+        val aligned = if (isPlainSource) {
+            PlainTextToTtmlConverter.alignPlainTextWithProbs(
+                rawText = rawLyrics,
+                probs = probs,
+                trackDurationMs = trackDurationMs,
+                wordByWord = convertedSyllable,
+                beatAnchorsMs = beatResult?.beatTimesMs ?: LongArray(0),
+                downbeatAnchorsMs = beatResult?.downbeatTimesMs ?: LongArray(0),
+            )
+        } else {
+            withContext(Dispatchers.Default) {
+                NeuralVocalAligner.alignLinesWithProbs(lines, probs)
+            }
+        }
+        if (aligned !== lines && aligned.isNotEmpty()) {
+            lines = aligned.withInstrumentalGaps()
+            alignedFromAudio = true
         }
     }
 
     DisposableEffect(currentSong?.song?.id, rawLyrics, convertedSyllable, convertedSynced) {
         onDispose {
-            if (convertedSyllable && lines.any { it.isWordSynced }) {
+            // Only cache audio-aligned converted TTML so unaligned guesses never poison future plays.
+            if (convertedSyllable && alignedFromAudio && lines.any { it.isWordSynced }) {
                 LrcToTtmlConverter.saveCachedTtml(context.cacheDir, currentSong?.song?.id, rawLyrics.hashCode(), lines)
             }
         }
@@ -806,6 +929,33 @@ fun SyncedLyricsView(
                 clock.longValue = newClock
 
                 val live = VocalEnergyMonitor.isLive(nowNanos)
+                // Live onset anchor for freshly streamed uncached plain-text tracks:
+                // lock the intro offset once real singing starts (within 1.5s..28s) so
+                // plain text doesn't start too early during long intros.
+                if (isPlainSource && (convertedSyllable || convertedSynced) &&
+                    !alignedFromAudio && !liveOnsetAnchored &&
+                    latestIsPlaying && live && VocalEnergyMonitor.isSingingActive &&
+                    newClock in 500L..28_000L && firstLyricMs > 0L &&
+                    abs(newClock - firstLyricMs) >= 800L
+                ) {
+                    liveOnsetAnchored = true
+                    val anchored = PlainTextToTtmlConverter.resolveLines(
+                        rawText = rawLyrics,
+                        base = baseLines,
+                        trackDurationMs = trackDurationMs,
+                        convertedSyllable = convertedSyllable,
+                        convertedSynced = convertedSynced,
+                        introOffsetMs = newClock,
+                    )
+                    if (anchored.isNotEmpty()) {
+                        // Show a leading 3-dot intro only if the real detected vocal onset is >= 4s.
+                        lines = if (anchored.first().timeMs >= 4_000L) {
+                            listOf(LyricLine(0L, "")) + anchored.filter { !it.isGap }
+                        } else {
+                            anchored.filter { !it.isGap }
+                        }
+                    }
+                }
                 val idx = activeLyricRows(lines, newClock).firstOrNull() ?: -1
                 val activeLine = lines.getOrNull(idx)
                 if (latestIsPlaying && activeLine != null && !activeLine.isGap && live) {
@@ -1075,7 +1225,10 @@ fun SyncedLyricsView(
                         scaleY = scale
                         transformOrigin = TransformOrigin(if (alignEnd) 1f else 0f, 0.5f)
                     }
-                    .then(if (blur > 0.5.dp) Modifier.blur(blur, BlurredEdgeTreatment.Unbounded) else Modifier)
+                    .then(
+                        if (!MaterialTheme.isNothingTheme && blur > 0.5.dp) Modifier.blur(blur, BlurredEdgeTreatment.Unbounded)
+                        else Modifier
+                    )
                     .clip(RoundedCornerShape(12.dp))
                     .pointerInput(clickToSeek, line.timeMs) {
                         detectTapGestures(
@@ -1106,8 +1259,12 @@ fun SyncedLyricsView(
                     }
                     .padding(vertical = 4.dp)
             ) {
+                val lineFontFamily = remember(line.text, isNothing) {
+                    val hasNonLatin = line.text.any { ch -> ch.code > 0x024F }
+                    if (isNothing && !hasNonLatin) NothingFonts.DotMatrix else SFProDisplay
+                }
                 val style = TextStyle(
-                    fontFamily = if (MaterialTheme.isNothingTheme) NothingFonts.DotMatrix else SFProDisplay,
+                    fontFamily = lineFontFamily,
                     fontSize = 34.sp,
                     lineHeight = 41.sp,
                     fontWeight = FontWeight.ExtraBold,
@@ -1223,8 +1380,12 @@ fun SyncedLyricsView(
                     val subText = romanizedMain
                     val showSub = subText != null || (shownSubMode.intValue != 0 && subRevealProgress.value > 0.01f)
                     if (subText != null && showSub) {
+                        val subFontFamily = remember(subText, isNothing) {
+                            val hasNonLatin = subText.any { ch -> ch.code > 0x024F }
+                            if (isNothing && !hasNonLatin) NothingFonts.DotMatrix else SFProDisplay
+                        }
                         val subStyle = TextStyle(
-                            fontFamily = if (MaterialTheme.isNothingTheme) NothingFonts.DotMatrix else SFProDisplay,
+                            fontFamily = subFontFamily,
                             fontSize = SUB_LYRIC_FONT_SIZE,
                             lineHeight = SUB_LYRIC_LINE_HEIGHT,
                             fontWeight = FontWeight.Bold,
@@ -1726,7 +1887,7 @@ internal fun SweptLyricLine(
         val position = drawnAt()
         when {
             position >= line.endMs -> drawContent()
-            position <= line.timeMs -> Unit
+            position < line.animatesFromMs -> Unit
             else -> layout?.let {
                 sweepTo(it, line.revealedChars(position), line.sweepSpans, feather)
             }
@@ -1793,7 +1954,7 @@ internal fun SweptLyricLine(
                     maxLines = maxLines,
                     overflow = overflow,
                     modifier = glowAlphaLayer
-                        .blur(glowRadius, BlurredEdgeTreatment.Unbounded)
+                        .then(if (!MaterialTheme.isNothingTheme) Modifier.blur(glowRadius, BlurredEdgeTreatment.Unbounded) else Modifier)
                         .then(room)
                         .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                         .drawWithContent {
@@ -2105,18 +2266,27 @@ private fun ContentDrawScope.sweepTo(
         val lineRight = layout.getLineRight(visualLine)
         val safeCharPos = charPos.coerceIn(lineLeft, lineRight)
 
+        val distFromStart = if (rtl) lineRight - safeCharPos else safeCharPos - lineLeft
+        val distToEnd = if (rtl) safeCharPos - lineLeft else lineRight - safeCharPos
         val featherPx = if (feather && cut) {
             minOf(
                 WIPE_FEATHER.toPx(),
-                if (rtl) lineRight - safeCharPos else safeCharPos - lineLeft,
-            )
+                distFromStart * 1.4f,
+                distToEnd * 1.4f,
+            ).coerceAtLeast(0f)
         } else {
             0f
         }
-        val lead = if (rtl) {
-            (safeCharPos - featherPx).coerceAtLeast(lineLeft)
+        val halfFeather = featherPx * 0.5f
+        val trail = if (rtl) {
+            (safeCharPos + halfFeather).coerceAtMost(lineRight)
         } else {
-            (safeCharPos + featherPx).coerceAtMost(lineRight)
+            (safeCharPos - halfFeather).coerceAtLeast(lineLeft)
+        }
+        val lead = if (rtl) {
+            (safeCharPos - halfFeather).coerceAtLeast(lineLeft)
+        } else {
+            (safeCharPos + halfFeather).coerceAtMost(lineRight)
         }
 
         val (clipLeft, clipRight) = if (rtl) {
@@ -2146,8 +2316,8 @@ private fun ContentDrawScope.sweepTo(
                 brush = Brush.horizontalGradient(
                     0f to Color.White,
                     1f to Color.Transparent,
-                    startX = safeCharPos,
-                    endX = if (rtl) safeCharPos - featherPx else safeCharPos + featherPx,
+                    startX = trail,
+                    endX = lead,
                 ),
                 blendMode = BlendMode.DstIn,
             )
@@ -2201,18 +2371,23 @@ private fun ContentDrawScope.maskSweep(
         val lineRight = layout.getLineRight(visualLine)
         val charPos = horizontalAt(layout, revealedChars, visualLine, spans).coerceIn(lineLeft, lineRight)
 
+        val distFromStart = if (rtl) lineRight - charPos else charPos - lineLeft
+        val distToEnd = if (rtl) charPos - lineLeft else lineRight - charPos
         val featherPx = if (feather) {
             minOf(
                 WIPE_FEATHER.toPx(),
-                if (rtl) lineRight - charPos else charPos - lineLeft,
-            )
+                distFromStart * 1.4f,
+                distToEnd * 1.4f,
+            ).coerceAtLeast(0f)
         } else {
             0f
         }
+        val halfFeather = featherPx * 0.5f
 
         clipRect(top = top, bottom = bottom) {
             if (rtl) {
-                val lead = (charPos - featherPx).coerceAtLeast(lineLeft)
+                val lead = (charPos - halfFeather).coerceAtLeast(lineLeft)
+                val trail = (charPos + halfFeather).coerceAtMost(lineRight)
                 if (lead > 0f) {
                     drawRect(
                         color = dimColor,
@@ -2221,47 +2396,48 @@ private fun ContentDrawScope.maskSweep(
                         blendMode = BlendMode.SrcIn,
                     )
                 }
-                if (featherPx >= 0.5f && charPos > lead) {
+                if (featherPx >= 0.5f && trail > lead) {
                     drawRect(
                         brush = Brush.horizontalGradient(
                             0f to dimColor,
                             1f to litColor,
                             startX = lead,
-                            endX = charPos,
+                            endX = trail,
                         ),
                         topLeft = androidx.compose.ui.geometry.Offset(lead, top),
-                        size = androidx.compose.ui.geometry.Size(charPos - lead, bottom - top),
+                        size = androidx.compose.ui.geometry.Size(trail - lead, bottom - top),
                         blendMode = BlendMode.SrcIn,
                     )
                 }
-                if (size.width > charPos) {
+                if (size.width > trail) {
                     drawRect(
                         color = litColor,
-                        topLeft = androidx.compose.ui.geometry.Offset(charPos, top),
-                        size = androidx.compose.ui.geometry.Size(size.width - charPos, bottom - top),
+                        topLeft = androidx.compose.ui.geometry.Offset(trail, top),
+                        size = androidx.compose.ui.geometry.Size(size.width - trail, bottom - top),
                         blendMode = BlendMode.SrcIn,
                     )
                 }
             } else {
-                val lead = (charPos + featherPx).coerceAtMost(lineRight)
-                if (charPos > 0f) {
+                val trail = (charPos - halfFeather).coerceAtLeast(lineLeft)
+                val lead = (charPos + halfFeather).coerceAtMost(lineRight)
+                if (trail > 0f) {
                     drawRect(
                         color = litColor,
                         topLeft = androidx.compose.ui.geometry.Offset(0f, top),
-                        size = androidx.compose.ui.geometry.Size(charPos, bottom - top),
+                        size = androidx.compose.ui.geometry.Size(trail, bottom - top),
                         blendMode = BlendMode.SrcIn,
                     )
                 }
-                if (featherPx >= 0.5f && lead > charPos) {
+                if (featherPx >= 0.5f && lead > trail) {
                     drawRect(
                         brush = Brush.horizontalGradient(
                             0f to litColor,
                             1f to dimColor,
-                            startX = charPos,
+                            startX = trail,
                             endX = lead,
                         ),
-                        topLeft = androidx.compose.ui.geometry.Offset(charPos, top),
-                        size = androidx.compose.ui.geometry.Size(lead - charPos, bottom - top),
+                        topLeft = androidx.compose.ui.geometry.Offset(trail, top),
+                        size = androidx.compose.ui.geometry.Size(lead - trail, bottom - top),
                         blendMode = BlendMode.SrcIn,
                     )
                 }

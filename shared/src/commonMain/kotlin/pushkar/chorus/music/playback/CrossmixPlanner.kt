@@ -7,7 +7,6 @@ import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-/** Transition length preset for Smart Crossmix. */
 enum class CrossmixLength(val label: String, val multiplier: Float, val defaultSeconds: Float) {
     SHORT("Short", 0.65f, 3f),
     MEDIUM("Medium", 1.0f, 5f),
@@ -21,7 +20,6 @@ enum class CrossmixStyleCategory {
     FLAVOUR,
 }
 
-/** Clean-room transition styles for Smart Crossmix. */
 enum class CrossmixStyle(
     val title: String,
     val subtitle: String,
@@ -50,7 +48,147 @@ data class CrossmixEnvelope(
     val duckFactor: Float,
 )
 
+data class CrossmixPairFacts(
+    val haveAnalysis: Boolean,
+    val hasOutGrid: Boolean,
+    val beatLocked: Boolean,
+    val keysClash: Boolean,
+    val vocalClash: Boolean,
+    val soft: Boolean,
+    val energyDelta: Double = 0.0,
+    val runwaySec: Double = 10.0,
+    val outId: String = "",
+    val inId: String = "",
+)
+
+data class CrossmixDecision(
+    val style: CrossmixStyle,
+    val strategy: String,
+    val reason: String,
+    val windowScale: Float = 1.0f,
+)
+
 object CrossmixPlanner {
+    const val MIN_RUNWAY_SEC = 1.5
+
+    /** djb2 hash over UTF-8 bytes of "out:in" as an unsigned 32-bit value for deterministic tie-breaking. */
+    fun pairHash(outId: String, inId: String): Long {
+        var h = 5381L
+        for (b in "$outId:$inId".encodeToByteArray()) {
+            h = ((h shl 5) + h + (b.toLong() and 0xFF)) and 0xFFFFFFFFL
+        }
+        return h
+    }
+
+    private fun pickWeighted(
+        candidates: List<Pair<CrossmixStyle, Int>>,
+        outId: String,
+        inId: String,
+    ): CrossmixStyle {
+        val usable = candidates.filter { it.second > 0 }
+        if (usable.isEmpty()) return CrossmixStyle.SMOOTH_BLEND
+        val maxWeight = usable.maxOf { it.second }
+        val tied = usable.filter { it.second == maxWeight }
+        return if (tied.size == 1) {
+            tied[0].first
+        } else {
+            tied[(pairHash(outId, inId) % tied.size).toInt()].first
+        }
+    }
+
+    fun selectStrategy(
+        settings: CrossmixSettings,
+        facts: CrossmixPairFacts,
+    ): CrossmixDecision {
+        if (settings.style != CrossmixStyle.AUTO) {
+            val style = if (!settings.stunts && settings.style.category == CrossmixStyleCategory.FLAVOUR) {
+                CrossmixStyle.SMOOTH_BLEND
+            } else {
+                settings.style
+            }
+            return CrossmixDecision(style, strategy = "manual", reason = "user-selected ${style.title}")
+        }
+
+        if (facts.runwaySec < MIN_RUNWAY_SEC) {
+            return CrossmixDecision(
+                style = CrossmixStyle.SMOOTH_BLEND,
+                strategy = "refused",
+                reason = "short runway (${(facts.runwaySec * 10).toInt() / 10.0}s)",
+                windowScale = 0.35f,
+            )
+        }
+        if (!facts.haveAnalysis) {
+            return CrossmixDecision(
+                style = CrossmixStyle.SMOOTH_BLEND,
+                strategy = "fallback",
+                reason = "analysis unavailable",
+            )
+        }
+        if (facts.soft) {
+            return CrossmixDecision(
+                style = CrossmixStyle.CHILL_DROP,
+                strategy = "soft",
+                reason = "low energy / loose pulse",
+            )
+        }
+        if (facts.beatLocked && !facts.keysClash && !facts.vocalClash) {
+            val liftWeight = if (facts.energyDelta > 0.12 && settings.stunts) 3 else 1
+            val picked = pickWeighted(
+                listOf(
+                    CrossmixStyle.BASS_SWAP to 2,
+                    CrossmixStyle.FILTER_SWEEP to 2,
+                    CrossmixStyle.ENERGY_LIFT to liftWeight,
+                ),
+                facts.outId,
+                facts.inId,
+            )
+            return CrossmixDecision(
+                style = picked,
+                strategy = "groove",
+                reason = "tempo matched, keys and vocals clear",
+            )
+        }
+        if (facts.beatLocked) {
+            val picked = pickWeighted(
+                listOf(
+                    CrossmixStyle.ECHO_FADE to if (facts.vocalClash) 2 else 1,
+                    CrossmixStyle.SMOOTH_BLEND to if (facts.vocalClash) 1 else 2,
+                ),
+                facts.outId,
+                facts.inId,
+            )
+            return CrossmixDecision(
+                style = picked,
+                strategy = "groove-clash",
+                reason = if (facts.vocalClash) "tempo matched, vocal clash kept short" else "tempo matched, key clash kept short",
+                windowScale = 0.65f,
+            )
+        }
+        if (facts.hasOutGrid) {
+            val hasClash = facts.vocalClash || facts.keysClash
+            val picked = pickWeighted(
+                if (hasClash) {
+                    listOf(CrossmixStyle.ECHO_FADE to 2, CrossmixStyle.FILTER_SWEEP to 1)
+                } else {
+                    listOf(CrossmixStyle.FILTER_SWEEP to 2, CrossmixStyle.ECHO_FADE to 1)
+                },
+                facts.outId,
+                facts.inId,
+            )
+            return CrossmixDecision(
+                style = picked,
+                strategy = "phrase",
+                reason = if (hasClash) "tempo mismatch with clash: phrase handoff" else "tempo mismatch: phrase handoff",
+                windowScale = 0.85f,
+            )
+        }
+        return CrossmixDecision(
+            style = CrossmixStyle.SMOOTH_BLEND,
+            strategy = "fallback",
+            reason = "no reliable outgoing beat grid",
+        )
+    }
+
     fun effectiveDurationMs(baseSeconds: Float, length: CrossmixLength): Long {
         val clamped = (baseSeconds * length.multiplier).coerceIn(1.5f, 18f)
         return (clamped * 1000f).toLong()
@@ -117,7 +255,6 @@ object CrossmixPlanner {
         }
     }
 
-    /** Constant-power normalization so overlapping tracks never clip or spike in volume. */
     fun normalizeOverlapGains(envelope: CrossmixEnvelope): CrossmixEnvelope {
         val rms = sqrt((envelope.outgoingGain * envelope.outgoingGain) + (envelope.incomingGain * envelope.incomingGain))
         if (rms <= 1f || rms <= 0.0001f) return envelope
@@ -140,10 +277,6 @@ object CrossmixPlanner {
         return baseMs.coerceIn(1_500L, (usableMs / 3L).coerceAtLeast(2_000L))
     }
 
-    /**
-     * Compatibility score (0f..1f) used when "Pick best next song" is enabled.
-     * Higher score = smoother tempo, key, and energy flow.
-     */
     fun transitionScore(
         outgoingBpm: Float? = null,
         incomingBpm: Float? = null,

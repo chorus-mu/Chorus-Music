@@ -136,7 +136,7 @@ import pushkar.chorus.music.ui.component.TopBarActionGroupItem
 import pushkar.chorus.music.ui.component.TopBarIconButton
 import pushkar.chorus.music.ui.menu.AlbumMenu
 import pushkar.chorus.music.ui.menu.SongMenu
-import pushkar.chorus.music.ui.menu.YouTubeAlbumMenu
+import pushkar.chorus.music.ui.menu.OnlineAlbumMenu
 import pushkar.chorus.music.ui.menu.YouTubeArtistMenu
 import pushkar.chorus.music.ui.menu.YouTubePlaylistMenu
 import pushkar.chorus.music.ui.menu.YouTubeSongMenu
@@ -900,7 +900,7 @@ fun ArtistScreen(
                                                                     )
 
                                                                 is AlbumItem ->
-                                                                    YouTubeAlbumMenu(
+                                                                    OnlineAlbumMenu(
                                                                         albumItem = item,
                                                                         navController = navController,
                                                                         onDismiss = menuState::dismiss,

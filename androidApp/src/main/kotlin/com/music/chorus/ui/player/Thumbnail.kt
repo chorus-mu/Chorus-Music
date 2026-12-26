@@ -239,7 +239,7 @@ object CanvasArtworkPlaybackCache {
         while (map.size > limit) {
             val it = map.entries.iterator()
             if (it.hasNext()) {
-                it.next()
+                val _ = it.next()
                 it.remove()
             }
         }
@@ -260,7 +260,7 @@ object CanvasArtworkPlaybackCache {
         while (map.size > maxSize) {
             val it = map.entries.iterator()
             if (it.hasNext()) {
-                it.next()
+                val _ = it.next()
                 it.remove()
             } else {
                 break
@@ -507,6 +507,20 @@ fun Thumbnail(
                                 onOpenVideoQuality = onOpenVideoQuality,
                                 suppressCanvas = suppressCanvas,
                             )
+                        }
+                    }
+
+                    // Keep corner brackets fixed in place while album art swipes or shrinks underneath.
+                    if (MaterialTheme.isNothingTheme) {
+                        val fixedFrameSize = if (isLandscape) dimensions.thumbnailSize else dimensions.thumbnailSize
+                        NothingArtworkFrame(
+                            showInnerBorder = false,
+                            outset = 6.dp,
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .size(fixedFrameSize),
+                        ) {
+                            Spacer(Modifier.fillMaxSize())
                         }
                     }
                 }
@@ -803,19 +817,8 @@ private fun ThumbnailItem(
             }
         }
 
-        if (isNothing) {
-            NothingArtworkFrame(
-                cornerRadius = activeCardCornerRadius,
-                showInnerBorder = false,
-                outset = nothingFrameOutset,
-                modifier = Modifier.offset(x = sleeveOffsetX),
-            ) {
-                cardContent()
-            }
-        } else {
-            Box(modifier = Modifier.offset(x = sleeveOffsetX)) {
-                cardContent()
-            }
+        Box(modifier = Modifier.offset(x = sleeveOffsetX)) {
+            cardContent()
         }
 
         if (!videoActive) {

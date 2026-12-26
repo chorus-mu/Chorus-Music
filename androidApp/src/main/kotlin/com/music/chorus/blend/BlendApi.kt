@@ -142,7 +142,7 @@ object BlendStore {
         val clean = token.trim().lowercase()
         val file = blendFile(context, clean)
         val tmp = File(file.parentFile, "${file.name}.tmp")
-        runCatching {
+        val _ = runCatching {
             tmp.writeText(rawJson)
             if (!tmp.renameTo(file)) {
                 file.writeText(rawJson)
@@ -175,7 +175,7 @@ object BlendStore {
 
     fun deleteCachedBlend(context: Context, token: String) {
         val clean = token.trim().lowercase()
-        runCatching { blendFile(context, clean).delete() }
+        val _ = runCatching { blendFile(context, clean).delete() }
         val p = prefs(context)
         val mtMap = runCatching { JSONObject(p.getString(KEY_MEMBER_TOKENS, "{}") ?: "{}") }.getOrDefault(JSONObject())
         mtMap.remove(clean)
@@ -282,12 +282,12 @@ object BlendApi {
     ): BlendResult? {
         val cached = BlendStore.loadCachedBlend(context, token)
         if (cached != null && System.currentTimeMillis() - cached.story.lastUpdatedAt < maxAgeMs) {
-            if (cached.isReady) runCatching { ensureLocalPlaylist(database, cached) }
+            if (cached.isReady) { val _ = runCatching { ensureLocalPlaylist(database, cached) } }
             return cached
         }
         val snapshot = buildLocalSnapshot(context, database)
         return syncBlend(context, token, snapshot).onSuccess { fresh ->
-            if (fresh.isReady) runCatching { ensureLocalPlaylist(database, fresh) }
+            if (fresh.isReady) { val _ = runCatching { ensureLocalPlaylist(database, fresh) } }
         }.getOrNull() ?: cached
     }
 
@@ -304,7 +304,7 @@ object BlendApi {
         if (tokens.isEmpty()) return@withContext
         val snapshot = runCatching { buildLocalSnapshot(context, database) }.getOrNull()
         for (token in tokens) {
-            runCatching {
+            val _ = runCatching {
                 val cached = BlendStore.loadCachedBlend(context, token)
                 if (cached != null && cached.isReady) {
                     ensureLocalPlaylist(database, cached)
@@ -523,7 +523,7 @@ object BlendApi {
             if (getArtistById(artistId) == null) {
                 insert(ArtistEntity(id = artistId, name = t.artist.trim(), isLocal = true))
             }
-            runCatching {
+            val _ = runCatching {
                 insert(SongArtistMap(songId = t.id, artistId = artistId, position = 0))
             }
         }

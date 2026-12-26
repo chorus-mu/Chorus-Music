@@ -12,4 +12,9 @@ internal actual fun <K : Any, V : Any> lruMap(maxSize: Int): LruMap<K, V> = obje
     override fun put(key: K, value: V) {
         map[key] = value
     }
+
+    @Synchronized
+    override fun clear() {
+        map.clear()
+    }
 }

@@ -48,7 +48,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -93,7 +92,7 @@ fun VoiceSearchSheet(
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = androidx.compose.material3.rememberBottomSheetState(initialValue = androidx.compose.material3.SheetValue.Hidden, confirmValueChange = { it != androidx.compose.material3.SheetValue.PartiallyExpanded })
     val recognitionLanguage = Locale.getDefault().toLanguageTag()
 
     var listenState by remember { mutableStateOf(VoiceListenState.LISTENING) }
@@ -251,7 +250,7 @@ fun VoiceSearchSheet(
             }
 
             onDispose {
-                runCatching {
+                val _ = runCatching {
                     recognizer.stopListening()
                     recognizer.cancel()
                     recognizer.destroy()

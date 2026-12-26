@@ -29,6 +29,8 @@ include(
     ":chorusmusiccanvas",
     ":applecanvas",
     ":unison",
+    ":metadata",
+    ":dsp-core",
     ":tuiApp",
     ":shared"
 )

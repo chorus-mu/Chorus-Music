@@ -15,7 +15,7 @@ object LrcToTtmlConverter {
 
     private val WORD_TOKEN_REGEX = Regex("\\S+")
     private val SUSTAINED_VOWEL_REGEX = Regex("[aeiou]{2,}|[ー～~]")
-    private const val CACHE_DIR_NAME = "ttml_converted_v1"
+    private const val CACHE_DIR_NAME = "ttml_converted_v2"
 
     private data class LineWeightMetrics(
         val tokens: List<String>,
@@ -114,13 +114,18 @@ object LrcToTtmlConverter {
                 ?.timeMs
             val sungUntil = line.sungUntilMs
             val rawEndMs = when {
-                sungUntil != null && nextDistinctTime != null -> maxOf(sungUntil, nextDistinctTime)
+                sungUntil != null && nextDistinctTime != null -> {
+                    val gap = nextDistinctTime - sungUntil
+                    if (sungUntil > line.timeMs + 250L && gap >= 250L) sungUntil else minOf(maxOf(sungUntil, nextDistinctTime), nextDistinctTime)
+                }
                 sungUntil != null -> sungUntil
                 else -> nextDistinctTime
             }
             rawEndPerLine[index] = rawEndMs
             val availableMs = if (rawEndMs != null) {
-                (rawEndMs - line.timeMs - 80L).coerceAtLeast(320L)
+                val tightToNext = nextDistinctTime != null && (nextDistinctTime - rawEndMs) < 120L
+                val margin = if (tightToNext) 25L else 0L
+                (rawEndMs - line.timeMs - margin).coerceAtLeast(240L)
             } else {
                 -1L
             }
@@ -147,11 +152,18 @@ object LrcToTtmlConverter {
         }
 
         fun localPaceFor(index: Int): Float {
-            val window = ArrayList<Float>(5)
-            val from = (index - 2).coerceAtLeast(0)
-            val to = (index + 2).coerceAtMost(lines.lastIndex)
+            val window = ArrayList<Float>(16)
+            val from = (index - 4).coerceAtLeast(0)
+            val to = (index + 4).coerceAtMost(lines.lastIndex)
             for (i in from..to) {
-                pacePerLine[i]?.let { window += it }
+                val pace = pacePerLine[i] ?: continue
+                val dist = kotlin.math.abs(i - index)
+                val reps = when {
+                    dist == 0 -> 3
+                    dist <= 2 -> 2
+                    else -> 1
+                }
+                repeat(reps) { window += pace }
             }
             if (window.isEmpty()) return globalMedianPace
             window.sort()
@@ -274,16 +286,54 @@ object LrcToTtmlConverter {
         val spareMs = (availableMs - baseWindowMs).coerceAtLeast(0L)
         val finalHoldBonusMs = if (spareMs in 500L..2_400L) (spareMs * 0.35f).toLong().coerceAtMost(650L) else 0L
 
-        val result = ArrayList<LyricWord>(tokens.size)
+        val windowEndMs = startMs + availableMs
+        val rawStarts = LongArray(tokens.size)
+        val rawEnds = LongArray(tokens.size)
         var cursorWeight = 0f
-        tokens.forEachIndexed { i, token ->
-            val wStart = startMs + (baseWindowMs * (cursorWeight / totalWeight)).toLong()
+        tokens.forEachIndexed { i, _ ->
+            rawStarts[i] = if (i == 0) {
+                startMs
+            } else {
+                startMs + (baseWindowMs * (cursorWeight / totalWeight)).toLong()
+            }
             cursorWeight += wordWeights[i]
             val bonus = if (i == tokens.lastIndex) finalHoldBonusMs else 0L
-            val wEnd = (startMs + (baseWindowMs * (cursorWeight / totalWeight)).toLong() + bonus)
-                .coerceAtLeast(wStart + 85L)
-                .coerceAtMost(startMs + availableMs)
-            val wordEnd = maxOf(wStart + 1L, wEnd)
+            rawEnds[i] = (startMs + (baseWindowMs * (cursorWeight / totalWeight)).toLong() + bonus)
+                .coerceAtMost(windowEndMs)
+            cursorWeight += pauseWeights[i]
+        }
+
+        // Enforce strictly monotonic, non-overlapping [wStart, wEnd] spans while
+        // preserving explicit punctuation rest gaps (just like native TTML spans).
+        val minWordMs = minOf(75L, (availableMs / tokens.size.coerceAtLeast(1)) - 1L).coerceAtLeast(25L)
+        val result = ArrayList<LyricWord>(tokens.size)
+        var prevEnd = startMs
+        tokens.forEachIndexed { i, token ->
+            val maxStart = (windowEndMs - (tokens.size - i) * minWordMs).coerceAtLeast(prevEnd)
+            val wStart = when {
+                i == 0 -> startMs
+                else -> maxOf(rawStarts[i], prevEnd).coerceAtMost(maxStart)
+            }
+            val nextBoundary = if (i < tokens.lastIndex) {
+                val nextPlannedStart = maxOf(rawStarts[i + 1], wStart + minWordMs)
+                val maxAllowedForWord = (windowEndMs - (tokens.size - 1 - i) * minWordMs).coerceAtLeast(wStart + 1L)
+                minOf(nextPlannedStart, maxAllowedForWord)
+            } else {
+                windowEndMs
+            }
+            val rawEnd = rawEnds[i].coerceAtLeast(wStart + minWordMs)
+            val pauseReserve = if (i < tokens.lastIndex && pauseWeights[i] > 0f) {
+                val plannedGap = (nextBoundary - rawEnd).coerceAtLeast(0L)
+                if (plannedGap >= 40L) plannedGap else minOf(40L, (nextBoundary - wStart) / 4L)
+            } else {
+                0L
+            }
+            val wordEnd = (if (i < tokens.lastIndex) {
+                minOf(rawEnd, (nextBoundary - pauseReserve).coerceAtLeast(wStart + 1L))
+            } else {
+                rawEnd.coerceAtMost(windowEndMs)
+            }).coerceAtLeast(wStart + 1L)
+
             val syllables = buildWordSyllables(
                 token = token,
                 startMs = wStart,
@@ -291,7 +341,7 @@ object LrcToTtmlConverter {
                 isPhraseFinal = i == tokens.lastIndex,
             )
             result += LyricWord(startMs = wStart, endMs = wordEnd, text = token, syllables = syllables)
-            cursorWeight += pauseWeights[i]
+            prevEnd = wordEnd
         }
         return result
     }
@@ -406,6 +456,18 @@ object LrcToTtmlConverter {
         }
         sb.append("    </div>\n  </body>\n</tt>\n")
         return sb.toString()
+    }
+
+    fun loadCachedTtml(cacheDir: File?, songId: String?, rawHash: Int): List<LyricLine>? {
+        if (cacheDir == null || songId.isNullOrBlank()) return null
+        return runCatching {
+            val safeId = songId.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+            val file = File(File(cacheDir, CACHE_DIR_NAME), "${safeId}_$rawHash.ttml")
+            if (!file.exists() || file.length() < 40L) return@runCatching null
+            TtmlLyrics.parse(file.readText()).takeIf { lines ->
+                lines.any { !it.isGap && it.isWordSynced }
+            }
+        }.getOrNull()
     }
 
     fun saveCachedTtml(cacheDir: File?, songId: String?, rawHash: Int, lines: List<LyricLine>) {

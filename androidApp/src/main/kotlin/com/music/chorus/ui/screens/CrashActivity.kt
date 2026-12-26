@@ -48,8 +48,21 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import pushkar.chorus.music.MainActivity
 import pushkar.chorus.music.R
+import pushkar.chorus.music.constants.DarkModeKey
+import pushkar.chorus.music.constants.MonochromeModeKey
+import pushkar.chorus.music.constants.NothingThemeKey
+import pushkar.chorus.music.constants.PureBlackKey
+import pushkar.chorus.music.ui.screens.settings.DarkMode
+import pushkar.chorus.music.ui.theme.LocalNothingTokens
+import pushkar.chorus.music.ui.component.NothingDottedDivider
 import pushkar.chorus.music.ui.theme.chorusmusicTheme
+import pushkar.chorus.music.ui.theme.isNothingTheme
 import pushkar.chorus.music.utils.CrashHandler
+import pushkar.chorus.music.utils.rememberEnumPreference
+import pushkar.chorus.music.utils.rememberPreference
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.getValue
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -64,8 +77,21 @@ class CrashActivity : ComponentActivity() {
         val crashLog = CrashHandler.readCrashLog(this, intent) ?: getString(R.string.crash_no_log)
 
         setContent {
-            val darkTheme = isSystemInDarkTheme()
-            chorusmusicTheme(darkTheme = darkTheme) {
+            val enableDarkTheme by rememberEnumPreference(DarkModeKey, defaultValue = DarkMode.AUTO)
+            val pureBlack by rememberPreference(PureBlackKey, defaultValue = false)
+            val monochromeMode by rememberPreference(MonochromeModeKey, defaultValue = false)
+            val nothingTheme by rememberPreference(NothingThemeKey, defaultValue = false)
+            val useDarkTheme = when (enableDarkTheme) {
+                DarkMode.ON -> true
+                DarkMode.OFF -> false
+                DarkMode.AUTO -> isSystemInDarkTheme()
+            }
+            chorusmusicTheme(
+                darkTheme = useDarkTheme,
+                pureBlack = pureBlack,
+                isMonochrome = monochromeMode,
+                isNothingTheme = nothingTheme,
+            ) {
                 CrashScreen(
                     crashLog = crashLog,
                     onClose = {
@@ -144,48 +170,55 @@ fun CrashScreen(
     onCopy: () -> Unit
 ) {
     val context = LocalContext.current
+    val isNothing = MaterialTheme.isNothingTheme
+    val nothingTokens = LocalNothingTokens.current
 
     Scaffold(
         topBar = {
-            CenterAlignedTopAppBar(
-                title = {
-                    Text(
-                        text = stringResource(R.string.crash_title),
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+            Column {
+                CenterAlignedTopAppBar(
+                    title = {
+                        Text(
+                            text = if (isNothing) stringResource(R.string.crash_title).uppercase() else stringResource(R.string.crash_title),
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    actions = {
+                        TopBarActionGroup {
+                            TopBarActionGroupItem(onClick = onRestart) {
+                                Icon(
+                                    painter = painterResource(R.drawable.refresh),
+                                    contentDescription = stringResource(R.string.restart),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            TopBarActionGroupItem(onClick = onCopy) {
+                                Icon(
+                                    painter = painterResource(R.drawable.content_copy),
+                                    contentDescription = stringResource(R.string.copy_logs),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            TopBarActionGroupItem(onClick = onClose) {
+                                Icon(
+                                    painter = painterResource(R.drawable.close),
+                                    contentDescription = stringResource(R.string.crash_close),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.Transparent,
+                        scrolledContainerColor = Color.Transparent
                     )
-                },
-                actions = {
-                    TopBarActionGroup {
-                        TopBarActionGroupItem(onClick = onRestart) {
-                            Icon(
-                                painter = painterResource(R.drawable.refresh),
-                                contentDescription = stringResource(R.string.restart),
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                        TopBarActionGroupItem(onClick = onCopy) {
-                            Icon(
-                                painter = painterResource(R.drawable.content_copy),
-                                contentDescription = stringResource(R.string.copy_logs),
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                        TopBarActionGroupItem(onClick = onClose) {
-                            Icon(
-                                painter = painterResource(R.drawable.close),
-                                contentDescription = stringResource(R.string.crash_close),
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color.Transparent,
-                    scrolledContainerColor = Color.Transparent
                 )
-            )
+                if (isNothing) {
+                    NothingDottedDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                }
+            }
         },
         floatingActionButton = {
             ExtendedFloatingActionButton(
@@ -196,13 +229,19 @@ fun CrashScreen(
                         contentDescription = null
                     )
                 },
-                text = { Text(stringResource(R.string.crash_share_logs)) },
-                shape = FloatingActionButtonDefaults.extendedFabShape,
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                text = {
+                    Text(
+                        if (isNothing) stringResource(R.string.crash_share_logs).uppercase()
+                        else stringResource(R.string.crash_share_logs)
+                    )
+                },
+                shape = if (isNothing) CircleShape else FloatingActionButtonDefaults.extendedFabShape,
+                containerColor = if (isNothing) nothingTokens.textPrimary else MaterialTheme.colorScheme.primaryContainer,
+                contentColor = if (isNothing) nothingTokens.canvas else MaterialTheme.colorScheme.onPrimaryContainer,
+                elevation = if (isNothing) FloatingActionButtonDefaults.elevation(0.dp, 0.dp) else FloatingActionButtonDefaults.elevation(),
             )
         },
-        containerColor = MaterialTheme.colorScheme.surface
+        containerColor = if (isNothing) nothingTokens.canvas else MaterialTheme.colorScheme.surface
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -211,6 +250,7 @@ fun CrashScreen(
                 .padding(horizontal = 16.dp)
                 .verticalScroll(rememberScrollState())
         ) {
+            Spacer(modifier = Modifier.height(if (isNothing) 12.dp else 0.dp))
             Text(
                 text = stringResource(R.string.crash_description),
                 style = MaterialTheme.typography.bodyLarge,
@@ -223,7 +263,14 @@ fun CrashScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                    .background(if (isNothing) nothingTokens.surface1 else MaterialTheme.colorScheme.surfaceContainerHighest)
+                    .then(
+                        if (isNothing) {
+                            Modifier.border(nothingTokens.borderWidth, nothingTokens.border, RoundedCornerShape(16.dp))
+                        } else {
+                            Modifier
+                        }
+                    )
                     .padding(16.dp)
             ) {
                 Text(

@@ -138,9 +138,9 @@ fun BlendNameDialog(
                 }
                 Text(
                     text = if (isJoin) {
-                        "Enter your name so everyone in the Blend sees it. No login required."
+                        "Enter your username so everyone in the Blend sees it. No login required."
                     } else {
-                        "Enter the name your friends will see on the Blend link and playlist. No login required."
+                        "Enter the username your friends will see on the Blend link and playlist. No login required."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = if (isNothing) tokens.textSecondary else colors.onSurfaceVariant,
@@ -148,8 +148,8 @@ fun BlendNameDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { if (it.length <= 48) name = it },
-                    label = { Text("Your name") },
-                    placeholder = { Text("e.g. Pushkar") },
+                    label = { Text("Username") },
+                    placeholder = { Text("Enter username") },
                     singleLine = true,
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth(),

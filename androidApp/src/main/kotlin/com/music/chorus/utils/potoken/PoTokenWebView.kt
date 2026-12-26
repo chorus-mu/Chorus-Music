@@ -100,7 +100,7 @@ class PoTokenWebView private constructor(
                 val exception = PoTokenException("WebView render process gone (didCrash=$didCrash)")
                 onInitializationErrorCloseAndCancel(exception)
                 popAllPoTokenContinuations().forEach { (_, cont) ->
-                    runCatching { cont.resumeWithException(exception) }
+                    val _ = runCatching { cont.resumeWithException(exception) }
                 }
                 return true
             }
@@ -317,7 +317,7 @@ class PoTokenWebView private constructor(
     private fun onInitializationErrorCloseAndCancel(error: Throwable) {
         close()
         if (initResumed.compareAndSet(false, true)) {
-            runCatching { continuation.resumeWithException(error) }
+            val _ = runCatching { continuation.resumeWithException(error) }
         }
     }
 

@@ -1,5 +1,5 @@
 import { PairDO, RoomDO, randomCode, type Env } from "./room";
-import { BlendDO, parseInviteCode, randomBlendToken, renderBlendInviteHtml, type BlendResponse } from "./blend";
+import { BlendDO, parseInviteCode, randomBlendToken } from "./blend";
 import { AvatarDO } from "./avatar";
 
 export { AvatarDO, BlendDO, PairDO, RoomDO };
@@ -70,6 +70,8 @@ async function openRoomSocket(env: Env, key: string, roomCodeHint = ""): Promise
   const res = await stub.fetch(url, { headers: { Upgrade: "websocket" } });
   return res.webSocket ?? null;
 }
+
+const MAX_BLEND_BODY_BYTES = 262_144; // 256 KB
 
 const BLEND_CORS_HEADERS: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
@@ -163,16 +165,12 @@ export default {
     const wEnv = env as Env & { BLEND_DO: DurableObjectNamespace; PUBLIC_INVITE_BASE_URL?: string };
     const publicBaseUrl = (wEnv.PUBLIC_INVITE_BASE_URL || url.origin).replace(/\/+$/, "");
 
-    // Public clickable HTML invite landing page (/b/:code and /blend/invite/:code)
     const landingMatch = url.pathname.match(/^\/(?:b|blend\/invite)\/([^/]+)$/i);
     if (landingMatch && request.method === "GET") {
       const rawCode = decodeURIComponent(landingMatch[1]);
       const parsed = parseInviteCode(rawCode);
       if (!parsed) {
-        return new Response(renderBlendInviteHtml({ status: "not_found", publicBaseUrl }), {
-          status: 404,
-          headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
-        });
+        return withBlendCors(Response.json({ error: "not_found" }, { status: 404 }));
       }
       const id = wEnv.BLEND_DO.idFromName(`blend:${parsed.token}`);
       const qs = new URLSearchParams({ action: "landing" });
@@ -182,28 +180,25 @@ export default {
         headers: { "X-Public-Base-Url": publicBaseUrl },
       });
       if (!res.ok) {
-        return new Response(renderBlendInviteHtml({ status: "not_found", inviteCode: rawCode, publicBaseUrl }), {
-          status: 404,
-          headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
-        });
+        return withBlendCors(Response.json({ error: "not_found" }, { status: 404 }));
       }
-      const data = (await res.json()) as { blend: BlendResponse; status: "ok" | "full" | "expired" };
-      return new Response(
-        renderBlendInviteHtml({
-          status: data.status,
-          inviteCode: data.blend.inviteCode || rawCode,
-          blend: data.blend,
-          publicBaseUrl,
-        }),
-        {
-          status: 200,
-          headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
+      const data = (await res.json()) as { blend?: { inviteCode?: string } };
+      const inviteCode = data.blend?.inviteCode || rawCode;
+      return new Response(null, {
+        status: 302,
+        headers: {
+          Location: `chorus://blend/${encodeURIComponent(inviteCode)}`,
+          "Cache-Control": "no-store",
         },
-      );
+      });
     }
 
     // Chorus Blend REST endpoints (backed by BlendDO SQLite Durable Object)
     if (url.pathname === "/blend/create" && request.method === "POST") {
+      const contentLen = Number(request.headers.get("Content-Length") ?? "0");
+      if (contentLen > MAX_BLEND_BODY_BYTES) {
+        return withBlendCors(Response.json({ error: "payload_too_large" }, { status: 413 }));
+      }
       const token = randomBlendToken();
       const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
       const id = wEnv.BLEND_DO.idFromName(`blend:${token}`);

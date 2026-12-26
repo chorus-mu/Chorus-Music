@@ -1,12 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
     <external-path
-        name="external_files"
-        path="." />
+        name="external_exports"
+        path="Download/Chorus/" />
     <cache-path
-        name="cache"
-        path="." />
+        name="cache_exports"
+        path="exports/" />
+    <cache-path
+        name="cache_updates"
+        path="updates/" />
     <external-cache-path
         name="external_cache"
-        path="." />
+        path="shared/" />
 </paths>

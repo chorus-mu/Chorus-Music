@@ -157,16 +157,19 @@ fun LastFMSettingsScreen(
                         enabled = !isLoggingIn,
                         shape = OutlinedTextFieldDefaults.shape,
                     )
-                    OutlinedTextField(
-                        value = tempPassword,
-                        onValueChange = {
-                            tempPassword = it
-                            loginError = null
-                        },
+                    val passwordFieldState = androidx.compose.foundation.text.input.rememberTextFieldState(initialText = tempPassword)
+                    androidx.compose.runtime.LaunchedEffect(passwordFieldState) {
+                        androidx.compose.runtime.snapshotFlow { passwordFieldState.text.toString() }
+                            .collect { current ->
+                                if (tempPassword != current) {
+                                    tempPassword = current
+                                    loginError = null
+                                }
+                            }
+                    }
+                    androidx.compose.material3.OutlinedSecureTextField(
+                        state = passwordFieldState,
                         label = { Text(stringResource(R.string.password)) },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         enabled = !isLoggingIn,
                         shape = OutlinedTextFieldDefaults.shape,
                     )

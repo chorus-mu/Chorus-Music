@@ -117,7 +117,11 @@ import pushkar.chorus.music.playback.queues.LocalAlbumRadio
 import pushkar.chorus.music.ui.component.AlbumGradient
 import pushkar.chorus.music.ui.component.ExpandableText
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeEffect
+import dev.chrisbanes.haze.HazeInput
+import dev.chrisbanes.haze.HazeProgressive
+import dev.chrisbanes.haze.blur.HazeBlurStyle
+import dev.chrisbanes.haze.blur.HazeColorEffect
+import dev.chrisbanes.haze.blur.hazeBlur
 import dev.chrisbanes.haze.hazeSource
 import pushkar.chorus.music.constants.AppBarHeight
 import pushkar.chorus.music.ui.component.TopFadeBlur
@@ -134,7 +138,7 @@ import pushkar.chorus.music.ui.component.YouTubeGridItem
 import pushkar.chorus.music.ui.menu.AlbumMenu
 import pushkar.chorus.music.ui.menu.SelectionSongMenu
 import pushkar.chorus.music.ui.menu.SongMenu
-import pushkar.chorus.music.ui.menu.YouTubeAlbumMenu
+import pushkar.chorus.music.ui.menu.OnlineAlbumMenu
 import pushkar.chorus.music.ui.theme.NothingRed
 import pushkar.chorus.music.ui.theme.isNothingTheme
 import pushkar.chorus.music.ui.theme.nothing
@@ -445,18 +449,22 @@ fun AlbumScreen(
                                 .fillMaxWidth()
                                 .height(150.dp)
                                 .align(Alignment.BottomCenter)
-                                .hazeEffect(state = heroHazeState) {
-                                    backgroundColor = bgColor
-                                    tints = listOf(dev.chrisbanes.haze.HazeTint(bgColor.copy(alpha = 0.50f)))
-                                    blurRadius = 24.dp
-                                    noiseFactor = 0f
-                                    inputScale = dev.chrisbanes.haze.HazeInputScale.Fixed(0.33f)
-                                    progressive = dev.chrisbanes.haze.HazeProgressive.verticalGradient(
-                                        easing = androidx.compose.animation.core.EaseInOut,
-                                        startIntensity = 0f,
-                                        endIntensity = 1f,
-                                    )
-                                }
+                                .hazeBlur(
+                                    input = HazeInput.Sources(heroHazeState),
+                                    style = HazeBlurStyle {
+                                        backgroundColor(bgColor)
+                                        colorEffects(listOf(HazeColorEffect.tint(bgColor.copy(alpha = 0.50f))))
+                                        blurRadius(24.dp)
+                                        noiseFactor(0f)
+                                        progressive(
+                                            HazeProgressive.verticalGradient(
+                                                easing = androidx.compose.animation.core.EaseInOut,
+                                                startIntensity = 0f,
+                                                endIntensity = 1f,
+                                            ),
+                                        )
+                                    },
+                                )
                                 .background(
                                     brush = Brush.verticalGradient(
                                         colors = listOf(
@@ -883,7 +891,7 @@ fun AlbumScreen(
                                             onLongClick = {
                                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                                 menuState.show {
-                                                    YouTubeAlbumMenu(
+                                                    OnlineAlbumMenu(
                                                         albumItem = item,
                                                         navController = navController,
                                                         onDismiss = menuState::dismiss,
@@ -925,7 +933,7 @@ fun AlbumScreen(
                                             onLongClick = {
                                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                                 menuState.show {
-                                                    YouTubeAlbumMenu(
+                                                    OnlineAlbumMenu(
                                                         albumItem = item,
                                                         navController = navController,
                                                         onDismiss = menuState::dismiss,

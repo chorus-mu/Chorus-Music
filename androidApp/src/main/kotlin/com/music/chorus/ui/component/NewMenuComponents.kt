@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -135,7 +136,7 @@ fun NewMenuItem(
     modifier: Modifier = Modifier
 ) {
     androidx.compose.material3.ListItem(
-        headlineContent = headlineContent,
+        content = headlineContent,
         leadingContent = leadingContent,
         trailingContent = trailingContent,
         supportingContent = supportingContent,
@@ -146,7 +147,6 @@ fun NewMenuItem(
                 } else mod
             }
             .padding(horizontal = 4.dp),
-        tonalElevation = 0.dp
     )
 }
 
@@ -155,15 +155,22 @@ fun NewMenuSectionHeader(
     text: String,
     modifier: Modifier = Modifier
 ) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.titleMedium.copy(
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 16.sp
-        ),
-        color = MaterialTheme.colorScheme.primary,
-        modifier = modifier.padding(horizontal = 20.dp, vertical = 12.dp)
-    )
+    if (MaterialTheme.isNothingTheme) {
+        NothingSectionHeader(
+            title = text,
+            modifier = modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+        )
+    } else {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.titleMedium.copy(
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 16.sp
+            ),
+            color = MaterialTheme.colorScheme.primary,
+            modifier = modifier.padding(horizontal = 20.dp, vertical = 12.dp)
+        )
+    }
 }
 
 @Composable
@@ -183,7 +190,7 @@ fun NewActionGrid(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)
             ) {
-                rowIndexedActions.forEach { (index, action) ->
+                rowIndexedActions.forEachIndexed { rowIndex, (_, action) ->
                     var performAction by remember { mutableStateOf(false) }
 
                     if (performAction) {
@@ -193,26 +200,30 @@ fun NewActionGrid(
                         }
                     }
 
+                    val isNothingAction = MaterialTheme.isNothingTheme
+                    val nothingActionTokens = MaterialTheme.nothing
                     val bgColor =
-                        if (action.backgroundColor != Color.Unspecified) action.backgroundColor else MaterialTheme.colorScheme.surfaceVariant
+                        if (isNothingAction) nothingActionTokens.surface1
+                        else if (action.backgroundColor != Color.Unspecified) action.backgroundColor
+                        else MaterialTheme.colorScheme.surfaceVariant
                     val contentCol =
-                        if (action.contentColor != Color.Unspecified) {
-                            action.contentColor
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        }
+                        if (isNothingAction) nothingActionTokens.textPrimary
+                        else if (action.contentColor != Color.Unspecified) action.contentColor
+                        else MaterialTheme.colorScheme.onSurfaceVariant
 
                     ToggleButton(
                         checked = false,
                         onCheckedChange = { performAction = true },
                         enabled = action.enabled,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                         shapes = when {
-                            actions.size == 1 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                            index == 0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                            index == actions.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                            rowIndexedActions.size == 1 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                            rowIndex == 0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                            rowIndex == rowIndexedActions.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
                             else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
                         },
-                        colors = ToggleButtonDefaults.toggleButtonColors(
+                        border = if (isNothingAction) BorderStroke(nothingActionTokens.borderWidth, nothingActionTokens.border) else null,
+                        colors = ToggleButtonDefaults.colors(
                             containerColor = bgColor,
                             contentColor = contentCol,
                             disabledContainerColor = bgColor.copy(alpha = 0.5f),
@@ -220,10 +231,16 @@ fun NewActionGrid(
                         ),
                         modifier = Modifier
                             .weight(1f)
+                            .height(44.dp)
                             .semantics { role = Role.Button }
                     ) {
-                        action.icon()
-                        Spacer(Modifier.size(ToggleButtonDefaults.IconSpacing))
+                        Box(
+                            modifier = Modifier.size(20.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            action.icon()
+                        }
+                        Spacer(Modifier.size(6.dp))
                         Text(
                             text = action.text,
                             style = MaterialTheme.typography.labelMedium,

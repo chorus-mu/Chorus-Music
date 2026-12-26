@@ -1,53 +1,53 @@
 [versions]
-androidGradlePlugin = "9.0.0"
-json = "20251224"
-kotlin = "2.3.10"
-composeMultiplatform = "1.10.3"
+androidGradlePlugin = "9.3.3"
+json = "20261213"
+kotlin = "2.5.0"
+composeMultiplatform = "1.13.0"
 composeMultiplatformMaterial3 = "1.10.0-alpha05"
-compose = "1.10.5"
+compose = "1.13.1"
 materialIcons = "1.7.8"
-lifecycle = "2.10.0"
-material3 = "1.5.0-alpha18"
-adaptive = "1.3.0-alpha09"
-appcompat = "1.7.1"
-media3 = "1.7.1"
-room = "2.8.4"
-hilt = "2.59.1"
-ktor = "3.4.0"
-ksp = "2.3.6"
-jsoup = "1.22.1"
-coil = "3.3.0"
+lifecycle = "2.11.1"
+material3 = "1.5.0"
+adaptive = "1.3.0"
+appcompat = "1.8.0"
+media3 = "1.11.2"
+room = "2.8.5"
+hilt = "2.61"
+ktor = "3.6.3"
+ksp = "2.3.16"
+jsoup = "1.24.1"
+coil = "3.7.0"
 ucrop = "2.2.11"
-guava = "33.5.0-jre"
-coroutinesGuava = "1.10.2"
+guava = "33.8.0-jre"
+coroutinesGuava = "1.11.0"
 concurrentFutures = "1.3.0"
-activity = "1.12.3"
-hiltNavigation = "1.3.0"
-navigation = "2.9.7"
-jbNavigation = "2.9.2"
-datastore = "1.2.0"
-composeReorderable = "3.0.0"
-shimmer = "1.3.3"
-haze = "1.3.1"
-palette = "1.0.0"
+activity = "1.13.1"
+hiltNavigation = "1.4.0"
+navigation = "2.10.2"
+jbNavigation = "2.10.0"
+datastore = "1.3.0"
+composeReorderable = "3.1.0"
+shimmer = "1.5.0"
+haze = "2.3.0"
+palette = "1.1.0"
 brotli = "0.1.2"
 desugaring = "2.1.5"
 junit = "4.13.2"
 timber = "5.0.1"
 # dependency injection for :shared desktop code and :desktopApp (Android keeps Hilt)
 koin = "4.2.2"
-materialKolor = "4.1.1"
+materialKolor = "5.0.1"
 kuromojiIpadic = "0.9.0"
 newpipeextractor = "v0.25.2"
 tinypinyin = "2.0.3"
-protobuf = "4.33.5"
-protobufPlugin = "0.10.0"
+protobuf = "4.37.1"
+protobufPlugin = "0.10.1"
 smoothCorner = "v1.0.0"
-lottie = "6.6.2"
-work = "2.10.0"
+lottie = "6.7.1"
+work = "2.12.0"
 coreSplashscreen = "1.2.0"
 ffmpegKit = "6.0-2"
-browser = "1.8.0"
+browser = "1.10.0"
 
 [libraries]
 guava = { module = "com.google.guava:guava", version.ref = "guava" }
@@ -94,7 +94,7 @@ ucrop = { module = "com.github.yalantis:ucrop", version.ref = "ucrop" }
 
 shimmer = { module = "com.valentinilk.shimmer:compose-shimmer", version.ref = "shimmer" }
 haze = { module = "dev.chrisbanes.haze:haze", version.ref = "haze" }
-haze-materials = { module = "dev.chrisbanes.haze:haze-materials", version.ref = "haze" }
+haze-blur = { module = "dev.chrisbanes.haze:haze-blur", version.ref = "haze" }
 
 palette = { module = "androidx.palette:palette-ktx", version.ref = "palette" }
 
@@ -143,10 +143,10 @@ work-runtime-ktx = { module = "androidx.work:work-runtime-ktx", version.ref = "w
 androidx-core-splashscreen = { group = "androidx.core", name = "core-splashscreen", version.ref = "coreSplashscreen" }
 ffmpeg-kit-audio = { module = "com.arthenica:ffmpeg-kit-audio", version.ref = "ffmpegKit" }
 androidx-browser = { group = "androidx.browser", name = "browser", version.ref = "browser" }
-kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version = "1.8.0" }
+kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version = "1.13.0" }
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutinesGuava" }
 compose-runtime-annotation = { module = "androidx.compose.runtime:runtime-annotation", version.ref = "compose" }
-sqlite-bundled = { module = "androidx.sqlite:sqlite-bundled", version = "2.6.2" }
+sqlite-bundled = { module = "androidx.sqlite:sqlite-bundled", version = "2.7.1" }
 koin-core = { module = "io.insert-koin:koin-core", version.ref = "koin" }
 cmp-runtime = { module = "org.jetbrains.compose.runtime:runtime", version.ref = "composeMultiplatform" }
 cmp-foundation = { module = "org.jetbrains.compose.foundation:foundation", version.ref = "composeMultiplatform" }

@@ -42,7 +42,7 @@ fun SuggestionRegionSheet(
 
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    val bottomSheetState = rememberModalBottomSheetState()
+    val bottomSheetState = androidx.compose.material3.rememberBottomSheetState(initialValue = androidx.compose.material3.SheetValue.Hidden)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -55,14 +55,19 @@ fun SuggestionRegionSheet(
                 style = MaterialTheme.typography.labelLarge
             )
 
-            DockedSearchBar(
+            val regionSearchBarState = androidx.compose.material3.rememberSearchBarState()
+            val regionSearchTextState = androidx.compose.foundation.text.input.rememberTextFieldState(initialText = searchQuery)
+            androidx.compose.runtime.LaunchedEffect(regionSearchTextState) {
+                androidx.compose.runtime.snapshotFlow { regionSearchTextState.text.toString() }
+                    .collect { current -> if (searchQuery != current) searchQuery = current }
+            }
+            SearchBar(
+                state = regionSearchBarState,
                 inputField = {
                     SearchBarDefaults.InputField(
-                        query = searchQuery,
-                        onQueryChange = { searchQuery = it },
+                        textFieldState = regionSearchTextState,
+                        searchBarState = regionSearchBarState,
                         onSearch = {},
-                        expanded = false,
-                        onExpandedChange = {},
                         placeholder = { Text("Search regions...") },
                         leadingIcon = {
                             Icon(
@@ -72,12 +77,10 @@ fun SuggestionRegionSheet(
                         },
                     )
                 },
-                expanded = false,
-                onExpandedChange = {},
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(16.dp)
-            ) {}
+            )
 
             LazyColumn(
                 state = listState,
@@ -191,7 +194,7 @@ fun RegionListItem(
     )
 
     ListItem(
-        headlineContent = headlineContent,
+        content = headlineContent,
         supportingContent = supportingContent,
         leadingContent = if (selected) {
             {

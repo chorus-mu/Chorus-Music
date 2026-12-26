@@ -73,7 +73,6 @@ import pushkar.chorus.music.ui.component.ChorusSlider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -150,7 +149,7 @@ fun LocalSongScreen(
     val showCollapsedTitle by remember {
         derivedStateOf { listState.firstVisibleItemIndex > 0 }
     }
-    val scanSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scanSheetState = androidx.compose.material3.rememberBottomSheetState(initialValue = androidx.compose.material3.SheetValue.Hidden, confirmValueChange = { it != androidx.compose.material3.SheetValue.PartiallyExpanded })
     var showScanSheet by rememberSaveable { mutableStateOf(false) }
     var isSearchActive by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -257,14 +256,24 @@ fun LocalSongScreen(
                     label = "localSongTopBar",
                 ) { searching ->
                     if (searching) {
+                        val localSearchBarState = androidx.compose.material3.rememberSearchBarState()
+                        val localSearchTextState = androidx.compose.foundation.text.input.rememberTextFieldState(initialText = query)
+                        androidx.compose.runtime.LaunchedEffect(localSearchTextState) {
+                            androidx.compose.runtime.snapshotFlow { localSearchTextState.text.toString() }
+                                .collect { current -> if (query != current) query = current }
+                        }
+                        androidx.compose.runtime.LaunchedEffect(query) {
+                            if (localSearchTextState.text.toString() != query) {
+                                localSearchTextState.edit { replace(0, length, query) }
+                            }
+                        }
                         SearchBar(
+                            state = localSearchBarState,
                             inputField = {
                                 SearchBarDefaults.InputField(
-                                    query = query,
-                                    onQueryChange = { query = it },
+                                    textFieldState = localSearchTextState,
+                                    searchBarState = localSearchBarState,
                                     onSearch = { isSearchActive = false },
-                                    expanded = false,
-                                    onExpandedChange = {},
                                     placeholder = {
                                         Text(text = stringResource(R.string.search_library))
                                     },
@@ -295,14 +304,11 @@ fun LocalSongScreen(
                                     },
                                 )
                             },
-                            expanded = false,
-                            onExpandedChange = {},
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp)
                                 .padding(top = 8.dp, bottom = 4.dp),
-                            windowInsets = SearchBarDefaults.windowInsets,
-                        ) {}
+                        )
                     } else {
                         Box(modifier = Modifier.fillMaxWidth()) {
                             if (topBlurAlpha > 0.01f) {
@@ -813,7 +819,7 @@ private fun LocalSongScanSheet(
                         horizontalArrangement = Arrangement.Center,
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
                     ) {
-                        CircularWavyProgressIndicator(
+                        androidx.compose.material3.CircularProgressIndicator(
                             modifier = Modifier.size(24.dp),
                             color = MaterialTheme.colorScheme.primary,
                         )
@@ -1024,7 +1030,7 @@ private fun LocalSongScanSheet(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         if (isScanning) {
-                            CircularWavyProgressIndicator(
+                            androidx.compose.material3.CircularProgressIndicator(
                                 modifier = Modifier.size(20.dp),
                                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
                             )

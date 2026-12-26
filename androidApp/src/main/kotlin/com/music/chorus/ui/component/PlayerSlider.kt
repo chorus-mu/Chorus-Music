@@ -17,6 +17,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -142,13 +143,22 @@ fun ChorusSlider(
 
     val effectiveTrackHeight = if (!isNothing && sliderStyle == SliderStyle.SLIM) 3.dp else trackHeight
 
+    val sliderState = remember(valueRange, steps) {
+        SliderState(
+            value = value.coerceIn(valueRange.start, valueRange.endInclusive),
+            steps = steps,
+            trackRange = valueRange,
+        )
+    }
+    if (!sliderState.isDragging) {
+        sliderState.value = value.coerceIn(valueRange.start, valueRange.endInclusive)
+    }
+
     Slider(
-        value = value,
+        state = sliderState,
         onValueChange = onValueChange,
         modifier = modifier,
         enabled = enabled,
-        valueRange = valueRange,
-        steps = steps,
         onValueChangeFinished = onValueChangeFinished,
         colors = resolvedColors,
         interactionSource = interactionSource,
@@ -241,7 +251,7 @@ fun PlayerSliderTrack(
     val activeTrackColor = colors.activeTrackColor
     val inactiveTickColor = colors.inactiveTickColor
     val activeTickColor = colors.activeTickColor
-    val valueRange = sliderState.valueRange
+    val valueRange = sliderState.trackRange
     Canvas(
         modifier
             .fillMaxWidth()

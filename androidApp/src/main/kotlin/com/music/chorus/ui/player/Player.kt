@@ -3,7 +3,9 @@ package pushkar.chorus.music.ui.player
 import pushkar.chorus.music.ui.theme.NothingRed
 import pushkar.chorus.music.ui.theme.isNothingTheme
 import pushkar.chorus.music.ui.theme.nothing
+import pushkar.chorus.music.ui.utils.containSheetGestures
 import pushkar.chorus.music.ui.utils.navigateToAlbum
+import pushkar.chorus.music.ui.utils.revealLyricsControlsOnTap
 
 import androidx.activity.compose.BackHandler
 import android.content.ClipData
@@ -148,6 +150,8 @@ import coil3.size.Size as CoilSize
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInParent
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -325,6 +329,7 @@ fun BottomSheetPlayer(
     navController: NavController,
     modifier: Modifier = Modifier,
     pureBlack: Boolean,
+    navBarCollapseFraction: Float = 0f,
 ) {
     val context = LocalContext.current
     val database = LocalDatabase.current
@@ -851,11 +856,25 @@ fun BottomSheetPlayer(
         mutableStateOf(false)
     }
 
+    val (lastPlayerScreenRaw, onLastPlayerScreenChange) = rememberPreference(
+        pushkar.chorus.music.constants.LastPlayerScreenKey,
+        defaultValue = "MAIN",
+    )
     var showInlineLyrics by rememberSaveable {
-        mutableStateOf(false)
+        mutableStateOf(lastPlayerScreenRaw == "LYRICS")
     }
     var showInlineQueue by rememberSaveable {
-        mutableStateOf(false)
+        mutableStateOf(lastPlayerScreenRaw == "QUEUE")
+    }
+    LaunchedEffect(showInlineLyrics, showInlineQueue) {
+        val next = when {
+            showInlineLyrics -> "LYRICS"
+            showInlineQueue -> "QUEUE"
+            else -> "MAIN"
+        }
+        if (next != lastPlayerScreenRaw) {
+            onLastPlayerScreenChange(next)
+        }
     }
     var showAudioDeviceBottomSheet by remember {
         mutableStateOf(false)
@@ -870,15 +889,26 @@ fun BottomSheetPlayer(
         }
     }
 
-    LaunchedEffect(isPlaying, isCasting, isForeground) {
+    val isSheetExpandedForPoll by remember {
+        derivedStateOf { !state.isCollapsed && !state.isDismissed }
+    }
+    LaunchedEffect(isPlaying, isCasting, isForeground, isSheetExpandedForPoll) {
         if (!isCasting && isForeground) {
             if (sliderPosition == null) {
                 position = playerConnection.player.currentPosition
                 duration = playerConnection.player.duration
             }
-            if (isPlaying) {
+            if (isPlaying && isSheetExpandedForPoll) {
                 while (isActive) {
                     delay(100)
+                    if (sliderPosition == null) {
+                        position = playerConnection.player.currentPosition
+                        duration = playerConnection.player.duration
+                    }
+                }
+            } else if (isPlaying) {
+                while (isActive) {
+                    delay(500)
                     if (sliderPosition == null) {
                         position = playerConnection.player.currentPosition
                         duration = playerConnection.player.duration
@@ -922,32 +952,46 @@ fun BottomSheetPlayer(
         (playerStyle == PlayerStyle.CLASSIC && !queueSheetState.isCollapsed && !queueSheetState.isDismissed && queueSheetState.progress > 0.1f)
     var restingUpperBoxHeightPx by remember { mutableIntStateOf(0) }
 
-    val queueSlide = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    val initialQueue = if (showInlineQueue && !showInlineLyrics) 1f else 0f
+    val queueSlide = remember { androidx.compose.runtime.mutableFloatStateOf(initialQueue) }
     var queueDragging by remember { mutableStateOf(false) }
     var queueReleased by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     var deckControlsOpen by remember { mutableStateOf(true) }
     val fullScreenLyrics by rememberPreference(FullScreenLyricsKey, true)
 
-    val overlayEasing = FastOutSlowInEasing
-    val animatedOverlayCollapse = animateFloatAsState(
-        targetValue = if (showInlineLyrics || showInlineQueue) 1f else 0f,
-        animationSpec = tween(durationMillis = 420, easing = overlayEasing),
-        label = "overlayCollapseFlight"
-    )
+    val overlaySpringSpec = remember {
+        androidx.compose.animation.core.spring<Float>(
+            dampingRatio = androidx.compose.animation.core.Spring.DampingRatioNoBouncy,
+            stiffness = 195f,
+            visibilityThreshold = 0.001f,
+        )
+    }
+    val initialOverlay = if (showInlineLyrics || showInlineQueue) 1f else 0f
+    val overlayAnimatable = remember { androidx.compose.animation.core.Animatable(initialOverlay) }
+    val queueSlideAnimatable = remember { androidx.compose.animation.core.Animatable(initialQueue) }
+    val animatedOverlayCollapse = overlayAnimatable.asState()
+    LaunchedEffect(showInlineLyrics, showInlineQueue) {
+        val target = if (showInlineLyrics || showInlineQueue) 1f else 0f
+        overlayAnimatable.animateTo(
+            targetValue = target,
+            animationSpec = overlaySpringSpec,
+            initialVelocity = overlayAnimatable.velocity,
+        )
+    }
     LaunchedEffect(showInlineQueue, queueDragging, queueReleased) {
         if (queueDragging) return@LaunchedEffect
         val target = if (showInlineQueue && !showInlineLyrics) 1f else 0f
-        val from = queueSlide.floatValue
-        if (kotlin.math.abs(target - from) < 0.001f) {
+        if (kotlin.math.abs(target - queueSlide.floatValue) < 0.001f) {
             queueSlide.floatValue = target
+            queueSlideAnimatable.snapTo(target)
             return@LaunchedEffect
         }
-        val duration = (420f * kotlin.math.abs(target - from)).toInt().coerceAtLeast(80)
-        androidx.compose.animation.core.animate(
-            initialValue = from,
+        queueSlideAnimatable.snapTo(queueSlide.floatValue)
+        queueSlideAnimatable.animateTo(
             targetValue = target,
-            animationSpec = tween(durationMillis = duration, easing = overlayEasing),
-        ) { value, _ ->
+            animationSpec = overlaySpringSpec,
+            initialVelocity = queueSlideAnimatable.velocity,
+        ) {
             queueSlide.floatValue = value
         }
     }
@@ -960,8 +1004,7 @@ fun BottomSheetPlayer(
     }
     LaunchedEffect(state.isCollapsed) {
         if (state.isCollapsed) {
-            showInlineLyrics = false
-            showInlineQueue = false
+            // Preserve showInlineLyrics / showInlineQueue so reopening restores the exact view.
             deckControlsOpen = true
         }
     }
@@ -1153,6 +1196,7 @@ fun BottomSheetPlayer(
             MiniPlayer(
                 positionState = positionState,
                 durationState = durationState,
+                navBarCollapseFraction = navBarCollapseFraction,
             )
         },
         overlayContent = {
@@ -1323,6 +1367,7 @@ fun BottomSheetPlayer(
                                 val targetCenterX = with(density) { (PlayerHorizontalPadding + if (videoMode) 32.dp else 24.dp).toPx() }
                                 val targetCenterY = statusBarTopPx + with(density) { (8.dp + if (videoMode) 18.dp else 24.dp).toPx() }
                                 val targetThumbPx = with(density) { (if (videoMode) 64.dp else 48.dp).toPx() }
+                                var artCenterFractionY by remember { mutableFloatStateOf(0.34f) }
                                 Box(
                                     modifier = Modifier
                                         .fillMaxSize()
@@ -1331,16 +1376,29 @@ fun BottomSheetPlayer(
                                             val artSide = minOf(size.width, size.height).coerceAtLeast(1f) * 0.88f
                                             val targetScale = (targetThumbPx / artSide).coerceIn(0.12f, 0.35f)
                                             val s = 1f - (1f - targetScale) * p
+                                            val originY = artCenterFractionY.coerceIn(0.20f, 0.55f)
+                                            val srcCenterY = size.height * originY
+                                            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, originY)
                                             scaleX = s
                                             scaleY = s
                                             translationX = (targetCenterX - size.width / 2f) * p
-                                            translationY = (targetCenterY - size.height / 2f) * p
+                                            translationY = (targetCenterY - srcCenterY) * p
                                             alpha = if (p < 0.50f) 1f else (1f - ((p - 0.50f) / 0.35f)).coerceIn(0f, 1f)
                                         }
                                 ) {
                                     Thumbnail(
                                         sliderPositionProvider = sliderPositionProvider,
-                                        modifier = Modifier.fillMaxSize(),
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .onGloballyPositioned { coords ->
+                                                val h = coords.size.height
+                                                if (h > 0 && defaultCollapseProgress() < 0.02f) {
+                                                    val nextOrigin = (coords.boundsInParent().center.y / h).coerceIn(0.20f, 0.55f)
+                                                    if (kotlin.math.abs(nextOrigin - artCenterFractionY) > 0.01f) {
+                                                        artCenterFractionY = nextOrigin
+                                                    }
+                                                }
+                                            },
                                         isPlayerExpanded = isExpandedProvider,
                                         isLandscape = true,
                                         enableMusicVideoSurface = musicVideoEnabled && !state.isDismissed,
@@ -1351,7 +1409,20 @@ fun BottomSheetPlayer(
                                     )
                                 }
                                 if (showOverlayContainer) {
-                                    Column(modifier = Modifier.fillMaxSize()) {
+                                    // Track which overlay was last active so closing/dragging lyrics
+                                    // never falls through to the queue panel (state 2).
+                                    var lastActiveOverlayPanel by remember { mutableIntStateOf(if (showInlineLyrics) 1 else 2) }
+                                    LaunchedEffect(showInlineLyrics, showInlineQueue) {
+                                        when {
+                                            showInlineLyrics -> lastActiveOverlayPanel = 1
+                                            showInlineQueue -> lastActiveOverlayPanel = 2
+                                        }
+                                    }
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .containSheetGestures()
+                                    ) {
                                         mediaMetadata?.let { meta ->
                                             Box(
                                                 modifier = Modifier.graphicsLayer {
@@ -1382,24 +1453,30 @@ fun BottomSheetPlayer(
                                                 )
                                             }
                                         }
-                                        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .fillMaxWidth()
+                                                .revealLyricsControlsOnTap(
+                                                    enabled = fullScreenLyrics && showInlineLyrics && !deckControlsOpen,
+                                                    onReveal = { deckControlsOpen = true },
+                                                )
+                                        ) {
                                             val contentState = when {
                                                 !overlayPanelReady -> 0
                                                 showInlineLyrics -> 1
-                                                else -> 2
+                                                showInlineQueue -> 2
+                                                else -> 0
                                             }
                                             Box(
                                                 modifier = Modifier
                                                     .fillMaxSize()
                                                     .graphicsLayer {
-                                                        if (queueDragging) {
-                                                            val s = queueSlide.floatValue
-                                                            alpha = ((s - 0.35f) / 0.65f).coerceIn(0f, 1f)
-                                                            translationY = (1f - s) * 26.dp.toPx()
-                                                        } else {
-                                                            alpha = 1f
-                                                            translationY = 0f
-                                                        }
+                                                        // Always tie overlay alpha and slide to the live collapse/drag progress
+                                                        // so releasing or cancelling a drag never snaps the Queue back to alpha = 1f.
+                                                        val s = defaultCollapseProgress().coerceIn(0f, 1f)
+                                                        alpha = ((s - 0.35f) / 0.65f).coerceIn(0f, 1f)
+                                                        translationY = (1f - s) * 26.dp.toPx()
                                                     }
                                             ) {
                                             AnimatedContent(
@@ -1440,10 +1517,21 @@ fun BottomSheetPlayer(
                                                         controlsOpen = deckControlsOpen,
                                                         onSetControlsOpen = { deckControlsOpen = it },
                                                     )
-                                                    2 -> DefaultInlineQueue(
-                                                        navController = navController,
+                                                    2 -> Queue(
+                                                        state = state,
                                                         playerBottomSheetState = state,
+                                                        navController = navController,
                                                         modifier = Modifier.fillMaxSize(),
+                                                        background = Color.Transparent,
+                                                        onBackgroundColor = defaultBtnTint,
+                                                        TextBackgroundColor = defaultBtnTint,
+                                                        textButtonColor = defaultBtnBg,
+                                                        iconButtonColor = defaultBtnTint,
+                                                        pureBlack = pureBlack,
+                                                        showInlineLyrics = false,
+                                                        hasLyrics = hasLyrics,
+                                                        playerBackground = playerBackground,
+                                                        isInlineFluid = true,
                                                         onScrollHideDeck = {
                                                             if (fullScreenLyrics) {
                                                                 deckControlsOpen = false
@@ -1767,25 +1855,23 @@ fun BottomSheetPlayer(
                                 if (showInlineLyrics) lyricsMounted = true
                                 if (showInlineQueue || queueDragging) queueMounted = true
                             }
-                            val lyricsVisible = showInlineLyrics && (animatedOverlayCollapse.value >= 0.12f || queueSlide.floatValue >= 0.12f)
+                            val overlayProgressNow = maxOf(queueSlide.floatValue, animatedOverlayCollapse.value)
+                            val lyricsVisible = showInlineLyrics && overlayProgressNow >= 0.02f
                             val queueVisible = !showInlineLyrics && (
-                                (showInlineQueue && animatedOverlayCollapse.value >= 0.72f) ||
-                                    (queueDragging && queueSlide.floatValue >= 0.72f)
+                                (showInlineQueue && overlayProgressNow >= 0.02f) ||
+                                    (queueDragging && queueSlide.floatValue >= 0.02f) ||
+                                    overlayProgressNow >= 0.02f
                                 )
-                            val lyricsFade by animateFloatAsState(
-                                targetValue = if (showInlineLyrics) {
-                                    ((animatedOverlayCollapse.value - 0.12f) / 0.88f).coerceIn(0f, 1f)
-                                } else {
-                                    0f
-                                },
-                                animationSpec = tween(160, easing = FastOutSlowInEasing),
-                                label = "lyricsPanelFade",
-                            )
-                            val queueFade by animateFloatAsState(
-                                targetValue = if (queueVisible) 1f else 0f,
-                                animationSpec = tween(220, easing = FastOutSlowInEasing),
-                                label = "queuePanelFade",
-                            )
+                            val lyricsFade = if (showInlineLyrics) {
+                                ((overlayProgressNow - 0.08f) / 0.65f).coerceIn(0f, 1f)
+                            } else {
+                                0f
+                            }
+                            val queueFade = if (!showInlineLyrics && (showInlineQueue || queueDragging || overlayProgressNow > 0.02f)) {
+                                ((overlayProgressNow - 0.08f) / 0.65f).coerceIn(0f, 1f)
+                            } else {
+                                0f
+                            }
                             val returnToArtwork: () -> Unit = {
                                 showInlineLyrics = false
                                 showInlineQueue = false
@@ -1809,9 +1895,10 @@ fun BottomSheetPlayer(
                                 val targetCenterX = with(density) { (30.dp + thumbWidthDp / 2).toPx() }
                                 val targetCenterY = with(density) { (6.dp + 24.dp).toPx() }
                                 val targetThumbPx = with(density) { (if (videoMode) thumbWidthDp else 48.dp).toPx() }
-                                val effectiveCardScale = if (videoMode) 1f else artScale + (1f - artScale) * defaultCollapseProgress()
+                                val startScale = if (videoMode) 1f else artScale
                                 val immersiveCardReady = songFullBleedMode && fullBleedCardProgress >= 0.99f
                                 val reservedBottomDp = with(density) { headerRowHeightPx.toDp() } + 14.dp
+                                val reservedBottomPx = with(density) { reservedBottomDp.toPx() }
                                 val topPadPx = with(density) { 8.dp.toPx() }
                                 Box(
                                     modifier = Modifier
@@ -1822,14 +1909,23 @@ fun BottomSheetPlayer(
                                         )
                                         .graphicsLayer {
                                             val p = defaultCollapseProgress()
-                                            val baseH = if (restingUpperBoxHeightPx > 0) restingUpperBoxHeightPx.toFloat() else size.height
+                                            val baseH = if (restingUpperBoxHeightPx > 0) {
+                                                restingUpperBoxHeightPx.toFloat()
+                                            } else {
+                                                size.height + topPadPx + reservedBottomPx
+                                            }
+                                            val restingCardH = (baseH - topPadPx - reservedBottomPx).coerceAtLeast(1f)
                                             val artSide = (minOf(size.width, baseH) - with(density) { 40.dp.toPx() }).coerceAtLeast(1f)
                                             val targetScale = (targetThumbPx / artSide).coerceIn(0.10f, 0.50f)
-                                            val s = (1f - (1f - targetScale) * p) * effectiveCardScale
+                                            val s = startScale + (targetScale - startScale) * p
+                                            val srcCenterY = topPadPx + restingCardH / 2f
+                                            val curCenterY = topPadPx + size.height / 2f
+                                            val restingDeltaY = srcCenterY - curCenterY
                                             scaleX = s
                                             scaleY = s
                                             translationX = (targetCenterX - size.width / 2f) * p
-                                            translationY = (targetCenterY - (topPadPx + size.height / 2f)) * p
+                                            // Anchor strictly to resting center on frame 0 so deck exit never pulls card downward.
+                                            translationY = restingDeltaY * (1f - p) + (targetCenterY - curCenterY) * p
                                             alpha = if (songFullBleedMode) fullBleedCardProgress else 1f
                                         }
                                         .then(
@@ -1908,10 +2004,21 @@ fun BottomSheetPlayer(
                                                     }
                                                 }
                                         ) {
-                                            DefaultInlineQueue(
-                                                navController = navController,
+                                            Queue(
+                                                state = state,
                                                 playerBottomSheetState = state,
+                                                navController = navController,
                                                 modifier = Modifier.fillMaxSize(),
+                                                background = Color.Transparent,
+                                                onBackgroundColor = Color.White,
+                                                TextBackgroundColor = Color.White,
+                                                textButtonColor = Color.White.copy(alpha = 0.16f),
+                                                iconButtonColor = Color.White,
+                                                pureBlack = pureBlack,
+                                                showInlineLyrics = false,
+                                                hasLyrics = hasLyrics,
+                                                playerBackground = playerBackground,
+                                                isInlineFluid = true,
                                                 onScrollHideDeck = {
                                                     if (fullScreenLyrics) {
                                                         deckControlsOpen = false
@@ -1927,12 +2034,15 @@ fun BottomSheetPlayer(
                                         modifier = Modifier
                                             .align(Alignment.TopStart)
                                             .fillMaxWidth()
-                                            .onSizeChanged { headerRowHeightPx = it.height }
+                                            .onSizeChanged {
+                                                if (headerRowHeightPx == 0 || defaultCollapseProgress() < 0.001f) {
+                                                    headerRowHeightPx = it.height
+                                                }
+                                            }
                                             .offset {
                                                 val p = defaultCollapseProgress()
                                                 val restingTop = (restingUpperBoxHeightPx - headerRowHeightPx).coerceAtLeast(0)
-                                                val targetTop = 0
-                                                val y = (restingTop + (targetTop - restingTop) * p).roundToInt()
+                                                val y = (restingTop * (1f - p)).roundToInt()
                                                 IntOffset(0, y)
                                             }
                                             .layout { measurable, constraints ->

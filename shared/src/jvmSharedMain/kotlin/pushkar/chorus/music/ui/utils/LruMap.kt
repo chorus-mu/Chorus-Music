@@ -10,6 +10,7 @@ package pushkar.chorus.music.ui.utils
 internal interface LruMap<K : Any, V : Any> {
     fun get(key: K): V?
     fun put(key: K, value: V)
+    fun clear()
 }
 
 internal expect fun <K : Any, V : Any> lruMap(maxSize: Int): LruMap<K, V>

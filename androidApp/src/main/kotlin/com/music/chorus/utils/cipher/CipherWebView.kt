@@ -110,7 +110,7 @@ class CipherWebView private constructor(
         initContinuation.also { initContinuation = null }
 
     private inline fun <T> T.resumeSafely(block: (T) -> Unit) {
-        runCatching { block(this) }
+        val _ = runCatching { block(this) }
     }
 
     private fun loadPlayerJsFromFile() {

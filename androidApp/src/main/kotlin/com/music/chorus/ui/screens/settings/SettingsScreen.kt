@@ -180,7 +180,7 @@ fun SettingsScreen(
                     isHighlighted = (highlightKey == "Equalizer"),
                     icon = painterResource(R.drawable.equalizer),
                     title = { Text(stringResource(R.string.chorus_equalizer)) },
-                    description = { Text("10-band EQ, presets & anti-clipping auto-preamp") },
+                    description = { Text("3/5-band EQ, presets & anti-clipping auto-preamp") },
                     onClick = { navController.navigate("settings/equalizer") },
                 ),
             )

@@ -81,4 +81,7 @@ class ChorusNotificationProvider(
 
     override fun handleCustomCommand(session: MediaSession, action: String, extras: Bundle): Boolean =
         defaultProvider.handleCustomCommand(session, action, extras)
+
+    override fun getNotificationChannelInfo(): MediaNotification.Provider.NotificationChannelInfo =
+        defaultProvider.getNotificationChannelInfo()
 }

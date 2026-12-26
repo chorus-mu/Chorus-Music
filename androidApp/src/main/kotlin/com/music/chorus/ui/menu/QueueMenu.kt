@@ -232,7 +232,7 @@ fun QueueMenu(
         },
     )
 
-    HorizontalDivider()
+    pushkar.chorus.music.ui.component.ChorusSheetDivider()
 
     Spacer(modifier = Modifier.height(12.dp))
 
@@ -256,7 +256,7 @@ fun QueueMenu(
                             Icon(
                                 painter = painterResource(R.drawable.radio),
                                 contentDescription = null,
-                                modifier = Modifier.size(28.dp),
+                                modifier = Modifier.size(20.dp),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         },
@@ -273,7 +273,7 @@ fun QueueMenu(
                             Icon(
                                 painter = painterResource(R.drawable.playlist_add),
                                 contentDescription = null,
-                                modifier = Modifier.size(28.dp),
+                                modifier = Modifier.size(20.dp),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         },
@@ -285,7 +285,7 @@ fun QueueMenu(
                             Icon(
                                 painter = painterResource(R.drawable.share),
                                 contentDescription = null,
-                                modifier = Modifier.size(28.dp),
+                                modifier = Modifier.size(20.dp),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         },
@@ -524,14 +524,20 @@ fun QueueMenu(
                                     mediaMetadata.id,
                                     false
                                 )
-                                val intent = android.content.Intent(
-                                    context,
-                                    pushkar.chorus.music.playback.MusicService::class.java
-                                ).apply {
-                                    action = "pushkar.chorus.music.ACTION_CLEAR_SONG_CACHE"
-                                    putExtra("songId", mediaMetadata.id)
+                                if (pushkar.chorus.music.playback.MusicService.isRunning) {
+                                    val intent = android.content.Intent(
+                                        context,
+                                        pushkar.chorus.music.playback.MusicService::class.java
+                                    ).apply {
+                                        action = "pushkar.chorus.music.ACTION_CLEAR_SONG_CACHE"
+                                        putExtra("songId", mediaMetadata.id)
+                                    }
+                                    pushkar.chorus.music.widget.MusicWidgetReceiver.startMusicServiceSafely(
+                                        context,
+                                        intent,
+                                        allowForeground = false,
+                                    )
                                 }
-                                context.startService(intent)
                                 coroutineScope.launch(Dispatchers.IO) {
                                     database.query { deleteFormat(mediaMetadata.id) }
                                     YouTube.queue(listOf(mediaMetadata.id)).onSuccess {

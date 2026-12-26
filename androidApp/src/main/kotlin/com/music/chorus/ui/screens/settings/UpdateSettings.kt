@@ -53,7 +53,25 @@ import pushkar.chorus.music.chorusmusic.updater.saveUpdateNotificationsSetting
 import pushkar.chorus.music.chorusmusic.updater.getBetaUpdatesSetting
 import pushkar.chorus.music.chorusmusic.updater.saveBetaUpdatesSetting
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import org.json.JSONObject
 import pushkar.chorus.music.BuildConfig
+import pushkar.chorus.music.chorusmusic.updater.parseMarkdownToSections
+import pushkar.chorus.music.chorusmusic.updater.parseSimpleMarkdown
+import pushkar.chorus.music.chorusmusic.updater.splitChangelogItem
+import pushkar.chorus.music.ui.theme.NothingRed
+import pushkar.chorus.music.ui.theme.isNothingTheme
+import pushkar.chorus.music.ui.theme.nothing
 
 @Composable
 fun UpdateSettings(
@@ -66,6 +84,41 @@ fun UpdateSettings(
     var updateNotificationsEnabled by remember { mutableStateOf(getUpdateNotificationsSetting(context)) }
     var betaUpdatesEnabled by remember { mutableStateOf(getBetaUpdatesSetting(context)) }
     val isUpdateAvailable = getUpdateAvailableState(context) && autoUpdateEnabled
+    var releaseNotes by remember {
+        mutableStateOf(
+            context.getSharedPreferences("update_settings_cache", android.content.Context.MODE_PRIVATE)
+                .getString("latest_release_notes", null),
+        )
+    }
+
+    LaunchedEffect(Unit) {
+        val fetched = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val conn = (java.net.URL("https://api.github.com/repos/chorus-mu/Chorus-Music/releases/latest")
+                    .openConnection() as java.net.HttpURLConnection).apply {
+                    connectTimeout = 10_000
+                    readTimeout = 10_000
+                    setRequestProperty("User-Agent", "ChorusMusic-App/${BuildConfig.VERSION_NAME}")
+                    setRequestProperty("Accept", "application/vnd.github+json")
+                }
+                try {
+                    if (conn.responseCode in 200..299) {
+                        val json = conn.inputStream.bufferedReader().use { it.readText() }
+                        JSONObject(json).optString("body").takeIf { it.isNotBlank() }
+                    } else null
+                } finally {
+                    conn.disconnect()
+                }
+            }.getOrNull()
+        }
+        if (!fetched.isNullOrBlank()) {
+            releaseNotes = fetched
+            context.getSharedPreferences("update_settings_cache", android.content.Context.MODE_PRIVATE)
+                .edit()
+                .putString("latest_release_notes", fetched)
+                .apply()
+        }
+    }
 
     val hazeState = remember { dev.chrisbanes.haze.HazeState() }
 
@@ -185,6 +238,98 @@ fun UpdateSettings(
         )
 
         Spacer(modifier = Modifier.height(16.dp))
+
+        releaseNotes?.let { notes ->
+            val isNothing = MaterialTheme.isNothingTheme
+            val tokens = MaterialTheme.nothing
+            val accentColor = if (isNothing) NothingRed else MaterialTheme.colorScheme.primary
+            val (introDesc, sections) = remember(notes) { parseMarkdownToSections(notes) }
+
+            Text(
+                text = if (isNothing) "WHAT'S NEW" else "What's New",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = accentColor,
+                modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
+            )
+
+            Card(
+                shape = RoundedCornerShape(if (isNothing) tokens.cardRadius else 24.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = if (isNothing) tokens.surface1 else MaterialTheme.colorScheme.surfaceContainerHigh,
+                ),
+                border = if (isNothing) BorderStroke(1.dp, tokens.border) else null,
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.fillMaxWidth().padding(20.dp)) {
+                    if (!introDesc.isNullOrBlank()) {
+                        Text(
+                            text = parseSimpleMarkdown(introDesc, accentColor),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(bottom = 8.dp),
+                        )
+                    }
+                    sections.forEachIndexed { idx, section ->
+                        if (section.title.isNotBlank()) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.padding(top = if (idx == 0 && introDesc.isNullOrBlank()) 0.dp else 10.dp, bottom = 4.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(width = 3.dp, height = 14.dp)
+                                        .clip(CircleShape)
+                                        .background(accentColor),
+                                )
+                                Text(
+                                    text = if (isNothing) section.title.uppercase() else section.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = accentColor,
+                                )
+                            }
+                        }
+                        section.items.forEach { item ->
+                            val (itemTitle, itemDetail) = splitChangelogItem(item)
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                            ) {
+                                Text("•", color = accentColor, fontWeight = FontWeight.Bold)
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(1.dp),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    if (itemTitle != null) {
+                                        Text(
+                                            text = itemTitle,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                        Text(
+                                            text = parseSimpleMarkdown(itemDetail, accentColor),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    } else {
+                                        Text(
+                                            text = parseSimpleMarkdown(itemDetail, accentColor),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(16.dp))
+        }
 
         Spacer(Modifier.windowInsetsPadding(LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Bottom)))
     }

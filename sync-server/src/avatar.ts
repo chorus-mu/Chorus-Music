@@ -29,10 +29,26 @@ function parseDataUrl(raw: string): { contentType: string; bytes: Uint8Array } |
   return { contentType, bytes };
 }
 
-/**
- * Persistent per-user avatar store backed by a SQLite Durable Object.
- * Shared across Chorus Blend, Jamming (Listen Together), and Chorus Connect.
- */
+function hasValidImageMagic(bytes: Uint8Array, contentType: string): boolean {
+  if (bytes.byteLength < 12) return false;
+  if (contentType === "image/jpeg") {
+    return bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  }
+  if (contentType === "image/png") {
+    return bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47;
+  }
+  if (contentType === "image/gif") {
+    return bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x38;
+  }
+  if (contentType === "image/webp") {
+    return (
+      bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
+      bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50
+    );
+  }
+  return false;
+}
+
 export class AvatarDO extends DurableObject {
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
@@ -47,6 +63,7 @@ export class AvatarDO extends DurableObject {
         status: 200,
         headers: {
           "Content-Type": stored.contentType || "image/jpeg",
+          "X-Content-Type-Options": "nosniff",
           "Cache-Control": "public, max-age=86400",
         },
       });
@@ -81,6 +98,10 @@ export class AvatarDO extends DurableObject {
         }
         contentType = baseMime === "image/jpg" ? "image/jpeg" : baseMime;
         bytes = buf;
+      }
+
+      if (!bytes || !hasValidImageMagic(bytes, contentType)) {
+        return Response.json({ error: "invalid_image_signature" }, { status: 400 });
       }
 
       const updatedAt = Date.now();

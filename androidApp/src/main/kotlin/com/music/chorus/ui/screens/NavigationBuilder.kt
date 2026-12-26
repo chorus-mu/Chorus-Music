@@ -27,7 +27,6 @@ import pushkar.chorus.music.ui.screens.artist.ArtistAlbumsScreen
 import pushkar.chorus.music.ui.screens.artist.ArtistItemsScreen
 import pushkar.chorus.music.ui.screens.artist.ArtistScreen
 import pushkar.chorus.music.ui.screens.artist.ArtistSongsScreen
-import pushkar.chorus.music.ui.screens.equalizer.EqScreen
 import pushkar.chorus.music.ui.screens.library.LibraryScreen
 import pushkar.chorus.music.ui.screens.library.LocalSongScreen
 import pushkar.chorus.music.ui.screens.playlist.AutoPlaylistScreen
@@ -123,10 +122,6 @@ fun NavGraphBuilder.navigationBuilder(
     composable(
         route = "blend_story/{token}",
         arguments = listOf(navArgument("token") { type = NavType.StringType }),
-        enterTransition = { fadeIn(tween(260)) + scaleIn(initialScale = 0.96f, animationSpec = tween(260)) },
-        exitTransition = { fadeOut(tween(220)) },
-        popEnterTransition = { fadeIn(tween(220)) },
-        popExitTransition = { fadeOut(tween(220)) },
     ) { backStackEntry ->
         val token = backStackEntry.arguments?.getString("token").orEmpty()
         val context = androidx.compose.ui.platform.LocalContext.current
@@ -169,11 +164,7 @@ fun NavGraphBuilder.navigationBuilder(
     }
 
     composable("mood_and_genres") {
-        MoodAndGenresScreen(
-            navigator = pushkar.chorus.music.ui.utils.NavControllerNavigator(navController),
-            scrollBehavior = scrollBehavior,
-            viewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel<pushkar.chorus.music.viewmodels.HiltMoodAndGenresViewModel>(),
-        )
+        MoodsOnlyScreen(navController = navController, scrollBehavior = scrollBehavior)
     }
 
     composable("account") {
@@ -214,7 +205,7 @@ fun NavGraphBuilder.navigationBuilder(
                             onDismiss = onDismiss,
                         )
                     is com.music.innertube.models.AlbumItem ->
-                        pushkar.chorus.music.ui.menu.YouTubeAlbumMenu(
+                        pushkar.chorus.music.ui.menu.OnlineAlbumMenu(
                             albumItem = item,
                             navController = navController,
                             onDismiss = onDismiss,
@@ -252,7 +243,7 @@ fun NavGraphBuilder.navigationBuilder(
                 )
             },
             albumMenuContent = { album, onDismiss ->
-                pushkar.chorus.music.ui.menu.YouTubeAlbumMenu(
+                pushkar.chorus.music.ui.menu.OnlineAlbumMenu(
                     albumItem = album,
                     navController = navController,
                     onDismiss = onDismiss,
@@ -298,7 +289,7 @@ fun NavGraphBuilder.navigationBuilder(
             itemMenuContent = { item, onDismiss ->
                 when (item) {
                     is com.music.innertube.models.AlbumItem ->
-                        pushkar.chorus.music.ui.menu.YouTubeAlbumMenu(
+                        pushkar.chorus.music.ui.menu.OnlineAlbumMenu(
                             albumItem = item,
                             navController = navController,
                             onDismiss = onDismiss,
@@ -330,26 +321,6 @@ fun NavGraphBuilder.navigationBuilder(
                 type = NavType.StringType
             },
         ),
-        enterTransition = {
-            fadeIn(tween(250))
-        },
-        exitTransition = {
-            if (targetState.destination.route?.startsWith("search/") == true) {
-                fadeOut(tween(200))
-            } else {
-                fadeOut(tween(200)) + slideOutHorizontally { -it / 2 }
-            }
-        },
-        popEnterTransition = {
-            if (initialState.destination.route?.startsWith("search/") == true) {
-                fadeIn(tween(250))
-            } else {
-                fadeIn(tween(250)) + slideInHorizontally { -it / 2 }
-            }
-        },
-        popExitTransition = {
-            fadeOut(tween(200))
-        },
     ) {
         OnlineSearchResult(navController)
     }
@@ -361,12 +332,6 @@ fun NavGraphBuilder.navigationBuilder(
                 type = NavType.StringType
             },
         ),
-        enterTransition = {
-            fadeIn(tween(340, easing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f)))
-        },
-        exitTransition = { fadeOut(tween(220)) },
-        popEnterTransition = { fadeIn(tween(260, easing = FastOutSlowInEasing)) },
-        popExitTransition = { fadeOut(tween(200)) },
     ) {
         AlbumScreen(navController, scrollBehavior)
     }
@@ -378,12 +343,6 @@ fun NavGraphBuilder.navigationBuilder(
                 type = NavType.StringType
             },
         ),
-        enterTransition = {
-            fadeIn(tween(340, easing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f)))
-        },
-        exitTransition = { fadeOut(tween(220)) },
-        popEnterTransition = { fadeIn(tween(260, easing = FastOutSlowInEasing)) },
-        popExitTransition = { fadeOut(tween(200)) },
     ) {
         ArtistScreen(navController, scrollBehavior)
     }
@@ -395,10 +354,6 @@ fun NavGraphBuilder.navigationBuilder(
                 type = NavType.StringType
             },
         ),
-        enterTransition = { fadeIn(tween(240, easing = FastOutSlowInEasing)) },
-        exitTransition = { fadeOut(tween(180)) },
-        popEnterTransition = { fadeIn(tween(220, easing = FastOutSlowInEasing)) },
-        popExitTransition = { fadeOut(tween(180)) },
     ) {
         ArtistSongsScreen(navController, scrollBehavior)
     }
@@ -410,10 +365,6 @@ fun NavGraphBuilder.navigationBuilder(
                 type = NavType.StringType
             }
         ),
-        enterTransition = { fadeIn(tween(240, easing = FastOutSlowInEasing)) },
-        exitTransition = { fadeOut(tween(180)) },
-        popEnterTransition = { fadeIn(tween(220, easing = FastOutSlowInEasing)) },
-        popExitTransition = { fadeOut(tween(180)) },
     ) {
         ArtistAlbumsScreen(navController, scrollBehavior)
     }
@@ -550,7 +501,7 @@ fun NavGraphBuilder.navigationBuilder(
                             onDismiss = onDismiss,
                         )
                     is com.music.innertube.models.AlbumItem ->
-                        pushkar.chorus.music.ui.menu.YouTubeAlbumMenu(
+                        pushkar.chorus.music.ui.menu.OnlineAlbumMenu(
                             albumItem = item,
                             navController = navController,
                             onDismiss = onDismiss,
@@ -737,7 +688,11 @@ fun NavGraphBuilder.navigationBuilder(
     }
 
     composable("listen_together") {
-        pushkar.chorus.music.ui.screens.ListenTogetherScreen(navController)
+        pushkar.chorus.music.ui.screens.JammingScreen(navController)
+    }
+
+    composable("settings/jamming") {
+        pushkar.chorus.music.ui.screens.settings.JammingSettingsScreen(navController, scrollBehavior)
     }
 
     composable("settings/lastfm") {
@@ -765,10 +720,6 @@ fun NavGraphBuilder.navigationBuilder(
 
     composable("login") {
         LoginScreen(navController)
-    }
-
-    dialog("equalizer") {
-        EqScreen(navController = navController)
     }
 
     composable("settings/changelog") {

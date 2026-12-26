@@ -72,6 +72,7 @@ import pushkar.chorus.music.playback.queues.YouTubeQueue
 import pushkar.chorus.music.ui.component.ChorusSearchField
 import pushkar.chorus.music.ui.component.PillSegmentedControl
 import pushkar.chorus.music.ui.component.TopFadeBlur
+import pushkar.chorus.music.ui.theme.isNothingTheme
 import pushkar.chorus.music.utils.rememberEnumPreference
 import pushkar.chorus.music.utils.rememberPreference
 import pushkar.chorus.music.viewmodels.HomeViewModel
@@ -274,14 +275,21 @@ fun SearchScreen(
                 enter = fadeIn() + expandVertically(),
                 exit = fadeOut() + shrinkVertically(),
             ) {
-                PillSegmentedControl(
-                    options = listOf("Online", "Library"),
-                    selectedIndex = if (searchSource == SearchSource.ONLINE) 0 else 1,
-                    onSelect = { index ->
-                        searchSource = if (index == 0) SearchSource.ONLINE else SearchSource.LOCAL
-                    },
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp),
-                )
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    if (MaterialTheme.isNothingTheme) {
+                        pushkar.chorus.music.ui.component.NothingDottedDivider(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        )
+                    }
+                    PillSegmentedControl(
+                        options = listOf("Online", "Library"),
+                        selectedIndex = if (searchSource == SearchSource.ONLINE) 0 else 1,
+                        onSelect = { index ->
+                            searchSource = if (index == 0) SearchSource.ONLINE else SearchSource.LOCAL
+                        },
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp),
+                    )
+                }
             }
         }
     }

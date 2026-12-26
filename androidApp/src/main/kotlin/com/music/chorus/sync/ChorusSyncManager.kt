@@ -279,7 +279,7 @@ object ChorusSyncManager {
                                 PlaybackKind.SEEK -> {
                                     markApplyingRemote(800L)
                                     withContext(Dispatchers.Main) {
-                                        runCatching { connection.player.seekTo(p.positionMs.coerceAtLeast(0L)) }
+                                        val _ = runCatching { connection.player.seekTo(p.positionMs.coerceAtLeast(0L)) }
                                     }
                                 }
                                 else -> Unit
@@ -318,7 +318,7 @@ object ChorusSyncManager {
                         is LinkSyncCommand.HostLost -> {
                             markApplyingRemote(1_000L)
                             withContext(Dispatchers.Main) {
-                                runCatching {
+                                val _ = runCatching {
                                     connection.player.playWhenReady = false
                                     connection.player.pause()
                                 }
@@ -338,16 +338,16 @@ object ChorusSyncManager {
                                     }
                                     applyRemotePlayPause(connection, shouldPlay = false, targetPositionMs = pos)
                                 }
-                                RemoteAction.Next -> withContext(Dispatchers.Main) { runCatching { connection.player.seekToNext() } }
-                                RemoteAction.Previous -> withContext(Dispatchers.Main) { runCatching { connection.player.seekToPrevious() } }
+                                RemoteAction.Next -> withContext(Dispatchers.Main) { val _ = runCatching { connection.player.seekToNext() } }
+                                RemoteAction.Previous -> withContext(Dispatchers.Main) { val _ = runCatching { connection.player.seekToPrevious() } }
                                 is RemoteAction.Seek -> {
                                     markApplyingRemote(800L)
                                     withContext(Dispatchers.Main) {
-                                        runCatching { connection.player.seekTo(a.positionMs.coerceAtLeast(0L)) }
+                                        val _ = runCatching { connection.player.seekTo(a.positionMs.coerceAtLeast(0L)) }
                                     }
                                 }
                                 is RemoteAction.SetVolume -> withContext(Dispatchers.Main) {
-                                    runCatching { connection.player.volume = a.volume.toFloat().coerceIn(0f, 1f) }
+                                    val _ = runCatching { connection.player.volume = a.volume.toFloat().coerceIn(0f, 1f) }
                                 }
                                 is RemoteAction.PlayTrack -> {
                                     applyRemoteTrack(connection, a.track, targetPositionMs = 0L, shouldPlay = true)

@@ -6,7 +6,11 @@ plugins {
 
 android {
     namespace = "pushkar.chorus.music.artistvideo"
-    compileSdk = 36
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         minSdk = 26

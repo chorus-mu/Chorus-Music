@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package pushkar.chorus.music
 import pushkar.chorus.music.ui.utils.navigateToArtist
 import pushkar.chorus.music.ui.utils.navigateToAlbum
@@ -262,7 +264,7 @@ import java.net.URLEncoder
 import java.util.Locale
 import javax.inject.Inject
 
-@Suppress("DEPRECATION", "ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+@Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     companion object {
@@ -551,6 +553,7 @@ class MainActivity : ComponentActivity() {
         var latestUpdateSize by remember { mutableStateOf("") }
         var latestUpdateDate by remember { mutableStateOf("") }
         var latestUpdateApkUrl by remember { mutableStateOf<String?>(null) }
+        var whatsNewInfo by remember { mutableStateOf<pushkar.chorus.music.chorusmusic.updater.WhatsNewInfo?>(null) }
 
         val networkObserver = remember(context) { pushkar.chorus.music.utils.NetworkConnectivityObserver(context) }
         val isOnline by networkObserver.networkStatus.collectAsState(initial = networkObserver.isCurrentlyConnected())
@@ -562,6 +565,22 @@ class MainActivity : ComponentActivity() {
                 autoClearOldApks(context)
             }
             val prefs = context.dataStore.data.first()
+
+            
+            val currentVer = BuildConfig.VERSION_NAME
+            val lastSeenVer = pushkar.chorus.music.chorusmusic.updater.getLastSeenChangelogVersion(context)
+            if (lastSeenVer.isEmpty()) {
+                pushkar.chorus.music.chorusmusic.updater.saveLastSeenChangelogVersion(context, currentVer)
+            } else if (lastSeenVer != currentVer) {
+                lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                    val info = pushkar.chorus.music.chorusmusic.updater.fetchChangelogForVersion(currentVer)
+                    if (info != null) {
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                            whatsNewInfo = info
+                        }
+                    }
+                }
+            }
 
             if (getAutoUpdateCheckSetting(context)) {
 
@@ -617,8 +636,7 @@ class MainActivity : ComponentActivity() {
             val window = this@MainActivity.window
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 val layoutParams = window.attributes
-                val modes = this@MainActivity.display?.supportedModes
-                    ?: window.windowManager.defaultDisplay.supportedModes
+                val modes = this@MainActivity.display?.supportedModes ?: return@LaunchedEffect
                 val maxMode = modes.maxByOrNull { it.refreshRate }
                 layoutParams.preferredDisplayModeId = maxMode?.modeId ?: 0
                 window.attributes = layoutParams
@@ -708,26 +726,41 @@ class MainActivity : ComponentActivity() {
                 modifier = Modifier
                     .fillMaxSize()
                     .background(if (pureBlack) Color.Black else MaterialTheme.colorScheme.surface)
-                    .pointerInput(enableHaptics) {
+                    .then(
                         if (enableHaptics) {
-                            awaitPointerEventScope {
-                                while (true) {
-                                    val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-                                    val isClick = event.changes.any { it.changedToDown() }
-                                    val isScroll = event.changes.any { it.positionChange() != Offset.Zero && it.pressed }
-                                    if (isClick) {
-                                        view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-                                    } else if (isScroll) {
-                                        val currentTime = System.currentTimeMillis()
-                                        if (currentTime - lastScrollHapticTime > 100) {
-                                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                                            lastScrollHapticTime = currentTime
+                            Modifier.pointerInput(Unit) {
+                                awaitPointerEventScope {
+                                    while (true) {
+                                        val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                                        val changes = event.changes
+                                        var isClick = false
+                                        var isScroll = false
+                                        for (i in changes.indices) {
+                                            val c = changes[i]
+                                            if (c.changedToDown()) {
+                                                isClick = true
+                                                break
+                                            }
+                                            if (c.pressed && c.positionChange() != Offset.Zero) {
+                                                isScroll = true
+                                            }
+                                        }
+                                        if (isClick) {
+                                            view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                                        } else if (isScroll) {
+                                            val currentTime = System.currentTimeMillis()
+                                            if (currentTime - lastScrollHapticTime > 100) {
+                                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                                lastScrollHapticTime = currentTime
+                                            }
                                         }
                                     }
                                 }
                             }
+                        } else {
+                            Modifier
                         }
-                    }
+                    )
             ) {
                 val focusManager = LocalFocusManager.current
                 val density = LocalDensity.current
@@ -750,8 +783,8 @@ class MainActivity : ComponentActivity() {
                 }
                 val tabOpenedFromShortcut = remember {
                     when (intent?.action) {
-                        ACTION_SEARCH -> NavigationTab.LIBRARY
-                        ACTION_LIBRARY -> NavigationTab.SEARCH
+                        ACTION_SEARCH -> NavigationTab.SEARCH
+                        ACTION_LIBRARY -> NavigationTab.LIBRARY
                         else -> null
                     }
                 }
@@ -785,9 +818,11 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                val currentRoute = navBackStackEntry?.destination?.route
+                val currentRoute by remember { derivedStateOf { navBackStackEntry?.destination?.route } }
 
-                val inSearchScreen = currentRoute?.startsWith("search/") == true
+                val inSearchScreen by remember {
+                    derivedStateOf { currentRoute?.startsWith("search/") == true }
+                }
                 val inLockscreenSettings = currentRoute?.startsWith("settings/lockscreen") == true
                 val inAmbientMode = currentRoute == "ambient_mode" ||
                     currentRoute == "music_flow" ||
@@ -833,6 +868,10 @@ class MainActivity : ComponentActivity() {
                     label = "navBarHeight",
                 )
 
+                val (collapseNavBarOnScroll) = rememberPreference(
+                    pushkar.chorus.music.constants.CollapseNavBarOnScrollKey,
+                    defaultValue = true,
+                )
                 val floatingNavBarScrollConnection = pushkar.chorus.music.ui.component.rememberFloatingNavBarScrollConnection()
                 LaunchedEffect(currentRoute) {
                     floatingNavBarScrollConnection.expand()
@@ -966,12 +1005,9 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                var shouldShowTopBar by rememberSaveable { mutableStateOf(false) }
-
-                LaunchedEffect(navBackStackEntry) {
-                    val currentRoute = navBackStackEntry?.destination?.route
-                    shouldShowTopBar = currentRoute in topLevelScreens &&
-                        currentRoute != "settings"
+                val shouldShowTopBar = remember(navBackStackEntry) {
+                    val route = navBackStackEntry?.destination?.route
+                    route in topLevelScreens && route != "settings"
                 }
 
                 val coroutineScope = rememberCoroutineScope()
@@ -1225,6 +1261,7 @@ class MainActivity : ComponentActivity() {
                                     onSettingsClick = { navController.navigate("settings") },
                                     onCreatePlaylistClick = { showCreatePlaylistDialog = true },
                                     onCreateBlendClick = { navController.navigate("create_blend") },
+                                    onJammingClick = { navController.navigate("listen_together") },
                                 )
                             }
                         },
@@ -1259,22 +1296,23 @@ class MainActivity : ComponentActivity() {
                                     bottomInsetDp = bottomInsetDp,
                                     topAppBarScrollBehavior = topAppBarScrollBehavior,
                                     onShuffleClick = onShuffleClick,
-                                    isNavBarHidden = floatingNavBarScrollConnection.isNavBarHidden,
+                                    isNavBarHidden = collapseNavBarOnScroll && floatingNavBarScrollConnection.isNavBarHidden,
+                                    onExpandNavBar = { floatingNavBarScrollConnection.expand() },
                                 )
                             }
                         },
                         modifier = Modifier
                             .fillMaxSize()
                             .nestedScroll(topAppBarScrollBehavior.nestedScrollConnection)
-                            .nestedScroll(floatingNavBarScrollConnection)
+                            .let { base ->
+                                if (collapseNavBarOnScroll) base.nestedScroll(floatingNavBarScrollConnection) else base
+                            }
                     ) {
                         Row(
                             Modifier
                                 .fillMaxSize()
                                 .background(if (pureBlack) Color.Black else MaterialTheme.colorScheme.background)
-                                .let { base ->
-                                    if (shouldShowTopBar) base.hazeSource(state = topBarHazeState) else base
-                                }
+                                .hazeSource(state = topBarHazeState)
                         ) {
                             val onRailItemClick: (Screens, Boolean) -> Unit = remember(navController, coroutineScope, topAppBarScrollBehavior, playerBottomSheetState) {
                                 { screen: Screens, isSelected: Boolean ->
@@ -1282,19 +1320,21 @@ class MainActivity : ComponentActivity() {
                                         playerBottomSheetState.collapseSoft()
                                     }
 
-                                    if (isSelected) {
+                                    if (isSelected && navController.currentDestination?.route == screen.route) {
                                         navController.currentBackStackEntry?.savedStateHandle?.set("scrollToTop", true)
                                         coroutineScope.launch {
                                             topAppBarScrollBehavior.state.resetHeightOffset()
                                         }
                                     } else {
-                                        navController.navigate(screen.route) {
-                                            popUpTo(navController.graph.findStartDestination().id) {
-                                                inclusive = false
-                                                saveState = false
+                                        val popped = navController.popBackStack(screen.route, inclusive = false)
+                                        if (!popped) {
+                                            navController.navigate(screen.route) {
+                                                popUpTo(navController.graph.startDestinationId) {
+                                                    saveState = true
+                                                }
+                                                launchSingleTop = true
+                                                restoreState = true
                                             }
-                                            launchSingleTop = true
-                                            restoreState = false
                                         }
                                     }
                                 }
@@ -1385,6 +1425,9 @@ class MainActivity : ComponentActivity() {
                                 androidx.compose.material3.pulltorefresh.PullToRefreshDefaults.LoadingIndicator(
                                     state = refreshState,
                                     isRefreshing = topRefreshOverlayState.isRefreshing,
+                                    modifier = Modifier.align(Alignment.TopCenter),
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    color = MaterialTheme.colorScheme.primary,
                                 )
                             }
                         }
@@ -1496,6 +1539,20 @@ class MainActivity : ComponentActivity() {
                                 showUpdateDialog = false
                             },
                         )
+                    } else {
+                        whatsNewInfo?.let { info ->
+                            pushkar.chorus.music.chorusmusic.component.WhatsNewDialog(
+                                version = BuildConfig.VERSION_NAME,
+                                info = info,
+                                onDismiss = {
+                                    pushkar.chorus.music.chorusmusic.updater.saveLastSeenChangelogVersion(
+                                        context,
+                                        BuildConfig.VERSION_NAME,
+                                    )
+                                    whatsNewInfo = null
+                                },
+                            )
+                        }
                     }
 
                     val activePlayerConnection = playerConnection
@@ -1757,17 +1814,10 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    @SuppressLint("ObsoleteSdkInt")
     private fun setSystemBarAppearance(isDark: Boolean) {
         WindowCompat.getInsetsController(window, window.decorView.rootView).apply {
             isAppearanceLightStatusBars = !isDark
             isAppearanceLightNavigationBars = !isDark
-        }
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
-            window.statusBarColor = (if (isDark) Color.Transparent else Color.Black.copy(alpha = 0.2f)).toArgb()
-        }
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
-            window.navigationBarColor = (if (isDark) Color.Transparent else Color.Black.copy(alpha = 0.2f)).toArgb()
         }
     }
 

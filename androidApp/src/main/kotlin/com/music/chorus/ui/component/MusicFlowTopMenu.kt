@@ -69,7 +69,7 @@ fun MusicFlowTopMenu(
                     .background(MaterialTheme.colorScheme.primaryContainer),
             ) {
                 Icon(
-                    painter = painterResource(R.drawable.swipe),
+                    painter = painterResource(R.drawable.ic_music_flow_swipe),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.size(22.dp),

@@ -33,12 +33,20 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.CircularWavyProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SecondaryTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TopAppBarScrollBehavior
+import dev.chrisbanes.haze.hazeSource
+import pushkar.chorus.music.ui.component.AppTopBarTitle
+import pushkar.chorus.music.ui.component.TopBarBackButton
+import pushkar.chorus.music.ui.component.TopBarHazeOverlay
 import pushkar.chorus.music.ui.theme.isNothingTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -84,7 +92,7 @@ import pushkar.chorus.music.ui.component.LocalMenuState
 import pushkar.chorus.music.ui.component.NavigationTitle
 import pushkar.chorus.music.ui.component.PillSegmentedControl
 import pushkar.chorus.music.ui.component.YouTubeGridItem
-import pushkar.chorus.music.ui.menu.YouTubeAlbumMenu
+import pushkar.chorus.music.ui.menu.OnlineAlbumMenu
 import pushkar.chorus.music.ui.screens.search.suggestions.SuggestionsTabContent
 import pushkar.chorus.music.utils.rememberEnumPreference
 import pushkar.chorus.music.viewmodels.ExploreViewModel
@@ -198,18 +206,55 @@ fun ExploreScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ExploreTabContent(
+fun MoodsOnlyScreen(
+    navController: NavController,
+    scrollBehavior: TopAppBarScrollBehavior,
+) {
+    val listState = rememberLazyListState()
+    val hazeState = remember { dev.chrisbanes.haze.HazeState() }
+    val windowInsets = LocalPlayerAwareWindowInsets.current.asPaddingValues()
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        ExploreTabContent(
+            navController = navController,
+            listState = listState,
+            contentPadding = windowInsets,
+            modifier = Modifier.hazeSource(state = hazeState),
+        )
+
+        TopBarHazeOverlay(hazeState = hazeState)
+
+        CenterAlignedTopAppBar(
+            title = {
+                AppTopBarTitle(text = stringResource(R.string.mood_and_genres))
+            },
+            navigationIcon = {
+                TopBarBackButton(onClick = { navController.navigateUp() })
+            },
+            colors = TopAppBarDefaults.topAppBarColors(
+                containerColor = Color.Transparent,
+                scrolledContainerColor = Color.Transparent,
+            ),
+            scrollBehavior = scrollBehavior,
+        )
+    }
+}
+
+@Composable
+internal fun ExploreTabContent(
     navController: NavController,
     listState: LazyListState,
     viewModel: MoodAndGenresViewModel = hiltViewModel<HiltMoodAndGenresViewModel>(),
-    contentPadding: PaddingValues = PaddingValues(0.dp)
+    contentPadding: PaddingValues = PaddingValues(0.dp),
+    modifier: Modifier = Modifier,
 ) {
     val moodAndGenresList by viewModel.moodAndGenres.collectAsState()
 
     LazyColumn(
         state = listState,
-        modifier = Modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize(),
         contentPadding = contentPadding
     ) {
         moodAndGenresList?.forEach { section ->
@@ -227,14 +272,11 @@ private fun ExploreTabContent(
                 ) {
                     row.forEach { item ->
                         val isNothing = MaterialTheme.isNothingTheme
-                        val baseColor = Color(item.stripeColor).takeOrElse {
-                            MaterialTheme.colorScheme.surfaceContainerHigh
-                        }
                         val cardShape = RoundedCornerShape(16.dp)
                         val cardBorder = if (isNothing) {
                             BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                         } else {
-                            BorderStroke(1.dp, Color.White.copy(alpha = 0.12f))
+                            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
                         }
 
                         Surface(
@@ -265,13 +307,27 @@ private fun ExploreTabContent(
                                         } else {
                                             Brush.linearGradient(
                                                 colors = listOf(
-                                                    baseColor.copy(alpha = 0.92f),
-                                                    baseColor.copy(alpha = 0.58f),
+                                                    MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                    MaterialTheme.colorScheme.surfaceContainerLow,
                                                 )
                                             )
                                         }
                                     )
                             ) {
+                                if (!isNothing) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(
+                                                Brush.radialGradient(
+                                                    colors = listOf(
+                                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f),
+                                                        Color.Transparent,
+                                                    )
+                                                )
+                                            )
+                                    )
+                                }
                                 if (isNothing) {
                                     Box(
                                         modifier = Modifier
@@ -281,12 +337,21 @@ private fun ExploreTabContent(
                                             .clip(CircleShape)
                                             .background(MaterialTheme.colorScheme.primary)
                                     )
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(14.dp)
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.8f))
+                                    )
                                 }
                                 Text(
                                     text = item.title,
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (isNothing) MaterialTheme.colorScheme.onSurface else Color.White,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier
@@ -301,7 +366,10 @@ private fun ExploreTabContent(
                                         .size(68.dp)
                                         .graphicsLayer { rotationZ = 10f }
                                         .clip(RoundedCornerShape(12.dp))
-                                        .background(Color.Black.copy(alpha = if (isNothing) 0.18f else 0.25f))
+                                        .background(
+                                            if (isNothing) Color.Black.copy(alpha = 0.18f)
+                                            else MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.55f)
+                                        )
                                 )
                             }
                         }
@@ -460,7 +528,7 @@ private fun AlbumsTabContent(
                             onLongClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 menuState.show {
-                                    YouTubeAlbumMenu(
+                                    OnlineAlbumMenu(
                                         albumItem = album,
                                         navController = navController,
                                         onDismiss = menuState::dismiss,

@@ -22,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
@@ -34,6 +35,8 @@ import pushkar.chorus.music.constants.DjMixEnabledKey
 import pushkar.chorus.music.constants.DjMixLengthKey
 import pushkar.chorus.music.constants.DjMixStuntsKey
 import pushkar.chorus.music.constants.DjMixStyleKey
+import pushkar.chorus.music.ml.BeatTrackerEngine
+import pushkar.chorus.music.ml.OnDemandModelManager
 import pushkar.chorus.music.playback.CrossmixLength
 import pushkar.chorus.music.playback.CrossmixStyle
 import pushkar.chorus.music.ui.component.AppTopBarTitle
@@ -51,6 +54,19 @@ fun TransitionsSettings(navController: NavController) {
     val (styleName, onStyleChange) = rememberPreference(DjMixStyleKey, defaultValue = CrossmixStyle.AUTO.name)
     val (lengthName, onLengthChange) = rememberPreference(DjMixLengthKey, defaultValue = CrossmixLength.MEDIUM.name)
     val (stunts, onStuntsChange) = rememberPreference(DjMixStuntsKey, defaultValue = true)
+    val context = LocalContext.current
+    val activeModelsSummary = remember(context.filesDir) {
+        val active = buildList {
+            if (BeatTrackerEngine.isAnyModelDownloaded(context.filesDir)) add("Beat This!")
+            if (OnDemandModelManager.isModelDownloaded(context.filesDir, OnDemandModelManager.SILERO_VAD)) add("Silero VAD")
+            if (OnDemandModelManager.isModelDownloaded(context.filesDir, OnDemandModelManager.VOCALS_UMXHQ)) add("UMX-HQ")
+        }
+        if (active.isEmpty()) {
+            "Using built-in DSP (optional ONNX models available in Appearance settings)"
+        } else {
+            "Enhanced by on-device ${active.joinToString(" & ")}"
+        }
+    }
     val scrollState = rememberScrollState()
     val hazeState = remember { HazeState() }
 
@@ -85,6 +101,12 @@ fun TransitionsSettings(navController: NavController) {
                             Switch(checked = stunts, onCheckedChange = onStuntsChange)
                         },
                         onClick = { onStuntsChange(!stunts) },
+                    ),
+                    Material3SettingsItem(
+                        icon = painterResource(R.drawable.tune),
+                        title = { Text("Analysis engine") },
+                        description = { Text(activeModelsSummary) },
+                        onClick = {},
                     ),
                 ),
             )

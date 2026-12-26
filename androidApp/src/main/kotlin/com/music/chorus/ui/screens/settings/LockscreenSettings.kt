@@ -558,9 +558,14 @@ fun LockscreenSettings(
     val effectiveDuration = if (hasLiveTrack) liveDuration else 236_000L
     val effectivePosition = dragPosition ?: if (hasLiveTrack) livePosition else previewPosition
 
+    var previewPaletteReady by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(220L)
+        previewPaletteReady = true
+    }
     val lockscreenPalette = rememberLockscreenPalette(
-        trackId = mediaMetadata?.id,
-        artworkUrl = mediaMetadata?.thumbnailUrl,
+        trackId = if (previewPaletteReady) mediaMetadata?.id else null,
+        artworkUrl = if (previewPaletteReady) mediaMetadata?.thumbnailUrl else null,
     )
 
     val currentPrefs by context.dataStore.data.collectAsState(initial = null)
@@ -902,7 +907,9 @@ fun LockscreenSettings(
                             )
                             Text(
                                 text = if (focusMode == CustomiserFocusMode.CLOCK) {
-                                    if (clockStyle == LockscreenClockStyle.CUSTOM) {
+                                    if (MaterialTheme.isNothingTheme) {
+                                        "Nothing OS"
+                                    } else if (clockStyle == LockscreenClockStyle.CUSTOM) {
                                         val activeFontLabel = importedFonts
                                             .firstOrNull { it.id == selectedCustomFontId }
                                             ?.displayName ?: clockFontFamily.displayName
@@ -963,6 +970,33 @@ fun LockscreenSettings(
                             playerAodScrollState
                         }
                         if (targetFocusMode == CustomiserFocusMode.CLOCK) {
+                            if (MaterialTheme.isNothingTheme) {
+                                val nothingTokens = MaterialTheme.nothing
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = nothingTokens.surface1,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 20.dp, vertical = 8.dp)
+                                        .border(1.dp, nothingTokens.border, RoundedCornerShape(14.dp)),
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Text(
+                                            text = "NOTHING OS CLOCK",
+                                            style = pushkar.chorus.music.ui.theme.NothingTextStyles.monoBadge,
+                                            color = nothingTokens.textPrimary,
+                                        )
+                                        Text(
+                                            text = "Custom clock styles, fonts, and size controls are hidden while the Nothing OS theme is active.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = nothingTokens.textSecondary,
+                                        )
+                                    }
+                                }
+                            } else {
                             // === CLOCK ADJUSTMENT MODE (ONLY Clock Controls) ===
                             Column(modifier = Modifier.fillMaxWidth()) {
                             ClockThemeThumbnailRow(
@@ -1280,6 +1314,7 @@ fun LockscreenSettings(
                                         },
                                     )
                                 }
+                            }
                             }
                             }
                         } else {

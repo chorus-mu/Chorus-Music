@@ -1,7 +1,7 @@
 package pushkar.chorus.music.lyrics.synced
 
 const val MIN_GAP_MS = 4_000L
-private const val LEADING_INTRO_MIN_MS = 1L
+private const val LEADING_INTRO_MIN_MS = MIN_GAP_MS
 
 fun List<LyricLine>.withInstrumentalGaps(): List<LyricLine> {
     val nonGap = filter { !it.isGap }

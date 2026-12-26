@@ -676,6 +676,14 @@ export class RoomDO implements DurableObject {
         const text = typeof msg.text === "string" ? msg.text.trim().slice(0, 500) : "";
         if (!text) return;
         const sender = r.state.users.find((u) => u.user_id === senderId);
+        const replyTo =
+          msg.reply_to && typeof msg.reply_to === "object"
+            ? {
+                id: typeof (msg.reply_to as Record<string, unknown>).id === "string" ? String((msg.reply_to as Record<string, unknown>).id) : "",
+                username: typeof (msg.reply_to as Record<string, unknown>).username === "string" ? String((msg.reply_to as Record<string, unknown>).username).slice(0, 48) : "Listener",
+                text: typeof (msg.reply_to as Record<string, unknown>).text === "string" ? String((msg.reply_to as Record<string, unknown>).text).slice(0, 140) : "",
+              }
+            : null;
         this.broadcast({
           type: "chat_message",
           id: crypto.randomUUID(),
@@ -683,7 +691,32 @@ export class RoomDO implements DurableObject {
           username: sender?.username ?? "Listener",
           avatar: sender?.avatar ?? null,
           text,
+          reply_to: replyTo,
           sent_at_ms: Date.now(),
+        });
+        return;
+      }
+
+      if (type === "typing") {
+        const sender = r.state.users.find((u) => u.user_id === senderId);
+        this.broadcast({
+          type: "user_typing",
+          user_id: senderId,
+          username: sender?.username ?? "Listener",
+          is_typing: Boolean(msg.is_typing),
+        });
+        return;
+      }
+
+      if (type === "chat_react") {
+        const messageId = typeof msg.message_id === "string" ? msg.message_id.trim().slice(0, 64) : "";
+        const emoji = typeof msg.emoji === "string" ? msg.emoji.trim().slice(0, 8) : "";
+        if (!messageId || !emoji) return;
+        this.broadcast({
+          type: "chat_reaction",
+          message_id: messageId,
+          user_id: senderId,
+          emoji,
         });
         return;
       }

@@ -79,7 +79,7 @@ fun MusicFlowEntryCard(
                     ),
             ) {
                 Icon(
-                    painter = painterResource(R.drawable.swipe),
+                    painter = painterResource(R.drawable.ic_music_flow_swipe),
                     contentDescription = null,
                     tint = Color.White,
                     modifier = Modifier.size(22.dp),

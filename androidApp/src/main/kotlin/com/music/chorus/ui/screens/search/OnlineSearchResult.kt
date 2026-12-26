@@ -97,18 +97,19 @@ import pushkar.chorus.music.models.toMediaMetadata
 import pushkar.chorus.music.playback.queues.YouTubeQueue
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
-import pushkar.chorus.music.ui.component.ChipsRow
 import pushkar.chorus.music.ui.component.EmptyPlaceholder
 import pushkar.chorus.music.ui.component.LocalMenuState
 import pushkar.chorus.music.ui.component.NavigationTitle
+import pushkar.chorus.music.ui.component.PillSegmentedControl
 import pushkar.chorus.music.ui.component.TopFadeBlur
 import pushkar.chorus.music.ui.component.YouTubeListItem
 import pushkar.chorus.music.ui.component.shimmer.ListItemPlaceHolder
 import pushkar.chorus.music.ui.component.shimmer.ShimmerHost
-import pushkar.chorus.music.ui.menu.YouTubeAlbumMenu
+import pushkar.chorus.music.ui.menu.OnlineAlbumMenu
 import pushkar.chorus.music.ui.menu.YouTubeArtistMenu
 import pushkar.chorus.music.ui.menu.YouTubePlaylistMenu
 import pushkar.chorus.music.ui.menu.YouTubeSongMenu
+import pushkar.chorus.music.ui.theme.isNothingTheme
 import pushkar.chorus.music.utils.listItemShape
 import pushkar.chorus.music.utils.rememberPreference
 import pushkar.chorus.music.viewmodels.OnlineSearchViewModel
@@ -247,7 +248,7 @@ fun OnlineSearchResult(
                         )
 
                     is AlbumItem ->
-                        YouTubeAlbumMenu(
+                        OnlineAlbumMenu(
                             albumItem = item,
                             navController = navController,
                             onDismiss = menuState::dismiss,
@@ -350,7 +351,15 @@ fun OnlineSearchResult(
                         val validSummaryItems = summary.items.filter { it.id.isNotBlank() && it.title.isNotBlank() }
                         if (validSummaryItems.isNotEmpty()) {
                             item(key = "header_${summary.title}", contentType = "header") {
-                                NavigationTitle(summary.title)
+                                val isNothingRes = MaterialTheme.isNothingTheme
+                                if (isNothingRes) {
+                                    pushkar.chorus.music.ui.component.NothingSectionHeader(
+                                        title = summary.title,
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                    )
+                                } else {
+                                    NavigationTitle(summary.title)
+                                }
                             }
 
                             itemsIndexed(
@@ -556,26 +565,31 @@ fun OnlineSearchResult(
                     }
             )
 
-            ChipsRow(
-                chips = listOf(
-                    null to stringResource(R.string.filter_all),
-                    FILTER_SONG to stringResource(R.string.filter_songs),
-                    FILTER_VIDEO to stringResource(R.string.filter_videos),
-                    FILTER_ALBUM to stringResource(R.string.filter_albums),
-                    FILTER_ARTIST to stringResource(R.string.filter_artists),
-                    FILTER_COMMUNITY_PLAYLIST to stringResource(R.string.filter_community_playlists),
-                    FILTER_FEATURED_PLAYLIST to stringResource(R.string.filter_featured_playlists),
-                ),
-                currentValue = searchFilter,
-                onValueUpdate = {
-                    if (viewModel.filter.value != it) {
-                        viewModel.filter.value = it
+            val filterEntries = listOf(
+                null to stringResource(R.string.filter_all),
+                FILTER_SONG to stringResource(R.string.filter_songs),
+                FILTER_VIDEO to stringResource(R.string.filter_videos),
+                FILTER_ALBUM to stringResource(R.string.filter_albums),
+                FILTER_ARTIST to stringResource(R.string.filter_artists),
+                FILTER_COMMUNITY_PLAYLIST to stringResource(R.string.filter_community_playlists),
+                FILTER_FEATURED_PLAYLIST to stringResource(R.string.filter_featured_playlists),
+            )
+            val selectedFilterIndex = filterEntries.indexOfFirst { it.first == searchFilter }.coerceAtLeast(0)
+            PillSegmentedControl(
+                options = filterEntries.map { it.second },
+                selectedIndex = selectedFilterIndex,
+                onSelect = { idx ->
+                    val nextFilter = filterEntries.getOrNull(idx)?.first
+                    if (viewModel.filter.value != nextFilter) {
+                        viewModel.filter.value = nextFilter
                     }
                     coroutineScope.launch {
                         lazyListState.animateScrollToItem(0)
                     }
                 },
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
             )
         }
 

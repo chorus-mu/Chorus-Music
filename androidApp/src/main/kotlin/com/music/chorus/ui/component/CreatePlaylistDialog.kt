@@ -287,7 +287,7 @@ fun CreatePlaylistDialog(
                 val focus = remember { FocusRequester() }
                 LaunchedEffect(Unit) {
                     kotlinx.coroutines.delay(200)
-                    runCatching { focus.requestFocus() }
+                    val _ = runCatching { focus.requestFocus() }
                 }
                 val fieldStyle = TextStyle(
                     fontSize = 20.sp,
@@ -310,17 +310,23 @@ fun CreatePlaylistDialog(
                             style = fieldStyle.copy(color = secondaryLabelColor.copy(alpha = 0.6f))
                         )
                     }
+                    val titleFieldState = androidx.compose.foundation.text.input.rememberTextFieldState(initialText = title)
+                    LaunchedEffect(titleFieldState) {
+                        androidx.compose.runtime.snapshotFlow { titleFieldState.text.toString() }
+                            .collect { current ->
+                                if (title != current) title = current
+                            }
+                    }
                     BasicTextField(
-                        value = title,
-                        onValueChange = { title = it },
-                        singleLine = true,
+                        state = titleFieldState,
+                        lineLimits = androidx.compose.foundation.text.input.TextFieldLineLimits.SingleLine,
                         textStyle = fieldStyle,
                         cursorBrush = SolidColor(accentColor),
                         keyboardOptions = KeyboardOptions(
                             capitalization = KeyboardCapitalization.Words,
                             imeAction = ImeAction.Done,
                         ),
-                        keyboardActions = KeyboardActions(onDone = { create() }),
+                        onKeyboardAction = { create() },
                         modifier = Modifier
                             .fillMaxWidth()
                             .focusRequester(focus),

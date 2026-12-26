@@ -75,10 +75,10 @@ fun NavigationTitle(
                 }
 
                 Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleLarge,
+                    text = if (nothingBorder != null) title.uppercase() else title,
+                    style = if (nothingBorder != null) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = if (nothingBorder != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
                     overflow = TextOverflow.Ellipsis,
                     maxLines = 1,
                 )

@@ -72,7 +72,11 @@ import pushkar.chorus.music.constants.LyricsConvertedSyllableKey
 import pushkar.chorus.music.constants.LyricsConvertedSyncedKey
 import pushkar.chorus.music.constants.LyricsStandardBlurKey
 import pushkar.chorus.music.constants.MiniPlayerBackgroundStyleKey
+import pushkar.chorus.music.constants.BeatTrackerModelEnabledKey
 import pushkar.chorus.music.constants.NeuralForcedAlignmentKey
+import pushkar.chorus.music.constants.VocalSeparationModelEnabledKey
+import pushkar.chorus.music.ml.BeatTrackerEngine
+import pushkar.chorus.music.ml.VocalSeparationEngine
 import pushkar.chorus.music.lyrics.synced.NeuralVocalAligner
 import pushkar.chorus.music.constants.PlayerArtworkStyle
 import pushkar.chorus.music.constants.PlayerArtworkStyleKey
@@ -203,11 +207,25 @@ fun PlayerAppearanceSettings(
         NeuralForcedAlignmentKey,
         defaultValue = true,
     )
+    val (vocalSeparationEnabled, onVocalSeparationEnabledChange) = rememberPreference(
+        VocalSeparationModelEnabledKey,
+        defaultValue = true,
+    )
+    val (beatTrackerEnabled, onBeatTrackerEnabledChange) = rememberPreference(
+        BeatTrackerModelEnabledKey,
+        defaultValue = true,
+    )
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var neuralModelReady by remember { mutableStateOf(NeuralVocalAligner.isModelDownloaded(context.filesDir)) }
     var neuralDownloading by remember { mutableStateOf(false) }
     var neuralProgress by remember { mutableFloatStateOf(0f) }
+    var umxModelReady by remember { mutableStateOf(VocalSeparationEngine.isModelDownloaded(context.filesDir)) }
+    var umxDownloading by remember { mutableStateOf(false) }
+    var umxProgress by remember { mutableFloatStateOf(0f) }
+    var beatModelReady by remember { mutableStateOf(BeatTrackerEngine.isModelDownloaded(context.filesDir)) }
+    var beatDownloading by remember { mutableStateOf(false) }
+    var beatProgress by remember { mutableFloatStateOf(0f) }
     val (fullScreenLyrics, onFullScreenLyricsChange) = rememberPreference(
         FullScreenLyricsKey,
         defaultValue = true,
@@ -948,6 +966,132 @@ fun PlayerAppearanceSettings(
                                 }
                             } else {
                                 onNeuralForcedAlignmentChange(!neuralForcedAlignment)
+                            }
+                        },
+                    ),
+                    Material3SettingsItem(
+                        icon = painterResource(R.drawable.tune),
+                        title = { Text("Vocal separator (UMX-HQ)") },
+                        description = {
+                            Text(
+                                when {
+                                    umxDownloading -> "Downloading ONNX model… ${(umxProgress * 100).roundToInt()}%"
+                                    umxModelReady -> "On-device Open-Unmix UMX-HQ model ready (8.63 MB)"
+                                    else -> "Download 8.63 MB on-device ONNX model to isolate singing vocals from instruments"
+                                },
+                            )
+                        },
+                        trailingContent = {
+                            Switch(
+                                checked = vocalSeparationEnabled && umxModelReady,
+                                enabled = !umxDownloading,
+                                onCheckedChange = { enable ->
+                                    if (enable && !umxModelReady) {
+                                        umxDownloading = true
+                                        scope.launch {
+                                            val ok = VocalSeparationEngine.downloadModel(context.filesDir) { p ->
+                                                umxProgress = p
+                                            }
+                                            umxModelReady = VocalSeparationEngine.isModelDownloaded(context.filesDir)
+                                            umxDownloading = false
+                                            if (ok && umxModelReady) {
+                                                onVocalSeparationEnabledChange(true)
+                                            }
+                                        }
+                                    } else {
+                                        onVocalSeparationEnabledChange(enable)
+                                    }
+                                },
+                                thumbContent = {
+                                    Icon(
+                                        painter = painterResource(
+                                            id = if (vocalSeparationEnabled && umxModelReady) R.drawable.check else R.drawable.close,
+                                        ),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(SwitchDefaults.IconSize),
+                                    )
+                                },
+                            )
+                        },
+                        onClick = {
+                            if (umxDownloading) return@Material3SettingsItem
+                            if (!umxModelReady) {
+                                umxDownloading = true
+                                scope.launch {
+                                    val ok = VocalSeparationEngine.downloadModel(context.filesDir) { p ->
+                                        umxProgress = p
+                                    }
+                                    umxModelReady = VocalSeparationEngine.isModelDownloaded(context.filesDir)
+                                    umxDownloading = false
+                                    if (ok && umxModelReady) {
+                                        onVocalSeparationEnabledChange(true)
+                                    }
+                                }
+                            } else {
+                                onVocalSeparationEnabledChange(!vocalSeparationEnabled)
+                            }
+                        },
+                    ),
+                    Material3SettingsItem(
+                        icon = painterResource(R.drawable.tune),
+                        title = { Text("Beat tracker (Beat This!)") },
+                        description = {
+                            Text(
+                                when {
+                                    beatDownloading -> "Downloading ONNX model… ${(beatProgress * 100).roundToInt()}%"
+                                    beatModelReady -> "On-device Beat This! model ready (22.07 MB)"
+                                    else -> "Download 22.07 MB on-device ONNX model for beat & downbeat phrase alignment"
+                                },
+                            )
+                        },
+                        trailingContent = {
+                            Switch(
+                                checked = beatTrackerEnabled && beatModelReady,
+                                enabled = !beatDownloading,
+                                onCheckedChange = { enable ->
+                                    if (enable && !beatModelReady) {
+                                        beatDownloading = true
+                                        scope.launch {
+                                            val ok = BeatTrackerEngine.downloadModel(context.filesDir) { p ->
+                                                beatProgress = p
+                                            }
+                                            beatModelReady = BeatTrackerEngine.isModelDownloaded(context.filesDir)
+                                            beatDownloading = false
+                                            if (ok && beatModelReady) {
+                                                onBeatTrackerEnabledChange(true)
+                                            }
+                                        }
+                                    } else {
+                                        onBeatTrackerEnabledChange(enable)
+                                    }
+                                },
+                                thumbContent = {
+                                    Icon(
+                                        painter = painterResource(
+                                            id = if (beatTrackerEnabled && beatModelReady) R.drawable.check else R.drawable.close,
+                                        ),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(SwitchDefaults.IconSize),
+                                    )
+                                },
+                            )
+                        },
+                        onClick = {
+                            if (beatDownloading) return@Material3SettingsItem
+                            if (!beatModelReady) {
+                                beatDownloading = true
+                                scope.launch {
+                                    val ok = BeatTrackerEngine.downloadModel(context.filesDir) { p ->
+                                        beatProgress = p
+                                    }
+                                    beatModelReady = BeatTrackerEngine.isModelDownloaded(context.filesDir)
+                                    beatDownloading = false
+                                    if (ok && beatModelReady) {
+                                        onBeatTrackerEnabledChange(true)
+                                    }
+                                }
+                            } else {
+                                onBeatTrackerEnabledChange(!beatTrackerEnabled)
                             }
                         },
                     ),

@@ -1,13 +1,18 @@
 package pushkar.chorus.music.playback
 
+import android.content.Context
+import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -224,21 +229,93 @@ object BestPartDetector {
         }.sortedBy { it.timeMs }
     }
 
-    private val heatmapCache = ConcurrentHashMap<String, ReplayHeatmap?>()
-    private val heatmapJson = Json { ignoreUnknownKeys = true }
+    private const val HEATMAP_CACHE_FILE = "best_part_heatmaps.json"
+    private const val MAX_HEATMAP_CACHE_ENTRIES = 500
+    private const val HEATMAP_TIMEOUT_MS = 8_000L
+    private const val HEATMAP_HIT_TTL_MS = 30L * 24 * 3600 * 1000
+    private const val HEATMAP_MISS_TTL_MS = 7L * 24 * 3600 * 1000
+    private val YOUTUBE_ID_REGEX = Regex("[A-Za-z0-9_-]{11}")
+
+    @Serializable
+    private data class StoredHeatmaps(
+        val version: Int = 1,
+        val heats: Map<String, StoredHeatmap> = emptyMap(),
+    )
+
+    @Serializable
+    private data class StoredHeatmap(
+        val segmentMs: Long,
+        val intensity: List<Float>,
+        val fetchedAt: Long,
+    ) {
+        fun toHeatmap(): ReplayHeatmap? =
+            if (segmentMs > 0L && intensity.isNotEmpty()) ReplayHeatmap(segmentMs, intensity) else null
+    }
+
+    private val diskLock = Mutex()
+    private var cacheFile: File? = null
+    private val storedHeatmaps = ConcurrentHashMap<String, StoredHeatmap>()
+    private val heatmapJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val heatmapClient = OkHttpClient.Builder()
-        .connectTimeout(4, TimeUnit.SECONDS)
-        .readTimeout(4, TimeUnit.SECONDS)
+        .connectTimeout(6, TimeUnit.SECONDS)
+        .readTimeout(8, TimeUnit.SECONDS)
         .build()
 
+    fun isYouTubeId(id: String): Boolean = YOUTUBE_ID_REGEX.matches(id)
+
+    private suspend fun ensureHeatmapCacheLoaded(context: Context) = diskLock.withLock {
+        if (cacheFile != null) return@withLock
+        val target = File(context.applicationContext.filesDir, HEATMAP_CACHE_FILE)
+        cacheFile = target
+        withContext(Dispatchers.IO) {
+            if (!target.exists()) return@withContext
+            runCatching {
+                heatmapJson.decodeFromString(StoredHeatmaps.serializer(), target.readText())
+            }.onSuccess { loaded ->
+                storedHeatmaps.putAll(loaded.heats)
+            }.onFailure {
+                target.delete()
+            }
+        }
+    }
+
+    private suspend fun saveHeatmapCache() = diskLock.withLock {
+        val target = cacheFile ?: return@withLock
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val trimmed = storedHeatmaps.entries
+                    .sortedByDescending { it.value.fetchedAt }
+                    .take(MAX_HEATMAP_CACHE_ENTRIES)
+                    .associate { it.key to it.value }
+                target.writeText(
+                    heatmapJson.encodeToString(
+                        StoredHeatmaps.serializer(),
+                        StoredHeatmaps(heats = trimmed),
+                    )
+                )
+            }
+        }
+    }
+
     /**
-     * Fetches YouTube's "Most replayed" heatmap for [videoId] (cached in memory).
-     * Returns null on offline/missing heatmap so callers fall back cleanly to synced lyrics.
+     * Fetches YouTube's "Most replayed" heatmap for [videoId] with disk caching:
+     * - Found curves keep for 30 days.
+     * - Confirmed "no curve" answers keep for 7 days.
+     * - Network errors and timeouts are never cached; stale disk curves are returned when offline.
      */
-    suspend fun fetchHeatmap(videoId: String): ReplayHeatmap? {
-        if (videoId.isBlank()) return null
-        if (heatmapCache.containsKey(videoId)) return heatmapCache[videoId]
-        val parsed = withTimeoutOrNull(4_500L) {
+    suspend fun fetchHeatmap(context: Context, videoId: String): ReplayHeatmap? {
+        if (videoId.isBlank() || !isYouTubeId(videoId)) return null
+        ensureHeatmapCacheLoaded(context)
+        val now = System.currentTimeMillis()
+        val cached = storedHeatmaps[videoId]
+        if (cached != null) {
+            val heat = cached.toHeatmap()
+            val ttl = if (heat != null) HEATMAP_HIT_TTL_MS else HEATMAP_MISS_TTL_MS
+            if (now - cached.fetchedAt < ttl) return heat
+        }
+
+        // Outer Boolean tracks whether the server actually answered (vs. timeout/network failure).
+        val response: Pair<Boolean, ReplayHeatmap?> = withTimeoutOrNull(HEATMAP_TIMEOUT_MS) {
             withContext(Dispatchers.IO) {
                 try {
                     val body = buildJsonObject {
@@ -261,19 +338,29 @@ object BestPartDetector {
                         .post(body.toRequestBody("application/json; charset=utf-8".toMediaType()))
                         .build()
                     heatmapClient.newCall(request).execute().use { resp ->
-                        if (!resp.isSuccessful) return@withContext null
+                        if (!resp.isSuccessful) return@withContext false to null
                         val raw = resp.body.string()
-                        val root = heatmapJson.parseToJsonElement(raw) as? JsonObject ?: return@withContext null
-                        parseHeatmap(root)
+                        val root = heatmapJson.parseToJsonElement(raw) as? JsonObject
+                            ?: return@withContext false to null
+                        true to parseHeatmap(root)
                     }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
-                    null
+                    false to null
                 }
             }
-        }
-        if (parsed != null) heatmapCache[videoId] = parsed
+        } ?: (false to null)
+
+        if (!response.first) return cached?.toHeatmap()
+
+        val parsed = response.second
+        storedHeatmaps[videoId] = StoredHeatmap(
+            segmentMs = parsed?.segmentMs ?: 0L,
+            intensity = parsed?.intensity.orEmpty(),
+            fetchedAt = now,
+        )
+        saveHeatmapCache()
         return parsed
     }
 

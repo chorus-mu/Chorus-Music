@@ -154,17 +154,23 @@ fun RingtoneTrimmerDialog(
                     )
                 }
 
+                val rangeSliderState = remember(safeDurationSec) {
+                    androidx.compose.material3.RangeSliderState(
+                        rangeSec.start.coerceIn(0f, safeDurationSec),
+                        rangeSec.endInclusive.coerceIn(0f, safeDurationSec),
+                        0,
+                        0f..safeDurationSec,
+                    )
+                }
                 RangeSlider(
-                    value = rangeSec,
-                    onValueChange = { newRangeSec ->
-                        rangeSec = newRangeSec
-
+                    state = rangeSliderState,
+                    onValueChange = { newRange ->
+                        rangeSec = newRange
                         if (isPlaying) {
                             exoPlayer.pause()
                             isPlaying = false
                         }
                     },
-                    valueRange = 0f..safeDurationSec,
                     modifier = Modifier.fillMaxWidth(),
                 )
 

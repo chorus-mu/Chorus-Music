@@ -98,8 +98,9 @@ open class OnlineSearchViewModel(
                             )
                         }
                     } else {
-                        YouTube
-                            .searchSummary(query)
+                        SearchPreloader
+                            .results(query)
+                            .await()
                             .onSuccess { raw ->
                                 pushkar.chorus.music.ui.utils.PageCache.putCachedSearchSummary(query, raw)
                                 val cleaned = applySummaryFilters(raw, hideExplicit, hideVideoSongs, hideYoutubeShorts)
@@ -223,6 +224,10 @@ open class OnlineSearchViewModel(
             } else {
                 score += matchedTokens * 80
             }
+        }
+        // Slightly prefer official audio tracks over music videos/covers on tied relevance.
+        if (item is SongItem && !item.isVideoSong && score >= 250) {
+            score += 45
         }
         return score
     }

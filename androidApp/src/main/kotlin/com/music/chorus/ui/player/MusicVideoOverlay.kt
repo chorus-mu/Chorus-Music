@@ -60,10 +60,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -179,7 +179,7 @@ internal fun VideoQualitySheet(
     onDismiss: () -> Unit,
 ) {
     val quality by MusicVideoEngine.quality.collectAsState()
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = androidx.compose.material3.rememberBottomSheetState(initialValue = androidx.compose.material3.SheetValue.Hidden, confirmValueChange = { it != androidx.compose.material3.SheetValue.PartiallyExpanded })
     val selected = if (quality.held == null || quality.held !in quality.heights) {
         quality.activeHeight
     } else {
@@ -626,9 +626,17 @@ internal fun FullscreenVideoPlayer(
                         )
                     } else when (sliderStyle) {
                         SliderStyle.DEFAULT -> {
+                            val defaultSliderState = remember(seekRange) {
+                                SliderState(
+                                    value = seekValue.coerceIn(seekRange.start, seekRange.endInclusive),
+                                    trackRange = seekRange,
+                                )
+                            }
+                            if (!defaultSliderState.isDragging) {
+                                defaultSliderState.value = seekValue.coerceIn(seekRange.start, seekRange.endInclusive)
+                            }
                             Slider(
-                                value = seekValue,
-                                valueRange = seekRange,
+                                state = defaultSliderState,
                                 onValueChange = onSeekChange,
                                 onValueChangeFinished = onSeekFinished,
                                 thumb = {
@@ -692,9 +700,17 @@ internal fun FullscreenVideoPlayer(
                                 ),
                                 label = "videoTrackHeight"
                             )
+                            val slimSliderState = remember(seekRange) {
+                                SliderState(
+                                    value = seekValue.coerceIn(seekRange.start, seekRange.endInclusive),
+                                    trackRange = seekRange,
+                                )
+                            }
+                            if (!slimSliderState.isDragging) {
+                                slimSliderState.value = seekValue.coerceIn(seekRange.start, seekRange.endInclusive)
+                            }
                             Slider(
-                                value = seekValue,
-                                valueRange = seekRange,
+                                state = slimSliderState,
                                 onValueChange = onSeekChange,
                                 onValueChangeFinished = onSeekFinished,
                                 interactionSource = trackInteractionSource,

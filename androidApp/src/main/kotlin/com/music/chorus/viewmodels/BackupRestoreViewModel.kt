@@ -62,23 +62,45 @@ class BackupRestoreViewModel @Inject constructor(
                 it.buffered().zipOutputStream().use { outputStream ->
                     // Cross-platform Chorus Portable Backup v2 entry (Android <-> Desktop <-> future iOS)
                     outputStream.putNextEntry(ZipEntry(pushkar.chorus.music.backup.PortableBackupCodec.ARCHIVE_ENTRY_JSON))
-                    outputStream.write(portableJson.toByteArray(Charsets.UTF_8))
+                    try {
+                        outputStream.write(portableJson.toByteArray(Charsets.UTF_8))
+                    } finally {
+                        outputStream.closeEntry()
+                    }
 
-                    (context.filesDir / "datastore" / SETTINGS_FILENAME).inputStream().buffered()
-                        .use { inputStream ->
+                    val settingsFile = context.filesDir / "datastore" / SETTINGS_FILENAME
+                    if (settingsFile.exists() && settingsFile.isFile) {
+                        settingsFile.inputStream().buffered().use { inputStream ->
                             outputStream.putNextEntry(ZipEntry(SETTINGS_FILENAME))
-                            inputStream.copyTo(outputStream)
+                            try {
+                                inputStream.copyTo(outputStream)
+                            } finally {
+                                outputStream.closeEntry()
+                            }
                         }
+                    }
                     database.checkpoint()
-                    FileInputStream(database.openHelper.writableDatabase.path).use { inputStream ->
-                        outputStream.putNextEntry(ZipEntry(InternalDatabase.DB_NAME))
-                        inputStream.copyTo(outputStream)
+                    val dbPath = database.openHelper.writableDatabase.path
+                    val dbFile = dbPath?.let { java.io.File(it) }
+                    if (dbFile != null && dbFile.exists() && dbFile.isFile) {
+                        FileInputStream(dbFile).use { inputStream ->
+                            outputStream.putNextEntry(ZipEntry(InternalDatabase.DB_NAME))
+                            try {
+                                inputStream.copyTo(outputStream)
+                            } finally {
+                                outputStream.closeEntry()
+                            }
+                        }
                     }
                     val thumbDir = java.io.File(context.filesDir, PLAYLIST_THUMBNAILS_DIR)
                     thumbDir.listFiles()?.filter { it.isFile }?.forEach { thumbFile ->
                         FileInputStream(thumbFile).use { inputStream ->
                             outputStream.putNextEntry(ZipEntry("$PLAYLIST_THUMBNAILS_DIR/${thumbFile.name}"))
-                            inputStream.copyTo(outputStream)
+                            try {
+                                inputStream.copyTo(outputStream)
+                            } finally {
+                                outputStream.closeEntry()
+                            }
                         }
                     }
                 }
@@ -96,156 +118,178 @@ class BackupRestoreViewModel @Inject constructor(
     }
 
     suspend fun restore(context: Context, uri: Uri) = withContext(Dispatchers.IO) {
+        val stagingDir = java.io.File(context.cacheDir, "restore_staging")
         runCatching {
-            Timber.tag("RESTORE").i("Starting restore from URI: $uri")
+            Timber.tag("RESTORE").i("Starting two-pass safe restore from URI: $uri")
+            stagingDir.deleteRecursively()
+            stagingDir.mkdirs()
+
+            var stagedPortableJson: java.io.File? = null
+            var stagedDbFile: java.io.File? = null
+            var stagedSettingsFile: java.io.File? = null
+            var foundAny = false
+
             context.applicationContext.contentResolver.openInputStream(uri)?.use { raw ->
                 raw.zipInputStream().use { inputStream ->
+                    var entryCount = 0
+                    var totalExtractedBytes = 0L
+                    val maxEntries = 5_000
+                    val maxTotalBytes = 250L * 1024L * 1024L // 250 MB Zip Bomb guard
+                    val canonicalStaging = stagingDir.canonicalPath + java.io.File.separator
+
+                    fun safeCopy(target: java.io.File) {
+                        val buffer = ByteArray(8192)
+                        target.outputStream().use { out ->
+                            while (true) {
+                                val read = inputStream.read(buffer)
+                                if (read <= 0) break
+                                totalExtractedBytes += read
+                                if (totalExtractedBytes > maxTotalBytes) {
+                                    throw SecurityException("Backup archive exceeds safe size limit")
+                                }
+                                out.write(buffer, 0, read)
+                            }
+                        }
+                    }
+
                     var entry = tryOrNull { inputStream.nextEntry }
-                    var foundAny = false
                     while (entry != null) {
-                        Timber.tag("RESTORE").i("Found zip entry: ${entry.name}")
-                        when (entry.name) {
-                            pushkar.chorus.music.backup.PortableBackupCodec.ARCHIVE_ENTRY_JSON -> {
-                                // Only handle portable JSON here if the archive is NOT a legacy Android DB backup.
-                                val jsonText = inputStream.bufferedReader(Charsets.UTF_8).readText()
-                                if (jsonText.isNotBlank()) {
-                                    Timber.tag("RESTORE").i("Found portable backup.json (${jsonText.length} chars)")
-                                    val stats = pushkar.chorus.music.backup.PortableBackupIO.importJson(context, database, jsonText)
+                        entryCount++
+                        if (entryCount > maxEntries) {
+                            throw SecurityException("Backup archive exceeds maximum entry count")
+                        }
+                        Timber.tag("RESTORE").i("Staging zip entry: ${entry.name}")
+                        when {
+                            entry.name == pushkar.chorus.music.backup.PortableBackupCodec.ARCHIVE_ENTRY_JSON -> {
+                                foundAny = true
+                                val target = java.io.File(stagingDir, "backup.json")
+                                if (!target.canonicalPath.startsWith(canonicalStaging)) {
+                                    throw SecurityException("Invalid backup entry path")
+                                }
+                                safeCopy(target)
+                                stagedPortableJson = target
+                            }
+                            entry.name == SETTINGS_FILENAME -> {
+                                foundAny = true
+                                val target = java.io.File(stagingDir, SETTINGS_FILENAME)
+                                if (!target.canonicalPath.startsWith(canonicalStaging)) {
+                                    throw SecurityException("Invalid backup entry path")
+                                }
+                                safeCopy(target)
+                                stagedSettingsFile = target
+                            }
+                            entry.name == InternalDatabase.DB_NAME -> {
+                                foundAny = true
+                                val target = java.io.File(stagingDir, InternalDatabase.DB_NAME)
+                                if (!target.canonicalPath.startsWith(canonicalStaging)) {
+                                    throw SecurityException("Invalid backup entry path")
+                                }
+                                safeCopy(target)
+                                stagedDbFile = target
+                            }
+                            entry.name.startsWith("$PLAYLIST_THUMBNAILS_DIR/") && !entry.isDirectory -> {
+                                val fileName = entry.name.removePrefix("$PLAYLIST_THUMBNAILS_DIR/").substringAfterLast('/')
+                                if (fileName.isNotBlank() && !fileName.contains("..")) {
                                     foundAny = true
-                                    withContext(Dispatchers.Main) {
-                                        Toast.makeText(
-                                            context,
-                                            "Restored ${stats.playlistsAdded} playlists, ${stats.likedSongsAdded} liked songs",
-                                            Toast.LENGTH_SHORT,
-                                        ).show()
+                                    val thumbDir = java.io.File(context.filesDir, PLAYLIST_THUMBNAILS_DIR).apply { mkdirs() }
+                                    val target = java.io.File(thumbDir, fileName)
+                                    val canonicalThumbs = thumbDir.canonicalPath + java.io.File.separator
+                                    if (!target.canonicalPath.startsWith(canonicalThumbs)) {
+                                        throw SecurityException("Invalid thumbnail entry path")
                                     }
-                                }
-                            }
-                            SETTINGS_FILENAME -> {
-                                Timber.tag("RESTORE").i("Restoring settings to datastore")
-                                foundAny = true
-                                (context.filesDir / "datastore" / SETTINGS_FILENAME).outputStream()
-                                    .use { outputStream ->
-                                        inputStream.copyTo(outputStream)
-                                    }
-                            }
-                            InternalDatabase.DB_NAME -> {
-                                Timber.tag("RESTORE").i("Restoring DB (entry = ${entry.name})")
-                                foundAny = true
-
-                                val tempFile = java.io.File(context.cacheDir, "temp_restore.db")
-                                java.io.FileOutputStream(tempFile).use { outputStream ->
-                                    inputStream.copyTo(outputStream)
-                                }
-
-                                var backupVersion = 0
-                                runCatching {
-                                    java.io.RandomAccessFile(tempFile, "r").use { raf ->
-                                        raf.seek(60)
-                                        backupVersion = raf.readInt()
-                                    }
-                                }
-
-                                val currentVersion = database.openHelper.writableDatabase.version
-                                if (backupVersion > currentVersion) {
-                                    Timber.tag("RESTORE").e("Backup version ($backupVersion) > current version ($currentVersion)")
-                                    withContext(Dispatchers.Main) {
-                                        Toast.makeText(context, context.getString(R.string.restore_failed) + ": Backup is from a newer app version.", Toast.LENGTH_LONG).show()
-                                    }
-                                    tempFile.delete()
-                                    return@withContext
-                                }
-
-                                try {
-                                    val dbPath = database.openHelper.writableDatabase.path
-                                    if (dbPath == null) {
-                                        Timber.tag("RESTORE").e("Database path is null")
-                                        return@withContext
-                                    }
-                                    database.checkpoint()
-                                    database.close()
-                                    Timber.tag("RESTORE").i("Overwriting DB at path: $dbPath")
-
-                                    val dbFile = java.io.File(dbPath)
-                                    val walFile = java.io.File(dbPath + "-wal")
-                                    val shmFile = java.io.File(dbPath + "-shm")
-
-                                    if (walFile.exists()) {
-                                        walFile.delete()
-                                        Timber.tag("RESTORE").i("Deleted existing WAL file")
-                                    }
-                                    if (shmFile.exists()) {
-                                        shmFile.delete()
-                                        Timber.tag("RESTORE").i("Deleted existing SHM file")
-                                    }
-
-                                    tempFile.copyTo(dbFile, overwrite = true)
-                                    tempFile.delete()
-                                    runCatching {
-                                        val thumbDir = java.io.File(context.filesDir, PLAYLIST_THUMBNAILS_DIR)
-                                        android.database.sqlite.SQLiteDatabase.openDatabase(
-                                            dbFile.path,
-                                            null,
-                                            android.database.sqlite.SQLiteDatabase.OPEN_READWRITE
-                                        ).use { sqlite ->
-                                            sqlite.rawQuery(
-                                                "SELECT id, thumbnailUrl FROM playlist WHERE thumbnailUrl LIKE ?",
-                                                arrayOf("%/$PLAYLIST_THUMBNAILS_DIR/%")
-                                            ).use { cursor ->
-                                                while (cursor.moveToNext()) {
-                                                    val id = cursor.getString(0)
-                                                    val oldUrl = cursor.getString(1) ?: continue
-                                                    val fileName = oldUrl.substringAfterLast('/')
-                                                    val newUrl = Uri.fromFile(java.io.File(thumbDir, fileName)).toString()
-                                                    if (newUrl != oldUrl) {
-                                                        sqlite.execSQL(
-                                                            "UPDATE playlist SET thumbnailUrl = ? WHERE id = ?",
-                                                            arrayOf(newUrl, id)
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }.onFailure { e ->
-                                        Timber.tag("RESTORE").w(e, "Failed to rewrite restored playlist thumbnail paths")
-                                    }
-                                    Timber.tag("RESTORE").i("DB overwrite complete")
-                                } catch (e: Exception) {
-                                    Timber.tag("RESTORE").e(e, "Due to new architecture this backup can't be restored")
-                                    withContext(Dispatchers.Main) {
-                                        Toast.makeText(context, "Due to new architecture, this backup can't be restored", Toast.LENGTH_LONG).show()
-                                    }
-                                    tempFile.delete()
-                                    return@withContext
-                                }
-                            }
-                            else -> {
-                                if (entry.name.startsWith("$PLAYLIST_THUMBNAILS_DIR/") && !entry.isDirectory) {
-                                    val fileName = entry.name.removePrefix("$PLAYLIST_THUMBNAILS_DIR/").substringAfterLast('/')
-                                    if (fileName.isNotBlank()) {
-                                        foundAny = true
-                                        val thumbDir = java.io.File(context.filesDir, PLAYLIST_THUMBNAILS_DIR).apply { mkdirs() }
-                                        java.io.File(thumbDir, fileName).outputStream().use { outputStream ->
-                                            inputStream.copyTo(outputStream)
-                                        }
-                                        Timber.tag("RESTORE").i("Restored playlist thumbnail: $fileName")
-                                    }
-                                } else {
-                                    Timber.tag("RESTORE").i("Skipping unexpected entry: ${entry.name}")
+                                    safeCopy(target)
                                 }
                             }
                         }
                         entry = tryOrNull { inputStream.nextEntry }
                     }
-                    if (!foundAny) {
-                        Timber.tag("RESTORE").w("No expected entries found in archive")
-                    }
                 }
             } ?: run {
                 Timber.tag("RESTORE").e("Could not open input stream for uri: $uri")
+                return@withContext
+            }
+
+            if (!foundAny) {
+                Timber.tag("RESTORE").w("No expected entries found in archive")
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(context, context.getString(R.string.restore_failed) + ": Empty or invalid backup.", Toast.LENGTH_LONG).show()
+                }
+                return@withContext
+            }
+
+            val portableFile = stagedPortableJson
+            val dbFile = stagedDbFile
+            var playlistsRestored = 0
+            var likedRestored = 0
+            var mergedLegacyRows = 0
+
+            if (portableFile != null && portableFile.length() > 2L) {
+                runCatching {
+                    val jsonText = portableFile.readText(Charsets.UTF_8)
+                    val stats = pushkar.chorus.music.backup.PortableBackupIO.importJson(context, database, jsonText)
+                    playlistsRestored += stats.playlistsAdded
+                    likedRestored += stats.likedSongsAdded
+                    Timber.tag("RESTORE").i(
+                        "Portable restore committed: ${stats.playlistsAdded} playlists, ${stats.likedSongsAdded} liked songs, ${stats.tracksAdded} tracks",
+                    )
+                }.onFailure { e ->
+                    Timber.tag("RESTORE").w(e, "Portable backup.json parse/import failed; will rely on song.db fallback")
+                }
+            }
+            if (dbFile != null && dbFile.exists() && dbFile.length() > 0L) {
+                runCatching {
+                    mergeLegacyDatabaseReadOnly(context, database, dbFile)
+                }.onSuccess { count ->
+                    mergedLegacyRows = count
+                    Timber.tag("RESTORE").i("Read-only DB merge committed: $mergedLegacyRows rows processed")
+                }.onFailure { e ->
+                    Timber.tag("RESTORE").w(e, "Legacy song.db merge failed; keeping portable backup.json restore")
+                }
+            }
+
+            if (playlistsRestored == 0 && likedRestored == 0 && mergedLegacyRows == 0 && stagedSettingsFile == null) {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.restore_failed) + ": No restorable data found in backup.",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                }
+                return@withContext
+            }
+
+            val summaryMessage = buildString {
+                append("Restored ")
+                val parts = buildList {
+                    if (playlistsRestored > 0) add("$playlistsRestored playlists")
+                    if (likedRestored > 0) add("$likedRestored liked")
+                    if (mergedLegacyRows > 0) add("$mergedLegacyRows DB records")
+                    if (isEmpty() && stagedSettingsFile != null) add("settings")
+                }
+                append(parts.joinToString(", "))
+            }
+
+            rewriteRestoredPlaylistThumbnailPaths(context, database)
+            val _ = runCatching { pushkar.chorus.music.ui.utils.PageCache.clearAll() }
+            val _ = runCatching { database.checkpoint() }
+            val _ = runCatching {
+                database.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(FULL)").use { c ->
+                    c.moveToFirst()
+                }
+            }
+
+            stagedSettingsFile?.let { src ->
+                runCatching {
+                    val dst = (context.filesDir / "datastore" / SETTINGS_FILENAME)
+                    dst.parentFile?.mkdirs()
+                    src.copyTo(dst, overwrite = true)
+                }.onFailure { e ->
+                    Timber.tag("RESTORE").w(e, "Skipped settings restore due to error")
+                }
             }
 
             withContext(Dispatchers.Main) {
+                Toast.makeText(context, summaryMessage, Toast.LENGTH_LONG).show()
                 context.stopService(Intent(context, MusicService::class.java))
                 context.filesDir.resolve(PERSISTENT_QUEUE_FILE).delete()
                 val restartIntent = Intent(context, MainActivity::class.java).apply {
@@ -256,10 +300,266 @@ class BackupRestoreViewModel @Inject constructor(
             }
         }.onFailure {
             reportException(it)
-            Timber.tag("RESTORE").e(it, "Due to new architecture this backup can't be restored")
+            Timber.tag("RESTORE").e(it, "Backup restore failed")
             withContext(Dispatchers.Main) {
-                Toast.makeText(context, "Due to new architecture, this backup can't be restored", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, context.getString(R.string.restore_failed), Toast.LENGTH_SHORT).show()
             }
+        }.also {
+            val _ = runCatching { stagingDir.deleteRecursively() }
+        }
+    }
+
+    private fun mergeLegacyDatabaseReadOnly(
+        context: Context,
+        database: MusicDatabase,
+        legacyDbFile: java.io.File,
+    ): Int {
+        var mergedCount = 0
+        val target = database.openHelper.writableDatabase
+        android.database.sqlite.SQLiteDatabase.openDatabase(
+            legacyDbFile.path,
+            null,
+            android.database.sqlite.SQLiteDatabase.OPEN_READONLY,
+        ).use { oldDb ->
+            fun hasTable(name: String): Boolean =
+                oldDb.rawQuery(
+                    "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
+                    arrayOf(name),
+                ).use { it.moveToFirst() }
+
+            fun tableColumns(name: String): Set<String> = buildSet {
+                oldDb.rawQuery("PRAGMA table_info($name)", null).use { c ->
+                    while (c.moveToNext()) add(c.getString(1))
+                }
+            }
+
+            target.beginTransaction()
+            try {
+                val nowTs = pushkar.chorus.music.db.Converters().dateToTimestamp(java.time.LocalDateTime.now())
+                    ?: System.currentTimeMillis()
+                if (hasTable("song")) {
+                    val cols = tableColumns("song")
+                    val selectLiked = if ("liked" in cols) "liked" else "0"
+                    val selectDur = if ("duration" in cols) "duration" else "0"
+                    val selectThumb = if ("thumbnailUrl" in cols) "thumbnailUrl" else "NULL"
+                    val selectInLib = if ("inLibrary" in cols) "inLibrary" else "NULL"
+                    val selectLikedDate = if ("likedDate" in cols) "likedDate" else "NULL"
+                    val selectPlayTime = if ("totalPlayTime" in cols) "totalPlayTime" else "0"
+                    oldDb.rawQuery(
+                        "SELECT id, title, $selectDur, $selectThumb, $selectLiked, $selectInLib, $selectLikedDate, $selectPlayTime FROM song",
+                        null,
+                    ).use { c ->
+                        while (c.moveToNext()) {
+                            val id = c.getString(0) ?: continue
+                            val title = c.getString(1) ?: id
+                            val dur = c.getInt(2)
+                            val thumb = c.getString(3)
+                            val liked = c.getInt(4)
+                            val inLib = if (c.isNull(5)) (if (liked == 1) nowTs else null) else c.getLong(5)
+                            val likedDate = if (c.isNull(6)) (if (liked == 1) nowTs else null) else c.getLong(6)
+                            val totalPlayTime = c.getLong(7)
+                            val _ = runCatching {
+                                target.execSQL(
+                                    "INSERT OR IGNORE INTO song (id, title, duration, thumbnailUrl, liked, inLibrary, likedDate, totalPlayTime) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                                    arrayOf<Any?>(id, title, dur, thumb, liked, inLib, likedDate, totalPlayTime),
+                                )
+                                if (liked == 1) {
+                                    target.execSQL(
+                                        "UPDATE song SET liked = 1, likedDate = COALESCE(likedDate, ?), inLibrary = COALESCE(inLibrary, ?) WHERE id = ?",
+                                        arrayOf<Any?>(likedDate ?: nowTs, inLib ?: nowTs, id),
+                                    )
+                                } else if (inLib != null) {
+                                    target.execSQL(
+                                        "UPDATE song SET inLibrary = COALESCE(inLibrary, ?) WHERE id = ?",
+                                        arrayOf<Any?>(inLib, id),
+                                    )
+                                }
+                            }
+                            mergedCount++
+                        }
+                    }
+                }
+                if (hasTable("album")) {
+                    val cols = tableColumns("album")
+                    val selectThumb = if ("thumbnailUrl" in cols) "thumbnailUrl" else "NULL"
+                    val selectYear = if ("year" in cols) "year" else "NULL"
+                    oldDb.rawQuery("SELECT id, title, $selectYear, $selectThumb FROM album", null).use { c ->
+                        while (c.moveToNext()) {
+                            val id = c.getString(0) ?: continue
+                            val title = c.getString(1) ?: continue
+                            val _ = runCatching {
+                                target.execSQL(
+                                    "INSERT OR IGNORE INTO album (id, title, year, thumbnailUrl) VALUES (?, ?, ?, ?)",
+                                    arrayOf<Any?>(id, title, if (c.isNull(2)) null else c.getInt(2), c.getString(3)),
+                                )
+                            }
+                        }
+                    }
+                }
+                if (hasTable("artist")) {
+                    val cols = tableColumns("artist")
+                    val selectThumb = if ("thumbnailUrl" in cols) "thumbnailUrl" else "NULL"
+                    oldDb.rawQuery("SELECT id, name, $selectThumb FROM artist", null).use { c ->
+                        while (c.moveToNext()) {
+                            val id = c.getString(0) ?: continue
+                            val name = c.getString(1) ?: continue
+                            val _ = runCatching {
+                                target.execSQL(
+                                    "INSERT OR IGNORE INTO artist (id, name, thumbnailUrl) VALUES (?, ?, ?)",
+                                    arrayOf<Any?>(id, name, c.getString(2)),
+                                )
+                            }
+                        }
+                    }
+                }
+                if (hasTable("song_artist_map")) {
+                    oldDb.rawQuery("SELECT songId, artistId, position FROM song_artist_map", null).use { c ->
+                        while (c.moveToNext()) {
+                            val songId = c.getString(0) ?: continue
+                            val artistId = c.getString(1) ?: continue
+                            val _ = runCatching {
+                                target.execSQL(
+                                    "INSERT OR IGNORE INTO song_artist_map (songId, artistId, position) VALUES (?, ?, ?)",
+                                    arrayOf<Any?>(songId, artistId, c.getInt(2)),
+                                )
+                            }
+                        }
+                    }
+                }
+                if (hasTable("song_album_map")) {
+                    val _ = runCatching {
+                        oldDb.rawQuery("SELECT songId, albumId, `index` FROM song_album_map", null).use { c ->
+                            while (c.moveToNext()) {
+                                val songId = c.getString(0) ?: continue
+                                val albumId = c.getString(1) ?: continue
+                                val _ = runCatching {
+                                    target.execSQL(
+                                        "INSERT OR IGNORE INTO song_album_map (songId, albumId, `index`) VALUES (?, ?, ?)",
+                                        arrayOf<Any?>(songId, albumId, c.getInt(2)),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                if (hasTable("playlist")) {
+                    val cols = tableColumns("playlist")
+                    val selectThumb = if ("thumbnailUrl" in cols) "thumbnailUrl" else "NULL"
+                    val selectCreated = if ("createdAt" in cols) "createdAt" else "NULL"
+                    val selectBookmarked = if ("bookmarkedAt" in cols) "bookmarkedAt" else "NULL"
+                    oldDb.rawQuery(
+                        "SELECT id, name, $selectThumb, $selectCreated, $selectBookmarked FROM playlist",
+                        null,
+                    ).use { c ->
+                        while (c.moveToNext()) {
+                            val id = c.getString(0) ?: continue
+                            val name = c.getString(1) ?: "Restored Playlist"
+                            val created = if (c.isNull(3)) nowTs else c.getLong(3)
+                            val bookmarked = if (c.isNull(4)) nowTs else c.getLong(4)
+                            val _ = runCatching {
+                                target.execSQL(
+                                    "INSERT OR IGNORE INTO playlist (id, name, thumbnailUrl, isEditable, isLocal, createdAt, lastUpdateTime, bookmarkedAt) VALUES (?, ?, ?, 1, 1, ?, ?, ?)",
+                                    arrayOf<Any?>(id, name, c.getString(2), created, nowTs, bookmarked),
+                                )
+                            }
+                            mergedCount++
+                        }
+                    }
+                }
+                if (hasTable("playlist_song_map")) {
+                    oldDb.rawQuery("SELECT playlistId, songId, position FROM playlist_song_map", null).use { c ->
+                        while (c.moveToNext()) {
+                            val plId = c.getString(0) ?: continue
+                            val songId = c.getString(1) ?: continue
+                            val pos = c.getInt(2)
+                            val _ = runCatching {
+                                val exists = target.query(
+                                    "SELECT 1 FROM playlist_song_map WHERE playlistId = ? AND songId = ? LIMIT 1",
+                                    arrayOf(plId, songId),
+                                ).use { it.moveToFirst() }
+                                if (!exists) {
+                                    target.execSQL(
+                                        "INSERT INTO playlist_song_map (playlistId, songId, position) VALUES (?, ?, ?)",
+                                        arrayOf<Any?>(plId, songId, pos),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                if (hasTable("event")) {
+                    val cols = tableColumns("event")
+                    if ("songId" in cols && "timestamp" in cols && "playTime" in cols) {
+                        oldDb.rawQuery("SELECT songId, timestamp, playTime FROM event", null).use { c ->
+                            while (c.moveToNext()) {
+                                val _ = runCatching {
+                                    target.execSQL(
+                                        "INSERT INTO event (songId, timestamp, playTime) VALUES (?, ?, ?)",
+                                        arrayOf<Any?>(c.getString(0), c.getLong(1), c.getLong(2)),
+                                    )
+                                    mergedCount++
+                                }
+                            }
+                        }
+                    }
+                }
+                if (hasTable("play_count")) {
+                    val cols = tableColumns("play_count")
+                    if ("song" in cols && "year" in cols && "month" in cols && "count" in cols) {
+                        oldDb.rawQuery("SELECT song, year, month, count FROM play_count", null).use { c ->
+                            while (c.moveToNext()) {
+                                val _ = runCatching {
+                                    target.execSQL(
+                                        "INSERT OR IGNORE INTO play_count (song, year, month, count) VALUES (?, ?, ?, ?)",
+                                        arrayOf<Any?>(c.getString(0), c.getInt(1), c.getInt(2), c.getInt(3)),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                if (hasTable("lyrics")) {
+                    oldDb.rawQuery("SELECT id, lyrics FROM lyrics", null).use { c ->
+                        while (c.moveToNext()) {
+                            val id = c.getString(0) ?: continue
+                            val text = c.getString(1) ?: continue
+                            val _ = runCatching {
+                                target.execSQL(
+                                    "INSERT OR IGNORE INTO lyrics (id, lyrics) VALUES (?, ?)",
+                                    arrayOf<Any?>(id, text),
+                                )
+                            }
+                        }
+                    }
+                }
+                target.setTransactionSuccessful()
+            } finally {
+                target.endTransaction()
+            }
+        }
+        return mergedCount
+    }
+
+    private fun rewriteRestoredPlaylistThumbnailPaths(context: Context, database: MusicDatabase) {
+        runCatching {
+            val thumbDir = java.io.File(context.filesDir, PLAYLIST_THUMBNAILS_DIR)
+            val db = database.openHelper.writableDatabase
+            db.query(
+                "SELECT id, thumbnailUrl FROM playlist WHERE thumbnailUrl LIKE ?",
+                arrayOf("%/$PLAYLIST_THUMBNAILS_DIR/%"),
+            ).use { cursor ->
+                while (cursor.moveToNext()) {
+                    val id = cursor.getString(0)
+                    val oldUrl = cursor.getString(1) ?: continue
+                    val fileName = oldUrl.substringAfterLast('/')
+                    val newUrl = Uri.fromFile(java.io.File(thumbDir, fileName)).toString()
+                    if (newUrl != oldUrl) {
+                        db.execSQL("UPDATE playlist SET thumbnailUrl = ? WHERE id = ?", arrayOf(newUrl, id))
+                    }
+                }
+            }
+        }.onFailure { e ->
+            Timber.tag("RESTORE").w(e, "Failed to rewrite restored playlist thumbnail paths")
         }
     }
 
@@ -412,7 +712,7 @@ class BackupRestoreViewModel @Inject constructor(
     ): ArrayList<Song> = withContext(Dispatchers.IO) {
         val songs = ArrayList<Song>()
 
-        runCatching {
+        val _ = runCatching {
             context.applicationContext.contentResolver.openInputStream(uri)?.use { stream ->
                 stream.bufferedReader().useLines { linesSeq ->
                     val lines = linesSeq.iterator()
@@ -461,7 +761,6 @@ class BackupRestoreViewModel @Inject constructor(
                 put("source", "android")
             }
 
-            // Liked songs
             val likedArray = org.json.JSONArray()
             db.query("SELECT id, title, duration, thumbnailUrl FROM song WHERE liked = 1").use { c ->
                 while (c.moveToNext()) {
@@ -476,7 +775,6 @@ class BackupRestoreViewModel @Inject constructor(
             }
             root.put("likedSongs", likedArray)
 
-            // Playlists
             val playlistsArray = org.json.JSONArray()
             db.query("SELECT id, name FROM playlist").use { pc ->
                 while (pc.moveToNext()) {
@@ -510,7 +808,6 @@ class BackupRestoreViewModel @Inject constructor(
             }
             root.put("playlists", playlistsArray)
 
-            // History
             val historyArray = org.json.JSONArray()
             db.query(
                 "SELECT e.songId, s.title, e.timestamp, e.playTime FROM event e " +

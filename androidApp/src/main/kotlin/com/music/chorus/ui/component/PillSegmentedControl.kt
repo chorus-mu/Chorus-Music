@@ -8,6 +8,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -21,12 +22,18 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -39,6 +46,9 @@ import androidx.compose.ui.unit.dp
 import pushkar.chorus.music.ui.theme.isNothingTheme
 import pushkar.chorus.music.ui.theme.nothing
 import kotlinx.coroutines.flow.first
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.roundToInt
 
 @Composable
@@ -49,6 +59,7 @@ fun PillSegmentedControl(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     disabled: Set<Int> = emptySet(),
+    selectionOffset: (() -> Float)? = null,
 ) {
     if (options.isEmpty()) return
     val haptics = LocalHapticFeedback.current
@@ -96,9 +107,27 @@ fun PillSegmentedControl(
         val starts = widths.runningFold(inset) { start, width -> start + width }
         val contentWidth = if (scrolls) needed + inset * 2f else viewport
 
+        var isDragging by remember { mutableStateOf(false) }
+        var dragX by remember { mutableFloatStateOf(0f) }
+        var dragWidth by remember { mutableFloatStateOf(0f) }
+        var dragTargetIndex by remember { mutableIntStateOf(selected ?: 0) }
+        val currentSelected by rememberUpdatedState(selected)
+        val currentDisabled by rememberUpdatedState(disabled)
+        val currentOnSelect by rememberUpdatedState(onSelect)
+        val currentHaptics by rememberUpdatedState(haptics)
+        val currentSelectionOffset by rememberUpdatedState(selectionOffset)
+
         val motion: AnimationSpec<Float> = spring(PILL_DAMPING, Spring.StiffnessMediumLow)
-        val pillStart by animateFloatAsState(selected?.let(starts::get) ?: 0f, motion, label = "segmentStart")
-        val pillWidth by animateFloatAsState(selected?.let(widths::get) ?: 0f, motion, label = "segmentWidth")
+        val animatedPillStart by animateFloatAsState(
+            targetValue = (if (isDragging) dragTargetIndex else selected)?.let(starts::get) ?: 0f,
+            animationSpec = motion,
+            label = "segmentStart",
+        )
+        val animatedPillWidth by animateFloatAsState(
+            targetValue = (if (isDragging) dragTargetIndex else selected)?.let(widths::get) ?: 0f,
+            animationSpec = motion,
+            label = "segmentWidth",
+        )
 
         val scroll = rememberScrollState()
         val placed = remember { booleanArrayOf(false) }
@@ -110,31 +139,133 @@ fun PillSegmentedControl(
             placed[0] = true
         }
 
+        val enabledIndices = remember(options, disabled) {
+            options.indices.filter { it !in disabled }
+        }
+        val canSwipe = enabled && !scrolls && enabledIndices.size > 1
+        val minStart = starts.first()
+        val maxEnd = starts.last() + widths.last()
+
+        val swipeModifier = if (canSwipe) {
+            Modifier.pointerInput(options, scrolls, starts, widths, enabledIndices) {
+                detectHorizontalDragGestures(
+                    onDragStart = { startOffset ->
+                        val startIdx = currentSelected ?: enabledIndices.first()
+                        val startWidth = widths[startIdx]
+                        val minX = minStart
+                        val maxX = (maxEnd - startWidth).coerceAtLeast(minX)
+                        val pillLeft = starts[startIdx]
+                        val pillRight = pillLeft + startWidth
+                        val initialX = if (startOffset.x in pillLeft..pillRight) {
+                            pillLeft
+                        } else {
+                            (startOffset.x - startWidth / 2f).coerceIn(minX, maxX)
+                        }
+                        isDragging = true
+                        dragX = initialX
+                        dragWidth = startWidth
+                        val center = initialX + startWidth / 2f
+                        dragTargetIndex = enabledIndices.minByOrNull { idx ->
+                            abs((starts[idx] + widths[idx] / 2f) - center)
+                        } ?: startIdx
+                    },
+                    onHorizontalDrag = { change, dragAmount ->
+                        change.consume()
+                        val centerBefore = dragX + dragWidth / 2f
+                        val nextRawX = dragX + dragAmount
+                        val nearestIdx = enabledIndices.minByOrNull { idx ->
+                            abs((starts[idx] + widths[idx] / 2f) - (nextRawX + dragWidth / 2f))
+                        } ?: dragTargetIndex
+                        val lowerIdx = options.indices.lastOrNull { starts[it] + widths[it] / 2f <= centerBefore } ?: 0
+                        val upperIdx = (lowerIdx + 1).coerceAtMost(options.lastIndex)
+                        val lowerCenter = starts[lowerIdx] + widths[lowerIdx] / 2f
+                        val upperCenter = starts[upperIdx] + widths[upperIdx] / 2f
+                        val frac = if (upperCenter > lowerCenter) {
+                            ((nextRawX + dragWidth / 2f - lowerCenter) / (upperCenter - lowerCenter)).coerceIn(0f, 1f)
+                        } else {
+                            0f
+                        }
+                        val nextWidth = widths[lowerIdx] + (widths[upperIdx] - widths[lowerIdx]) * frac
+                        val maxX = (maxEnd - nextWidth).coerceAtLeast(minStart)
+                        dragWidth = nextWidth
+                        dragX = (nextRawX).coerceIn(minStart, maxX)
+                        if (nearestIdx != dragTargetIndex && nearestIdx !in currentDisabled) {
+                            dragTargetIndex = nearestIdx
+                            currentHaptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                    },
+                    onDragEnd = {
+                        val startIdx = currentSelected
+                        var targetIdx = dragTargetIndex
+                        if (startIdx != null && targetIdx == startIdx) {
+                            val currentCenter = dragX + dragWidth / 2f
+                            val startCenter = starts[startIdx] + widths[startIdx] / 2f
+                            val delta = currentCenter - startCenter
+                            val threshold = widths[startIdx] * 0.2f
+                            if (abs(delta) > threshold) {
+                                val pos = enabledIndices.indexOf(startIdx)
+                                val nextPos = if (delta > 0f) pos + 1 else pos - 1
+                                if (nextPos in enabledIndices.indices) {
+                                    targetIdx = enabledIndices[nextPos]
+                                }
+                            }
+                        }
+                        isDragging = false
+                        if (targetIdx !in currentDisabled && targetIdx != currentSelected) {
+                            currentHaptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            currentOnSelect(targetIdx)
+                        }
+                    },
+                    onDragCancel = {
+                        isDragging = false
+                    },
+                )
+            }
+        } else {
+            Modifier
+        }
+
         Box(
             Modifier
                 .fillMaxWidth()
-                .then(if (scrolls) Modifier.horizontalScroll(scroll) else Modifier),
+                .then(if (scrolls) Modifier.horizontalScroll(scroll) else Modifier)
+                .then(swipeModifier),
         ) {
             Box(
                 Modifier
                     .width(with(density) { contentWidth.toDp() })
                     .padding(vertical = TRACK_PADDING),
             ) {
-                if (selected != null) {
+                if (selected != null || isDragging) {
                     Box(
                         Modifier
                             .matchParentSize()
                             .layout { measurable, constraints ->
-                                val width = pillWidth.roundToInt().coerceAtLeast(0)
+                                val offsetProvider = currentSelectionOffset
+                                val (resolvedStart, resolvedWidth) = when {
+                                    isDragging -> dragX to dragWidth
+                                    offsetProvider != null -> {
+                                        val clamped = offsetProvider().coerceIn(0f, options.lastIndex.toFloat())
+                                        val lower = floor(clamped).toInt().coerceIn(0, options.lastIndex)
+                                        val upper = ceil(clamped).toInt().coerceIn(0, options.lastIndex)
+                                        val fraction = clamped - lower
+                                        val s = starts[lower] + (starts[upper] - starts[lower]) * fraction
+                                        val w = widths[lower] + (widths[upper] - widths[lower]) * fraction
+                                        s to w
+                                    }
+                                    else -> animatedPillStart to animatedPillWidth
+                                }
+                                val width = resolvedWidth.roundToInt().coerceAtLeast(0)
                                 val placeable = measurable.measure(Constraints.fixed(width, constraints.maxHeight))
                                 layout(constraints.maxWidth, constraints.maxHeight) {
-                                    placeable.place(pillStart.roundToInt(), 0)
+                                    placeable.place(resolvedStart.roundToInt(), 0)
                                 }
                             }
                             .clip(PillShape)
                             .background(pillColor),
                     )
                 }
+                val highlightedIndex = if (isDragging) dragTargetIndex else selected
                 options.forEachIndexed { index, label ->
                     Box(
                         modifier = Modifier
@@ -158,7 +289,7 @@ fun PillSegmentedControl(
                             style = style,
                             color = when {
                                 index in disabled -> inactiveLabelColor.copy(alpha = DISABLED_LABEL_ALPHA)
-                                index == selected -> activeLabelColor
+                                index == highlightedIndex -> activeLabelColor
                                 else -> inactiveLabelColor
                             },
                             maxLines = 1,

@@ -23,14 +23,22 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import pushkar.chorus.music.R
+import pushkar.chorus.music.ui.theme.NothingRed
+import pushkar.chorus.music.ui.theme.isNothingTheme
+import pushkar.chorus.music.ui.theme.nothing
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 
 @Composable
 fun UpdateInfoDialog(
     onDismiss: () -> Unit
 ) {
-    val cardShape = AbsoluteSmoothCornerShape(
+    val isNothing = MaterialTheme.isNothingTheme
+    val tokens = MaterialTheme.nothing
+    val cardShape = if (isNothing) RoundedCornerShape(24.dp) else AbsoluteSmoothCornerShape(
         cornerRadiusTL = 30.dp,
         cornerRadiusTR = 30.dp,
         cornerRadiusBL = 30.dp,
@@ -40,8 +48,8 @@ fun UpdateInfoDialog(
         smoothnessAsPercentBL = 60,
         smoothnessAsPercentBR = 60,
     )
-    val blockShape = AbsoluteSmoothCornerShape(22.dp, 60)
-    val actionShape = AbsoluteSmoothCornerShape(18.dp, 60)
+    val blockShape = if (isNothing) RoundedCornerShape(18.dp) else AbsoluteSmoothCornerShape(22.dp, 60)
+    val actionShape = if (isNothing) CircleShape else AbsoluteSmoothCornerShape(18.dp, 60)
 
     BasicAlertDialog(onDismissRequest = onDismiss) {
         Surface(
@@ -49,8 +57,9 @@ fun UpdateInfoDialog(
                 .padding(horizontal = 24.dp)
                 .widthIn(max = 320.dp),
             shape = cardShape,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 8.dp,
+            color = if (isNothing) tokens.surface1 else MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = if (isNothing) 0.dp else 8.dp,
+            border = if (isNothing) BorderStroke(1.dp, tokens.border) else null,
         ) {
             Column(
                 modifier = Modifier
@@ -60,7 +69,7 @@ fun UpdateInfoDialog(
                 Surface(
                     modifier = Modifier.padding(horizontal = 0.dp),
                     shape = blockShape,
-                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    color = if (isNothing) tokens.surface2 else MaterialTheme.colorScheme.surfaceContainer,
                 ) {
                     Column(
                         modifier = Modifier

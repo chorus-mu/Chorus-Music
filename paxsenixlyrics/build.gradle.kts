@@ -5,7 +5,11 @@ plugins {
 
 android {
     namespace = "com.music.paxsenix"
-    compileSdk = 36
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         minSdk = 26

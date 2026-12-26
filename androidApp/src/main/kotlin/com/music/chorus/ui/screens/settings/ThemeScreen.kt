@@ -174,13 +174,20 @@ highlightKey: String? = null) {
             verticalArrangement = Arrangement.spacedBy(24.dp)
         ) {
             item {
-                Text(
-                    text = stringResource(R.string.theme_mode),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(bottom = 12.dp, start = 4.dp)
-                )
+                if (MaterialTheme.isNothingTheme) {
+                    pushkar.chorus.music.ui.component.NothingSectionHeader(
+                        title = stringResource(R.string.theme_mode),
+                        modifier = Modifier.padding(bottom = 12.dp, start = 4.dp),
+                    )
+                } else {
+                    Text(
+                        text = stringResource(R.string.theme_mode),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(bottom = 12.dp, start = 4.dp)
+                    )
+                }
 
                 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     ThemeModeCard(
@@ -281,13 +288,20 @@ highlightKey: String? = null) {
                 }
 
                 item {
-                    Text(
-                        text = stringResource(R.string.color_palette),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(bottom = 16.dp, start = 4.dp)
-                    )
+                    if (MaterialTheme.isNothingTheme) {
+                        pushkar.chorus.music.ui.component.NothingSectionHeader(
+                            title = stringResource(R.string.color_palette),
+                            modifier = Modifier.padding(bottom = 16.dp, start = 4.dp),
+                        )
+                    } else {
+                        Text(
+                            text = stringResource(R.string.color_palette),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(bottom = 16.dp, start = 4.dp)
+                        )
+                    }
 
                     Card(
                         modifier = Modifier.fillMaxWidth(),

@@ -123,4 +123,14 @@ object PageCache {
     fun putCachedArtistPage(artistId: String, page: ArtistPage) {
         if (artistId.isNotBlank()) artistPageCache.put(artistId, page)
     }
+
+    fun clearAll() {
+        albumPageCache.clear()
+        artistPageCache.clear()
+        playlistPageCache.clear()
+        searchSummaryCache.clear()
+        searchItemsCache.clear()
+        homePageCache = null
+        explorePageCache = null
+    }
 }

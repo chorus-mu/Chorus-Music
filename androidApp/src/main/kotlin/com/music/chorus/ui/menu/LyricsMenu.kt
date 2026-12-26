@@ -306,7 +306,7 @@ fun LyricsMenu(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        CircularWavyProgressIndicator()
+                        androidx.compose.material3.CircularProgressIndicator()
                     }
                 }
             }
@@ -361,7 +361,7 @@ fun LyricsMenu(
                             Icon(
                                 painter = painterResource(R.drawable.edit),
                                 contentDescription = null,
-                                modifier = Modifier.size(28.dp),
+                                modifier = Modifier.size(20.dp),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         },
@@ -375,7 +375,7 @@ fun LyricsMenu(
                             Icon(
                                 painter = painterResource(R.drawable.cached),
                                 contentDescription = null,
-                                modifier = Modifier.size(28.dp),
+                                modifier = Modifier.size(20.dp),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         },
@@ -390,7 +390,7 @@ fun LyricsMenu(
                             Icon(
                                 painter = painterResource(R.drawable.search),
                                 contentDescription = null,
-                                modifier = Modifier.size(28.dp),
+                                modifier = Modifier.size(20.dp),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         },

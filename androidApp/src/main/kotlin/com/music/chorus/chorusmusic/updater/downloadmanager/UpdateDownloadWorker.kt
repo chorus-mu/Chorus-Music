@@ -62,7 +62,7 @@ class UpdateDownloadWorker(private val context: Context, workerParams: WorkerPar
             }
             setForeground(foregroundInfo)
         } catch (e: Exception) {
-
+            timber.log.Timber.w(e, "Unable to promote UpdateDownloadWorker to foreground")
         }
 
         try {

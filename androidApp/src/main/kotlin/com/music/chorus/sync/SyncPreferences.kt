@@ -2,8 +2,10 @@ package com.music.chorus.sync
 
 import android.content.Context
 import android.os.Build
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import pushkar.chorus.music.utils.dataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -17,6 +19,8 @@ data class SyncSettings(
     val avatarUrl: String,
     val serverUrl: String,
     val linkSecret: String,
+    val autoApproval: Boolean = false,
+    val blockedUsernames: Set<String> = emptySet(),
 )
 
 object SyncPreferences {
@@ -25,6 +29,8 @@ object SyncPreferences {
     private val AvatarUrlKey = stringPreferencesKey("sync_avatar_url")
     private val ServerUrlKey = stringPreferencesKey("sync_server_url")
     private val LinkSecretKey = stringPreferencesKey("device_link_secret")
+    private val AutoApprovalKey = booleanPreferencesKey("jamming_auto_approval")
+    private val BlockedUsernamesKey = stringSetPreferencesKey("jamming_blocked_usernames")
 
     fun defaultDeviceName(): String = Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android Phone"
 
@@ -35,6 +41,8 @@ object SyncPreferences {
             avatarUrl = prefs[AvatarUrlKey].orEmpty(),
             serverUrl = prefs[ServerUrlKey]?.takeIf { it.isNotBlank() } ?: DEFAULT_SYNC_SERVER_URL,
             linkSecret = prefs[LinkSecretKey].orEmpty(),
+            autoApproval = prefs[AutoApprovalKey] ?: false,
+            blockedUsernames = prefs[BlockedUsernamesKey].orEmpty(),
         )
     }
 
@@ -60,5 +68,23 @@ object SyncPreferences {
 
     suspend fun setLinkSecret(context: Context, secret: String) {
         context.dataStore.edit { it[LinkSecretKey] = secret.trim() }
+    }
+
+    suspend fun setAutoApproval(context: Context, enabled: Boolean) {
+        context.dataStore.edit { it[AutoApprovalKey] = enabled }
+    }
+
+    suspend fun blockUser(context: Context, username: String) {
+        val clean = username.trim()
+        if (clean.isEmpty()) return
+        context.dataStore.edit { prefs ->
+            prefs[BlockedUsernamesKey] = prefs[BlockedUsernamesKey].orEmpty() + clean
+        }
+    }
+
+    suspend fun unblockUser(context: Context, username: String) {
+        context.dataStore.edit { prefs ->
+            prefs[BlockedUsernamesKey] = prefs[BlockedUsernamesKey].orEmpty() - username
+        }
     }
 }

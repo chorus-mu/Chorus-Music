@@ -316,7 +316,7 @@ class AudioExportService : Service() {
                     e is android.app.ForegroundServiceStartNotAllowedException
                 ) {
                     Timber.w(e, "Suppressed ForegroundServiceStartNotAllowedException starting AudioExportService")
-                    runCatching { context.startService(intent) }
+                    val _ = runCatching { context.startService(intent) }
                 } else {
                     throw e
                 }

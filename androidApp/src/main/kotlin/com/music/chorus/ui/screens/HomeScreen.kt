@@ -167,7 +167,7 @@ import pushkar.chorus.music.ui.component.YouTubeListItem
 import pushkar.chorus.music.ui.menu.AlbumMenu
 import pushkar.chorus.music.ui.menu.ArtistMenu
 import pushkar.chorus.music.ui.menu.SongMenu
-import pushkar.chorus.music.ui.menu.YouTubeAlbumMenu
+import pushkar.chorus.music.ui.menu.OnlineAlbumMenu
 import pushkar.chorus.music.ui.menu.YouTubeArtistMenu
 import pushkar.chorus.music.ui.menu.YouTubePlaylistMenu
 import pushkar.chorus.music.ui.menu.YouTubeSongMenu
@@ -839,7 +839,7 @@ fun HomeScreen(
                                     onDismiss = menuState::dismiss
                                 )
 
-                                is AlbumItem -> YouTubeAlbumMenu(
+                                is AlbumItem -> OnlineAlbumMenu(
                                     albumItem = item,
                                     navController = navController,
                                     onDismiss = menuState::dismiss
@@ -1143,13 +1143,6 @@ fun HomeScreen(
                 }
                 if (!isOffline) {
                 item {
-                    val shuffleCandidates = remember(homePage, quickPicks) {
-                        val chipSongs = homePage?.sections
-                            ?.flatMap { it.items }
-                            ?.filterIsInstance<SongItem>()
-                            .orEmpty()
-                        if (selectedChip != null && chipSongs.isNotEmpty()) chipSongs else emptyList()
-                    }
                     val isNothingHome = MaterialTheme.isNothingTheme
                     val nothingHomeTokens = MaterialTheme.nothing
                     ChipsRow(
@@ -1162,40 +1155,75 @@ fun HomeScreen(
                             viewModel.toggleChip(it)
                         },
                         leadingContent = {
-                            IconButton(
-                                onClick = {
-                                    val pool = if (shuffleCandidates.isNotEmpty()) {
-                                        shuffleCandidates.shuffled().map { it.toMediaItem() }
-                                    } else {
-                                        quickPicks?.shuffled()?.map { it.toMediaItem() }.orEmpty()
-                                    }
-                                    if (pool.isNotEmpty()) {
-                                        playerConnection.playQueue(
-                                            ListQueue(
-                                                title = selectedChip?.title ?: "Home Shuffle",
-                                                items = pool,
-                                            ),
-                                        )
-                                    }
-                                },
+                            Box(
+                                contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .size(36.dp)
+                                    .padding(end = 6.dp)
+                                    .size(32.dp)
                                     .clip(CircleShape)
                                     .background(
                                         if (isNothingHome) nothingHomeTokens.surface1
-                                        else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        else MaterialTheme.colorScheme.surfaceContainer,
                                     )
                                     .then(
                                         if (isNothingHome) Modifier.border(nothingHomeTokens.borderWidth, nothingHomeTokens.border, CircleShape)
                                         else Modifier,
-                                    ),
+                                    )
+                                    .clickable {
+                                        if (isRandomizing) {
+                                            randomizeJob?.cancel()
+                                        } else {
+                                            randomizeJob = scope.launch {
+                                                val pool = viewModel.buildHomeShufflePool(
+                                                    selectedChip = selectedChip,
+                                                    isOffline = isOffline,
+                                                )
+                                                if (pool.size in 1..3 && !isOffline) {
+                                                    playerConnection.playQueue(
+                                                        YouTubeQueue(
+                                                            endpoint = WatchEndpoint(videoId = pool.first().mediaId),
+                                                        ),
+                                                    )
+                                                } else if (pool.isNotEmpty()) {
+                                                    playerConnection.playQueue(
+                                                        ListQueue(
+                                                            title = selectedChip?.title ?: "Home Shuffle",
+                                                            items = pool,
+                                                        ),
+                                                    )
+                                                } else {
+                                                    viewModel.getRandomItem()?.let { randomItem ->
+                                                        when (randomItem) {
+                                                            is SongItem -> playerConnection.playQueue(
+                                                                YouTubeQueue(
+                                                                    randomItem.endpoint ?: WatchEndpoint(videoId = randomItem.id),
+                                                                    randomItem.toMediaMetadata(),
+                                                                ),
+                                                            )
+                                                            is AlbumItem -> navController.navigateToAlbum(randomItem.id)
+                                                            is ArtistItem -> navController.navigateToArtist(randomItem.id)
+                                                            is PlaylistItem -> navController.navigateToPlaylistItem(randomItem)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    },
                             ) {
-                                Icon(
-                                    painter = painterResource(R.drawable.shuffle),
-                                    contentDescription = "Shuffle",
-                                    tint = if (isNothingHome) NothingRed else MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.size(18.dp),
-                                )
+                                if (isRandomizing) {
+                                    androidx.compose.material3.CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        strokeWidth = 2.dp,
+                                        color = if (isNothingHome) NothingRed else MaterialTheme.colorScheme.onSurface,
+                                    )
+                                } else {
+                                    Icon(
+                                        painter = painterResource(R.drawable.shuffle),
+                                        contentDescription = "Shuffle",
+                                        tint = if (isNothingHome) NothingRed else MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
                             }
                         },
                     )
@@ -1257,6 +1285,13 @@ fun HomeScreen(
                                     val itemWidth = availableWidth / columns
 
                                     val pagerState = rememberPagerState(pageCount = { (totalSlotsNeeded + itemsPerPage - 1) / itemsPerPage })
+                                    val currentPageItemCount = if (pagerState.currentPage == 0) {
+                                        minOf(totalSlotsNeeded, itemsPerPage)
+                                    } else {
+                                        val start = (pagerState.currentPage * itemsPerPage - 1).coerceAtLeast(0)
+                                        (items.size - start).coerceIn(1, itemsPerPage)
+                                    }
+                                    val currentPageRows = minOf(maxRows, (currentPageItemCount + columns - 1) / columns).coerceAtLeast(1)
 
                                     Column(
                                         modifier =
@@ -1270,13 +1305,14 @@ fun HomeScreen(
                                             modifier =
                                                 Modifier
                                                     .fillMaxWidth()
-                                                    .height(itemWidth * rows),
+                                                    .height(itemWidth * currentPageRows),
                                         ) { page ->
-                                            val pageStartIndex = page * itemsPerPage
-                                            val pageItems = items.drop(pageStartIndex).take(itemsPerPage)
+                                            val pageStartIndex = if (page == 0) 0 else (page * itemsPerPage - 1).coerceAtLeast(0)
+                                            val pageLimit = if (page == 0 && items.size >= itemsPerPage) itemsPerPage - 1 else itemsPerPage
+                                            val pageItems = items.drop(pageStartIndex).take(pageLimit)
 
                                             Column(modifier = Modifier.fillMaxSize()) {
-                                                for (row in 0 until rows) {
+                                                for (row in 0 until currentPageRows) {
                                                     Row(modifier = Modifier.fillMaxWidth()) {
                                                         for (col in 0 until columns) {
                                                             val itemIndex = row * columns + col
@@ -1372,7 +1408,7 @@ fun HomeScreen(
                                                                                                 navController = navController,
                                                                                                 onDismiss = menuState::dismiss
                                                                                             )
-                                                                                            is AlbumItem -> YouTubeAlbumMenu(
+                                                                                            is AlbumItem -> OnlineAlbumMenu(
                                                                                                 albumItem = item,
                                                                                                 navController = navController,
                                                                                                 onDismiss = menuState::dismiss
@@ -2097,15 +2133,44 @@ fun HomeScreen(
                                                     }
                                                 }
                                             } else {
-                                                MoodAndGenresButton(
-                                                    title = mood.title,
-                                                    onClick = {
-                                                        navController.navigate("youtube_browse/${mood.endpoint.browseId}?params=${mood.endpoint.params}")
-                                                    },
+                                                Surface(
+                                                    shape = RoundedCornerShape(16.dp),
+                                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                    border = BorderStroke(
+                                                        1.dp,
+                                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                                                    ),
                                                     modifier = Modifier
                                                         .padding(6.dp)
-                                                        .width(180.dp),
-                                                )
+                                                        .width(180.dp)
+                                                        .height(MoodAndGenresButtonHeight)
+                                                        .clip(RoundedCornerShape(16.dp))
+                                                        .clickable {
+                                                            navController.navigate("youtube_browse/${mood.endpoint.browseId}?params=${mood.endpoint.params}")
+                                                        },
+                                                ) {
+                                                    Box(modifier = Modifier.fillMaxSize()) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .align(Alignment.TopEnd)
+                                                                .padding(10.dp)
+                                                                .size(5.dp)
+                                                                .clip(CircleShape)
+                                                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.8f)),
+                                                        )
+                                                        Text(
+                                                            text = mood.title,
+                                                            style = MaterialTheme.typography.titleSmall,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            color = MaterialTheme.colorScheme.onSurface,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            modifier = Modifier
+                                                                .align(Alignment.CenterStart)
+                                                                .padding(start = 14.dp, end = 24.dp),
+                                                        )
+                                                    }
+                                                }
                                             }
                                         }
                                     }

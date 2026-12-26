@@ -82,14 +82,34 @@ fun ChorusSearchField(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            val textFieldState = androidx.compose.foundation.text.input.rememberTextFieldState(
+                initialText = query.text,
+                initialSelection = query.selection,
+            )
+            androidx.compose.runtime.LaunchedEffect(query) {
+                if (textFieldState.text.toString() != query.text) {
+                    textFieldState.edit {
+                        replace(0, length, query.text)
+                        selection = query.selection
+                    }
+                }
+            }
+            androidx.compose.runtime.LaunchedEffect(textFieldState) {
+                androidx.compose.runtime.snapshotFlow {
+                    textFieldState.text.toString() to textFieldState.selection
+                }.collect { (text, selection) ->
+                    if (text != query.text || selection != query.selection) {
+                        onQueryChange(TextFieldValue(text = text, selection = selection))
+                    }
+                }
+            }
             BasicTextField(
-                value = query,
-                onValueChange = onQueryChange,
-                singleLine = true,
+                state = textFieldState,
+                lineLimits = androidx.compose.foundation.text.input.TextFieldLineLimits.SingleLine,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { submit() }),
+                onKeyboardAction = { submit() },
                 modifier = Modifier
                     .fillMaxWidth()
                     .focusRequester(focusRequester),

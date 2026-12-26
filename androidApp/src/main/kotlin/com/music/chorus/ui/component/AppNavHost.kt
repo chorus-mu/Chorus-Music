@@ -17,6 +17,11 @@ import androidx.navigation.compose.NavHost
 import pushkar.chorus.music.ui.screens.Screens
 import pushkar.chorus.music.ui.screens.navigationBuilder
 
+private val EmphasizedEasing = CubicBezierEasing(0.2f, 0.0f, 0.0f, 1.0f)
+private const val NAV_TRANSITION_DURATION_MS = 400
+private val NavSlideSpec = tween<IntOffset>(durationMillis = NAV_TRANSITION_DURATION_MS, easing = EmphasizedEasing)
+private val NavFadeSpec = tween<Float>(durationMillis = NAV_TRANSITION_DURATION_MS, easing = EmphasizedEasing)
+
 @Composable
 fun AppNavHost(
     navController: NavHostController,
@@ -27,68 +32,82 @@ fun AppNavHost(
     snackbarHostState: SnackbarHostState,
     modifier: Modifier = Modifier,
 ) {
-    val emphasizedEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
-    val tabFadeSpec = tween<Float>(durationMillis = 200, easing = emphasizedEasing)
-    val tabSlideSpec = tween<IntOffset>(durationMillis = 240, easing = emphasizedEasing)
-    val detailFadeSpec = tween<Float>(durationMillis = 240, easing = emphasizedEasing)
-    val detailSlideSpec = tween<IntOffset>(durationMillis = 260, easing = emphasizedEasing)
-
     NavHost(
         navController = navController,
         startDestination = startDestination,
         enterTransition = {
-            val targetRouteIndex = navigationItems.indexOfFirst { it.route == targetState.destination.route }
-            val initialRouteIndex = navigationItems.indexOfFirst { it.route == initialState.destination.route }
+            val currentRouteIndex = navigationItems.indexOfFirst {
+                it.route == targetState.destination.route
+            }
+            val previousRouteIndex = navigationItems.indexOfFirst {
+                it.route == initialState.destination.route
+            }
 
-            if (targetRouteIndex != -1 && initialRouteIndex != -1) {
-                val direction = if (targetRouteIndex >= initialRouteIndex) 1 else -1
-                slideInHorizontally(animationSpec = tabSlideSpec) { direction * (it / 12) } +
-                    fadeIn(animationSpec = tabFadeSpec)
+            if (currentRouteIndex == -1 || currentRouteIndex > previousRouteIndex) {
+                slideInHorizontally(animationSpec = NavSlideSpec) { it / 8 } +
+                    fadeIn(animationSpec = NavFadeSpec)
             } else {
-                val direction = if (targetRouteIndex == -1 || targetRouteIndex > initialRouteIndex) 1 else -1
-                slideInHorizontally(animationSpec = detailSlideSpec) { direction * (it / 8) } +
-                    fadeIn(animationSpec = detailFadeSpec)
+                slideInHorizontally(animationSpec = NavSlideSpec) { -it / 8 } +
+                    fadeIn(animationSpec = NavFadeSpec)
             }
         },
         exitTransition = {
-            val targetRouteIndex = navigationItems.indexOfFirst { it.route == targetState.destination.route }
-            val initialRouteIndex = navigationItems.indexOfFirst { it.route == initialState.destination.route }
+            val currentRouteIndex = navigationItems.indexOfFirst {
+                it.route == initialState.destination.route
+            }
+            val targetRouteIndex = navigationItems.indexOfFirst {
+                it.route == targetState.destination.route
+            }
 
-            if (targetRouteIndex != -1 && initialRouteIndex != -1) {
-                val direction = if (targetRouteIndex >= initialRouteIndex) -1 else 1
-                slideOutHorizontally(animationSpec = tabSlideSpec) { direction * (it / 12) } +
-                    fadeOut(animationSpec = tabFadeSpec)
+            if (targetRouteIndex == -1 || targetRouteIndex > currentRouteIndex) {
+                slideOutHorizontally(animationSpec = NavSlideSpec) { -it / 8 } +
+                    fadeOut(animationSpec = NavFadeSpec)
             } else {
-                val direction = if (targetRouteIndex == -1 || targetRouteIndex > initialRouteIndex) -1 else 1
-                slideOutHorizontally(animationSpec = detailSlideSpec) { direction * (it / 8) } +
-                    fadeOut(animationSpec = detailFadeSpec)
+                slideOutHorizontally(animationSpec = NavSlideSpec) { it / 8 } +
+                    fadeOut(animationSpec = NavFadeSpec)
             }
         },
         popEnterTransition = {
-            val targetRouteIndex = navigationItems.indexOfFirst { it.route == targetState.destination.route }
-            val initialRouteIndex = navigationItems.indexOfFirst { it.route == initialState.destination.route }
+            val currentRouteIndex = navigationItems.indexOfFirst {
+                it.route == targetState.destination.route
+            }
+            val previousRouteIndex = navigationItems.indexOfFirst {
+                it.route == initialState.destination.route
+            }
 
-            if (targetRouteIndex != -1 && initialRouteIndex != -1) {
-                val direction = if (targetRouteIndex >= initialRouteIndex) 1 else -1
-                slideInHorizontally(animationSpec = tabSlideSpec) { direction * (it / 12) } +
-                    fadeIn(animationSpec = tabFadeSpec)
+            if (previousRouteIndex != -1 && previousRouteIndex < currentRouteIndex) {
+                slideInHorizontally(animationSpec = NavSlideSpec) { it / 8 } +
+                    fadeIn(animationSpec = NavFadeSpec)
             } else {
-                slideInHorizontally(animationSpec = detailSlideSpec) { -it / 8 } +
-                    fadeIn(animationSpec = detailFadeSpec)
+                slideInHorizontally(animationSpec = NavSlideSpec) { -it / 8 } +
+                    fadeIn(animationSpec = NavFadeSpec)
             }
         },
         popExitTransition = {
-            val targetRouteIndex = navigationItems.indexOfFirst { it.route == targetState.destination.route }
-            val initialRouteIndex = navigationItems.indexOfFirst { it.route == initialState.destination.route }
-
-            if (targetRouteIndex != -1 && initialRouteIndex != -1) {
-                val direction = if (targetRouteIndex >= initialRouteIndex) -1 else 1
-                slideOutHorizontally(animationSpec = tabSlideSpec) { direction * (it / 12) } +
-                    fadeOut(animationSpec = tabFadeSpec)
-            } else {
-                slideOutHorizontally(animationSpec = detailSlideSpec) { it / 8 } +
-                    fadeOut(animationSpec = detailFadeSpec)
+            val currentRouteIndex = navigationItems.indexOfFirst {
+                it.route == initialState.destination.route
             }
+            val targetRouteIndex = navigationItems.indexOfFirst {
+                it.route == targetState.destination.route
+            }
+
+            if (currentRouteIndex != -1 && currentRouteIndex < targetRouteIndex) {
+                slideOutHorizontally(animationSpec = NavSlideSpec) { -it / 8 } +
+                    fadeOut(animationSpec = NavFadeSpec)
+            } else {
+                slideOutHorizontally(animationSpec = NavSlideSpec) { it / 8 } +
+                    fadeOut(animationSpec = NavFadeSpec)
+            }
+        },
+        predictivePopEnterTransition = { swipeEdge ->
+            val offsetSign = if (swipeEdge == 1) 1 else -1
+            slideInHorizontally(animationSpec = NavSlideSpec) { offsetSign * (it / 8) } +
+                fadeIn(animationSpec = NavFadeSpec)
+        },
+        predictivePopExitTransition = { swipeEdge ->
+            val offsetSign = if (swipeEdge == 1) -1 else 1
+            slideOutHorizontally(animationSpec = NavSlideSpec) { offsetSign * (it / 8) } +
+                fadeOut(animationSpec = NavFadeSpec)
         },
         modifier = modifier,
     ) {

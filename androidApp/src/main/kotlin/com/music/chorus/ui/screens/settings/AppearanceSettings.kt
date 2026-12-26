@@ -133,6 +133,7 @@ import pushkar.chorus.music.ui.component.SquigglySlider
 import pushkar.chorus.music.ui.component.WaveformSlider
 import pushkar.chorus.music.ui.component.WavySlider
 import pushkar.chorus.music.ui.theme.DefaultThemeColor
+import pushkar.chorus.music.ui.theme.isNothingTheme
 import pushkar.chorus.music.ui.theme.PlayerSliderColors
 import pushkar.chorus.music.ui.utils.backToMain
 import pushkar.chorus.music.utils.IconUtils
@@ -215,6 +216,10 @@ fun AppearanceSettings(
         SwipeToSongKey,
         defaultValue = true
     )
+    val (collapseNavBarOnScroll, onCollapseNavBarOnScrollChange) = rememberPreference(
+        pushkar.chorus.music.constants.CollapseNavBarOnScrollKey,
+        defaultValue = true,
+    )
 
     val (swipeToRemoveSong, onSwipeToRemoveSongChange) = rememberPreference(
         SwipeToRemoveSongKey,
@@ -247,7 +252,7 @@ fun AppearanceSettings(
         defaultValue = LibraryFilter.LIBRARY
     )
 
-    if (showSliderOptionDialog) {
+    if (showSliderOptionDialog && !MaterialTheme.isNothingTheme) {
         DefaultDialog(
             buttons = {
                 TextButton(onClick = { showSliderOptionDialog = false }) {
@@ -332,9 +337,15 @@ fun AppearanceSettings(
                                 ) {
                                     when {
                                         style == SliderStyle.DEFAULT -> {
+                                            val previewSliderState = remember {
+                                                androidx.compose.material3.SliderState(
+                                                    value = previewProgress,
+                                                    trackRange = 0f..1f,
+                                                )
+                                            }
+                                            previewSliderState.value = previewProgress
                                             androidx.compose.material3.Slider(
-                                                value = previewProgress,
-                                                valueRange = 0f..1f,
+                                                state = previewSliderState,
                                                 onValueChange = {},
                                                 colors = sliderPreviewColors,
                                                 enabled = false,
@@ -375,9 +386,15 @@ fun AppearanceSettings(
                                             )
                                         }
                                         style == SliderStyle.SLIM -> {
+                                            val previewSliderState = remember {
+                                                androidx.compose.material3.SliderState(
+                                                    value = previewProgress,
+                                                    trackRange = 0f..1f,
+                                                )
+                                            }
+                                            previewSliderState.value = previewProgress
                                             androidx.compose.material3.Slider(
-                                                value = previewProgress,
-                                                valueRange = 0f..1f,
+                                                state = previewSliderState,
                                                 onValueChange = {},
                                                 colors = sliderPreviewColors,
                                                 enabled = false,
@@ -663,27 +680,29 @@ fun AppearanceSettings(
                     )
                 )
 
-                add(
-                    Material3SettingsItem(
-                        isHighlighted = (highlightKey == stringResource(R.string.player_slider_style)),
-                        icon = painterResource(R.drawable.sliders),
-                        title = { Text(stringResource(R.string.player_slider_style)) },
-                        description = {
-                            Text(
-                                when (sliderStyle) {
-                                    SliderStyle.DEFAULT -> stringResource(R.string.default_)
-                                    SliderStyle.WAVY -> if (squigglySlider) stringResource(R.string.squiggly) else stringResource(R.string.wavy)
-                                    SliderStyle.SLIM -> stringResource(R.string.slim)
-                                    SliderStyle.CAPSULE -> "Capsule"
-                                    SliderStyle.WAVEFORM -> "Waveform"
-                                    SliderStyle.DOT_MATRIX -> "Dot Matrix"
-                                    SliderStyle.MINIMAL -> "Minimal"
-                                },
-                            )
-                        },
-                        onClick = { showSliderOptionDialog = true },
+                if (!MaterialTheme.isNothingTheme) {
+                    add(
+                        Material3SettingsItem(
+                            isHighlighted = (highlightKey == stringResource(R.string.player_slider_style)),
+                            icon = painterResource(R.drawable.sliders),
+                            title = { Text(stringResource(R.string.player_slider_style)) },
+                            description = {
+                                Text(
+                                    when (sliderStyle) {
+                                        SliderStyle.DEFAULT -> stringResource(R.string.default_)
+                                        SliderStyle.WAVY -> if (squigglySlider) stringResource(R.string.squiggly) else stringResource(R.string.wavy)
+                                        SliderStyle.SLIM -> stringResource(R.string.slim)
+                                        SliderStyle.CAPSULE -> "Capsule"
+                                        SliderStyle.WAVEFORM -> "Waveform"
+                                        SliderStyle.DOT_MATRIX -> "Dot Matrix"
+                                        SliderStyle.MINIMAL -> "Minimal"
+                                    },
+                                )
+                            },
+                            onClick = { showSliderOptionDialog = true },
+                        )
                     )
-                )
+                }
 
             }
         )
@@ -806,6 +825,27 @@ fun AppearanceSettings(
                         )
                     },
                     onClick = { onSwipeToSongChange(!swipeToSong) }
+                ),
+                Material3SettingsItem(
+                    icon = painterResource(R.drawable.tab),
+                    title = { Text("Collapse nav bar on scroll") },
+                    description = { Text("Smoothly hide the bottom navigation bar while scrolling down") },
+                    trailingContent = {
+                        Switch(
+                            checked = collapseNavBarOnScroll,
+                            onCheckedChange = onCollapseNavBarOnScrollChange,
+                            thumbContent = {
+                                Icon(
+                                    painter = painterResource(
+                                        id = if (collapseNavBarOnScroll) R.drawable.check else R.drawable.close
+                                    ),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(SwitchDefaults.IconSize)
+                                )
+                            }
+                        )
+                    },
+                    onClick = { onCollapseNavBarOnScrollChange(!collapseNavBarOnScroll) }
                 ),
                 Material3SettingsItem(
                     isHighlighted = (highlightKey == stringResource(R.string.enable_haptics)),

@@ -57,8 +57,8 @@ import kotlin.math.pow
 
 val PlayerSheetMotionSpec: AnimationSpec<Dp> = spring(
     dampingRatio = Spring.DampingRatioNoBouncy,
-    stiffness = 180f,
-    visibilityThreshold = 0.2.dp,
+    stiffness = 195f,
+    visibilityThreshold = 0.5.dp,
 )
 
 @Composable
@@ -83,11 +83,10 @@ fun BottomSheet(
             modifier = modifier
                 .graphicsLayer {
                     val p = state.progress.coerceIn(0f, 1f)
-                    alpha = if (p <= 0.001f) {
-                        0f
-                    } else {
-                        val t = ((p - 0.02f) / 0.98f).coerceIn(0f, 1f)
-                        t * t * (3f - 2f * t)
+                    alpha = when {
+                        p <= 0.001f -> 0f
+                        p >= 0.08f -> 1f
+                        else -> (p / 0.08f).coerceIn(0f, 1f)
                     }
                 }
                 .fillMaxSize(),
@@ -103,13 +102,9 @@ fun BottomSheet(
                     .toPx()
                     .coerceAtLeast(0f)
                 translationY = y
-                val isSliding = state.progress < 0.995f
-                if (isSliding) {
-                    shape = sheetShape
-                    clip = true
-                } else {
-                    clip = false
-                }
+                // Keep shape/clip stable during transitions to avoid GPU clipping-surface thrashing.
+                shape = sheetShape
+                clip = state.progress < 0.999f
             }
             .sheetVerticalDrag(
                 state = state,
@@ -127,8 +122,11 @@ fun BottomSheet(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        val t = ((state.progress - 0.15f) / 0.85f).coerceIn(0f, 1f)
-                        alpha = t * t * (3f - 2f * t)
+                        alpha = when {
+                            state.progress <= 0.01f -> 0f
+                            state.progress >= 0.15f -> 1f
+                            else -> ((state.progress - 0.01f) / 0.14f).coerceIn(0f, 1f)
+                        }
                     },
                 content = content
             )
@@ -230,11 +228,33 @@ private fun Modifier.sheetVerticalDrag(
 
             velocityTracker.resetTracking()
             var dragged = false
-            val slopResult = awaitVerticalTouchSlopOrCancellation(down.id) { change, over ->
-                velocityTracker.addPointerInputChange(change)
-                change.consume()
-                state.dispatchRawDelta(over)
-                dragged = true
+            val slopResult = if (state.isCollapsed) {
+                var lockedPointer: androidx.compose.ui.input.pointer.PointerInputChange? = null
+                val touchSlop = viewConfiguration.touchSlop
+                while (lockedPointer == null) {
+                    val event = awaitPointerEvent()
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                    if (!change.pressed || change.isConsumed) break
+                    val moved = change.position - down.position
+                    if (moved.getDistance() < touchSlop) continue
+                    val isVerticalPull = moved.y < 0f &&
+                        kotlin.math.abs(moved.x) < -moved.y * 1.5f
+                    if (!isVerticalPull) break
+                    velocityTracker.addPointerInputChange(down)
+                    velocityTracker.addPointerInputChange(change)
+                    change.consume()
+                    state.dispatchRawDelta(moved.y)
+                    dragged = true
+                    lockedPointer = change
+                }
+                lockedPointer
+            } else {
+                awaitVerticalTouchSlopOrCancellation(down.id) { change, over ->
+                    velocityTracker.addPointerInputChange(change)
+                    change.consume()
+                    state.dispatchRawDelta(over)
+                    dragged = true
+                }
             }
             if (slopResult != null) {
                 val completed = verticalDrag(slopResult.id) { change ->
@@ -294,17 +314,48 @@ class BottomSheetState(
         1f - (animatable.upperBound!! - animatable.value) / (animatable.upperBound!! - collapsedBound)
     }
 
+    private var activeAnimationJob: kotlinx.coroutines.Job? = null
+    private var activeTarget: Dp? = null
+
     fun collapse(animationSpec: AnimationSpec<Dp>) {
-        onAnchorChanged(collapsedAnchor)
-        coroutineScope.launch {
-            animatable.animateTo(collapsedBound, animationSpec)
+        // Ignore duplicate collapse requests while already settling toward collapsedBound (prevents stutter on rapid taps).
+        if (activeTarget == collapsedBound && activeAnimationJob?.isActive == true) return
+        if (value == collapsedBound && activeAnimationJob?.isActive != true) return
+        // Cancel any competing in-flight transition and carry current velocity into the new spring.
+        // Only notify anchor listeners when the animation completes cleanly (never on cancellation).
+        activeAnimationJob?.cancel()
+        activeTarget = collapsedBound
+        activeAnimationJob = coroutineScope.launch {
+            try {
+                animatable.animateTo(
+                    targetValue = collapsedBound,
+                    animationSpec = animationSpec,
+                    initialVelocity = animatable.velocity,
+                )
+                onAnchorChanged(collapsedAnchor)
+            } finally {
+                if (activeTarget == collapsedBound) activeTarget = null
+            }
         }
     }
 
     fun expand(animationSpec: AnimationSpec<Dp>) {
-        onAnchorChanged(expandedAnchor)
-        coroutineScope.launch {
-            animatable.animateTo(animatable.upperBound!!, animationSpec)
+        val target = animatable.upperBound!!
+        if (activeTarget == target && activeAnimationJob?.isActive == true) return
+        if (value == target && activeAnimationJob?.isActive != true) return
+        activeAnimationJob?.cancel()
+        activeTarget = target
+        activeAnimationJob = coroutineScope.launch {
+            try {
+                animatable.animateTo(
+                    targetValue = target,
+                    animationSpec = animationSpec,
+                    initialVelocity = animatable.velocity,
+                )
+                onAnchorChanged(expandedAnchor)
+            } finally {
+                if (activeTarget == target) activeTarget = null
+            }
         }
     }
 
@@ -344,19 +395,28 @@ class BottomSheetState(
     }
 
     fun dismiss() {
-        onAnchorChanged(dismissedAnchor)
-        coroutineScope.launch {
-            animatable.animateTo(animatable.lowerBound!!)
+        activeAnimationJob?.cancel()
+        activeAnimationJob = coroutineScope.launch {
+            animatable.animateTo(
+                targetValue = animatable.lowerBound!!,
+                initialVelocity = animatable.velocity,
+            )
+            onAnchorChanged(dismissedAnchor)
         }
     }
 
     suspend fun dismissAndWait() {
-        onAnchorChanged(dismissedAnchor)
-        animatable.animateTo(animatable.lowerBound!!)
+        activeAnimationJob?.cancel()
+        try {
+            animatable.animateTo(animatable.lowerBound!!)
+        } finally {
+            onAnchorChanged(dismissedAnchor)
+        }
     }
 
     fun snapTo(value: Dp) {
-        coroutineScope.launch {
+        activeAnimationJob?.cancel()
+        activeAnimationJob = coroutineScope.launch {
             animatable.snapTo(value)
         }
     }
@@ -373,8 +433,8 @@ class BottomSheetState(
             }
         } else {
             val l0 = dismissedBound
-            val l1 = (collapsedBound - dismissedBound) / 2
-            val l2 = (expandedBound - collapsedBound) / 2
+            val l1 = dismissedBound + (collapsedBound - dismissedBound) / 2
+            val l2 = collapsedBound + (expandedBound - collapsedBound) / 2
             val l3 = expandedBound
 
             when (value) {
@@ -407,9 +467,14 @@ class BottomSheetState(
             velocityPx.coerceAtMost(0f)
         }
         val initialVelocity = with(density) { towardTarget.toDp() }
-        onAnchorChanged(if (target == expandedBound) expandedAnchor else collapsedAnchor)
-        coroutineScope.launch {
-            animatable.animateTo(target, motionSpec, initialVelocity)
+        val targetAnchor = if (target == expandedBound) expandedAnchor else collapsedAnchor
+        activeAnimationJob?.cancel()
+        activeAnimationJob = coroutineScope.launch {
+            try {
+                animatable.animateTo(target, motionSpec, initialVelocity)
+            } finally {
+                onAnchorChanged(targetAnchor)
+            }
         }
     }
 

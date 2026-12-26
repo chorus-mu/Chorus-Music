@@ -258,7 +258,7 @@ fun LibraryMixScreen(
         if (activeToken != null && snapshot.topTracks.isNotEmpty()) {
             BlendApi.syncBlend(context, activeToken, snapshot)
                 .onSuccess { remote ->
-                    runCatching { BlendApi.ensureLocalPlaylist(database, remote) }
+                    val _ = runCatching { BlendApi.ensureLocalPlaylist(database, remote) }
                     blendResult = remote.takeIf { it.members.size >= 2 }
                 }
         }
@@ -299,7 +299,7 @@ fun LibraryMixScreen(
                 }
                 result.getOrNull()?.let { remote ->
                     if (remote.isReady) {
-                        runCatching { BlendApi.ensureLocalPlaylist(database, remote) }
+                        val _ = runCatching { BlendApi.ensureLocalPlaylist(database, remote) }
                         blendResult = remote
                     }
                     remote.inviteLink
@@ -328,7 +328,7 @@ fun LibraryMixScreen(
     LaunchedEffect(Unit) {
          if (ytmSync) {
              withContext(Dispatchers.IO) {
-                 viewModel.syncAllLibrary()
+                 val _ = viewModel.syncAllLibrary()
              }
          }
     }

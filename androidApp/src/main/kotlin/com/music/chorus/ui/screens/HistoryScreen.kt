@@ -196,8 +196,13 @@ fun HistoryScreen(
 
     val lazyListState = rememberLazyListState()
     val hazeState = remember { dev.chrisbanes.haze.HazeState() }
+    var hazeReady by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(260L)
+        hazeReady = true
+    }
 
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         LazyColumn(
             state = lazyListState,
             contentPadding = LocalPlayerAwareWindowInsets.current.asPaddingValues(),
@@ -298,7 +303,7 @@ fun HistoryScreen(
                             title = dateAgoToString(dateAgo),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(MaterialTheme.colorScheme.surface)
+                                .background(MaterialTheme.colorScheme.background)
                         )
                     }
 
@@ -412,7 +417,9 @@ fun HistoryScreen(
                 }
             }
         )
-    pushkar.chorus.music.ui.component.TopBarHazeOverlay(hazeState = hazeState)
+    if (hazeReady) {
+        pushkar.chorus.music.ui.component.TopBarHazeOverlay(hazeState = hazeState)
+    }
 
     androidx.compose.material3.CenterAlignedTopAppBar(
         title = {

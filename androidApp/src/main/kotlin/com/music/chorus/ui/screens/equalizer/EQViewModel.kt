@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import pushkar.chorus.dsp.DspEffectConfig
 import pushkar.chorus.music.eq.EqualizerService
 import pushkar.chorus.music.eq.data.EQProfileRepository
 import pushkar.chorus.music.eq.data.ParametricEQParser
@@ -81,6 +82,18 @@ class EQViewModel @Inject constructor(
         viewModelScope.launch {
             eqProfileRepository.setActiveProfile(null)
             equalizerService.notifyExternalSystemEqActivated()
+        }
+    }
+
+    fun applyDspConfig(config: DspEffectConfig) {
+        val clamped = config.clamped()
+        if (clamped.eqBands.isEmpty()) {
+            equalizerService.reset()
+        } else {
+            equalizerService.setEnabled(true)
+            clamped.eqBands.take(2).forEachIndexed { index, band ->
+                equalizerService.setBandGainDb(index, band.gainDb)
+            }
         }
     }
 

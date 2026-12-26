@@ -196,7 +196,7 @@ fun YouTubeSongMenu(
         colors = androidx.compose.material3.ListItemDefaults.colors(
             containerColor = Color.Transparent
         ),
-        headlineContent = {
+        content = {
             Text(
                 text = song.title,
                 modifier = Modifier.basicMarquee(),
@@ -280,7 +280,7 @@ fun YouTubeSongMenu(
                                 Icon(
                                     painter = painterResource(R.drawable.radio),
                                     contentDescription = null,
-                                    modifier = Modifier.size(28.dp),
+                                    modifier = Modifier.size(20.dp),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             },
@@ -296,7 +296,7 @@ fun YouTubeSongMenu(
                             Icon(
                                 painter = painterResource(R.drawable.playlist_add),
                                 contentDescription = null,
-                                modifier = Modifier.size(28.dp),
+                                modifier = Modifier.size(20.dp),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         },
@@ -310,7 +310,7 @@ fun YouTubeSongMenu(
                             Icon(
                                 painter = painterResource(R.drawable.share),
                                 contentDescription = null,
-                                modifier = Modifier.size(28.dp),
+                                modifier = Modifier.size(20.dp),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         },
@@ -332,51 +332,50 @@ fun YouTubeSongMenu(
         }
 
         item {
-            Material3MenuGroup(
-                items = listOfNotNull(
-                    if (!isGuest) {
-                        Material3MenuItemData(
-                            title = { Text(text = stringResource(R.string.play_next)) },
-                            description = { Text(text = stringResource(R.string.play_next_desc)) },
-                            icon = {
-                                Icon(
-                                    painter = painterResource(R.drawable.playlist_play),
-                                    contentDescription = null,
-                                )
-                            },
-                            onClick = {
-                                playerConnection.playNext(
-                                    song.copy(thumbnail = song.thumbnail.resize(1200, 1200)).toMediaItem()
-                                )
-                                onDismiss()
-                            }
-                        )
-                    } else null,
-                    if (!isGuest) {
-                        Material3MenuItemData(
-                            title = { Text(text = stringResource(R.string.add_to_queue)) },
-                            description = { Text(text = stringResource(R.string.add_to_queue_desc)) },
-                            icon = {
-                                Icon(
-                                    painter = painterResource(R.drawable.queue_music),
-                                    contentDescription = null,
-                                )
-                            },
-                            onClick = {
-                                playerConnection.addToQueue(song.toMediaItem())
-                                onDismiss()
-                            }
-                        )
-                    } else null
-                )
-            )
+            pushkar.chorus.music.ui.component.ChorusSheetDivider()
+            Spacer(modifier = Modifier.height(4.dp))
         }
-
-        item { Spacer(modifier = Modifier.height(12.dp)) }
-
         item {
             Material3MenuGroup(
                 items = buildList {
+                    if (!isGuest) {
+                        add(
+                            Material3MenuItemData(
+                                title = { Text(text = stringResource(R.string.play_next)) },
+                                description = { Text(text = stringResource(R.string.play_next_desc)) },
+                                icon = {
+                                    Icon(
+                                        painter = painterResource(R.drawable.playlist_play),
+                                        contentDescription = null,
+                                    )
+                                },
+                                onClick = {
+                                    playerConnection.playNext(
+                                        song.copy(thumbnail = song.thumbnail.resize(1200, 1200)).toMediaItem()
+                                    )
+                                    onDismiss()
+                                }
+                            )
+                        )
+                    }
+                    if (!isGuest) {
+                        add(
+                            Material3MenuItemData(
+                                title = { Text(text = stringResource(R.string.add_to_queue)) },
+                                description = { Text(text = stringResource(R.string.add_to_queue_desc)) },
+                                icon = {
+                                    Icon(
+                                        painter = painterResource(R.drawable.queue_music),
+                                        contentDescription = null,
+                                    )
+                                },
+                                onClick = {
+                                    playerConnection.addToQueue(song.toMediaItem())
+                                    onDismiss()
+                                }
+                            )
+                        )
+                    }
                     if (song.historyRemoveToken != null) {
                         add(
                             Material3MenuItemData(
@@ -466,195 +465,158 @@ fun YouTubeSongMenu(
                             }
                         )
                     )
-                }
-            )
-        }
-
-        item { Spacer(modifier = Modifier.height(12.dp)) }
-
-        item {
-            Material3MenuGroup(
-                items = listOf(
-                    when (download?.state) {
-                        Download.STATE_COMPLETED -> {
-                            Material3MenuItemData(
-                                title = {
-                                    Text(
-                                        text = stringResource(R.string.remove_download)
-                                    )
-                                },
-                                icon = {
-                                    Icon(
-                                        painter = painterResource(R.drawable.offline),
-                                        contentDescription = null
-                                    )
-                                },
-                                onClick = {
-                                    DownloadService.sendRemoveDownload(
-                                        context,
-                                        ExoDownloadService::class.java,
-                                        song.id,
-                                        false,
-                                    )
-                                }
-                            )
-                        }
-
-                        Download.STATE_QUEUED, Download.STATE_DOWNLOADING -> {
-                            Material3MenuItemData(
-                                title = { Text(text = stringResource(R.string.downloading)) },
-                                icon = {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(24.dp),
-                                        strokeWidth = 2.dp
-                                    )
-                                },
-                                onClick = {
-                                    DownloadService.sendRemoveDownload(
-                                        context,
-                                        ExoDownloadService::class.java,
-                                        song.id,
-                                        false,
-                                    )
-                                }
-                            )
-                        }
-
-                        else -> {
-                            Material3MenuItemData(
-                                title = { Text(text = stringResource(R.string.action_download)) },
-                                description = { Text(text = stringResource(R.string.download_desc)) },
-                                icon = {
-                                    Icon(
-                                        painter = painterResource(R.drawable.download),
-                                        contentDescription = null,
-                                    )
-                                },
-                                onClick = {
-                                    database.transaction {
-                                        insert(song.toMediaMetadata())
-                                    }
-                                    val downloadRequest = DownloadRequest
-                                        .Builder(song.id, song.id.toUri())
-                                        .setCustomCacheKey(song.id)
-                                        .setData(song.title.toByteArray())
-                                        .build()
-                                    DownloadService.sendAddDownload(
-                                        context,
-                                        ExoDownloadService::class.java,
-                                        downloadRequest,
-                                        false,
-                                    )
-                                }
-                            )
-                        }
-                    }
-                )
-            )
-        }
-
-        if (enableExportAsMp3) {
-            item { Spacer(modifier = Modifier.height(12.dp)) }
-            item {
-                Material3MenuGroup(
-                    items = listOf(
-                        when {
-                            isExporting -> Material3MenuItemData(
-                                title = { Text(text = stringResource(R.string.exporting)) },
-                                icon = {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(24.dp),
-                                        strokeWidth = 2.dp
-                                    )
-                                },
-                                onClick = {}
-                            )
-
-                            isExported -> Material3MenuItemData(
-                                title = { Text(text = stringResource(R.string.action_exported)) },
-                                icon = {
-                                    Icon(
-                                        painter = painterResource(R.drawable.folder_managed),
-                                        contentDescription = null
-                                    )
-                                },
-                                onClick = {}
-                            )
-
-                            else -> Material3MenuItemData(
-                                title = { Text(text = stringResource(R.string.action_export)) },
-                                description = { Text(text = stringResource(R.string.export_desc)) },
-                                icon = {
-                                    Icon(
-                                        painter = painterResource(R.drawable.file_export),
-                                        contentDescription = null,
-                                    )
-                                },
-                                onClick = {
-                                    if (exportDirectoryUri.isBlank()) {
-                                        android.widget.Toast.makeText(
+                    add(
+                        when (download?.state) {
+                            Download.STATE_COMPLETED -> {
+                                Material3MenuItemData(
+                                    title = { Text(text = stringResource(R.string.remove_download)) },
+                                    icon = {
+                                        Icon(
+                                            painter = painterResource(R.drawable.offline),
+                                            contentDescription = null
+                                        )
+                                    },
+                                    onClick = {
+                                        DownloadService.sendRemoveDownload(
                                             context,
-                                            context.getString(R.string.export_directory_not_set),
-                                            android.widget.Toast.LENGTH_SHORT
-                                        ).show()
-                                        onDismiss()
-                                    } else {
-                                        onDismiss()
-                                        pushkar.chorus.music.playback.AudioExportService.start(
-                                            context = context,
-                                            songId = song.id,
-                                            songTitle = song.title,
-                                            songArtist = artists.joinToString(", ") { it.name },
-                                            songAlbum = song.album?.name ?: "",
-                                            artworkUrl = song.thumbnail,
-                                            targetDirectoryUri = exportDirectoryUri
+                                            ExoDownloadService::class.java,
+                                            song.id,
+                                            false,
                                         )
                                     }
-                                }
-                            )
-                        }
-                    )
-                )
-            }
-        }
-
-        item { Spacer(modifier = Modifier.height(12.dp)) }
-
-        item {
-            Material3MenuGroup(
-                items = listOf(
-                    Material3MenuItemData(
-                        title = { Text(text = "Set as Ringtone") },
-                        icon = {
-                            Icon(
-                                painter = painterResource(R.drawable.notification),
-                                contentDescription = null,
-                                modifier = Modifier.size(24.dp)
-                            )
-                        },
-                        onClick = {
-                            if (ringtoneViewModel.hasSettingsPermission(context)) {
-                                ringtoneViewModel.showTrimmer(
-                                    song.id,
-                                    song.title,
-                                    song.artists.joinToString { it.name },
-                                    song.duration ?: 0
                                 )
-                            } else {
-                                ringtoneViewModel.requestSettingsPermission(context)
                             }
-                            onDismiss()
+                            Download.STATE_QUEUED, Download.STATE_DOWNLOADING -> {
+                                Material3MenuItemData(
+                                    title = { Text(text = stringResource(R.string.downloading)) },
+                                    icon = {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(24.dp),
+                                            strokeWidth = 2.dp
+                                        )
+                                    },
+                                    onClick = {
+                                        DownloadService.sendRemoveDownload(
+                                            context,
+                                            ExoDownloadService::class.java,
+                                            song.id,
+                                            false,
+                                        )
+                                    }
+                                )
+                            }
+                            else -> {
+                                Material3MenuItemData(
+                                    title = { Text(text = stringResource(R.string.action_download)) },
+                                    description = { Text(text = stringResource(R.string.download_desc)) },
+                                    icon = {
+                                        Icon(
+                                            painter = painterResource(R.drawable.download),
+                                            contentDescription = null,
+                                        )
+                                    },
+                                    onClick = {
+                                        database.transaction {
+                                            insert(song.toMediaMetadata())
+                                        }
+                                        val downloadRequest = DownloadRequest
+                                            .Builder(song.id, song.id.toUri())
+                                            .setCustomCacheKey(song.id)
+                                            .setData(song.title.toByteArray())
+                                            .build()
+                                        DownloadService.sendAddDownload(
+                                            context,
+                                            ExoDownloadService::class.java,
+                                            downloadRequest,
+                                            false,
+                                        )
+                                    }
+                                )
+                            }
                         }
                     )
-                )
-            )
-        }
-
-        item { Spacer(modifier = Modifier.height(12.dp)) }
-
-        item {
-            Material3MenuGroup(
-                items = buildList {
+                    if (enableExportAsMp3) {
+                        add(
+                            when {
+                                isExporting -> Material3MenuItemData(
+                                    title = { Text(text = stringResource(R.string.exporting)) },
+                                    icon = {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(24.dp),
+                                            strokeWidth = 2.dp
+                                        )
+                                    },
+                                    onClick = {}
+                                )
+                                isExported -> Material3MenuItemData(
+                                    title = { Text(text = stringResource(R.string.action_exported)) },
+                                    icon = {
+                                        Icon(
+                                            painter = painterResource(R.drawable.folder_managed),
+                                            contentDescription = null
+                                        )
+                                    },
+                                    onClick = {}
+                                )
+                                else -> Material3MenuItemData(
+                                    title = { Text(text = stringResource(R.string.action_export)) },
+                                    description = { Text(text = stringResource(R.string.export_desc)) },
+                                    icon = {
+                                        Icon(
+                                            painter = painterResource(R.drawable.file_export),
+                                            contentDescription = null,
+                                        )
+                                    },
+                                    onClick = {
+                                        if (exportDirectoryUri.isBlank()) {
+                                            android.widget.Toast.makeText(
+                                                context,
+                                                context.getString(R.string.export_directory_not_set),
+                                                android.widget.Toast.LENGTH_SHORT
+                                            ).show()
+                                            onDismiss()
+                                        } else {
+                                            onDismiss()
+                                            pushkar.chorus.music.playback.AudioExportService.start(
+                                                context = context,
+                                                songId = song.id,
+                                                songTitle = song.title,
+                                                songArtist = artists.joinToString(", ") { it.name },
+                                                songAlbum = song.album?.name ?: "",
+                                                artworkUrl = song.thumbnail,
+                                                targetDirectoryUri = exportDirectoryUri
+                                            )
+                                        }
+                                    }
+                                )
+                            }
+                        )
+                    }
+                    add(
+                        Material3MenuItemData(
+                            title = { Text(text = "Set as Ringtone") },
+                            icon = {
+                                Icon(
+                                    painter = painterResource(R.drawable.notification),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            },
+                            onClick = {
+                                if (ringtoneViewModel.hasSettingsPermission(context)) {
+                                    ringtoneViewModel.showTrimmer(
+                                        song.id,
+                                        song.title,
+                                        song.artists.joinToString { it.name },
+                                        song.duration ?: 0
+                                    )
+                                } else {
+                                    ringtoneViewModel.requestSettingsPermission(context)
+                                }
+                                onDismiss()
+                            }
+                        )
+                    )
                     if (artists.isNotEmpty()) {
                         add(
                             Material3MenuItemData(

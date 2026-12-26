@@ -96,7 +96,6 @@ import androidx.compose.material3.ToggleButton
 import pushkar.chorus.music.ui.theme.isNothingTheme
 import pushkar.chorus.music.ui.theme.nothing
 import androidx.compose.material3.CircularWavyProgressIndicator
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -157,7 +156,7 @@ fun AudioDeviceBottomSheet(onDismiss: () -> Unit, modifier: Modifier = Modifier)
     var audioDevices by remember { mutableStateOf<List<AudioDevice>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
-    val bottomSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val bottomSheetState = androidx.compose.material3.rememberBottomSheetState(initialValue = androidx.compose.material3.SheetValue.Hidden, confirmValueChange = { it != androidx.compose.material3.SheetValue.PartiallyExpanded })
     val audioManager = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
 
     var currentVolume by remember {
@@ -400,13 +399,12 @@ fun AudioDeviceBottomSheet(onDismiss: () -> Unit, modifier: Modifier = Modifier)
                                     modifier = Modifier.size(38.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    CircularWavyProgressIndicator(
+                                    androidx.compose.material3.CircularProgressIndicator(
                                         progress = { activeDevice.batteryLevel.toFloat() / 100f },
                                         modifier = Modifier.fillMaxSize(),
                                         color = MaterialTheme.colorScheme.primary,
                                         trackColor = MaterialTheme.colorScheme.primaryContainer,
-                                        stroke = wavyStroke,
-                                        trackStroke = wavyStroke,
+                                        strokeWidth = 3.dp,
                                         gapSize = 2.dp
                                     )
                                     Text(
@@ -547,43 +545,10 @@ fun VolumeControlRow(
     onDragEnd: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    val coroutineScope = rememberCoroutineScope()
-    val sliderState = rememberSliderState(
-        valueRange = 0f..maxVolume.toFloat(),
-    )
-
-    val snapAnimationSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
     var currentValue by rememberSaveable { mutableFloatStateOf(volume) }
-    var animateJob: Job? by remember { mutableStateOf(null) }
 
     LaunchedEffect(volume) {
-        if (!sliderState.isDragging) {
-            currentValue = volume
-            sliderState.value = volume
-        }
-    }
-
-    sliderState.onValueChange = { newValue ->
-        currentValue = newValue
-        if (sliderState.isDragging) {
-            onDragStart()
-            animateJob?.cancel()
-            sliderState.value = newValue
-            onVolumeChange(newValue)
-        }
-    }
-
-    sliderState.onValueChangeFinished = {
-        animateJob = coroutineScope.launch {
-            animate(
-                initialValue = sliderState.value,
-                targetValue = currentValue,
-                animationSpec = snapAnimationSpec
-            ) { value, _ ->
-                sliderState.value = value
-            }
-        }
-        onDragEnd()
+        currentValue = volume
     }
 
     val interactionSource = remember { MutableInteractionSource() }
@@ -812,7 +777,7 @@ private fun loadDevices(
         val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val devices = mutableListOf<AudioDevice>()
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+        run {
             val audioDevices = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
             var hasActiveDevice = false
 
@@ -921,8 +886,6 @@ private fun loadDevices(
             }.thenBy { it.name })
 
             onSuccess(sortedDevices.distinctBy { it.name })
-        } else {
-            loadDevicesLegacy(context, onSuccess, onError)
         }
     } catch (e: Exception) {
         onError("Failed to load devices: ${e.message}")
@@ -953,26 +916,6 @@ private fun determineActiveDevice(
             else -> audioDevices.find { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
         }
     } else null
-
-@Suppress("DEPRECATION")
-private fun loadDevicesLegacy(context: Context, onSuccess: (List<AudioDevice>) -> Unit, onError: (String) -> Unit) {
-    val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-    val devices = mutableListOf<AudioDevice>()
-
-    if (audioManager.isBluetoothA2dpOn) {
-        devices.add(AudioDevice("Bluetooth Device", AudioDeviceType.BLUETOOTH, true, true))
-    }
-    if (audioManager.isWiredHeadsetOn) {
-        devices.add(AudioDevice("Wired Headphones", AudioDeviceType.WIRED_HEADPHONES, true, true))
-    }
-    if (audioManager.isSpeakerphoneOn) {
-        devices.add(AudioDevice("External Speaker", AudioDeviceType.EXTERNAL_SPEAKER, true, true))
-    }
-    if (devices.isEmpty() || !devices.any { it.isActive }) {
-        devices.add(AudioDevice("Phone Speaker", AudioDeviceType.PHONE_SPEAKER, true, true))
-    }
-    onSuccess(devices.filter { it.isActive }.take(1))
-}
 
 private fun checkBluetoothPermission(context: Context): Boolean = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
     ContextCompat.checkSelfPermission(

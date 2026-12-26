@@ -4,9 +4,9 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
-import androidx.core.graphics.createBitmap
 import androidx.media3.common.util.BitmapLoader
 import coil3.imageLoader
+import coil3.request.CachePolicy
 import coil3.request.ErrorResult
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
@@ -16,6 +16,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.guava.future
+import pushkar.chorus.music.playback.OfflineBundleManager
 import timber.log.Timber
 
 class CoilBitmapLoader(
@@ -35,17 +36,29 @@ class CoilBitmapLoader(
 
     override fun loadBitmap(uri: Uri): ListenableFuture<Bitmap> =
         scope.future(Dispatchers.IO) {
+            val rawUri = uri.toString()
+
+            // 1. Offline-first: check pinned offline artwork file before Coil or network.
+            OfflineBundleManager.resolveOfflineArtworkByUrl(rawUri)?.let { localFile ->
+                runCatching {
+                    BitmapFactory.decodeFile(localFile.absolutePath)
+                        ?.let { bmp -> bmp.copy(Bitmap.Config.ARGB_8888, false) ?: bmp }
+                }.getOrNull()?.let { return@future it }
+            }
+
+            // 2. Normal Coil fetch (memory/disk/network).
             val request = ImageRequest.Builder(context)
-                .data(uri.toString())
+                .data(rawUri)
                 .size(1080)
                 .allowHardware(false)
                 .build()
 
             var result = context.imageLoader.execute(request)
 
+            // 3. Offline disk-cache fallback when network request fails.
             if (result is ErrorResult) {
                 val cacheRequest = request.newBuilder()
-                    .networkCachePolicy(coil3.request.CachePolicy.READ_ONLY)
+                    .networkCachePolicy(CachePolicy.READ_ONLY)
                     .build()
                 result = context.imageLoader.execute(cacheRequest)
             }
@@ -55,6 +68,7 @@ class CoilBitmapLoader(
                 return@future bitmap.copy(Bitmap.Config.ARGB_8888, false) ?: bitmap
             }
 
+            // 4. Local content:// embedded artwork fallback.
             if (uri.scheme == "content") {
                 runCatching {
                     android.media.MediaMetadataRetriever().use { mmr ->

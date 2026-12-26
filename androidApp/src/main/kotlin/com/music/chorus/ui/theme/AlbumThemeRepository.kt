@@ -83,7 +83,7 @@ object AlbumThemeRepository {
         if (url.isNullOrBlank() || cache.get(url) != null) return
         val appContext = context.applicationContext
         prefetchScope.launch {
-            runCatching { getPalette(appContext, url) }
+            val _ = runCatching { getPalette(appContext, url) }
         }
     }
 

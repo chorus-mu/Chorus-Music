@@ -27,7 +27,7 @@ fun LoadingScreen(
 
                 Text(
                     text = stringResource(R.string.progress_percent, value.toString()),
-                    color = Color.White,
+                    color = androidx.compose.material3.MaterialTheme.colorScheme.onSurface,
                     fontSize = 26.sp,
                 )
 

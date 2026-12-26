@@ -66,18 +66,6 @@ import pushkar.chorus.music.constants.DefaultLyricsQueueBlurKey
 import pushkar.chorus.music.constants.DefaultMeshIntensityKey
 import pushkar.chorus.music.constants.DefaultPlayerTheme
 import pushkar.chorus.music.constants.DefaultPlayerThemeKey
-import pushkar.chorus.music.constants.LockscreenAodColorMode
-import pushkar.chorus.music.constants.LockscreenAodColorModeKey
-import pushkar.chorus.music.constants.LockscreenClockAlignment
-import pushkar.chorus.music.constants.LockscreenClockAlignmentKey
-import pushkar.chorus.music.constants.LockscreenClockColorMode
-import pushkar.chorus.music.constants.LockscreenClockColorModeKey
-import pushkar.chorus.music.constants.LockscreenClockFontFamily
-import pushkar.chorus.music.constants.LockscreenClockFontFamilyKey
-import pushkar.chorus.music.constants.LockscreenClockFontStyle
-import pushkar.chorus.music.constants.LockscreenClockFontStyleKey
-import pushkar.chorus.music.constants.LockscreenClockStyle
-import pushkar.chorus.music.constants.LockscreenClockStyleKey
 import pushkar.chorus.music.constants.ReduceDynamicBlurKey
 import pushkar.chorus.music.extensions.togglePlayPause
 import pushkar.chorus.music.ui.player.DefaultPlayerBackdrop
@@ -90,9 +78,6 @@ import pushkar.chorus.music.ui.player.LocalDefaultGradientColors
 import pushkar.chorus.music.ui.player.computeGradientLuminance
 import pushkar.chorus.music.ui.player.computeImageLuminance
 import pushkar.chorus.music.ui.player.rememberArtworkMesh
-import pushkar.chorus.music.ui.screens.lockscreen.LockscreenClock
-import pushkar.chorus.music.ui.screens.lockscreen.burnInProtection
-import pushkar.chorus.music.ui.screens.lockscreen.rememberLockscreenPalette
 import pushkar.chorus.music.ui.theme.AlbumThemeRepository
 import pushkar.chorus.music.ui.theme.NothingFonts
 import pushkar.chorus.music.ui.theme.NothingRed
@@ -199,13 +184,6 @@ fun AmbientModeScreen(navController: NavController) {
         defaultValue = false,
     )
 
-    val clockStyle by rememberEnumPreference(LockscreenClockStyleKey, defaultValue = LockscreenClockStyle.IOS)
-    val aodColorMode by rememberEnumPreference(LockscreenAodColorModeKey, defaultValue = LockscreenAodColorMode.ALBUM_COLORED)
-    val clockFontFamily by rememberEnumPreference(LockscreenClockFontFamilyKey, defaultValue = LockscreenClockFontFamily.SYSTEM)
-    val clockFontStyle by rememberEnumPreference(LockscreenClockFontStyleKey, defaultValue = LockscreenClockFontStyle.BOLD)
-    val clockColorMode by rememberEnumPreference(LockscreenClockColorModeKey, defaultValue = LockscreenClockColorMode.ALBUM_ADAPTIVE)
-    val clockAlignment by rememberEnumPreference(LockscreenClockAlignmentKey, defaultValue = LockscreenClockAlignment.CENTER)
-
     val backgroundThumbnailUrl = mediaMetadata?.thumbnailUrl
         ?: playerConnection.player.currentMediaItem?.mediaMetadata?.artworkUri?.toString()
 
@@ -262,22 +240,11 @@ fun AmbientModeScreen(navController: NavController) {
         label = "ambientBackdropLuminance",
     )
 
-    val palette = rememberLockscreenPalette(
-        trackId = mediaMetadata?.id,
-        artworkUrl = backgroundThumbnailUrl,
-        isAodActive = isNothing,
-    )
-
     val primaryTextColor = if (isNothing) nothingTokens.textPrimary else Color.White.copy(alpha = 0.92f)
     val secondaryTextColor = when {
         isNothing && effectiveIsPlaying -> NothingRed
         isNothing -> nothingTokens.textSecondary
         else -> Color.White.copy(alpha = 0.72f)
-    }
-    val clockColorOverride = when {
-        isNothing -> nothingTokens.textPrimary.copy(alpha = 0.88f)
-        aodColorMode == LockscreenAodColorMode.WHITE -> Color.White
-        else -> null
     }
 
     CompositionLocalProvider(
@@ -343,7 +310,6 @@ fun AmbientModeScreen(navController: NavController) {
             Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .burnInProtection(enabled = true)
                     .safeDrawingPadding(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -351,7 +317,7 @@ fun AmbientModeScreen(navController: NavController) {
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
-                        .padding(horizontal = 32.dp, vertical = 12.dp)
+                        .padding(horizontal = 32.dp, vertical = 20.dp)
                         .pointerInput(Unit) {
                             detectTapGestures(
                                 onTap = { controlsOpen = !controlsOpen },
@@ -361,29 +327,16 @@ fun AmbientModeScreen(navController: NavController) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    LockscreenClock(
-                        clockStyle = clockStyle,
-                        palette = palette,
-                        customFontFamily = clockFontFamily,
-                        customFontStyle = clockFontStyle,
-                        customColorMode = clockColorMode,
-                        customAlignment = clockAlignment,
-                        customShowSeconds = false,
-                        colorOverride = clockColorOverride,
-                        isAodMode = true,
-                        previewScaleFactor = 0.56f,
-                    )
-                    Spacer(Modifier.height(8.dp))
                     AsyncImage(
                         model = backgroundThumbnailUrl,
                         contentDescription = "Album Art",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
-                            .fillMaxHeight(0.62f)
+                            .fillMaxHeight(0.72f)
                             .aspectRatio(1f)
-                            .clip(RoundedCornerShape(18.dp))
+                            .clip(RoundedCornerShape(20.dp))
                     )
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(14.dp))
                     Text(
                         text = mediaMetadata?.title ?: "Nothing playing",
                         style = if (isNothing) {

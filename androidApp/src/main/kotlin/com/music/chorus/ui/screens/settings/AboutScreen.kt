@@ -254,7 +254,7 @@ private fun AboutAppCard() {
                     Image(
                         painter = painterResource(R.drawable.ic_launcher_nobg),
                         contentDescription = null,
-                        colorFilter = ColorFilter.tint(if (isDark) Color.White else MaterialTheme.colorScheme.primary),
+                        colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onSurface),
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {

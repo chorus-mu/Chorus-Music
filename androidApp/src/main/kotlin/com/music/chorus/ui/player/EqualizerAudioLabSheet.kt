@@ -69,14 +69,14 @@ fun EqualizerAudioLabSheet(
     val nothingTokens = MaterialTheme.nothing
     val accentColor = if (isNothing) NothingRed else MaterialTheme.colorScheme.primary
     val sheetBgColor = if (isNothing) nothingTokens.canvas else MaterialTheme.colorScheme.surfaceContainerLow
-    val cardBgColor = if (isNothing) nothingTokens.surface1 else MaterialTheme.colorScheme.surfaceContainer
-    val barBgColor = if (isNothing) nothingTokens.surface2 else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.7f)
+    val cardBgColor = if (isNothing) nothingTokens.surface1 else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+    val barBgColor = if (isNothing) nothingTokens.surface2 else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
     val titleColor = if (isNothing) nothingTokens.textPrimary else MaterialTheme.colorScheme.onSurface
     val mutedTextColor = if (isNothing) nothingTokens.textSecondary else MaterialTheme.colorScheme.onSurfaceVariant
-    val inactiveBorderColor = if (isNothing) nothingTokens.border else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-    val activeIconBg = if (isNothing) accentColor.copy(alpha = 0.16f) else MaterialTheme.colorScheme.primaryContainer
-    val inactiveIconBg = if (isNothing) nothingTokens.surface2 else MaterialTheme.colorScheme.surfaceContainerHigh
-    val cardRadius = if (isNothing) 18.dp else 22.dp
+    val inactiveBorderColor = if (isNothing) nothingTokens.border else Color.Transparent
+    val activeIconBg = if (isNothing) accentColor.copy(alpha = 0.16f) else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+    val inactiveIconBg = if (isNothing) nothingTokens.surface2 else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+    val cardRadius = if (isNothing) nothingTokens.cardRadius else 24.dp
     val sheetShape = RoundedCornerShape(topStart = if (isNothing) 20.dp else 28.dp, topEnd = if (isNothing) 20.dp else 28.dp)
 
     val sheetState = rememberExpandedSheetState()

@@ -830,13 +830,13 @@ internal fun ColumnScope.PlayerControls(
                     if (showInlineLyrics || showInlineQueue) {
                         Spacer(Modifier.height(4.dp))
                     } else {
-                        Spacer(Modifier.height(10.dp))
+                        Spacer(Modifier.height(14.dp))
                         DefaultLyricPreviewStrip(
                             positionProvider = { effectivePosition },
                             textColor = TextBackgroundColor,
                             onClick = onToggleInlineLyrics,
                         )
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(10.dp))
                     }
                 } else {
                     Spacer(Modifier.height(if (showInlineLyrics) 4.dp else 16.dp))

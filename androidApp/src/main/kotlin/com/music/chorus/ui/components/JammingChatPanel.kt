@@ -4,7 +4,9 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -85,9 +87,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import coil3.compose.AsyncImage
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -119,16 +123,6 @@ private data class KeyedChatMessage(
     val message: ChatMessage,
 )
 
-/**
- * In-room Jamming Chat panel styled after WhatsApp & Telegram:
- * - Separate LazyListState for inline card vs expanded full-screen Dialog (zero layout collision)
- * - Clean flush-left/flush-right grouped bubbles with inline bottom-right timestamps + ticks
- * - Swipe right on any message to reply (rubber-band slide, reply icon, haptic tick & spring snap-back)
- * - In-bubble quoted reply cards (tap to scroll & briefly highlight the original message)
- * - Long-press floating emoji reaction picker + multi-select contextual header (Reply, Copy, Delete for me + Undo)
- * - Incoming 3-dot staggered typing bubble inside the chat list
- * - Multi-line rounded composer & full Default M3 / Dynamic / Monochrome / Nothing OS theming
- */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun JammingChatPanel(
@@ -138,6 +132,12 @@ fun JammingChatPanel(
     chatInput: String,
     typingUsers: List<String> = emptyList(),
     replyLookup: Map<String, ChatMessage> = emptyMap(),
+    currentTrackTitle: String? = null,
+    nextTrackTitle: String? = null,
+    currentTrackArtwork: String? = null,
+    isRoomPlaying: Boolean = false,
+    latestPlaybackEvent: String? = null,
+    lyricsContent: (@Composable (Modifier) -> Unit)? = null,
     onInputChange: (String) -> Unit,
     onSend: (text: String, replyTo: ChatMessage?) -> Unit,
     onReact: (messageId: String, emoji: String) -> Unit = { _, _ -> },
@@ -160,6 +160,7 @@ fun JammingChatPanel(
     var highlightedMessageKey by remember { mutableStateOf<String?>(null) }
     var isExpanded by remember { mutableStateOf(false) }
     var isClosingExpanded by remember { mutableStateOf(false) }
+    var activeChatTab by remember { mutableStateOf(0) } // 0 = All, 1 = Replies, 2 = Lyrics
     var inlineCardBounds by remember { mutableStateOf<Rect?>(null) }
     val expandProgress = remember { Animatable(0f) }
 
@@ -477,26 +478,221 @@ fun JammingChatPanel(
                                     )
                                 }
                             }
-                        } else if (visibleMessages.isNotEmpty() || typingUsers.isNotEmpty()) {
-                            Surface(
-                                onClick = { isExpanded = true },
-                                shape = RoundedCornerShape(999.dp),
-                                color = if (isNothing) tokens.surface2 else colors.surfaceContainerHigh,
-                            ) {
-                                Text(
-                                    text = "Expand",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (isNothing) tokens.textPrimary else colors.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                )
+                        } else {
+                            if (lyricsContent != null) {
+                                Surface(
+                                    onClick = {
+                                        activeChatTab = 2
+                                        isExpanded = true
+                                    },
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = if (isNothing) tokens.surface2 else colors.surfaceContainerHigh,
+                                ) {
+                                    Text(
+                                        text = "♪ Lyrics",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (isNothing) tokens.textPrimary else colors.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    )
+                                }
+                            }
+                            if (visibleMessages.isNotEmpty() || typingUsers.isNotEmpty() || lyricsContent != null) {
+                                Surface(
+                                    onClick = {
+                                        if (activeChatTab == 2) activeChatTab = 0
+                                        isExpanded = true
+                                    },
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = if (isNothing) tokens.surface2 else colors.surfaceContainerHigh,
+                                ) {
+                                    Text(
+                                        text = "Expand",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (isNothing) tokens.textPrimary else colors.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
 
-            // Messages area
-            if (visibleMessages.isEmpty() && typingUsers.isEmpty()) {
+            // Read-only live room playback strip (fixed height, smooth crossfade — never pops or jumps).
+            if (!currentTrackTitle.isNullOrBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (isNothing) tokens.surface2 else colors.surfaceContainerLow,
+                    border = if (isNothing) BorderStroke(tokens.borderWidth, tokens.border) else null,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp),
+                ) {
+                    AnimatedContent(
+                        targetState = Triple(currentTrackTitle, nextTrackTitle, isRoomPlaying),
+                        contentKey = { it.first },
+                        transitionSpec = {
+                            fadeIn(tween(200)).togetherWith(fadeOut(tween(150)))
+                        },
+                        label = "chatPlaybackStrip",
+                    ) { (title, next, playing) ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(50.dp)
+                                .padding(horizontal = 10.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (isNothing) tokens.surface1 else colors.surfaceContainerHigh),
+                            ) {
+                                if (!currentTrackArtwork.isNullOrBlank()) {
+                                    AsyncImage(
+                                        model = currentTrackArtwork,
+                                        contentDescription = title,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.matchParentSize(),
+                                    )
+                                }
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = title,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isNothing) tokens.textPrimary else colors.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (!next.isNullOrBlank()) {
+                                    Text(
+                                        text = "Next: $next",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (isNothing) tokens.textSecondary else colors.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = if (isNothing) tokens.surface1 else colors.surfaceContainerHigh,
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                if (playing) (if (isNothing) NothingRed else Color(0xFF22C55E))
+                                                else colors.outline,
+                                            ),
+                                    )
+                                    Text(
+                                        text = if (playing) "Playing" else "Paused",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (isNothing) tokens.textPrimary else colors.onSurface,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            AnimatedVisibility(
+                visible = !latestPlaybackEvent.isNullOrBlank(),
+                enter = fadeIn(tween(220)),
+                exit = fadeOut(tween(160)),
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 6.dp),
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (isNothing) tokens.surface2 else colors.surfaceContainerLow,
+                    ) {
+                        Text(
+                            text = latestPlaybackEvent.orEmpty(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isNothing) tokens.textSecondary else colors.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                        )
+                    }
+                }
+            }
+
+            if (fullScreen && (visibleMessages.isNotEmpty() || lyricsContent != null)) {
+                val replyCount = remember(visibleMessages, replyLookup) {
+                    visibleMessages.count {
+                        replyLookup[it.message.id] != null || replyLookup[it.message.text] != null
+                    }
+                }
+                val tabItems = buildList {
+                    add(Triple(0, "All", visibleMessages.size))
+                    add(Triple(1, "Replies", replyCount))
+                    if (lyricsContent != null) add(Triple(2, "Lyrics", 0))
+                }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp),
+                ) {
+                    tabItems.forEach { (tabIdx, label, count) ->
+                        val selected = activeChatTab == tabIdx
+                        Surface(
+                            onClick = { activeChatTab = tabIdx },
+                            shape = RoundedCornerShape(999.dp),
+                            color = when {
+                                selected && isNothing -> NothingRed
+                                selected -> colors.primary
+                                isNothing -> tokens.surface2
+                                else -> colors.surfaceContainerHigh
+                            },
+                        ) {
+                            Text(
+                                text = if (count > 0) "$label · $count" else label,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = when {
+                                    selected && isNothing -> Color.White
+                                    selected -> colors.onPrimary
+                                    isNothing -> tokens.textSecondary
+                                    else -> colors.onSurfaceVariant
+                                },
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            val showingLyricsTab = fullScreen && activeChatTab == 2 && lyricsContent != null
+            if (showingLyricsTab) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(if (isNothing) tokens.canvas else colors.surfaceVariant.copy(alpha = 0.25f)),
+                ) {
+                    lyricsContent(Modifier.fillMaxSize())
+                }
+            } else if (visibleMessages.isEmpty() && typingUsers.isEmpty()) {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
@@ -514,7 +710,6 @@ fun JammingChatPanel(
             } else {
                 val maxSwipePx = with(density) { 64.dp.toPx() }
                 val triggerSwipePx = with(density) { 44.dp.toPx() }
-                var activeChatTab by remember { mutableStateOf(0) } // 0 = All, 1 = Replies
                 val displayMessages = remember(visibleMessages, activeChatTab, replyLookup) {
                     if (activeChatTab == 1) {
                         visibleMessages.filter {
@@ -522,44 +717,6 @@ fun JammingChatPanel(
                         }
                     } else {
                         visibleMessages
-                    }
-                }
-
-                if (fullScreen) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 6.dp),
-                    ) {
-                        listOf("All" to visibleMessages.size, "Replies" to visibleMessages.count {
-                            replyLookup[it.message.id] != null || replyLookup[it.message.text] != null
-                        }).forEachIndexed { tabIdx, (label, count) ->
-                            val selected = activeChatTab == tabIdx
-                            Surface(
-                                onClick = { activeChatTab = tabIdx },
-                                shape = RoundedCornerShape(999.dp),
-                                color = when {
-                                    selected && isNothing -> NothingRed
-                                    selected -> colors.primary
-                                    isNothing -> tokens.surface2
-                                    else -> colors.surfaceContainerHigh
-                                },
-                            ) {
-                                Text(
-                                    text = if (count > 0) "$label · $count" else label,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    color = when {
-                                        selected && isNothing -> Color.White
-                                        selected -> colors.onPrimary
-                                        isNothing -> tokens.textSecondary
-                                        else -> colors.onSurfaceVariant
-                                    },
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                )
-                            }
-                        }
                     }
                 }
 
@@ -1227,56 +1384,58 @@ fun JammingChatPanel(
                 }
             }
 
-            Spacer(Modifier.height(10.dp))
+            if (!showingLyricsTab) {
+                Spacer(Modifier.height(10.dp))
 
-            // Multi-line rounded message composer
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                TextField(
-                    value = chatInput,
-                    onValueChange = onInputChange,
-                    placeholder = { Text("Message…") },
-                    maxLines = 4,
-                    shape = RoundedCornerShape(24.dp),
-                    colors = TextFieldDefaults.colors(
-                        focusedContainerColor = if (isNothing) tokens.surface2 else colors.surfaceContainerHigh,
-                        unfocusedContainerColor = if (isNothing) tokens.surface2 else colors.surfaceContainerLow,
-                        focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent,
-                    ),
-                    modifier = Modifier.weight(1f),
-                )
-                Surface(
-                    onClick = {
-                        val trimmed = chatInput.trim()
-                        if (trimmed.isNotEmpty() && isConnected) {
-                            onSend(trimmed, replyingTo)
-                            replyingTo = null
-                        }
-                    },
-                    enabled = chatInput.isNotBlank() && isConnected,
-                    shape = CircleShape,
-                    color = if (chatInput.isNotBlank() && isConnected) {
-                        if (isNothing) NothingRed else colors.primary
-                    } else {
-                        if (isNothing) tokens.surface2 else colors.surfaceContainerHighest
-                    },
-                    modifier = Modifier.size(48.dp),
+                // Multi-line rounded message composer
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.Send,
-                            contentDescription = "Send",
-                            tint = if (chatInput.isNotBlank() && isConnected) {
-                                if (isNothing) Color.White else colors.onPrimary
-                            } else {
-                                colors.onSurfaceVariant.copy(alpha = 0.6f)
-                            },
-                            modifier = Modifier.size(20.dp),
-                        )
+                    TextField(
+                        value = chatInput,
+                        onValueChange = onInputChange,
+                        placeholder = { Text("Message…") },
+                        maxLines = 4,
+                        shape = RoundedCornerShape(24.dp),
+                        colors = TextFieldDefaults.colors(
+                            focusedContainerColor = if (isNothing) tokens.surface2 else colors.surfaceContainerHigh,
+                            unfocusedContainerColor = if (isNothing) tokens.surface2 else colors.surfaceContainerLow,
+                            focusedIndicatorColor = Color.Transparent,
+                            unfocusedIndicatorColor = Color.Transparent,
+                        ),
+                        modifier = Modifier.weight(1f),
+                    )
+                    Surface(
+                        onClick = {
+                            val trimmed = chatInput.trim()
+                            if (trimmed.isNotEmpty() && isConnected) {
+                                onSend(trimmed, replyingTo)
+                                replyingTo = null
+                            }
+                        },
+                        enabled = chatInput.isNotBlank() && isConnected,
+                        shape = CircleShape,
+                        color = if (chatInput.isNotBlank() && isConnected) {
+                            if (isNothing) NothingRed else colors.primary
+                        } else {
+                            if (isNothing) tokens.surface2 else colors.surfaceContainerHighest
+                        },
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.Send,
+                                contentDescription = "Send",
+                                tint = if (chatInput.isNotBlank() && isConnected) {
+                                    if (isNothing) Color.White else colors.onPrimary
+                                } else {
+                                    colors.onSurfaceVariant.copy(alpha = 0.6f)
+                                },
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -1286,7 +1445,7 @@ fun JammingChatPanel(
     // Inline card view (uses inlineListState)
     Surface(
         shape = RoundedCornerShape(if (isNothing) tokens.cardRadius else 24.dp),
-        color = if (isNothing) tokens.surface1 else colors.surfaceContainer,
+        color = if (isNothing) tokens.surface1 else colors.surfaceVariant.copy(alpha = 0.3f),
         border = if (isNothing) BorderStroke(tokens.borderWidth, tokens.border) else null,
         modifier = modifier
             .fillMaxWidth()

@@ -453,12 +453,12 @@ class BottomSheetState(
                     ),
                 )
                 completed = true
-                onAnchorChanged(dismissedAnchor)
             } finally {
                 if (activeTarget == dismissedBound) activeTarget = null
-            }
-            if (completed) {
-                onFinished?.invoke()
+                if (completed) {
+                    onAnchorChanged(dismissedAnchor)
+                    onFinished?.invoke()
+                }
             }
         }
     }

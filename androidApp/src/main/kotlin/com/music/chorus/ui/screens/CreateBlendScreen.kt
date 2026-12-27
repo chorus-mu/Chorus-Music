@@ -82,11 +82,16 @@ fun CreateBlendScreen(
     val chorusAccount by remember(context) {
         ChorusAccountManager.observeActiveAccount(context)
     }.collectAsState(initial = null)
+    val identity by remember(context) {
+        ChorusAccountManager.observeIdentity(context)
+    }.collectAsState(initial = null)
     val isChorusSignedIn = !chorusAccount?.username.isNullOrBlank()
 
-    val savedName = remember { BlendStore.getDisplayName(context) }
-    val avatarRaw = remember { BlendStore.getAvatarUrl(context) }
-    val avatarUrl = remember(avatarRaw) { AvatarSync.resolveAvatarUrl(avatarRaw) }
+    val savedName = identity?.displayName?.takeIf { it.isNotBlank() }
+        ?: chorusAccount?.displayName?.takeIf { it.isNotBlank() }
+        ?: remember { BlendStore.getDisplayName(context) }
+    val avatarUrl = identity?.avatarUrl?.takeIf { it.isNotBlank() }
+        ?: remember { AvatarSync.resolveAvatarUrl(BlendStore.getAvatarUrl(context)) }
 
     var showAuthSheet by remember { mutableStateOf(false) }
     var showNameDialog by remember { mutableStateOf(false) }
@@ -177,7 +182,11 @@ fun CreateBlendScreen(
                             modifier = Modifier.fillMaxSize(),
                         )
                     } else {
-                        val initial = savedName.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "Y"
+                        val initial = if (isChorusSignedIn) {
+                            savedName.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "B"
+                        } else {
+                            "B"
+                        }
                         Text(
                             text = initial,
                             style = MaterialTheme.typography.displaySmall,
@@ -225,7 +234,26 @@ fun CreateBlendScreen(
 
             Button(
                 onClick = {
-                    if (isChorusSignedIn) showNameDialog = true else showAuthSheet = true
+                    if (!isChorusSignedIn) {
+                        showAuthSheet = true
+                    } else {
+                        val accountDisplayName = savedName.ifBlank { "Chorus User" }
+                        scope.launch {
+                            creating = true
+                            val link = try {
+                                onCreateInviteLink(accountDisplayName)
+                            } finally {
+                                creating = false
+                            }
+                            if (!link.isNullOrBlank()) {
+                                val send = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_TEXT, "$accountDisplayName invited you to join their Chorus Blend: $link")
+                                }
+                                context.startActivity(Intent.createChooser(send, "Invite to Chorus Blend"))
+                            }
+                        }
+                    }
                 },
                 enabled = !creating,
                 shape = RoundedCornerShape(999.dp),
@@ -310,7 +338,7 @@ fun CreateBlendScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Paste an invite link or Blend code shared by a friend.",
+                        text = "Paste an invite link shared by a friend.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -321,8 +349,8 @@ fun CreateBlendScreen(
                             joinError = null
                         },
                         singleLine = true,
-                        label = { Text("Invite link or code") },
-                        placeholder = { Text("Paste link or code") },
+                        label = { Text("Invite link") },
+                        placeholder = { Text("Paste invite link") },
                         leadingIcon = {
                             Icon(
                                 painter = painterResource(R.drawable.link),

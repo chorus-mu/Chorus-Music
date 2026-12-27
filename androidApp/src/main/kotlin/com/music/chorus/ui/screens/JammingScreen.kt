@@ -68,8 +68,11 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -88,9 +91,12 @@ import com.music.chorus.sync.SyncPreferences
 import com.music.chorus.sync.SyncSettings
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
+import pushkar.chorus.music.LocalDatabase
 import pushkar.chorus.music.LocalPlayerAwareWindowInsets
+import pushkar.chorus.music.LocalPlayerConnection
 import pushkar.chorus.music.R
 import pushkar.chorus.music.constants.AppBarHeight
+import pushkar.chorus.music.models.MediaMetadata
 import pushkar.chorus.music.sync.LtRole
 import pushkar.chorus.music.sync.LtStatus
 import pushkar.chorus.music.sync.SyncUser
@@ -102,6 +108,7 @@ import pushkar.chorus.music.ui.component.Material3SettingsItem
 import pushkar.chorus.music.ui.component.TopBarBackButton
 import pushkar.chorus.music.ui.component.TopBarHazeOverlay
 import pushkar.chorus.music.ui.components.JammingChatPanel
+import pushkar.chorus.music.ui.components.JammingRoomPlayerCard
 import pushkar.chorus.music.ui.theme.NothingRed
 import pushkar.chorus.music.ui.theme.isNothingTheme
 import pushkar.chorus.music.ui.theme.nothing
@@ -118,6 +125,9 @@ fun JammingScreen(
     navController: NavController,
 ) {
     val context = LocalContext.current
+    val database = LocalDatabase.current
+    val playerConnection = LocalPlayerConnection.current
+    val roomScope = rememberCoroutineScope()
     val ltState by ChorusSyncManager.ltState.collectAsState()
     val settings by remember { SyncPreferences.observe(context) }.collectAsState(
         initial = SyncSettings("", SyncPreferences.defaultDeviceName(), "", "", ""),
@@ -156,7 +166,7 @@ fun JammingScreen(
     val isNothing = MaterialTheme.isNothingTheme
     val tokens = MaterialTheme.nothing
     val cardShape = RoundedCornerShape(if (isNothing) tokens.cardRadius else 24.dp)
-    val cardColor = if (isNothing) tokens.surface1 else MaterialTheme.colorScheme.surfaceContainer
+    val cardColor = if (isNothing) tokens.surface1 else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
     val cardBorder = if (isNothing) BorderStroke(tokens.borderWidth, tokens.border) else null
 
     LaunchedEffect(Unit) {
@@ -167,6 +177,54 @@ fun JammingScreen(
     val showTopHaze by remember {
         derivedStateOf {
             listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0
+        }
+    }
+
+    val activeTrack = ltState.currentTrack
+    val nextTrack = ltState.queue.firstOrNull { it.id != activeTrack?.id }
+    val hostName = ltState.users.firstOrNull { it.isHost }?.username ?: "Host"
+    val likedRoomSong by remember(activeTrack?.id) {
+        if (activeTrack != null) database.song(activeTrack.id)
+        else kotlinx.coroutines.flow.flowOf(null)
+    }.collectAsState(initial = null)
+    val isMuted by (playerConnection?.isMuted ?: remember { kotlinx.coroutines.flow.MutableStateFlow(false) }).collectAsState()
+    var lastTrackId by remember { mutableStateOf<String?>(null) }
+    var lastPlayingState by remember { mutableStateOf<Boolean?>(null) }
+    var lastMutedState by remember { mutableStateOf<Boolean?>(null) }
+    var latestPlaybackEvent by remember { mutableStateOf<String?>(null) }
+    val actorName = nameInput.ifBlank { hostName }
+
+    fun emitRoomEvent(text: String) {
+        latestPlaybackEvent = text
+    }
+
+    LaunchedEffect(isMuted, ltState.role) {
+        if (ltState.role == LtRole.NONE) {
+            lastMutedState = null
+            return@LaunchedEffect
+        }
+        if (lastMutedState != null && lastMutedState != isMuted) {
+            emitRoomEvent(if (isMuted) "🔇 $actorName muted audio" else "🔊 $actorName unmuted audio")
+        }
+        lastMutedState = isMuted
+    }
+
+    LaunchedEffect(activeTrack?.id, ltState.isPlaying, ltState.role) {
+        if (ltState.role == LtRole.NONE) {
+            lastTrackId = null
+            lastPlayingState = null
+            latestPlaybackEvent = null
+            return@LaunchedEffect
+        }
+        val curId = activeTrack?.id
+        if (curId != null && curId != lastTrackId) {
+            val verb = if (lastTrackId == null) "Now playing" else "Skipped to"
+            latestPlaybackEvent = "$verb · ${activeTrack.title} — ${activeTrack.artist}"
+            lastTrackId = curId
+            lastPlayingState = ltState.isPlaying
+        } else if (curId != null && lastPlayingState != null && lastPlayingState != ltState.isPlaying) {
+            latestPlaybackEvent = if (ltState.isPlaying) "Resumed by $hostName" else "Paused by $hostName"
+            lastPlayingState = ltState.isPlaying
         }
     }
 
@@ -380,7 +438,93 @@ fun JammingScreen(
                             cm.setPrimaryClip(ClipData.newPlainText("Room Code", roomCode))
                             Toast.makeText(context, "Room code copied", Toast.LENGTH_SHORT).show()
                         },
-                        onSyncNow = { ChorusSyncManager.lt.requestSync() },
+                        onSyncNow = {
+                            ChorusSyncManager.lt.requestSync()
+                            emitRoomEvent("🔄 $actorName synced playback")
+                        },
+                    )
+                }
+
+                // 1b. Inline Room Player Card (Host controls only; Guests keep Favorite heart + friendly copy)
+                item(key = "room_player") {
+                    JammingRoomPlayerCard(
+                        currentTrack = activeTrack,
+                        nextTrack = nextTrack,
+                        isPlaying = ltState.isPlaying,
+                        positionMs = ltState.positionMs,
+                        listenerCount = connectedUsers.size.coerceAtLeast(1),
+                        isHost = isHost,
+                        isLiked = likedRoomSong?.song?.liked == true,
+                        isMuted = isMuted,
+                        onToggleLike = { track ->
+                            roomScope.launch {
+                                val meta = MediaMetadata(
+                                    id = track.id,
+                                    title = track.title,
+                                    artists = listOf(MediaMetadata.Artist(id = null, name = track.artist)),
+                                    duration = (track.durationMs / 1_000L).toInt(),
+                                    thumbnailUrl = track.thumbnail,
+                                )
+                                var existing = database.song(track.id).first()
+                                if (existing == null) {
+                                    database.query { insert(meta) }
+                                    existing = kotlinx.coroutines.withTimeoutOrNull(1_000L) {
+                                        database.song(track.id).first { it != null }
+                                    }
+                                }
+                                existing?.let {
+                                    val toggled = it.song.toggleLike()
+                                    database.query {
+                                        update(toggled)
+                                        playerConnection?.service?.syncUtils?.likeSong(toggled)
+                                    }
+                                    val likeEvent = if (toggled.liked) {
+                                        "❤️ $actorName liked ${track.title}"
+                                    } else {
+                                        "🤍 $actorName removed like on ${track.title}"
+                                    }
+                                    emitRoomEvent(likeEvent)
+                                    if (toggled.liked && ltState.status == LtStatus.CONNECTED) {
+                                        ChorusSyncManager.lt.sendChat(likeEvent)
+                                    }
+                                    Toast.makeText(
+                                        context,
+                                        if (toggled.liked) "Saved to Liked songs" else "Removed from Liked songs",
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                }
+                            }
+                        },
+                        onPrev = {
+                            playerConnection?.player?.seekToPreviousMediaItem()
+                            emitRoomEvent("⏮ $actorName skipped to previous track")
+                        },
+                        onPlayPause = {
+                            val willPlay = !ltState.isPlaying
+                            playerConnection?.togglePlayPause()
+                            emitRoomEvent(if (willPlay) "▶ $actorName resumed playback" else "⏸ $actorName paused playback")
+                        },
+                        onNext = {
+                            playerConnection?.player?.seekToNextMediaItem()
+                            emitRoomEvent("⏭ $actorName skipped to next track")
+                        },
+                        onToggleMute = {
+                            playerConnection?.toggleMute()
+                        },
+                        onSeek = { posMs ->
+                            playerConnection?.player?.seekTo(posMs)
+                            val totalSec = (posMs / 1_000L).coerceAtLeast(0L)
+                            val formatted = String.format(java.util.Locale.ROOT, "%02d:%02d", totalSec / 60L, totalSec % 60L)
+                            emitRoomEvent("⏩ $actorName skipped to $formatted")
+                        },
+                        onTrackTitleClick = { track ->
+                            val q = android.net.Uri.encode("${track.title} ${track.artist}")
+                            navController.navigate("search/$q")
+                        },
+                        onArtistClick = { track ->
+                            val q = android.net.Uri.encode(track.artist)
+                            navController.navigate("search/$q")
+                        },
                     )
                 }
 
@@ -495,6 +639,29 @@ fun JammingScreen(
                         isConnected = ltState.status == LtStatus.CONNECTED,
                         chatInput = chatInput,
                         replyLookup = replyLookup,
+                        currentTrackTitle = activeTrack?.title,
+                        nextTrackTitle = nextTrack?.title,
+                        currentTrackArtwork = activeTrack?.thumbnail,
+                        isRoomPlaying = ltState.isPlaying,
+                        latestPlaybackEvent = latestPlaybackEvent,
+                        lyricsContent = if (activeTrack != null && playerConnection != null) {
+                            { mod ->
+                                val liveMeta by playerConnection.mediaMetadata.collectAsState()
+                                val lyricTint = if (isNothing) tokens.textPrimary else MaterialTheme.colorScheme.onSurface
+                                Box(modifier = mod) {
+                                    pushkar.chorus.music.ui.player.InlineLyricsView(
+                                        mediaMetadata = liveMeta,
+                                        showLyrics = true,
+                                        positionProvider = {
+                                            playerConnection.player.currentPosition.coerceAtLeast(0L)
+                                        },
+                                        showActionButtons = false,
+                                        allowSeekOnTap = isHost,
+                                        lyricColorOverride = lyricTint,
+                                    )
+                                }
+                            }
+                        } else null,
                         onInputChange = { chatInput = it },
                         onSend = { msg, replyTo ->
                             if (ltState.status == LtStatus.CONNECTED) {
@@ -594,7 +761,7 @@ private fun JoinCreateRoomCard(
     Card(
         shape = cardShape,
         colors = CardDefaults.cardColors(
-            containerColor = if (isNothing) tokens.surface1 else MaterialTheme.colorScheme.surfaceContainer,
+            containerColor = if (isNothing) tokens.surface1 else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
         ),
         border = if (isNothing) BorderStroke(tokens.borderWidth, tokens.border) else null,
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
@@ -677,27 +844,26 @@ private fun JoinCreateRoomCard(
                         )
                     }
                 }
-                OutlinedTextField(
-                    value = nameInput,
-                    onValueChange = onNameChange,
-                    label = { Text("Username") },
-                    placeholder = { Text("Enter username") },
-                    leadingIcon = { Icon(painterResource(R.drawable.person), null) },
-                    trailingIcon = {
-                        if (nameInput.isNotBlank()) {
-                            MaterialIconButton(onClick = { onNameChange("") }) {
-                                Icon(painterResource(R.drawable.close), null)
-                            }
-                        }
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = if (isNothing) NothingRed else MaterialTheme.colorScheme.onSurface,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
-                    ),
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                     modifier = Modifier.weight(1f),
-                )
+                ) {
+                    Text(
+                        text = nameInput.ifBlank { "Chorus User" },
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (isNothing) tokens.textPrimary else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = "Display name from your Chorus account",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (isNothing) tokens.textSecondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
 
             val clipboardManager = LocalContext.current.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -862,7 +1028,7 @@ private fun RoomStatusCard(
     Card(
         shape = RoundedCornerShape(if (isNothing) tokens.cardRadius else 24.dp),
         colors = CardDefaults.cardColors(
-            containerColor = if (isNothing) tokens.surface1 else MaterialTheme.colorScheme.surfaceContainer,
+            containerColor = if (isNothing) tokens.surface1 else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
         ),
         border = if (isNothing) BorderStroke(tokens.borderWidth, tokens.border) else null,
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
@@ -929,7 +1095,7 @@ private fun ConnectedUsersStripCard(
     Card(
         shape = RoundedCornerShape(if (isNothing) tokens.cardRadius else 24.dp),
         colors = CardDefaults.cardColors(
-            containerColor = if (isNothing) tokens.surface1 else MaterialTheme.colorScheme.surfaceContainer,
+            containerColor = if (isNothing) tokens.surface1 else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
         ),
         border = if (isNothing) BorderStroke(tokens.borderWidth, tokens.border) else null,
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),

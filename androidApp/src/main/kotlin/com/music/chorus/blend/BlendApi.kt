@@ -570,13 +570,45 @@ object BlendApi {
 
         val liked = runCatching { database.likedSongsByPlayTimeAsc().first() }.getOrDefault(emptyList()).asReversed()
         val likedIds = liked.mapTo(HashSet()) { it.id }
-        val all = if (liked.size < 35) {
+
+        // Primary source for signed-in Chorus accounts: real listening data from AccountStatsStore.
+        val acctUserId = identity?.userId?.takeIf { it.isNotBlank() }
+        val accountTopSongs = if (acctUserId != null) {
+            runCatching {
+                com.music.chorus.auth.AccountStatsStore.getTopSongs(context, acctUserId, limit = 50)
+            }.getOrDefault(emptyList())
+        } else emptyList()
+        val accountTopArtists = if (acctUserId != null) {
+            runCatching {
+                com.music.chorus.auth.AccountStatsStore.getTopArtists(context, acctUserId, limit = 30)
+            }.getOrDefault(emptyList())
+        } else emptyList()
+
+        val all = if (accountTopSongs.size + liked.size < 35) {
             runCatching { database.allSongs().first() }.getOrDefault(emptyList())
         } else emptyList()
 
-        val mergedSongs = (liked + all).distinctBy { it.id }.take(50)
+        val maxAccountPlays = (accountTopSongs.maxOfOrNull { it.playCount } ?: 1).coerceAtLeast(1)
+        val accountTracks = accountTopSongs.map { item ->
+            TasteTrack(
+                id = item.key,
+                title = item.title,
+                artist = item.subtitle.ifBlank { "Unknown" },
+                artistId = null,
+                thumbnail = item.thumbnailUrl,
+                durationMs = null,
+                weight = (0.4f + 0.6f * (item.playCount.toFloat() / maxAccountPlays)).coerceIn(0.4f, 1f),
+                playCount7d = item.playCount,
+                playCount30d = item.playCount,
+                isLiked = item.key in likedIds,
+                lastPlayedAt = null,
+            )
+        }
+        val accountTrackIds = accountTracks.mapTo(HashSet()) { it.id }
+
+        val mergedSongs = (liked + all).distinctBy { it.id }.filter { it.id !in accountTrackIds }
         val maxIdx = (mergedSongs.size - 1).coerceAtLeast(1)
-        val topTracks = mergedSongs.mapIndexed { idx, s ->
+        val fallbackTracks = mergedSongs.mapIndexed { idx, s ->
             val artist = s.artists.firstOrNull()
             val lastPlayedMs = s.song.dateModified?.toInstant(ZoneOffset.UTC)?.toEpochMilli()
             TasteTrack(
@@ -593,31 +625,44 @@ object BlendApi {
                 lastPlayedAt = lastPlayedMs,
             )
         }
+        val topTracks = (accountTracks + fallbackTracks).take(50)
 
-        val dbArtists = runCatching { database.artistsByPlayTimeAsc().first() }.getOrDefault(emptyList()).asReversed()
-        val artistMax = (dbArtists.size.coerceAtMost(30) - 1).coerceAtLeast(1)
-        val topArtists = dbArtists.take(30).mapIndexed { idx, a ->
-            TasteArtist(
-                id = a.id,
-                name = a.artist.name,
-                thumbnail = a.artist.thumbnailUrl,
-                weight = (1f - (idx.toFloat() / artistMax) * 0.6f).coerceIn(0.25f, 1f),
-            )
-        }.ifEmpty {
-            topTracks
-                .groupBy { it.artist.lowercase() }
-                .entries
-                .sortedByDescending { it.value.size }
-                .take(20)
-                .map { (_, tracks) ->
-                    val first = tracks.first()
-                    TasteArtist(
-                        id = first.artistId ?: first.artist.lowercase(),
-                        name = first.artist,
-                        thumbnail = first.thumbnail,
-                        weight = (tracks.size.toFloat() / 4f).coerceIn(0.3f, 1f),
-                    )
-                }
+        val topArtists = if (accountTopArtists.isNotEmpty()) {
+            val maxPlays = (accountTopArtists.maxOfOrNull { it.playCount } ?: 1).coerceAtLeast(1)
+            accountTopArtists.map { a ->
+                TasteArtist(
+                    id = a.key.lowercase(),
+                    name = a.title,
+                    thumbnail = a.thumbnailUrl,
+                    weight = (0.35f + 0.65f * (a.playCount.toFloat() / maxPlays)).coerceIn(0.35f, 1f),
+                )
+            }
+        } else {
+            val dbArtists = runCatching { database.artistsByPlayTimeAsc().first() }.getOrDefault(emptyList()).asReversed()
+            val artistMax = (dbArtists.size.coerceAtMost(30) - 1).coerceAtLeast(1)
+            dbArtists.take(30).mapIndexed { idx, a ->
+                TasteArtist(
+                    id = a.id,
+                    name = a.artist.name,
+                    thumbnail = a.artist.thumbnailUrl,
+                    weight = (1f - (idx.toFloat() / artistMax) * 0.6f).coerceIn(0.25f, 1f),
+                )
+            }.ifEmpty {
+                topTracks
+                    .groupBy { it.artist.lowercase() }
+                    .entries
+                    .sortedByDescending { it.value.size }
+                    .take(20)
+                    .map { (_, tracks) ->
+                        val first = tracks.first()
+                        TasteArtist(
+                            id = first.artistId ?: first.artist.lowercase(),
+                            name = first.artist,
+                            thumbnail = first.thumbnail,
+                            weight = (tracks.size.toFloat() / 4f).coerceIn(0.3f, 1f),
+                        )
+                    }
+            }
         }
 
         TasteSnapshot(

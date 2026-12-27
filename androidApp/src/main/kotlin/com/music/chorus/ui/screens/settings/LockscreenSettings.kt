@@ -1934,10 +1934,6 @@ private fun LockscreenCustomiserCanvas(
         pushkar.chorus.music.constants.DefaultMeshIntensityKey,
         defaultValue = 1.0f,
     )
-    val previewReduceBlur by rememberPreference(
-        pushkar.chorus.music.constants.ReduceDynamicBlurKey,
-        defaultValue = false,
-    )
     val previewCrossfadeMs by rememberPreference(
         pushkar.chorus.music.constants.DefaultBackdropCrossfadeMsKey,
         defaultValue = 900,
@@ -2063,7 +2059,7 @@ private fun LockscreenCustomiserCanvas(
                     blurOnOverlay = false,
                     vibranceMultiplier = previewMeshIntensity,
                     fadeDurationMs = previewCrossfadeMs,
-                    reduceMotion = previewReduceBlur || isDimmedWallpaperAod,
+                    reduceMotion = isDimmedWallpaperAod,
                     trackKey = previewMediaMetadata?.id ?: artworkUrl,
                     modifier = bgModifier,
                 )
@@ -2340,7 +2336,6 @@ private fun LockscreenCustomiserCanvas(
                     ) {
                         LockscreenPlayerTemplateCard(
                             hazeState = previewHaze,
-                            reduceDynamicBlur = previewReduceBlur,
                             playerStyle = playerStyle,
                             palette = palette,
                             trackTitle = trackTitle,
@@ -2535,7 +2530,6 @@ private fun LockscreenCustomiserCanvas(
                     ) {
                         LockscreenPlayerTemplateCard(
                             hazeState = previewHaze,
-                            reduceDynamicBlur = previewReduceBlur,
                             playerStyle = playerStyle,
                             palette = palette,
                             trackTitle = trackTitle,

@@ -18,6 +18,14 @@ object VocalEnergyMonitor {
         internal set
 
     @Volatile
+    var fullEnergy: Float = 0f
+        internal set
+
+    @Volatile
+    var bassEnergy: Float = 0f
+        internal set
+
+    @Volatile
     var isVocalActive: Boolean = false
         internal set
 
@@ -48,6 +56,8 @@ object VocalEnergyMonitor {
         if (listeners.decrementAndGet() <= 0) {
             listeners.set(0)
             vocalEnergy = 1f
+            fullEnergy = 0f
+            bassEnergy = 0f
             isVocalActive = false
             isSingingActive = false
             vocalBrightness = 0f
@@ -58,6 +68,8 @@ object VocalEnergyMonitor {
     fun resetTrackState() {
         resetSequence++
         vocalEnergy = 0f
+        fullEnergy = 0f
+        bassEnergy = 0f
         isVocalActive = false
         NeuralVocalAligner.resetLiveStream()
         isSingingActive = false
@@ -361,6 +373,8 @@ class SilenceDetectorAudioProcessor(
             }
 
             VocalEnergyMonitor.vocalEnergy = smoothedVocalRms
+            VocalEnergyMonitor.fullEnergy = smoothedFullRms
+            VocalEnergyMonitor.bassEnergy = smoothedBassRms
             VocalEnergyMonitor.vocalBrightness = relativeBrightness
             VocalEnergyMonitor.isSustainedNote = sustainMs >= 320f
             VocalEnergyMonitor.lastUpdatedNanos = nowNanos

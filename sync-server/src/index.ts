@@ -180,6 +180,16 @@ async function sendEmailVerifyLinkAndCodeViaBrevo(
   return res.ok;
 }
 
+const EMAIL_LOGO_URL =
+  "https://raw.githubusercontent.com/chorus-mu/Chorus-Music/main/androidApp/src/main/res/drawable/ic_launcher_nobg.png";
+
+function emailLogoHeaderHtml(): string {
+  return `<div style="display:flex;align-items:center;gap:10px;margin-bottom:16px;">
+      <img src="${EMAIL_LOGO_URL}" width="32" height="32" alt="Chorus Music" style="display:block;border-radius:9px;border:0;" />
+      <span style="font-size:15px;font-weight:700;color:#F5F5F7;">Chorus Music</span>
+    </div>`;
+}
+
 async function sendEmailChangedNotice(
   env: AuthEnv,
   oldEmail: string,
@@ -187,6 +197,13 @@ async function sendEmailChangedNotice(
 ): Promise<void> {
   if (!env.BREVO_API_KEY || !env.RESET_EMAIL_FROM) return;
   const safeName = displayName.replace(/[<>&"']/g, "");
+  const htmlContent = `<!doctype html><html><body style="background:#0B0B0D;color:#F5F5F7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;padding:24px;">
+  <div style="max-width:440px;margin:0 auto;background:#141418;border:1px solid #26262C;border-radius:18px;padding:24px;">
+    ${emailLogoHeaderHtml()}
+    <h2 style="margin:0 0 8px;">Recovery email changed</h2>
+    <p style="color:#A1A1AA;font-size:14px;line-height:1.5;">Hi ${safeName}, the recovery email for your Chorus Music account was just changed. If this wasn't you, reset your password or contact support immediately.</p>
+  </div>
+</body></html>`;
   await fetch("https://api.brevo.com/v3/smtp/email", {
     method: "POST",
     headers: {
@@ -199,6 +216,78 @@ async function sendEmailChangedNotice(
       to: [{ email: oldEmail, name: safeName }],
       subject: "Your Chorus recovery email was changed",
       textContent: `Hi ${safeName},\n\nThe recovery email for your Chorus Music account was just changed. If this wasn't you, reset your password or contact support immediately.\n\n— Chorus Music (chorusmusic.fun)`,
+      htmlContent,
+    }),
+  }).catch(() => {});
+}
+
+async function sendWelcomeEmail(
+  env: AuthEnv,
+  toEmail: string,
+  displayName: string,
+  username: string,
+): Promise<void> {
+  if (!env.BREVO_API_KEY || !env.RESET_EMAIL_FROM) return;
+  const safeName = displayName.replace(/[<>&"']/g, "");
+  const safeUser = username.replace(/[<>&"']/g, "");
+  const textContent = `Hi ${safeName},\n\nWelcome to Chorus Music! Your account (@${safeUser}) has been created and is ready to use.\n\n— Chorus Music (chorusmusic.fun)`;
+  const htmlContent = `<!doctype html><html><body style="background:#0B0B0D;color:#F5F5F7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;padding:24px;">
+  <div style="max-width:440px;margin:0 auto;background:#141418;border:1px solid #26262C;border-radius:18px;padding:24px;">
+    ${emailLogoHeaderHtml()}
+    <h2 style="margin:0 0 8px;">Welcome to Chorus Music</h2>
+    <p style="color:#A1A1AA;font-size:14px;line-height:1.5;">Hi ${safeName}, your Chorus account (<strong>@${safeUser}</strong>) has been created successfully.</p>
+    <p style="color:#6E6E78;font-size:12px;margin-top:18px;">If you didn't create this account, please ignore this message or contact support.</p>
+  </div>
+</body></html>`;
+  await fetch("https://api.brevo.com/v3/smtp/email", {
+    method: "POST",
+    headers: {
+      "api-key": env.BREVO_API_KEY,
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    },
+    body: JSON.stringify({
+      sender: { name: "Chorus Music", email: env.RESET_EMAIL_FROM },
+      to: [{ email: toEmail, name: safeName }],
+      subject: "Welcome to Chorus Music — your account is ready",
+      textContent,
+      htmlContent,
+    }),
+  }).catch(() => {});
+}
+
+async function sendNewLoginEmail(
+  env: AuthEnv,
+  toEmail: string,
+  displayName: string,
+  username: string,
+  whenIso: string,
+): Promise<void> {
+  if (!env.BREVO_API_KEY || !env.RESET_EMAIL_FROM) return;
+  const safeName = displayName.replace(/[<>&"']/g, "");
+  const safeUser = username.replace(/[<>&"']/g, "");
+  const textContent = `Hi ${safeName},\n\nA new sign-in to your Chorus Music account (@${safeUser}) just occurred at ${whenIso}.\n\nIf this wasn't you, reset your password right away and revoke active devices.\n\n— Chorus Music (chorusmusic.fun)`;
+  const htmlContent = `<!doctype html><html><body style="background:#0B0B0D;color:#F5F5F7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;padding:24px;">
+  <div style="max-width:440px;margin:0 auto;background:#141418;border:1px solid #26262C;border-radius:18px;padding:24px;">
+    ${emailLogoHeaderHtml()}
+    <h2 style="margin:0 0 8px;">New sign-in to your Chorus account</h2>
+    <p style="color:#A1A1AA;font-size:14px;line-height:1.5;">Hi ${safeName}, we noticed a new login to <strong>@${safeUser}</strong> on <strong>${whenIso}</strong>.</p>
+    <p style="color:#6E6E78;font-size:12px;margin-top:18px;">If this was you, no action is needed. If not, reset your password immediately and sign out all devices.</p>
+  </div>
+</body></html>`;
+  await fetch("https://api.brevo.com/v3/smtp/email", {
+    method: "POST",
+    headers: {
+      "api-key": env.BREVO_API_KEY,
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    },
+    body: JSON.stringify({
+      sender: { name: "Chorus Music", email: env.RESET_EMAIL_FROM },
+      to: [{ email: toEmail, name: safeName }],
+      subject: "New sign-in to your Chorus account",
+      textContent,
+      htmlContent,
     }),
   }).catch(() => {});
 }
@@ -384,6 +473,9 @@ export default {
         if (!res.ok) return res;
         const { user, sessionEpoch } = (await res.json()) as { user: PublicUser; sessionEpoch: number };
         const sessionToken = await createSession(authEnv, user, sessionEpoch);
+        if (user.email) {
+          ctx.waitUntil(sendWelcomeEmail(authEnv, user.email, user.displayName || user.username, user.username));
+        }
         return authJson({ user, sessionToken }, 201);
       }
 
@@ -409,6 +501,10 @@ export default {
         if (!res.ok) return res;
         const { user, sessionEpoch } = (await res.json()) as { user: PublicUser; sessionEpoch: number };
         const sessionToken = await createSession(authEnv, user, sessionEpoch);
+        if (user.email) {
+          const whenIso = new Date().toISOString().replace("T", " ").slice(0, 19) + " UTC";
+          ctx.waitUntil(sendNewLoginEmail(authEnv, user.email, user.displayName || user.username, user.username, whenIso));
+        }
         return authJson({ user, sessionToken });
       }
 
@@ -723,6 +819,10 @@ export default {
         if (!res.ok) return res;
         const { user, sessionEpoch } = (await res.json()) as { user: PublicUser; sessionEpoch: number };
         const sessionToken = await createSession(authEnv, user, sessionEpoch);
+        if (user.email) {
+          const whenIso = new Date().toISOString().replace("T", " ").slice(0, 19) + " UTC";
+          ctx.waitUntil(sendNewLoginEmail(authEnv, user.email, user.displayName || user.username, user.username, whenIso));
+        }
         return authJson({ user, sessionToken });
       }
 

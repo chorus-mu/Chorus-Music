@@ -1,7 +1,11 @@
 package pushkar.chorus.music.ui.player
 
 import android.graphics.Bitmap
+import android.graphics.Paint
+import android.graphics.RuntimeShader
+import android.os.Build
 import android.util.LruCache
+import androidx.annotation.RequiresApi
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -10,6 +14,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -27,8 +32,11 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -41,6 +49,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
+import pushkar.chorus.music.playback.audio.VocalEnergyMonitor
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.floor
@@ -58,22 +67,130 @@ private const val LIVING_BLUR_PASSES = 4
 private const val LIVING_BLUR_RADIUS = 2
 private const val LIVING_SAMPLE_MAX = 128
 private const val LIVING_FADE_MS = 900
-private const val LIVING_LIVE_FADE_MS = 100
-private const val LIVING_TICK_FULL_MS = 33L
-private const val LIVING_TICK_BALANCED_MS = 32L
-private const val LIVING_PERIOD_SEC = 48f
-private const val LIVING_ORBIT_AMP = 0.18f
+private const val LIVING_LIVE_FADE_MS = 140
+private const val LIVING_TICK_FULL_MS = 16L
+private const val LIVING_TICK_BALANCED_MS = 33L
+private const val LIVING_PERIOD_SEC = 18f
+private const val LIVING_ORBIT_AMP = 0.24f
 private const val LIVING_FALLOFF_STOPS = 16
-private const val LIVING_POCKET_A_ALPHA = 0.36f
-private const val LIVING_POCKET_B_ALPHA = 0.28f
-private const val LIVING_POCKET_C_ALPHA = 0.20f
-private const val LIVING_DEFAULT_VIBRANCE = 1.04f
+private const val LIVING_POCKET_A_ALPHA = 0.58f
+private const val LIVING_POCKET_B_ALPHA = 0.48f
+private const val LIVING_POCKET_C_ALPHA = 0.38f
+private const val LIVING_DEFAULT_VIBRANCE = 1.12f
 private const val LIVING_FLOOR = 0.045f
 private const val LIVING_ATTEMPTS = 4
 private const val LIVING_RETRY_DELAY_MS = 1_500L
 private const val GOLDEN_RATIO = 1.618034f
 private const val SQRT_2 = 1.4142135f
 private const val TWO_PI = (PI * 2.0).toFloat()
+
+/**
+ * Resolution-independent AGSL living mesh shader (API 33+):
+ * - Nested domain-warped fBm (3 smooth octaves) + trigonometric liquid drift
+ *   so colors swirl organically with zero pixelation at any screen DPI.
+ * - Samples 100% real album-art colors (base + 3 salient pockets).
+ * - Applies screen-space Interleaved Gradient Noise (IGN) dithering at ±0.5/255
+ *   to eliminate 8-bit color banding.
+ */
+private const val LIVING_MESH_AGSL = """
+uniform float2 uResolution;
+uniform float uTime;
+uniform float uBass;
+uniform float uEnergy;
+layout(color) uniform half4 uBase;
+layout(color) uniform half4 uColorA;
+layout(color) uniform half4 uColorB;
+layout(color) uniform half4 uColorC;
+uniform float2 uAnchorA;
+uniform float2 uAnchorB;
+uniform float2 uAnchorC;
+uniform float3 uStrengths;
+
+float hash21(float2 p) {
+    p = fract(p * float2(127.1, 311.7));
+    p += dot(p, p + 34.23);
+    return fract(p.x * p.y);
+}
+
+float vnoise(float2 p) {
+    float2 i = floor(p);
+    float2 f = fract(p);
+    float2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    float a = hash21(i);
+    float b = hash21(i + float2(1.0, 0.0));
+    float c = hash21(i + float2(0.0, 1.0));
+    float d = hash21(i + float2(1.0, 1.0));
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+float fbm(float2 p) {
+    float v = 0.0;
+    float a = 0.52;
+    float2 shift = float2(17.3, 31.7);
+    for (int i = 0; i < 3; i++) {
+        v += a * vnoise(p);
+        p = p * 1.92 + shift;
+        a *= 0.48;
+    }
+    return v;
+}
+
+float blobWeight(float2 uv, float2 center, float radius) {
+    float d = length(uv - center) / max(radius, 0.001);
+    float t = clamp(d, 0.0, 1.0);
+    return 1.0 - (t * t * t * (t * (t * 6.0 - 15.0) + 10.0));
+}
+
+// Interleaved Gradient Noise (Jimenez 2014) for artifact-free 8-bit anti-banding.
+float ign(float2 fragCoord) {
+    return fract(52.9829189 * fract(dot(fragCoord, float2(0.06711056, 0.00583715))));
+}
+
+half4 main(float2 fragCoord) {
+    float2 res = max(uResolution, float2(1.0, 1.0));
+    float2 uv = fragCoord / res;
+    float aspect = res.x / res.y;
+    float2 p = float2((uv.x - 0.5) * aspect + 0.5, uv.y);
+
+    float t = uTime;
+
+    // Two-stage nested domain warping for silk/liquid organic flow (pulses with track audio).
+    float warpGain = 0.34 + uEnergy * 0.16 + uBass * 0.14;
+    float2 q = float2(
+        fbm(p * 1.45 + float2(t * 0.14, -t * 0.11)),
+        fbm(p * 1.45 + float2(-t * 0.12, t * 0.16) + float2(4.2, 1.7))
+    );
+    float2 r = float2(
+        fbm(p * 1.35 + 1.65 * q + float2(t * 0.09, 2.3)),
+        fbm(p * 1.35 + 1.65 * q + float2(-1.9, -t * 0.08))
+    );
+    float2 warped = p + (r - 0.5) * warpGain + float2(sin(uv.y * 3.1 + t * 0.35), cos(uv.x * 2.7 - t * 0.28)) * (0.06 + uBass * 0.04);
+
+    // Orbiting real-media color pockets along non-repeating Lissajous paths.
+    float2 cA = uAnchorA + float2(sin(t * 0.38), cos(t * 0.61)) * 0.22;
+    float2 cB = uAnchorB + float2(cos(t * 0.53), sin(t * 0.34)) * 0.24;
+    float2 cC = uAnchorC + float2(sin(t * 0.29 + 2.1), cos(t * 0.44 + 0.9)) * 0.20;
+
+    float bassLift = uBass * 0.22;
+    float wA = blobWeight(warped, cA, 0.88 + 0.12 * sin(t * 0.47) + bassLift) * uStrengths.x;
+    float wB = blobWeight(warped, cB, 0.82 + 0.11 * cos(t * 0.41) + bassLift * 0.85) * uStrengths.y;
+    float wC = blobWeight(warped, cC, 0.76 + 0.10 * sin(t * 0.33 + 1.2) + bassLift * 0.70) * uStrengths.z;
+
+    half3 col = uBase.rgb * half(0.72 + 0.28 * r.x + uEnergy * 0.08);
+    col = mix(col, uColorA.rgb, half(clamp(wA * (0.85 + uBass * 0.15), 0.0, 0.94)));
+    col = mix(col, uColorB.rgb, half(clamp(wB * (0.78 + uEnergy * 0.12), 0.0, 0.90)));
+    col = mix(col, uColorC.rgb, half(clamp(wC * (0.68 + uBass * 0.10), 0.0, 0.82)));
+
+    // Gentle vertical depth vignette so lyrics and controls stay crisp.
+    float scrim = mix(0.06, 0.26, smoothstep(0.0, 1.0, uv.y));
+    col *= half(1.0 - scrim);
+
+    // Triangular-ish IGN anti-banding dither (±0.5/255).
+    float dither = (ign(fragCoord) - 0.5) * (1.0 / 255.0);
+    col = clamp(col + half3(dither), half3(0.0), half3(1.0));
+    return half4(col, 1.0);
+}
+"""
 
 /**
  * One dynamic chromatic accent region derived directly from the playing media's own grid.
@@ -96,6 +213,7 @@ data class LivingMeshData(
     val pocketA: LivingMeshPocket,
     val pocketB: LivingMeshPocket,
     val pocketC: LivingMeshPocket = pocketB,
+    val baseColor: Color = pocketA.color,
 )
 
 private val livingMeshCache = LruCache<String, LivingMeshData>(64)
@@ -200,22 +318,63 @@ fun LivingMeshBackdrop(
     val following by rememberUpdatedState(live)
 
     val renderTier by pushkar.chorus.music.ui.utils.RenderQualityController.tier.collectAsState()
+    val useShaderMesh = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+        renderTier != pushkar.chorus.music.ui.utils.RenderQualityTier.THERMAL_SAFE
+    val audioActive = !reduceMotion && renderTier != pushkar.chorus.music.ui.utils.RenderQualityTier.THERMAL_SAFE
+    DisposableEffect(audioActive) {
+        if (audioActive) VocalEnergyMonitor.acquire()
+        onDispose {
+            if (audioActive) VocalEnergyMonitor.release()
+        }
+    }
+    val timeSec = remember { mutableFloatStateOf(0f) }
     val phaseRad = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(reduceMotion, renderTier) {
+    val smoothedBass = remember { mutableFloatStateOf(0f) }
+    val smoothedEnergy = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(reduceMotion, renderTier, useShaderMesh) {
         if (reduceMotion || renderTier == pushkar.chorus.music.ui.utils.RenderQualityTier.THERMAL_SAFE) {
+            timeSec.floatValue = 0f
             phaseRad.floatValue = 0f
+            smoothedBass.floatValue = 0f
+            smoothedEnergy.floatValue = 0f
             return@LaunchedEffect
         }
-        val tickMs = if (renderTier == pushkar.chorus.music.ui.utils.RenderQualityTier.FULL) {
-            LIVING_TICK_FULL_MS
+        if (useShaderMesh) {
+            var lastNanos = withFrameNanos { it }
+            while (isActive) {
+                val nowNanos = withFrameNanos { it }
+                val dt = ((nowNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                lastNanos = nowNanos
+                val live = VocalEnergyMonitor.isLive(nowNanos)
+                val targetBass = if (live) VocalEnergyMonitor.bassEnergy.coerceIn(0f, 1f) else 0f
+                val targetEnergy = if (live) VocalEnergyMonitor.fullEnergy.coerceIn(0f, 1f) else 0f
+                val bassRate = if (targetBass > smoothedBass.floatValue) 10f else 4f
+                val energyRate = if (targetEnergy > smoothedEnergy.floatValue) 8f else 3.5f
+                smoothedBass.floatValue += (targetBass - smoothedBass.floatValue) * (dt * bassRate).coerceIn(0f, 1f)
+                smoothedEnergy.floatValue += (targetEnergy - smoothedEnergy.floatValue) * (dt * energyRate).coerceIn(0f, 1f)
+                val flowSpeed = if (live) 0.55f + smoothedEnergy.floatValue * 1.30f else 0.30f
+                timeSec.floatValue += dt * flowSpeed
+            }
         } else {
-            LIVING_TICK_BALANCED_MS
-        }
-        val startMs = System.currentTimeMillis()
-        while (isActive) {
-            val elapsedSec = (System.currentTimeMillis() - startMs) / 1000f
-            phaseRad.floatValue = (elapsedSec / LIVING_PERIOD_SEC) * TWO_PI
-            delay(tickMs)
+            val tickMs = if (renderTier == pushkar.chorus.music.ui.utils.RenderQualityTier.FULL) {
+                LIVING_TICK_FULL_MS
+            } else {
+                LIVING_TICK_BALANCED_MS
+            }
+            var lastMs = System.currentTimeMillis()
+            while (isActive) {
+                val nowMs = System.currentTimeMillis()
+                val dt = ((nowMs - lastMs) / 1000f).coerceIn(0f, 0.1f)
+                lastMs = nowMs
+                val live = VocalEnergyMonitor.isLive()
+                val targetBass = if (live) VocalEnergyMonitor.bassEnergy.coerceIn(0f, 1f) else 0f
+                val targetEnergy = if (live) VocalEnergyMonitor.fullEnergy.coerceIn(0f, 1f) else 0f
+                smoothedBass.floatValue += (targetBass - smoothedBass.floatValue) * 0.25f
+                smoothedEnergy.floatValue += (targetEnergy - smoothedEnergy.floatValue) * 0.20f
+                val flowSpeed = if (live) 0.6f + smoothedEnergy.floatValue * 1.2f else 0.35f
+                phaseRad.floatValue += (dt * flowSpeed / LIVING_PERIOD_SEC) * TWO_PI
+                delay(tickMs)
+            }
         }
     }
 
@@ -248,6 +407,20 @@ fun LivingMeshBackdrop(
         fade.snapTo(0f)
     }
 
+    if (useShaderMesh && (shown != null || incoming != null)) {
+        LivingMeshShaderCanvas(
+            shown = shown,
+            incoming = incoming,
+            fade = { fade.value },
+            timeSeconds = { timeSec.floatValue },
+            bass = { smoothedBass.floatValue },
+            energy = { smoothedEnergy.floatValue },
+            alpha = alpha,
+            modifier = modifier,
+        )
+        return
+    }
+
     Canvas(
         modifier = modifier
             .fillMaxSize()
@@ -260,10 +433,10 @@ fun LivingMeshBackdrop(
         val t = phaseRad.floatValue
 
         // Subtle whole-field drift/breathe (overscanned so edges never reveal gaps)
-        val fieldScale = if (reduceMotion) 1f else 1.14f + 0.03f * sin(t * 0.7f)
-        val fieldDriftX = if (reduceMotion) 0f else size.width * 0.03f * sin(t * 0.8f)
-        val fieldDriftY = if (reduceMotion) 0f else size.height * 0.03f * cos(t * 0.6f)
-        val fieldRotDeg = if (reduceMotion) 0f else 1.5f * sin(t * 0.5f)
+        val fieldScale = if (reduceMotion) 1f else 1.16f + 0.04f * sin(t * 0.7f)
+        val fieldDriftX = if (reduceMotion) 0f else size.width * 0.045f * sin(t * 0.8f)
+        val fieldDriftY = if (reduceMotion) 0f else size.height * 0.045f * cos(t * 0.6f)
+        val fieldRotDeg = if (reduceMotion) 0f else 2.2f * sin(t * 0.5f)
 
         withTransform({
             translate(left = fieldDriftX, top = fieldDriftY)
@@ -278,7 +451,7 @@ fun LivingMeshBackdrop(
                     dstOffset = IntOffset.Zero,
                     dstSize = IntSize(w, h),
                     alpha = 1f,
-                    filterQuality = FilterQuality.Low,
+                    filterQuality = FilterQuality.High,
                 )
             }
             incoming?.let { next ->
@@ -290,7 +463,7 @@ fun LivingMeshBackdrop(
                         dstOffset = IntOffset.Zero,
                         dstSize = IntSize(w, h),
                         alpha = f,
-                        filterQuality = FilterQuality.Low,
+                        filterQuality = FilterQuality.High,
                     )
                 }
             }
@@ -300,9 +473,10 @@ fun LivingMeshBackdrop(
         val activePocketB = lerpPocket(shown?.pocketB, incoming?.pocketB, f)
         val activePocketC = lerpPocket(shown?.pocketC, incoming?.pocketC, f)
         val maxDim = size.maxDimension
-        val breatheA = 1f + 0.14f * sin(t * 1.3f)
-        val breatheB = 1f + 0.14f * cos(t * 1.1f)
-        val breatheC = 1f + 0.12f * sin(t * 0.9f + 1.2f)
+        val bassPulse = smoothedBass.floatValue
+        val breatheA = 1f + 0.14f * sin(t * 1.3f) + bassPulse * 0.20f
+        val breatheB = 1f + 0.14f * cos(t * 1.1f) + bassPulse * 0.16f
+        val breatheC = 1f + 0.12f * sin(t * 0.9f + 1.2f) + bassPulse * 0.12f
 
         if (activePocketA != null && activePocketA.strength > 0.02f) {
             val cx = (activePocketA.anchorX + LIVING_ORBIT_AMP * sin(t)).coerceIn(0.02f, 0.98f) * size.width
@@ -363,11 +537,67 @@ fun LivingMeshBackdrop(
 
         drawRect(
             brush = Brush.verticalGradient(
-                0f to Color.Black.copy(alpha = 0.08f),
-                0.5f to Color.Black.copy(alpha = 0.18f),
-                1f to Color.Black.copy(alpha = 0.36f),
+                0f to Color.Black.copy(alpha = 0.06f),
+                0.5f to Color.Black.copy(alpha = 0.14f),
+                1f to Color.Black.copy(alpha = 0.28f),
             ),
         )
+    }
+}
+
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+@Composable
+private fun LivingMeshShaderCanvas(
+    shown: LivingMeshData?,
+    incoming: LivingMeshData?,
+    fade: () -> Float,
+    timeSeconds: () -> Float,
+    bass: () -> Float,
+    energy: () -> Float,
+    alpha: () -> Float,
+    modifier: Modifier = Modifier,
+) {
+    val shader = remember { RuntimeShader(LIVING_MESH_AGSL) }
+    val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
+
+    Canvas(
+        modifier = modifier
+            .fillMaxSize()
+            .graphicsLayer { this.alpha = alpha() }
+            .background(FallbackBackdropColor),
+    ) {
+        val w = size.width
+        val h = size.height
+        if (w <= 0f || h <= 0f) return@Canvas
+
+        val f = fade().coerceIn(0f, 1f)
+        val baseColor = when {
+            shown == null -> incoming?.baseColor ?: FallbackBackdropColor
+            incoming == null || f <= 0.001f -> shown.baseColor
+            f >= 0.999f -> incoming.baseColor
+            else -> androidx.compose.ui.graphics.lerp(shown.baseColor, incoming.baseColor, f)
+        }
+        val pocketA = lerpPocket(shown?.pocketA, incoming?.pocketA, f) ?: return@Canvas
+        val pocketB = lerpPocket(shown?.pocketB, incoming?.pocketB, f) ?: pocketA
+        val pocketC = lerpPocket(shown?.pocketC, incoming?.pocketC, f) ?: pocketB
+
+        shader.setFloatUniform("uResolution", w, h)
+        shader.setFloatUniform("uTime", timeSeconds())
+        shader.setFloatUniform("uBass", bass().coerceIn(0f, 1f))
+        shader.setFloatUniform("uEnergy", energy().coerceIn(0f, 1f))
+        shader.setColorUniform("uBase", baseColor.toArgb())
+        shader.setColorUniform("uColorA", pocketA.color.toArgb())
+        shader.setColorUniform("uColorB", pocketB.color.toArgb())
+        shader.setColorUniform("uColorC", pocketC.color.toArgb())
+        shader.setFloatUniform("uAnchorA", pocketA.anchorX, pocketA.anchorY)
+        shader.setFloatUniform("uAnchorB", pocketB.anchorX, pocketB.anchorY)
+        shader.setFloatUniform("uAnchorC", pocketC.anchorX, pocketC.anchorY)
+        shader.setFloatUniform("uStrengths", pocketA.strength, pocketB.strength, pocketC.strength)
+
+        paint.shader = shader
+        drawIntoCanvas { canvas ->
+            canvas.nativeCanvas.drawRect(0f, 0f, w, h, paint)
+        }
     }
 }
 
@@ -407,6 +637,7 @@ private fun blendLivingMesh(from: LivingMeshData, to: LivingMeshData, amount: Fl
         pocketA = lerpPocket(from.pocketA, to.pocketA, t) ?: to.pocketA,
         pocketB = lerpPocket(from.pocketB, to.pocketB, t) ?: to.pocketB,
         pocketC = lerpPocket(from.pocketC, to.pocketC, t) ?: to.pocketC,
+        baseColor = androidx.compose.ui.graphics.lerp(from.baseColor, to.baseColor, t),
     )
 }
 
@@ -591,11 +822,34 @@ internal fun extractLivingMesh(source: Bitmap, vibrance: Float): LivingMeshData?
         texels[i] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
     }
 
+    // Weighted dark base color drawn directly from the cover's average linear luminance/hue.
+    var avgR = 0.0
+    var avgG = 0.0
+    var avgB = 0.0
+    for (i in 0 until cells) {
+        val px = cellArgb[i]
+        avgR += srgbToLinear(((px ushr 16) and 0xFF) / 255.0)
+        avgG += srgbToLinear(((px ushr 8) and 0xFF) / 255.0)
+        avgB += srgbToLinear((px and 0xFF) / 255.0)
+    }
+    avgR /= cells.coerceAtLeast(1)
+    avgG /= cells.coerceAtLeast(1)
+    avgB /= cells.coerceAtLeast(1)
+    val baseArgb = (0xFF shl 24) or
+        ((linearToSrgb(avgR) * 255.0).roundToInt().coerceIn(0, 255) shl 16) or
+        ((linearToSrgb(avgG) * 255.0).roundToInt().coerceIn(0, 255) shl 8) or
+        (linearToSrgb(avgB) * 255.0).roundToInt().coerceIn(0, 255)
+    ColorUtils.colorToHSL(baseArgb, hsl)
+    hsl[1] = (hsl[1] * vibrance).coerceAtMost(0.75f)
+    hsl[2] = hsl[2].coerceIn(0.06f, 0.22f)
+    val derivedBaseColor = Color(ColorUtils.HSLToColor(hsl))
+
     return LivingMeshData(
         baseField = Bitmap.createBitmap(texels, LIVING_TEX, LIVING_TEX, Bitmap.Config.ARGB_8888).asImageBitmap(),
         pocketA = pocketFromCell(idxA),
         pocketB = pocketFromCell(idxB),
         pocketC = pocketFromCell(idxC),
+        baseColor = derivedBaseColor,
     )
 }
 

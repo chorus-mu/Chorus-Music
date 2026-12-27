@@ -59,6 +59,8 @@ fun InlineLyricsView(
     controlsOpen: Boolean = true,
     onSetControlsOpen: ((Boolean) -> Unit)? = null,
     showActionButtons: Boolean = true,
+    allowSeekOnTap: Boolean = true,
+    lyricColorOverride: Color? = null,
 ) {
     val playerConnection = LocalPlayerConnection.current ?: return
     val currentLyrics by playerConnection.currentLyrics.collectAsState(initial = null)
@@ -200,6 +202,8 @@ fun InlineLyricsView(
                         onSetControlsOpen = onSetControlsOpen,
                         expectedVideoExtraMs = expectedVideoExtraMs,
                         showActionButtons = showActionButtons,
+                        allowSeekOnTap = allowSeekOnTap,
+                        lyricColorOverride = lyricColorOverride,
                         modifier = Modifier.fillMaxSize()
                     )
                 }

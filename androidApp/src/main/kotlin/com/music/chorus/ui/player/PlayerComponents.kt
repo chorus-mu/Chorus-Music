@@ -22,6 +22,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.horizontalDrag
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
@@ -101,6 +102,7 @@ import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.BlendMode
@@ -1016,7 +1018,8 @@ internal fun DefaultLyricPreviewStrip(
     )
 
     val currentLine = parsedLines.getOrNull(activeIndex)
-    val instrumental = isSynced && (currentLine == null || currentLine.isGap)
+    val currentBg = currentLine?.background?.takeIf { it.text.isNotBlank() }
+    val instrumental = isSynced && (currentLine == null || (currentLine.isGap && currentBg == null))
     val isIntro = instrumental && firstSungIndex >= 0 && activeIndex < firstSungIndex
     val rawFallbackText = when {
         isCheckingLyrics -> loadingLine
@@ -1024,7 +1027,8 @@ internal fun DefaultLyricPreviewStrip(
         !isSynced -> parsedLines.firstOrNull { !it.isGap }?.text ?: stringResource(R.string.lyrics)
         isIntro -> introLine
         instrumental -> "Instrumental"
-        else -> currentLine!!.text
+        currentLine!!.isGap && currentBg != null -> currentBg.text
+        else -> currentLine.text
     }
     val targetLineIndex = when {
         parsedLines.isEmpty() || instrumental -> -1
@@ -1125,6 +1129,7 @@ internal fun DefaultLyricPreviewStrip(
         modifier = modifier
             .fillMaxWidth()
             .height(32.dp)
+            .clipToBounds()
             .padding(horizontal = PlayerHorizontalPadding)
             .graphicsLayer { alpha = unavailableAlpha }
             .additiveChrome(LocalDefaultChrome.current)
@@ -1172,32 +1177,35 @@ internal fun DefaultLyricPreviewStrip(
             label = "DefaultLyricPreviewStrip"
         ) { (_, itemIndex) ->
             val lineItem = parsedLines.getOrNull(itemIndex)
-            val itemInstrumental = isSynced && (lineItem == null || lineItem.isGap)
+            val itemBg = lineItem?.background?.takeIf { it.text.isNotBlank() }
+            val itemInstrumental = isSynced && (lineItem == null || (lineItem.isGap && itemBg == null))
             val itemIsIntro = itemInstrumental && firstSungIndex >= 0 && itemIndex < firstSungIndex
+            val activeLineForDisplay = if (lineItem?.isGap == true && itemBg != null) itemBg else lineItem
             val lineText = when {
                 parsedLines.isEmpty() -> fallbackText
                 !isSynced -> unsyncedLabel
                 itemIsIntro -> introLine
                 itemInstrumental -> "Instrumental"
+                lineItem?.isGap == true && itemBg != null -> itemBg.text
                 translationActive -> translatedMap[itemIndex]?.takeIf { it.isNotBlank() } ?: lineItem?.text ?: fallbackText
                 effectiveRomanization -> romanizedMap[itemIndex]?.takeIf { it.isNotBlank() } ?: lineItem?.text ?: fallbackText
                 else -> lineItem?.text ?: fallbackText
             }
-            val swept = if (isSynced && !itemInstrumental && lineItem?.isWordSynced == true) {
-                if (lineText == lineItem.text) {
-                    lineItem
+            val swept = if (isSynced && !itemInstrumental && activeLineForDisplay?.isWordSynced == true) {
+                if (lineText == activeLineForDisplay.text) {
+                    activeLineForDisplay
                 } else {
-                    remember(lineItem, lineText) {
-                        lineItem.copy(
+                    remember(activeLineForDisplay, lineText) {
+                        activeLineForDisplay.copy(
                             text = lineText,
                             words = listOf(
                                 LyricWord(
-                                    lineItem.words.first().startMs,
-                                    lineItem.words.last().endMs,
+                                    activeLineForDisplay.words.first().startMs,
+                                    activeLineForDisplay.words.last().endMs,
                                     lineText,
                                 )
                             ),
-                            timingSource = lineItem,
+                            timingSource = activeLineForDisplay,
                         )
                     }
                 }

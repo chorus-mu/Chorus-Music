@@ -107,7 +107,6 @@ import pushkar.chorus.music.constants.DefaultPlayerThemeKey
 import pushkar.chorus.music.constants.PlayerArtworkStyle
 import pushkar.chorus.music.constants.PlayerArtworkStyleKey
 import pushkar.chorus.music.constants.PlayerBackgroundStyle
-import pushkar.chorus.music.constants.ReduceDynamicBlurKey
 import pushkar.chorus.music.constants.SliderStyle
 import pushkar.chorus.music.constants.SliderStyleKey
 import pushkar.chorus.music.constants.ThumbnailCornerRadiusKey
@@ -273,7 +272,6 @@ fun LockscreenPlayer(
     val classicGradientAngle by rememberPreference(pushkar.chorus.music.constants.PlayerGradientAngleKey, 90f)
     val defaultMeshIntensity by rememberPreference(DefaultMeshIntensityKey, 1.0f)
     val defaultBackdropCrossfadeMs by rememberPreference(DefaultBackdropCrossfadeMsKey, 900)
-    val reduceDynamicBlur by rememberPreference(ReduceDynamicBlurKey, false)
     val enableCanvasPref by rememberPreference(CanvasThumbnailAnimationKey, false)
     val canvasSource by rememberEnumPreference(CanvasSourceKey, CanvasSource.AUTO)
     val songFullBleedMode = rawArtworkStyle == PlayerArtworkStyle.FULL_BLEED
@@ -489,22 +487,24 @@ fun LockscreenPlayer(
             } else {
                 null
             }
-            DefaultPlayerBackdrop(
-                artworkUrl = mediaMetadata?.thumbnailUrl,
-                gradientColors = listOf(palette.dominant, palette.muted, palette.darkBase),
-                p = { 0f },
-                theme = effectiveLockscreenTheme,
-                seamY = seamYProvider,
-                overlayOpen = false,
-                blurOnOverlay = false,
-                vibranceMultiplier = defaultMeshIntensity,
-                fadeDurationMs = defaultBackdropCrossfadeMs,
-                reduceMotion = reduceDynamicBlur || isDimmedWallpaperAod,
-                trackKey = mediaMetadata?.id,
-                precomputedMesh = lockscreenMesh,
-                modifier = bgAlphaModifier,
-            )
-            if (!MaterialTheme.isNothingTheme && !isAodActive && liveCanvasColor != null) {
+            if (!MaterialTheme.isNothingTheme) {
+                DefaultPlayerBackdrop(
+                    artworkUrl = mediaMetadata?.thumbnailUrl,
+                    gradientColors = listOf(palette.dominant, palette.muted, palette.darkBase),
+                    p = { 0f },
+                    theme = effectiveLockscreenTheme,
+                    seamY = seamYProvider,
+                    overlayOpen = false,
+                    blurOnOverlay = false,
+                    vibranceMultiplier = defaultMeshIntensity,
+                    fadeDurationMs = defaultBackdropCrossfadeMs,
+                    reduceMotion = isDimmedWallpaperAod,
+                    trackKey = mediaMetadata?.id,
+                    precomputedMesh = lockscreenMesh,
+                    modifier = bgAlphaModifier,
+                )
+            }
+            if (!MaterialTheme.isNothingTheme && effectiveLockscreenTheme == DefaultPlayerTheme.LIVING_MESH && !isAodActive && liveCanvasColor != null) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -552,7 +552,7 @@ fun LockscreenPlayer(
                             fallbackUrl = heroCanvas.videoUrl,
                             isPlaying = isPlaying && !pauseCanvasForAmoled,
                             surfaceTag = "lockscreen",
-                            onFrameSampled = if (!MaterialTheme.isNothingTheme && !isAodActive) {
+                            onFrameSampled = if (!MaterialTheme.isNothingTheme && effectiveLockscreenTheme == DefaultPlayerTheme.LIVING_MESH && !isAodActive) {
                                 { bmp ->
                                     val pixel = bmp.getPixel(bmp.width / 2, bmp.height / 2)
                                     bmp.recycle()
@@ -729,7 +729,6 @@ fun LockscreenPlayer(
             // Rounded Hazed Control Container
             LockscreenPlayerTemplateCard(
                 hazeState = lockscreenHaze,
-                reduceDynamicBlur = reduceDynamicBlur,
                 playerStyle = playerStyle,
                 palette = palette,
                 trackTitle = trackTitle,
@@ -1005,7 +1004,6 @@ internal fun LockscreenStyledArtwork(
 @Composable
 internal fun LockscreenPlayerTemplateCard(
     hazeState: HazeState,
-    reduceDynamicBlur: Boolean,
     playerStyle: LockscreenPlayerStyle,
     palette: LockscreenArtworkPalette,
     trackTitle: String,
@@ -1076,20 +1074,14 @@ internal fun LockscreenPlayerTemplateCard(
             .fillMaxWidth()
             .padding(horizontal = 4.dp)
             .clip(cardShape)
-            .then(
-                if (!reduceDynamicBlur) {
-                    Modifier.hazeBlur(
-                        input = HazeInput.Sources(hazeState),
-                        style = HazeBlurStyle {
-                            backgroundColor(Color.Transparent)
-                            colorEffects(listOf(HazeColorEffect.tint(glassTintBase.copy(alpha = 0.22f))))
-                            blurRadius(28.dp)
-                            noiseFactor(0f)
-                        },
-                    )
-                } else {
-                    Modifier.background(glassTintBase.copy(alpha = 0.48f))
-                }
+            .hazeBlur(
+                input = HazeInput.Sources(hazeState),
+                style = HazeBlurStyle {
+                    backgroundColor(Color.Transparent)
+                    colorEffects(listOf(HazeColorEffect.tint(glassTintBase.copy(alpha = 0.22f))))
+                    blurRadius(28.dp)
+                    noiseFactor(0f)
+                },
             )
             .border(
                 width = 0.8.dp,

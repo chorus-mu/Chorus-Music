@@ -248,7 +248,24 @@ class PlayerConnection(
         startSponsorBlockPolling()
     }
 
+    private fun blockIfJamGuest(): Boolean {
+        if (allowInternalSync) return false
+        val isGuest = com.music.chorus.sync.ChorusSyncManager.ltState.value.role == pushkar.chorus.music.sync.LtRole.GUEST
+        if (isGuest) {
+            scope.launch(Dispatchers.Main) {
+                Toast.makeText(
+                    context,
+                    "🎧 You're vibing in a Jam! Leave the room to spin your own tracks.",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+            return true
+        }
+        return false
+    }
+
     fun playQueue(queue: Queue) {
+        if (blockIfJamGuest()) return
         if (!playerReadinessFlow.value) {
             Timber.tag(TAG).w("playQueue called before player ready; delegating to service")
         }
@@ -266,6 +283,7 @@ class PlayerConnection(
     }
 
     fun startRadioSeamlessly() {
+        if (blockIfJamGuest()) return
 
         if (shouldBlockPlaybackChanges?.invoke() == true) {
             Timber.tag("PlayerConnection").d("startRadioSeamlessly blocked")
@@ -285,6 +303,7 @@ class PlayerConnection(
     fun playNext(item: MediaItem) = playNext(listOf(item))
 
     fun playNext(items: List<MediaItem>) {
+        if (blockIfJamGuest()) return
 
         if (!allowInternalSync && shouldBlockPlaybackChanges?.invoke() == true) {
             Timber.tag("PlayerConnection").d("playNext blocked")
@@ -301,6 +320,7 @@ class PlayerConnection(
     fun addToQueue(item: MediaItem) = addToQueue(listOf(item))
 
     fun addToQueue(items: List<MediaItem>) {
+        if (blockIfJamGuest()) return
 
         if (!allowInternalSync && shouldBlockPlaybackChanges?.invoke() == true) {
             Timber.tag("PlayerConnection").d("addToQueue blocked")
@@ -339,6 +359,7 @@ class PlayerConnection(
     }
 
     fun togglePlayPause() {
+        if (blockIfJamGuest()) return
         try {
             val castHandler = service.castConnectionHandler
             if (castHandler?.isCasting?.value == true) {

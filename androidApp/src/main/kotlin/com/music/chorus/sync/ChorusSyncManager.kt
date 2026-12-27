@@ -181,6 +181,22 @@ object ChorusSyncManager {
         link.publishPlayback(pb)
     }
 
+    /**
+     * Broadcasts a stop/clear when the host dismisses the mini player so guests
+     * immediately pause and clear the room player instead of staying stuck playing.
+     */
+    fun notifyHostClearedPlayer() {
+        if (ltState.value.role != LtRole.HOST) return
+        val pb = ClientMessage.Playback(
+            kind = PlaybackKind.PAUSE,
+            positionMs = 0L,
+            track = null,
+            playing = false,
+        )
+        lt.broadcastPlayback(pb)
+        link.publishPlayback(pb)
+    }
+
     fun attachPlayer(connection: PlayerConnection) {
         activeConnection = connection
         playerBridgeJob?.cancel()

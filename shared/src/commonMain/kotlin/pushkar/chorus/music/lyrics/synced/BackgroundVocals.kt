@@ -47,12 +47,20 @@ private fun List<LyricWord>.indexOfFirstStartingAt(offset: Int): Int? {
 }
 
 private fun bracketStart(text: String): Int? {
-    if (!text.endsWith(')')) return null
+    val trimmedEnd = text.trimEnd { it.isWhitespace() || it == ',' || it == '.' || it == '!' || it == '?' || it == '…' || it == '~' }
+    if (trimmedEnd.isEmpty()) return null
+    val close = trimmedEnd.last()
+    val open = when (close) {
+        ')' -> '('
+        '）' -> '（'
+        ']' -> '['
+        else -> return null
+    }
     var depth = 0
-    for (index in text.indices.reversed()) {
-        when (text[index]) {
-            ')' -> depth++
-            '(' -> {
+    for (index in trimmedEnd.indices.reversed()) {
+        when (trimmedEnd[index]) {
+            close -> depth++
+            open -> {
                 depth--
                 if (depth == 0) return index.takeIf { it > 0 }
             }

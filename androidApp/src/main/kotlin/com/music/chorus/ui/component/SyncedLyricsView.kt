@@ -119,7 +119,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import pushkar.chorus.music.di.LyricsHelperEntryPoint
@@ -259,12 +261,12 @@ private fun Modifier.alphaLayerWithOutset(alpha: () -> Float, outset: Dp): Modif
     }
 }
 
-private const val SCROLL_LEAD_MIN_MS = 350L
-private const val SCROLL_LEAD_MAX_MS = 500L
-private val LYRIC_EASING = CubicBezierEasing(0.41f, 0f, 0.12f, 0.99f)
-private const val LYRIC_SETTLE_MS = 400
+private const val SCROLL_LEAD_MIN_MS = 380L
+private const val SCROLL_LEAD_MAX_MS = 560L
+private val LYRIC_EASING = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+private const val LYRIC_SETTLE_MS = 440
 private const val STAGGER_STEPS = 3
-private const val STAGGER_FRACTION = 0.06f
+private const val STAGGER_FRACTION = 0.05f
 private const val SAME_CLOCK_NANOS = 250_000_000L
 private val CONTROLS_SCROLL_SLOP = 20.dp
 private val SUB_LYRIC_FONT_SIZE = 20.sp
@@ -309,7 +311,12 @@ private fun rememberPlayerControlsOnScroll(
     }
 }
 
-private class ScrollRun(val id: Int, val delta: Float, val durationMs: Int) {
+private class ScrollRun(
+    val id: Int,
+    val delta: Float,
+    val durationMs: Int,
+    val easing: androidx.compose.animation.core.Easing = LYRIC_EASING,
+) {
     val spanMs: Float get() = durationMs * (1f + STAGGER_FRACTION * STAGGER_STEPS)
 }
 
@@ -444,6 +451,8 @@ fun SyncedLyricsView(
     onSetControlsOpen: ((Boolean) -> Unit)? = null,
     expectedVideoExtraMs: Long = 0L,
     showActionButtons: Boolean = true,
+    allowSeekOnTap: Boolean = true,
+    lyricColorOverride: Color? = null,
 ) {
     val playerConnection = LocalPlayerConnection.current ?: return
     val database = LocalDatabase.current
@@ -1047,15 +1056,6 @@ fun SyncedLyricsView(
 
     var run by remember { mutableStateOf(ScrollRun(0, 0f, LYRIC_SETTLE_MS)) }
     val since = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(run.id) {
-        if (run.id == 0) return@LaunchedEffect
-        since.floatValue = 0f
-        animate(
-            initialValue = 0f,
-            targetValue = run.spanMs,
-            animationSpec = tween(run.spanMs.toInt(), easing = LinearEasing)
-        ) { value, _ -> since.floatValue = value }
-    }
 
     var placed by remember(lines) { mutableStateOf(false) }
     val userScrollConnection = remember {
@@ -1088,12 +1088,25 @@ fun SyncedLyricsView(
             val span = scrollLead(lines, clock.longValue).toInt().coerceIn(LYRIC_SETTLE_MS, SCROLL_LEAD_MAX_MS.toInt())
             val distance = (visible.offset - focusTopOffsetPx).toFloat()
             if (abs(distance) > 4f) {
+                val isLongJump = abs(distance) > with(density) { 220.dp.toPx() }
+                val effectiveSpan = if (isLongJump) span.coerceAtMost(500) else span
+                val effectiveEasing = if (isLongJump) FastOutSlowInEasing else LYRIC_EASING
+                val nextRun = ScrollRun(run.id + 1, distance, effectiveSpan, effectiveEasing)
                 since.floatValue = 0f
-                run = ScrollRun(run.id + 1, distance, span)
-                listState.animateScrollBy(
-                    distance,
-                    tween(durationMillis = span, easing = LYRIC_EASING),
-                )
+                run = nextRun
+                kotlinx.coroutines.coroutineScope {
+                    launch {
+                        animate(
+                            initialValue = 0f,
+                            targetValue = nextRun.spanMs,
+                            animationSpec = tween(nextRun.spanMs.toInt(), easing = LinearEasing),
+                        ) { value, _ -> since.floatValue = value }
+                    }
+                    listState.animateScrollBy(
+                        distance,
+                        tween(durationMillis = effectiveSpan, easing = effectiveEasing),
+                    )
+                }
             }
         } else {
             listState.animateScrollToItem(focusLine, scrollOffset = -focusTopOffsetPx)
@@ -1104,7 +1117,7 @@ fun SyncedLyricsView(
     val duet = remember(lines) { lines.any { it.alignment == LyricAlignment.End } }
     val isNothing = MaterialTheme.isNothingTheme
     val nothingTokens = MaterialTheme.nothing
-    val lyricColor = if (isNothing) nothingTokens.textPrimary else Color.White
+    val lyricColor = lyricColorOverride ?: if (isNothing) nothingTokens.textPrimary else Color.White
     val backdropLuminance = LocalBackdropLuminance.current
     Box(modifier = modifier.fillMaxSize()) {
     val controlsOnScroll = rememberPlayerControlsOnScroll(
@@ -1181,25 +1194,28 @@ fun SyncedLyricsView(
             if (line.isGap) {
                 val swell by animateFloatAsState(
                     targetValue = if (isActive) 1f else 0f,
-                    animationSpec = tween(380, easing = LYRIC_EASING),
+                    animationSpec = tween(320, easing = FastOutSlowInEasing),
                     label = "gapSwell"
                 )
                 var lastThrough by remember(line) { mutableFloatStateOf(0f) }
                 if (swell > 0.005f) {
                     val gapScale = GAP_REST_SCALE + (1f - GAP_REST_SCALE) * swell
-                    val upShiftPx = with(density) { 12.dp.toPx() }
+                    val upShiftPx = with(density) { 10.dp.toPx() }
                     Box(
                         contentAlignment = Alignment.TopStart,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height((GAP_ROW_HEIGHT + GAP_ROW_SPACING) * swell)
+                            .height(GAP_ROW_HEIGHT + GAP_ROW_SPACING)
+                            .graphicsLayer {
+                                compositingStrategy = CompositingStrategy.ModulateAlpha
+                                alpha = lineAlpha * swell
+                                translationY = if (isActive) 0f else -upShiftPx * (1f - swell)
+                            }
                     ) {
                         Box(
                             modifier = Modifier
                                 .padding(GLOW_ROOM)
                                 .graphicsLayer {
-                                    alpha = lineAlpha * swell * swell
-                                    translationY = if (isActive) 0f else -upShiftPx * (1f - swell)
                                     scaleX = gapScale
                                     scaleY = gapScale
                                     transformOrigin = TransformOrigin(0f, 0.5f)
@@ -1268,9 +1284,10 @@ fun SyncedLyricsView(
                         val elapsed = since.floatValue
                         if (run.id > 0 && elapsed < run.spanMs) {
                             val d = run.durationMs.toFloat().coerceAtLeast(1f)
+                            val e = run.easing
                             translationY = run.delta * (
-                                LYRIC_EASING.transform((elapsed / d).coerceIn(0f, 1f)) -
-                                    LYRIC_EASING.transform(((elapsed - staggerDelay) / d).coerceIn(0f, 1f))
+                                e.transform((elapsed / d).coerceIn(0f, 1f)) -
+                                    e.transform(((elapsed - staggerDelay) / d).coerceIn(0f, 1f))
                                 )
                         }
                         alpha = lineAlpha
@@ -1283,10 +1300,10 @@ fun SyncedLyricsView(
                         else Modifier
                     )
                     .clip(RoundedCornerShape(12.dp))
-                    .pointerInput(clickToSeek, line.timeMs) {
+                    .pointerInput(allowSeekOnTap, clickToSeek, line.timeMs) {
                         detectTapGestures(
                             onTap = {
-                                if (clickToSeek && isSynced && playerConnection.player.isCurrentMediaItemSeekable) {
+                                if (allowSeekOnTap && clickToSeek && isSynced && playerConnection.player.isCurrentMediaItemSeekable) {
                                     val rawSeek = (line.timeMs - offsetMs).coerceAtLeast(0L)
                                     val dur = playerConnection.player.duration
                                     val seekTarget = if (dur > 0L && dur != androidx.media3.common.C.TIME_UNSET) {

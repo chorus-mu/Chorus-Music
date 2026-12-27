@@ -66,7 +66,6 @@ import pushkar.chorus.music.constants.DefaultLyricsQueueBlurKey
 import pushkar.chorus.music.constants.DefaultMeshIntensityKey
 import pushkar.chorus.music.constants.DefaultPlayerTheme
 import pushkar.chorus.music.constants.DefaultPlayerThemeKey
-import pushkar.chorus.music.constants.ReduceDynamicBlurKey
 import pushkar.chorus.music.extensions.togglePlayPause
 import pushkar.chorus.music.ui.player.DefaultPlayerBackdrop
 import pushkar.chorus.music.ui.player.FallbackBackdropColor
@@ -178,10 +177,6 @@ fun AmbientModeScreen(navController: NavController) {
     val defaultBackdropCrossfadeMs by rememberPreference(
         key = DefaultBackdropCrossfadeMsKey,
         defaultValue = 900,
-    )
-    val reduceDynamicBlur by rememberPreference(
-        key = ReduceDynamicBlurKey,
-        defaultValue = false,
     )
 
     val backgroundThumbnailUrl = mediaMetadata?.thumbnailUrl
@@ -311,7 +306,7 @@ fun AmbientModeScreen(navController: NavController) {
                         effectiveAmbientTheme != DefaultPlayerTheme.LIVING_MESH,
                     vibranceMultiplier = defaultMeshIntensity,
                     fadeDurationMs = defaultBackdropCrossfadeMs,
-                    reduceMotion = reduceDynamicBlur,
+                    reduceMotion = false,
                     trackKey = mediaMetadata?.id,
                     precomputedMesh = precomputedMesh,
                     modifier = Modifier.fillMaxSize(),

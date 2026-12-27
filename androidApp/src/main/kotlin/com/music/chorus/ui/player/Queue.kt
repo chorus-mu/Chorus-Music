@@ -802,12 +802,12 @@ fun Queue(
                     enter = fadeIn() + expandVertically(),
                     exit = fadeOut() + shrinkVertically(),
                 ) {
-                    val selectedSongs = remember(selection.toList(), mutableQueueWindows) {
-                        mutableQueueWindows.filter { it.mediaItem.mediaId in selection }
-                            .mapNotNull { it.mediaItem.metadata }
+                    val selectedItems = remember(selection.size, mutableQueueWindows.size) {
+                        val selectedIds = selection.toHashSet()
+                        mutableQueueWindows.filter { it.mediaItem.mediaId in selectedIds }
                     }
-                    val selectedItems = remember(selection.toList(), mutableQueueWindows) {
-                        mutableQueueWindows.filter { it.mediaItem.mediaId in selection }
+                    val selectedSongs = remember(selectedItems) {
+                        selectedItems.mapNotNull { it.mediaItem.metadata }
                     }
                     val count = selection.size
                     Row(
@@ -925,6 +925,7 @@ fun Queue(
                     itemsIndexed(
                         items = mutableQueueWindows,
                         key = { _, item -> item.uid.toString() },
+                        contentType = { _, _ -> "queue_item" },
                     ) { index, window ->
                         ReorderableItem(
                             state = reorderableState,
@@ -932,44 +933,6 @@ fun Queue(
                         ) { isDragging ->
                             val currentItem by rememberUpdatedState(window)
                             val isActive = window.uid == currentPlayingUid
-                            val dismissBoxState =
-                                rememberSwipeToDismissBoxState(
-                                    positionalThreshold = { totalDistance -> totalDistance }
-                                )
-
-                            var processedDismiss by remember { mutableStateOf(false) }
-                            LaunchedEffect(dismissBoxState.currentValue) {
-                                val dv = dismissBoxState.currentValue
-                                if (!processedDismiss && (
-                                            dv == SwipeToDismissBoxValue.StartToEnd ||
-                                                    dv == SwipeToDismissBoxValue.EndToStart
-                                            )
-                                ) {
-                                    processedDismiss = true
-                                    playerConnection.player.removeMediaItem(currentItem.firstPeriodIndex)
-                                    dismissJob?.cancel()
-                                    dismissJob = coroutineScope.launch {
-                                        val snackbarResult = snackbarHostState.showSnackbar(
-                                            message = context.getString(
-                                                R.string.removed_song_from_playlist,
-                                                currentItem.mediaItem.metadata?.title,
-                                            ),
-                                            actionLabel = context.getString(R.string.undo),
-                                            duration = SnackbarDuration.Short,
-                                        )
-                                        if (snackbarResult == SnackbarResult.ActionPerformed) {
-                                            playerConnection.player.addMediaItem(currentItem.mediaItem)
-                                            playerConnection.player.moveMediaItem(
-                                                mutableQueueWindows.size,
-                                                currentItem.firstPeriodIndex,
-                                            )
-                                        }
-                                    }
-                                }
-                                if (dv == SwipeToDismissBoxValue.Settled) {
-                                    processedDismiss = false
-                                }
-                            }
 
                             val onCheckedChange: (Boolean) -> Unit = {
                                 if (it) {
@@ -1102,6 +1065,43 @@ fun Queue(
                             if (locked) {
                                 content()
                             } else {
+                                val dismissBoxState =
+                                    rememberSwipeToDismissBoxState(
+                                        positionalThreshold = { totalDistance -> totalDistance }
+                                    )
+                                var processedDismiss by remember { mutableStateOf(false) }
+                                LaunchedEffect(dismissBoxState.currentValue) {
+                                    val dv = dismissBoxState.currentValue
+                                    if (!processedDismiss && (
+                                                dv == SwipeToDismissBoxValue.StartToEnd ||
+                                                        dv == SwipeToDismissBoxValue.EndToStart
+                                                )
+                                    ) {
+                                        processedDismiss = true
+                                        playerConnection.player.removeMediaItem(currentItem.firstPeriodIndex)
+                                        dismissJob?.cancel()
+                                        dismissJob = coroutineScope.launch {
+                                            val snackbarResult = snackbarHostState.showSnackbar(
+                                                message = context.getString(
+                                                    R.string.removed_song_from_playlist,
+                                                    currentItem.mediaItem.metadata?.title,
+                                                ),
+                                                actionLabel = context.getString(R.string.undo),
+                                                duration = SnackbarDuration.Short,
+                                            )
+                                            if (snackbarResult == SnackbarResult.ActionPerformed) {
+                                                playerConnection.player.addMediaItem(currentItem.mediaItem)
+                                                playerConnection.player.moveMediaItem(
+                                                    mutableQueueWindows.size,
+                                                    currentItem.firstPeriodIndex,
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (dv == SwipeToDismissBoxValue.Settled) {
+                                        processedDismiss = false
+                                    }
+                                }
                                 SwipeToDismissBox(
                                     state = dismissBoxState,
                                     backgroundContent = {},
@@ -1125,6 +1125,7 @@ fun Queue(
                         itemsIndexed(
                             items = automix,
                             key = { _, it -> it.mediaId },
+                            contentType = { _, _ -> "automix_item" },
                         ) { index, item ->
                             val itemMetadata = item.metadata
                             if (itemMetadata != null) {
@@ -1190,8 +1191,7 @@ fun Queue(
                                                             )
                                                         }
                                                     },
-                                                )
-                                                .animateItem(),
+                                                ),
                                     )
                                 }
                             }

@@ -88,7 +88,6 @@ import pushkar.chorus.music.constants.PlayerBackgroundStyle
 import pushkar.chorus.music.constants.PlayerBackgroundStyleKey
 import pushkar.chorus.music.constants.PlayerStyle
 import pushkar.chorus.music.constants.PlayerStyleKey
-import pushkar.chorus.music.constants.ReduceDynamicBlurKey
 import pushkar.chorus.music.constants.ShowCodecOnPlayerKey
 import pushkar.chorus.music.constants.SliderStyle
 import pushkar.chorus.music.constants.SliderStyleKey
@@ -143,10 +142,6 @@ fun PlayerAppearanceSettings(
     val (defaultBackdropCrossfadeMs, onDefaultBackdropCrossfadeMsChange) = rememberPreference(
         DefaultBackdropCrossfadeMsKey,
         defaultValue = 900,
-    )
-    val (reduceDynamicBlur, onReduceDynamicBlurChange) = rememberPreference(
-        ReduceDynamicBlurKey,
-        defaultValue = false,
     )
 
     val (playerBackground, onPlayerBackgroundChange) = rememberEnumPreference(
@@ -668,27 +663,6 @@ fun PlayerAppearanceSettings(
                                 onClick = { onDefaultLyricsQueueBlurChange(!defaultLyricsQueueBlur) },
                             )
                         } else null,
-                        Material3SettingsItem(
-                            icon = painterResource(R.drawable.tune),
-                            title = { Text("Reduce backdrop motion") },
-                            description = { Text("Snap color transitions immediately instead of crossfading") },
-                            trailingContent = {
-                                Switch(
-                                    checked = reduceDynamicBlur,
-                                    onCheckedChange = onReduceDynamicBlurChange,
-                                    thumbContent = {
-                                        Icon(
-                                            painter = painterResource(
-                                                id = if (reduceDynamicBlur) R.drawable.check else R.drawable.close,
-                                            ),
-                                            contentDescription = null,
-                                            modifier = Modifier.size(SwitchDefaults.IconSize),
-                                        )
-                                    },
-                                )
-                            },
-                            onClick = { onReduceDynamicBlurChange(!reduceDynamicBlur) },
-                        ),
                     ),
                 )
             }

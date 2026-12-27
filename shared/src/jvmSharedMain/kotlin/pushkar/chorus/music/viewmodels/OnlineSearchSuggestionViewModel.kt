@@ -38,6 +38,7 @@ open class OnlineSearchSuggestionViewModel(
     private var newest = ""
     private var requestSeq = 0
     private var displayedSeq = 0
+    private var suggestItemsSeq = -1
     private val activeJobs = ArrayDeque<Job>()
     private var preloadJob: Job? = null
     private var typeaheadJob: Job? = null
@@ -88,14 +89,13 @@ open class OnlineSearchSuggestionViewModel(
         val trimmed = rawQuery.trim()
         if (trimmed.isEmpty()) return
         val seq = ++requestSeq
-        activeJobs.removeAll { !it.isActive }
-        while (activeJobs.size >= MAX_ACTIVE_REQUESTS) {
-            activeJobs.removeFirst().cancel()
-        }
+        activeJobs.forEach { it.cancel() }
+        activeJobs.clear()
 
         // Immediate typed-query row + cache hit before network
         val cached = SearchPreloader.cachedSuggestions(trimmed)
         if (cached != null) {
+            if (cached.second.isNotEmpty()) suggestItemsSeq = seq
             viewModelScope.launch {
                 applySuggestions(seq, trimmed, cached.first, cached.second)
             }
@@ -113,6 +113,10 @@ open class OnlineSearchSuggestionViewModel(
             delay(SUGGEST_DEBOUNCE_MS)
             if (newest.trim() != trimmed) return@launch
             val pair = SearchPreloader.suggestions(trimmed) ?: return@launch
+            if (pair.second.isNotEmpty()) {
+                suggestItemsSeq = seq
+                typeaheadJob?.cancel()
+            }
             applySuggestions(seq, trimmed, pair.first, pair.second)
             if (pair.second.isEmpty() && newest.trim() == trimmed) {
                 launchTypeaheadFallback(seq, trimmed)
@@ -120,16 +124,18 @@ open class OnlineSearchSuggestionViewModel(
         }
 
         typeaheadJob?.cancel()
-        if (trimmed.length >= MIN_TYPEAHEAD_LENGTH) {
+        if (trimmed.length >= MIN_TYPEAHEAD_LENGTH && suggestItemsSeq < seq) {
             val cachedMedia = SearchPreloader.cachedTypeahead(trimmed)
             if (cachedMedia != null && cachedMedia.isNotEmpty()) {
                 viewModelScope.launch {
-                    applySuggestions(seq, trimmed, _viewState.value.suggestions, cachedMedia)
+                    if (suggestItemsSeq < seq) {
+                        applySuggestions(seq, trimmed, _viewState.value.suggestions, cachedMedia)
+                    }
                 }
             } else {
                 typeaheadJob = viewModelScope.launch {
                     delay(TYPEAHEAD_DEBOUNCE_MS)
-                    if (newest.trim() != trimmed) return@launch
+                    if (newest.trim() != trimmed || suggestItemsSeq >= seq) return@launch
                     launchTypeaheadFallback(seq, trimmed)
                 }
             }
@@ -145,8 +151,9 @@ open class OnlineSearchSuggestionViewModel(
     }
 
     private suspend fun launchTypeaheadFallback(seq: Int, trimmed: String) {
+        if (suggestItemsSeq >= seq) return
         val items = SearchPreloader.typeahead(trimmed) ?: return
-        if (items.isEmpty() || seq < displayedSeq || newest.trim() != trimmed) return
+        if (items.isEmpty() || seq < displayedSeq || suggestItemsSeq >= seq || newest.trim() != trimmed) return
         val currentQueries = _viewState.value.suggestions
         applySuggestions(seq, trimmed, currentQueries, items)
     }
@@ -157,16 +164,20 @@ open class OnlineSearchSuggestionViewModel(
         queries: List<String>,
         items: List<YTItem>,
     ) {
-        if (seq < displayedSeq || newest.isEmpty()) return
-        if (items.isEmpty() && queries.isEmpty() && forQuery != newest.trim()) return
+        if (seq < displayedSeq || newest.isEmpty() || forQuery != newest.trim()) return
+        val keepExistingItems = items.isEmpty() && seq == displayedSeq && _viewState.value.items.isNotEmpty()
         displayedSeq = seq
 
         val hideExplicit = dataStore.get(HideExplicitKey, false)
         val hideVideoSongs = dataStore.get(HideVideoSongsKey, false)
-        val filteredItems = items
-            .distinctBy { it.id }
-            .filterExplicit(hideExplicit)
-            .filterVideoSongs(hideVideoSongs)
+        val filteredItems = if (keepExistingItems) {
+            _viewState.value.items
+        } else {
+            items
+                .distinctBy { it.id }
+                .filterExplicit(hideExplicit)
+                .filterVideoSongs(hideVideoSongs)
+        }
 
         val mergedQueries = buildList {
             if (forQuery.isNotBlank()) add(forQuery)

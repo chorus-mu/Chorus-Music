@@ -496,11 +496,13 @@ fun Thumbnail(
                     }
                     val activeCoverStyle = activeArtworkStyle.coverStyle()
                     val resolvedMorphMillis = crossfadeMillis.coerceIn(450, 8_000)
+                    val hasMusicVideo by MusicVideoEngine.hasVideo.collectAsState()
+                    val isMusicVideoPlaying = enableMusicVideoSurface && hasMusicVideo
                     val isMorphSupportedStyle = activeArtworkStyle == PlayerArtworkStyle.CARD ||
                         activeArtworkStyle == PlayerArtworkStyle.FULL_BLEED
                     val morphEnabledHere = artworkMorphEnabled &&
                         isMorphSupportedStyle &&
-                        !enableMusicVideoSurface &&
+                        !isMusicVideoPlaying &&
                         renderTier != RenderQualityTier.THERMAL_SAFE
                     val activeArtworkUrl = mediaMetadata?.thumbnailUrl?.resize(1200, 1200)
                     val activeMediaId = mediaMetadata?.id

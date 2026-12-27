@@ -88,6 +88,28 @@ fun MixQueueSwitches(
         useFrosted -> onBackgroundColor.copy(alpha = 0.7f)
         else -> colors.onSurfaceVariant
     }
+    val dividerColor = when {
+        isNothing -> tokens.border.copy(alpha = 0.6f)
+        useFrosted -> onBackgroundColor.copy(alpha = 0.14f)
+        else -> colors.outlineVariant.copy(alpha = 0.4f)
+    }
+    val switchColors = when {
+        isNothing -> SwitchDefaults.colors(
+            checkedThumbColor = tokens.canvas,
+            checkedTrackColor = NothingRed,
+            uncheckedThumbColor = tokens.textSecondary,
+            uncheckedTrackColor = tokens.surface2,
+            uncheckedBorderColor = tokens.border,
+        )
+        useFrosted -> SwitchDefaults.colors(
+            checkedThumbColor = androidx.compose.ui.graphics.Color.White,
+            checkedTrackColor = onBackgroundColor.copy(alpha = 0.40f),
+            uncheckedThumbColor = onBackgroundColor.copy(alpha = 0.80f),
+            uncheckedTrackColor = onBackgroundColor.copy(alpha = 0.12f),
+            uncheckedBorderColor = onBackgroundColor.copy(alpha = 0.28f),
+        )
+        else -> SwitchDefaults.colors()
+    }
 
     Surface(
         shape = RoundedCornerShape(if (isNothing) tokens.cardRadius else if (useFrosted) 16.dp else 20.dp),
@@ -154,17 +176,7 @@ fun MixQueueSwitches(
                 Switch(
                     checked = enabled,
                     onCheckedChange = onToggleEnabled,
-                    colors = if (isNothing) {
-                        SwitchDefaults.colors(
-                            checkedThumbColor = tokens.canvas,
-                            checkedTrackColor = NothingRed,
-                            uncheckedThumbColor = tokens.textSecondary,
-                            uncheckedTrackColor = tokens.surface2,
-                            uncheckedBorderColor = tokens.border,
-                        )
-                    } else {
-                        SwitchDefaults.colors()
-                    },
+                    colors = switchColors,
                 )
             }
 
@@ -175,7 +187,7 @@ fun MixQueueSwitches(
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     HorizontalDivider(
-                        color = if (isNothing) tokens.border.copy(alpha = 0.6f) else colors.outlineVariant.copy(alpha = 0.4f),
+                        color = dividerColor,
                         modifier = Modifier.padding(vertical = 10.dp),
                     )
                     Row(
@@ -184,14 +196,22 @@ fun MixQueueSwitches(
                     ) {
                         Surface(
                             shape = RoundedCornerShape(10.dp),
-                            color = if (isNothing) tokens.surface2 else colors.surfaceContainer,
+                            color = when {
+                                isNothing -> tokens.surface2
+                                useFrosted -> onBackgroundColor.copy(alpha = if (pickBestNext) 0.20f else 0.10f)
+                                else -> colors.surfaceContainer
+                            },
                             modifier = Modifier.size(34.dp),
                         ) {
                             Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                                 Icon(
                                     painter = painterResource(R.drawable.shuffle),
                                     contentDescription = null,
-                                    tint = if (isNothing) tokens.textSecondary else colors.primary,
+                                    tint = when {
+                                        isNothing -> tokens.textSecondary
+                                        useFrosted -> onBackgroundColor
+                                        else -> colors.primary
+                                    },
                                     modifier = Modifier.size(17.dp),
                                 )
                             }
@@ -201,34 +221,24 @@ fun MixQueueSwitches(
                             Text(
                                 text = "Pick the best next song",
                                 style = MaterialTheme.typography.titleSmall,
-                                color = if (isNothing) tokens.textPrimary else colors.onSurface,
+                                color = primaryTextColor,
                             )
                             Text(
                                 text = "Orders queue by flow and energy",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = if (isNothing) tokens.textSecondary else colors.onSurfaceVariant,
+                                color = secondaryTextColor,
                             )
                         }
                         Spacer(Modifier.width(8.dp))
                         Switch(
                             checked = pickBestNext,
                             onCheckedChange = onTogglePickBest,
-                            colors = if (isNothing) {
-                                SwitchDefaults.colors(
-                                    checkedThumbColor = tokens.canvas,
-                                    checkedTrackColor = NothingRed,
-                                    uncheckedThumbColor = tokens.textSecondary,
-                                    uncheckedTrackColor = tokens.surface2,
-                                    uncheckedBorderColor = tokens.border,
-                                )
-                            } else {
-                                SwitchDefaults.colors()
-                            },
+                            colors = switchColors,
                         )
                     }
 
                     HorizontalDivider(
-                        color = if (isNothing) tokens.border.copy(alpha = 0.6f) else colors.outlineVariant.copy(alpha = 0.4f),
+                        color = dividerColor,
                         modifier = Modifier.padding(vertical = 10.dp),
                     )
                     Row(
@@ -239,29 +249,19 @@ fun MixQueueSwitches(
                             Text(
                                 text = "Dual-Deck Crossfade",
                                 style = MaterialTheme.typography.titleSmall,
-                                color = if (isNothing) tokens.textPrimary else colors.onSurface,
+                                color = primaryTextColor,
                             )
                             Text(
                                 text = "Stronger overlap bass-swap (more RAM/battery; auto-fallback on low-end)",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = if (isNothing) tokens.textSecondary else colors.onSurfaceVariant,
+                                color = secondaryTextColor,
                             )
                         }
                         Spacer(Modifier.width(8.dp))
                         Switch(
                             checked = dualDeckEnabled,
                             onCheckedChange = onToggleDualDeck,
-                            colors = if (isNothing) {
-                                SwitchDefaults.colors(
-                                    checkedThumbColor = tokens.canvas,
-                                    checkedTrackColor = NothingRed,
-                                    uncheckedThumbColor = tokens.textSecondary,
-                                    uncheckedTrackColor = tokens.surface2,
-                                    uncheckedBorderColor = tokens.border,
-                                )
-                            } else {
-                                SwitchDefaults.colors()
-                            },
+                            colors = switchColors,
                         )
                     }
 
@@ -271,8 +271,16 @@ fun MixQueueSwitches(
                         Spacer(Modifier.height(10.dp))
                         Surface(
                             shape = RoundedCornerShape(14.dp),
-                            color = if (isNothing) tokens.surface2 else colors.surfaceContainer,
-                            border = if (isNothing) BorderStroke(1.dp, tokens.border) else null,
+                            color = when {
+                                isNothing -> tokens.surface2
+                                useFrosted -> onBackgroundColor.copy(alpha = 0.08f)
+                                else -> colors.surfaceContainer
+                            },
+                            border = when {
+                                isNothing -> BorderStroke(1.dp, tokens.border)
+                                useFrosted -> BorderStroke(0.5.dp, onBackgroundColor.copy(alpha = 0.14f))
+                                else -> null
+                            },
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
@@ -288,19 +296,31 @@ fun MixQueueSwitches(
                                             "Analyzing queue ($analyzedCount/$totalCount)"
                                         },
                                         style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                                        color = if (isNothing) tokens.textPrimary else colors.onSurfaceVariant,
+                                        color = if (useFrosted) primaryTextColor else if (isNothing) tokens.textPrimary else colors.onSurfaceVariant,
                                     )
                                     Text(
                                         text = "$pct%",
                                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = if (isNothing) NothingRed else colors.primary,
+                                        color = when {
+                                            isNothing -> NothingRed
+                                            useFrosted -> onBackgroundColor
+                                            else -> colors.primary
+                                        },
                                     )
                                 }
                                 Spacer(Modifier.height(6.dp))
                                 ChorusProgressBar(
                                     progress = fraction,
-                                    activeColor = if (isNothing) NothingRed else colors.primary,
-                                    trackColor = (if (isNothing) tokens.border else colors.outlineVariant).copy(alpha = 0.45f),
+                                    activeColor = when {
+                                        isNothing -> NothingRed
+                                        useFrosted -> onBackgroundColor
+                                        else -> colors.primary
+                                    },
+                                    trackColor = when {
+                                        isNothing -> tokens.border.copy(alpha = 0.45f)
+                                        useFrosted -> onBackgroundColor.copy(alpha = 0.20f)
+                                        else -> colors.outlineVariant.copy(alpha = 0.45f)
+                                    },
                                     height = 4.dp,
                                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(999.dp)),
                                 )
@@ -312,7 +332,7 @@ fun MixQueueSwitches(
                                     Text(
                                         text = "${currentBpm.toInt()} BPM · $currentKey$nextText",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = if (isNothing) tokens.textSecondary else colors.onSurfaceVariant,
+                                        color = secondaryTextColor,
                                     )
                                 }
                             }

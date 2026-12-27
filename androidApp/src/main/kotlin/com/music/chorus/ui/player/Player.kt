@@ -405,10 +405,6 @@ fun BottomSheetPlayer(
         key = pushkar.chorus.music.constants.DefaultBackdropCrossfadeMsKey,
         defaultValue = 900
     )
-    val reduceDynamicBlur by rememberPreference(
-        key = pushkar.chorus.music.constants.ReduceDynamicBlurKey,
-        defaultValue = false
-    )
     val playerButtonsStyle = PlayerButtonsStyle.DEFAULT
 
     val isSystemInDarkTheme = isSystemInDarkTheme()
@@ -977,8 +973,8 @@ fun BottomSheetPlayer(
 
     val overlaySpringSpec = remember {
         androidx.compose.animation.core.spring<Float>(
-            dampingRatio = androidx.compose.animation.core.Spring.DampingRatioNoBouncy,
-            stiffness = 280f,
+            dampingRatio = 0.88f,
+            stiffness = 175f,
             visibilityThreshold = 0.001f,
         )
     }
@@ -1183,7 +1179,7 @@ fun BottomSheetPlayer(
     )
     CompositionLocalProvider(
         LocalPlayerArtworkDock provides artworkDock,
-        LocalPlayerMenuHazeState provides (if (reduceDynamicBlur || isNothing) null else playerMenuHaze),
+        LocalPlayerMenuHazeState provides (if (isNothing) null else playerMenuHaze),
     ) {
     BottomSheet(
         state = state,
@@ -1192,7 +1188,7 @@ fun BottomSheetPlayer(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .then(if (!reduceDynamicBlur && !isNothing) Modifier.hazeSource(state = playerMenuHaze) else Modifier)
+                    .then(if (!isNothing) Modifier.hazeSource(state = playerMenuHaze) else Modifier)
                     .background(if (isNothing) nothingTokens.canvas else bottomSheetBackgroundColor)
             ) {
                 if (!isNothing) {
@@ -1212,7 +1208,7 @@ fun BottomSheetPlayer(
                     blurOnOverlay = defaultLyricsQueueBlur,
                     vibranceMultiplier = defaultMeshIntensity,
                     fadeDurationMs = if (videoMode) minOf(defaultBackdropCrossfadeMs, 260) else defaultBackdropCrossfadeMs,
-                    reduceMotion = reduceDynamicBlur || state.isCollapsed,
+                    reduceMotion = state.isCollapsed,
                     trackKey = mediaMetadata?.id,
                     canvasActive = songFullBleedMode && enableCanvas && prewarmedCanvas != null,
                     precomputedMesh = precomputedMesh,
@@ -1223,7 +1219,7 @@ fun BottomSheetPlayer(
                         Modifier.graphicsLayer { alpha = state.progress.coerceIn(0f, 1f) }
                     }
                 )
-                if (!isNothing && liveCanvasColor != null) {
+                if (!isNothing && defaultPlayerTheme == pushkar.chorus.music.constants.DefaultPlayerTheme.LIVING_MESH && liveCanvasColor != null) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -1242,6 +1238,7 @@ fun BottomSheetPlayer(
             playerConnection.service.clearAutomix()
             playerConnection.player.stop()
             playerConnection.player.clearMediaItems()
+            com.music.chorus.sync.ChorusSyncManager.notifyHostClearedPlayer()
         },
         collapsedContent = {
         },
@@ -1484,6 +1481,7 @@ fun BottomSheetPlayer(
                                         mediaMetadata?.let { meta ->
                                             Box(
                                                 modifier = Modifier.graphicsLayer {
+                                                    compositingStrategy = CompositingStrategy.ModulateAlpha
                                                     val p = defaultCollapseProgress()
                                                     alpha = ((p - 0.28f) / 0.52f).coerceIn(0f, 1f)
                                                     translationY = (1f - p) * -12.dp.toPx()
@@ -1530,6 +1528,7 @@ fun BottomSheetPlayer(
                                                 modifier = Modifier
                                                     .fillMaxSize()
                                                     .graphicsLayer {
+                                                        compositingStrategy = CompositingStrategy.ModulateAlpha
                                                         // Always tie overlay alpha and slide to the live collapse/drag progress
                                                         // so releasing or cancelling a drag never snaps the Queue back to alpha = 1f.
                                                         val s = defaultCollapseProgress().coerceIn(0f, 1f)
@@ -1542,19 +1541,19 @@ fun BottomSheetPlayer(
                                                 transitionSpec = {
                                                     when {
                                                         targetState == 0 ->
-                                                            fadeIn(tween(180, easing = FastOutSlowInEasing)) togetherWith
-                                                                (fadeOut(tween(180, easing = FastOutSlowInEasing)) +
-                                                                    slideOutVertically(tween(220, easing = FastOutSlowInEasing)) { it / 18 })
+                                                            fadeIn(tween(240, easing = FastOutSlowInEasing)) togetherWith
+                                                                (fadeOut(tween(240, easing = FastOutSlowInEasing)) +
+                                                                    slideOutVertically(tween(300, easing = FastOutSlowInEasing)) { it / 16 })
                                                         initialState == 0 ->
-                                                            (fadeIn(tween(240, easing = FastOutSlowInEasing)) +
-                                                                slideInVertically(tween(260, easing = FastOutSlowInEasing)) { it / 16 }) togetherWith
-                                                                fadeOut(tween(140, easing = FastOutSlowInEasing))
+                                                            (fadeIn(tween(300, easing = FastOutSlowInEasing)) +
+                                                                slideInVertically(tween(360, easing = FastOutSlowInEasing)) { it / 14 }) togetherWith
+                                                                fadeOut(tween(180, easing = FastOutSlowInEasing))
                                                         else -> {
                                                             val dir = if (targetState > initialState) 1 else -1
-                                                            (fadeIn(tween(220, easing = FastOutSlowInEasing)) +
-                                                                slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { dir * it / 8 }) togetherWith
-                                                                (fadeOut(tween(160, easing = FastOutSlowInEasing)) +
-                                                                    slideOutHorizontally(tween(200, easing = FastOutSlowInEasing)) { -dir * it / 8 })
+                                                            (fadeIn(tween(280, easing = FastOutSlowInEasing)) +
+                                                                slideInHorizontally(tween(320, easing = FastOutSlowInEasing)) { dir * it / 8 }) togetherWith
+                                                                (fadeOut(tween(200, easing = FastOutSlowInEasing)) +
+                                                                    slideOutHorizontally(tween(260, easing = FastOutSlowInEasing)) { -dir * it / 8 })
                                                         }
                                                     }
                                                 },
@@ -1746,18 +1745,14 @@ fun BottomSheetPlayer(
                                     fallbackUrl = heroCanvas.videoUrl,
                                     isPlaying = playHeroCanvas,
                                     surfaceTag = "player",
-                                    onFrameSampled = if (!isNothing) {
+                                    onFrameSampled = if (!isNothing && defaultPlayerTheme == pushkar.chorus.music.constants.DefaultPlayerTheme.LIVING_MESH) {
                                         { bmp ->
                                             val img = bmp.asImageBitmap()
                                             val sampled = computeImageLuminance(img)
                                             val pixel = bmp.getPixel(bmp.width / 2, bmp.height / 2)
                                             if (sampled != null) {
                                                 liveCanvasColor = Color(pixel)
-                                                if (defaultPlayerTheme == pushkar.chorus.music.constants.DefaultPlayerTheme.LIVING_MESH) {
-                                                    liveCanvasFrame = img
-                                                } else {
-                                                    bmp.recycle()
-                                                }
+                                                liveCanvasFrame = img
                                             } else {
                                                 bmp.recycle()
                                             }
@@ -1768,6 +1763,7 @@ fun BottomSheetPlayer(
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .graphicsLayer {
+                                            compositingStrategy = CompositingStrategy.ModulateAlpha
                                             val collapseFade = (1f - 1.2f * defaultCollapseProgress()).coerceIn(0f, 1f)
                                             val overlayDim = if (isDefaultOverlayOpen) 0.55f else 1f
                                             alpha = collapseFade * overlayDim
@@ -2111,18 +2107,14 @@ fun BottomSheetPlayer(
                                         artworkMorphEnabled = artworkMorphEnabled && (!songFullBleedMode || fullBleedCardProgress > 0.5f),
                                         crossfadeMillis = artworkCrossfadeMillis,
                                         artworkMetadataOverride = artworkMetadata,
-                                        onFrameSampled = if (!isNothing) {
+                                        onFrameSampled = if (!isNothing && defaultPlayerTheme == pushkar.chorus.music.constants.DefaultPlayerTheme.LIVING_MESH) {
                                             { bmp ->
                                                 val img = bmp.asImageBitmap()
                                                 val sampled = computeImageLuminance(img)
                                                 val pixel = bmp.getPixel(bmp.width / 2, bmp.height / 2)
                                                 if (sampled != null) {
                                                     liveCanvasColor = Color(pixel)
-                                                    if (defaultPlayerTheme == pushkar.chorus.music.constants.DefaultPlayerTheme.LIVING_MESH) {
-                                                        liveCanvasFrame = img
-                                                    } else {
-                                                        bmp.recycle()
-                                                    }
+                                                    liveCanvasFrame = img
                                                 } else {
                                                     bmp.recycle()
                                                 }

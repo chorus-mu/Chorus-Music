@@ -1379,7 +1379,7 @@ object YouTube {
             val cue = obj["cueRange"] as? kotlinx.serialization.json.JsonObject
             val startMs = (cue?.get("startTimeMilliseconds") as? JsonPrimitive)
                 ?.contentOrNull?.toLongOrNull() ?: return@mapNotNull null
-            val endMs = (cue?.get("endTimeMilliseconds") as? JsonPrimitive)
+            val endMs = (cue["endTimeMilliseconds"] as? JsonPrimitive)
                 ?.contentOrNull?.toLongOrNull()
             val text = if (rawText.all { it == '♪' || it.isWhitespace() }) "" else rawText
             Triple(startMs, endMs, text)

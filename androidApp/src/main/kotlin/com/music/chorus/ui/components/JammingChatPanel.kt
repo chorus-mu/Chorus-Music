@@ -512,59 +512,100 @@ fun JammingChatPanel(
                     )
                 }
             } else {
-                val maxSwipePx = with(density) { 72.dp.toPx() }
-                val triggerSwipePx = with(density) { 52.dp.toPx() }
+                val maxSwipePx = with(density) { 64.dp.toPx() }
+                val triggerSwipePx = with(density) { 44.dp.toPx() }
+                var activeChatTab by remember { mutableStateOf(0) } // 0 = All, 1 = Replies
+                val displayMessages = remember(visibleMessages, activeChatTab, replyLookup) {
+                    if (activeChatTab == 1) {
+                        visibleMessages.filter {
+                            replyLookup[it.message.id] != null || replyLookup[it.message.text] != null
+                        }
+                    } else {
+                        visibleMessages
+                    }
+                }
+
+                if (fullScreen) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 6.dp),
+                    ) {
+                        listOf("All" to visibleMessages.size, "Replies" to visibleMessages.count {
+                            replyLookup[it.message.id] != null || replyLookup[it.message.text] != null
+                        }).forEachIndexed { tabIdx, (label, count) ->
+                            val selected = activeChatTab == tabIdx
+                            Surface(
+                                onClick = { activeChatTab = tabIdx },
+                                shape = RoundedCornerShape(999.dp),
+                                color = when {
+                                    selected && isNothing -> NothingRed
+                                    selected -> colors.primary
+                                    isNothing -> tokens.surface2
+                                    else -> colors.surfaceContainerHigh
+                                },
+                            ) {
+                                Text(
+                                    text = if (count > 0) "$label · $count" else label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = when {
+                                        selected && isNothing -> Color.White
+                                        selected -> colors.onPrimary
+                                        isNothing -> tokens.textSecondary
+                                        else -> colors.onSurfaceVariant
+                                    },
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
+                    }
+                }
 
                 LazyColumn(
                     state = listState,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .then(if (fullScreen) Modifier.weight(1f) else Modifier.height(240.dp))
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(RoundedCornerShape(14.dp))
                         .background(if (isNothing) tokens.canvas.copy(alpha = 0.45f) else colors.surfaceContainerLow),
                 ) {
                     itemsIndexed(
-                        items = visibleMessages,
+                        items = displayMessages,
                         key = { _, item -> item.key },
+                        contentType = { _, _ -> "chat_bubble" },
                     ) { idx, item ->
                         val msg = item.message
                         val msgKey = item.key
                         val isMine = msg.userId == myUserId
-                        val prevSame = idx > 0 && visibleMessages[idx - 1].message.userId == msg.userId
-                        val nextSame = idx < visibleMessages.lastIndex && visibleMessages[idx + 1].message.userId == msg.userId
-                        val topGap = if (idx == 0) 0.dp else if (prevSame) 2.dp else 8.dp
+                        val prevSame = idx > 0 && displayMessages[idx - 1].message.userId == msg.userId
+                        val nextSame = idx < displayMessages.lastIndex && displayMessages[idx + 1].message.userId == msg.userId
+                        val topGap = if (idx == 0) 0.dp else if (prevSame) 1.5.dp else 5.dp
                         val isSelected = msgKey in selectedKeys
 
                         val bubbleShape = RoundedCornerShape(
-                            topStart = if (!isMine && !prevSame) 4.dp else if (!isMine) 6.dp else 16.dp,
-                            topEnd = if (isMine && !prevSame) 4.dp else if (isMine) 6.dp else 16.dp,
-                            bottomStart = if (!isMine && nextSame) 6.dp else 16.dp,
-                            bottomEnd = if (isMine && nextSame) 6.dp else 16.dp,
+                            topStart = if (!isMine && !prevSame) 4.dp else if (!isMine) 5.dp else 14.dp,
+                            topEnd = if (isMine && !prevSame) 4.dp else if (isMine) 5.dp else 14.dp,
+                            bottomStart = if (!isMine && nextSame) 5.dp else 14.dp,
+                            bottomEnd = if (isMine && nextSame) 5.dp else 14.dp,
                         )
                         val baseBubbleBg = if (isMine) {
                             if (isNothing) NothingRed else colors.primaryContainer
                         } else {
                             if (isNothing) tokens.surface2 else colors.surfaceContainerHighest
                         }
-                        val bubbleBg by animateColorAsState(
-                            targetValue = if (highlightedMessageKey == msgKey) {
-                                (if (isNothing) NothingRed else colors.primary).copy(alpha = 0.35f)
-                            } else {
-                                baseBubbleBg
-                            },
-                            animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
-                            label = "chatBubbleHighlight",
-                        )
-                        val rowHighlightBg by animateColorAsState(
-                            targetValue = if (isSelected) {
-                                (if (isNothing) NothingRed else colors.primary).copy(alpha = 0.16f)
-                            } else {
-                                Color.Transparent
-                            },
-                            animationSpec = tween(durationMillis = 150),
-                            label = "chatRowSelection",
-                        )
+                        val bubbleBg = if (highlightedMessageKey == msgKey) {
+                            (if (isNothing) NothingRed else colors.primary).copy(alpha = 0.32f)
+                        } else {
+                            baseBubbleBg
+                        }
+                        val rowHighlightBg = if (isSelected) {
+                            (if (isNothing) NothingRed else colors.primary).copy(alpha = 0.14f)
+                        } else {
+                            Color.Transparent
+                        }
                         val bubbleFg = if (isMine) {
                             if (isNothing) Color.White else colors.onPrimaryContainer
                         } else {
@@ -586,15 +627,12 @@ fun JammingChatPanel(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(top = topGap)
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(RoundedCornerShape(8.dp))
                                 .background(rowHighlightBg)
                                 .animateItem(
-                                    fadeInSpec = tween(durationMillis = 140),
-                                    fadeOutSpec = tween(durationMillis = 140),
-                                    placementSpec = spring(
-                                        dampingRatio = Spring.DampingRatioNoBouncy,
-                                        stiffness = Spring.StiffnessMedium,
-                                    ),
+                                    fadeInSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing),
+                                    fadeOutSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing),
+                                    placementSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
                                 ),
                         ) {
                             Box(
@@ -798,35 +836,38 @@ fun JammingChatPanel(
                                             ) {
                                                 Column(
                                                     modifier = Modifier.padding(
-                                                        start = 11.dp,
-                                                        end = 9.dp,
-                                                        top = 6.dp,
-                                                        bottom = if (reactions.isNotEmpty()) 11.dp else 6.dp,
+                                                        start = 7.dp,
+                                                        end = 6.dp,
+                                                        top = 4.dp,
+                                                        bottom = if (reactions.isNotEmpty()) 9.dp else 4.dp,
                                                     ),
                                                 ) {
                                                     if (!isMine && !prevSame) {
                                                         Text(
                                                             text = msg.username,
-                                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                                fontWeight = FontWeight.Bold,
+                                                                fontSize = 11.sp,
+                                                            ),
                                                             color = if (isNothing) NothingRed else colors.primary,
-                                                            modifier = Modifier.padding(bottom = 2.dp),
+                                                            modifier = Modifier.padding(bottom = 1.dp),
                                                         )
                                                     }
 
                                                     // Quoted reply card inside bubble (tap to jump & highlight)
                                                     if (quotedMsg != null) {
                                                         Surface(
-                                                            shape = RoundedCornerShape(8.dp),
+                                                            shape = RoundedCornerShape(6.dp),
                                                             color = bubbleFg.copy(alpha = 0.08f),
                                                             modifier = Modifier
-                                                                .padding(bottom = 5.dp)
+                                                                .padding(bottom = 3.dp)
                                                                 .clickable {
-                                                                    val targetIdx = visibleMessages.indexOfFirst {
+                                                                    val targetIdx = displayMessages.indexOfFirst {
                                                                         (quotedMsg.id.isNotBlank() && it.message.id == quotedMsg.id) ||
                                                                             (it.message.text == quotedMsg.text && it.message.username == quotedMsg.username)
                                                                     }
                                                                     if (targetIdx >= 0) {
-                                                                        highlightedMessageKey = visibleMessages[targetIdx].key
+                                                                        highlightedMessageKey = displayMessages[targetIdx].key
                                                                         scope.launch {
                                                                             listState.animateScrollToItem(targetIdx)
                                                                         }
@@ -835,22 +876,22 @@ fun JammingChatPanel(
                                                         ) {
                                                             Row(
                                                                 verticalAlignment = Alignment.CenterVertically,
-                                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
                                                             ) {
                                                                 Box(
                                                                     modifier = Modifier
-                                                                        .width(3.dp)
-                                                                        .height(26.dp)
+                                                                        .width(2.dp)
+                                                                        .height(22.dp)
                                                                         .background(
                                                                             if (isNothing) NothingRed else colors.primary,
                                                                             RoundedCornerShape(999.dp),
                                                                         ),
                                                                 )
-                                                                Spacer(Modifier.width(7.dp))
+                                                                Spacer(Modifier.width(5.dp))
                                                                 Column {
                                                                     Text(
                                                                         text = quotedMsg.username,
-                                                                        fontSize = 11.sp,
+                                                                        fontSize = 10.5.sp,
                                                                         fontWeight = FontWeight.Bold,
                                                                         color = if (isNothing && isMine) Color.White else if (isNothing) NothingRed else colors.primary,
                                                                         maxLines = 1,
@@ -858,7 +899,7 @@ fun JammingChatPanel(
                                                                     )
                                                                     Text(
                                                                         text = quotedMsg.text,
-                                                                        fontSize = 11.sp,
+                                                                        fontSize = 10.5.sp,
                                                                         color = bubbleFg.copy(alpha = 0.78f),
                                                                         maxLines = 1,
                                                                         overflow = TextOverflow.Ellipsis,
@@ -871,12 +912,12 @@ fun JammingChatPanel(
                                                     // Message text + crisp bottom-right inline timestamp & double-tick
                                                     Row(
                                                         verticalAlignment = Alignment.Bottom,
-                                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                                                     ) {
                                                         Text(
                                                             text = msg.text,
                                                             style = MaterialTheme.typography.bodyMedium.copy(
-                                                                lineHeight = 19.sp,
+                                                                lineHeight = 17.sp,
                                                             ),
                                                             color = bubbleFg,
                                                             modifier = Modifier

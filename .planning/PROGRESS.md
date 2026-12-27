@@ -16,14 +16,23 @@ Update both when a step changes the plan; update this file after every step.
 
 **Desktop App:** Planned as a **KMP Compose Desktop** thin shell (`:desktopApp`) sharing **both UI and backend** from `:shared` (`desktopApp/` is not currently on disk).
 
-**Current on-disk notes (measured 2026-12-27):**
-- `shared/build.gradle.kts` uses `jvm()` / `shared/src/jvmMain/` (5 platform helper files currently on disk; no `DesktopPlayerController` or `DesktopModule` file on disk yet).
-- Version catalog (`gradle/libs.versions.toml`): `kotlin = 2.5.0`, `androidGradlePlugin = 9.3.3`, `composeMultiplatform = 1.13.0`, `compose = 1.13.1`, `material3 = 1.5.0`, `lifecycle = 2.11.1`, `navigation = 2.10.2`, `jbNavigation = 2.10.0`, `room = 2.8.5`, `koin = 4.2.2`, `ktor = 3.6.3`. Note mismatch to align when scaffolding `:desktopApp`: `composeMultiplatformMaterial3` is still `1.10.0-alpha05`.
+**Current on-disk notes (measured 2026-12-27, after `e5c299f`):**
+- `shared/build.gradle.kts` uses `jvm()` / `shared/src/jvmMain/` (5 platform helper files currently on disk; no `DesktopPlayerController`, `DesktopDatabase`, or `desktopModule` file on disk yet).
+- **Found gap:** `tuiApp/src/main/kotlin/pushkar/chorus/music/tui/Main.kt` imports `pushkar.chorus.music.di.desktopModule`, which is currently missing from `shared/src/jvmMain/`. Step 2 will restore/add `DesktopDatabase`, desktop DataStore, `desktopModule()`, and the JVM `PlayerController` impl so both `:desktopApp` and `:tuiApp` compile and share the same backend.
+- Version catalog (`gradle/libs.versions.toml`): `kotlin = 2.5.0`, `androidGradlePlugin = 9.3.3`, `composeMultiplatform = 1.13.0`, `composeMultiplatformMaterial3 = 1.13.0` (aligned in Step 1 from `1.10.0-alpha05`), `compose = 1.13.1`, `material3 = 1.5.0`, `lifecycle = 2.11.1`, `navigation = 2.10.2`, `jbNavigation = 2.10.0`, `room = 2.8.5`, `koin = 4.2.2`, `ktor = 3.6.3`.
 
-**Last pushed commit:** `a16ee44` "feat(kmp): share mood, new release, browse screens and item components"
+**Staged (Step 1 — not committed, waiting for build check):**
+- `gradle/libs.versions.toml`: bumped `composeMultiplatformMaterial3` from `1.10.0-alpha05` → `1.13.0` (stable, matches `composeMultiplatform = 1.13.0` and Android `material3 = 1.5.0`).
+- `.planning/PROGRESS.md`, `.planning/KMP_MIGRATION.md`: updated Step 1 status and Step 2 finding (`tuiApp` → missing `desktopModule()`).
 
-**Staged (not committed — waiting for phone test):** 3 files, step-69 (`AccountScreen.kt` moved to `:shared` `jvmSharedMain`; `NavigationBuilder.kt` updated) + step-70 (`SharedYouTubeGridItem.kt` added to `:shared` `jvmSharedMain`).
-Checkpoint: `step-70-D9-shared-youtube-grid-item.patch`.
+**Last pushed commit:** `e5c299f` "Release v2.1.1"
+
+**Rule 6 added (2026-12-27) — Platform parity & 3-family UX matrix (see `KMP_MIGRATION.md` Rule 6 for full table):**
+- Share backend, ViewModels, state, contracts, and reusable content composables in `:shared` — adapt chrome, input model, and OS integrations per platform family.
+- Gate OS-only features via capability flags (`supportsSystemLockscreen`, `supportsHomeWidgets`, `supportsSystemSpatializer`, `supportsPullToRefresh`, `supportsHaptics`, `supportsTopBarHaze`).
+- **Mobile (Android + future iOS):** share the mobile shell (bottom bar, MiniPlayer, pull-to-refresh, swipe/long-press, bottom sheets, haptics, progressive `TopBarHazeOverlay`), Share-sheet, shortcuts, rotation/IME/safe-area insets, metered-data toggles, Android Auto / CarPlay, Media3 / AVFoundation, AudioFocus / `AVAudioSession`, becoming-noisy, call interruptions. **Android-only (explicitly excluded from iOS):** Lock Screen AOD / keyguard overlay (`LockscreenBiometricHelper` only detects sensor type for the Android lock screen — Chorus has **no biometric authentication**), **home screen widgets (not planned for iOS)**, Quick Settings tile, APK updater, WorkManager, `ucrop`, `Palette`, `SystemSpatializerInfo`/`Spatial360AudioProcessor`, `GpuStartupWarmup`, `FailsafeCacheHandler`, `smoothCorner`, `lottie-compose`.
+- **Desktop (Windows, macOS, Linux):** sidebar rail + full-width bottom playback bar + right-click/hover + global/local hotkeys + drag-and-drop + output device selector + per-app volume + local folder watching + multi-window/tray/startup + native Discord RPC + SMTC/Now Playing/MPRIS + Fullscreen Ambient/AOD/StandBy idle mode (shared clock/AOD UI + OLED burn-in shift + always-on-top mini window) + `jpackage` installers; `TopBarHazeOverlay` opt-in/adapted.
+- **Terminal (`tuiApp`, Windows/macOS/Linux):** CLI commands + JSON/plain stdout, pane-based TUI with Vim keys, ANSI/ASCII art, UTF-8 setup (esp. Windows), headless/SSH/`tmux`, zero GPU/Compose/Skiko overhead, local socket/IPC status export, `~/.config/chorus/`, clear `mpv`-missing error.
 
 **What is staged:**
 - D9 prereq #1: Compose UI in `:shared` (CMP plugins + `cmp-*` deps, `compose` catalog 1.10.5)

@@ -873,6 +873,9 @@ internal fun MorphingTrackHeaderRow(
     }
 }
 
+private val previewIntroCache = android.util.LruCache<String, String>(64)
+private val previewLoadingCache = android.util.LruCache<String, String>(64)
+
 @Composable
 internal fun DefaultLyricPreviewStrip(
     positionProvider: () -> Long,
@@ -984,10 +987,12 @@ internal fun DefaultLyricPreviewStrip(
     val introLines = androidx.compose.ui.res.stringArrayResource(R.array.lyrics_intro_lines)
     val loadingLines = androidx.compose.ui.res.stringArrayResource(R.array.lyrics_loading_lines)
     val introLine = remember(songId) {
-        introLines.random()
+        val key = songId ?: "__none__"
+        previewIntroCache.get(key) ?: introLines.random().also { previewIntroCache.put(key, it) }
     }
     val loadingLine = remember(songId) {
-        loadingLines.random()
+        val key = songId ?: "__none__"
+        previewLoadingCache.get(key) ?: loadingLines.random().also { previewLoadingCache.put(key, it) }
     }
     val firstSungIndex = remember(parsedLines) { parsedLines.indexOfFirst { !it.isGap } }
     val isCheckingLyrics = parsedLines.isEmpty() && lyricsAvailability is LyricsAvailability.Checking

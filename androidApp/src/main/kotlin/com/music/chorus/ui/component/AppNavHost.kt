@@ -18,7 +18,7 @@ import pushkar.chorus.music.ui.screens.Screens
 import pushkar.chorus.music.ui.screens.navigationBuilder
 
 private val EmphasizedEasing = CubicBezierEasing(0.2f, 0.0f, 0.0f, 1.0f)
-private const val NAV_TRANSITION_DURATION_MS = 400
+private const val NAV_TRANSITION_DURATION_MS = 240
 private val NavSlideSpec = tween<IntOffset>(durationMillis = NAV_TRANSITION_DURATION_MS, easing = EmphasizedEasing)
 private val NavFadeSpec = tween<Float>(durationMillis = NAV_TRANSITION_DURATION_MS, easing = EmphasizedEasing)
 

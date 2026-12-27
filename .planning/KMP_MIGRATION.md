@@ -51,6 +51,29 @@
 > Each patch is cumulative from `main`. To return to step NN: unstage everything,
 > then `git apply --index .planning/patches/step-NN-<name>.patch` (ask the user first).
 
+> **Rule 6 — Share logic & building blocks, adapt UX per platform family.** (approved 2026-12-27)
+> Share backend, ViewModels, state, navigation contracts, design tokens, and reusable
+> content/component composables in `:shared` — **never** force a phone shell onto Desktop
+> or GUI assumptions onto Terminal. Each platform family keeps its own native feel:
+> - Gate OS-only features behind capability flags (e.g., `supportsSystemLockscreen`,
+>   `supportsHomeWidgets`, `supportsSystemSpatializer`,
+>   `supportsPullToRefresh`, `supportsHaptics`, `supportsTopBarHaze`).
+> - **Top bar Haze (`TopBarHazeOverlay`):** Skiko/Desktop renders `Haze` fine technically,
+>   but mobile `statusBarTop + AppBarHeight` progressive fade-blur assumes a phone status bar
+>   and edge-to-edge scrolling under transparent system bars. Keep it Android/mobile-default
+>   and opt-in/adapted on Desktop (solid/translucent header or subtle hairline divider).
+> - **Lock Screen / AOD / Ambient:** Share the visual UI (`LockscreenClock`,
+>   `LockscreenFonts`, `LockscreenAodOverlay`, `LockscreenPlayer`, `AmbientModeScreen`,
+>   `AmbientGlowBackground`). Keep OS lockscreen/keyguard/biometric hooks mobile-only, and
+>   expose the shared UI on Desktop as a **Fullscreen Ambient / StandBy Mode** (hotkey / idle
+>   timer / optional OLED burn-in shift) or always-on-top mini overlay.
+>
+> | Platform family | Targets | Distinct UX & OS-specific features |
+> |---|---|---|
+> | **Mobile** | Android (`:androidApp`) & future iOS (`iosApp/`) | Bottom bar + floating `MiniPlayer`, pull-to-refresh, swipe/long-press menus, bottom sheets, haptics, progressive top-bar haze (`TopBarHazeOverlay`). OS media/audio: Media3 (Android) / AVFoundation (iOS), Android Auto / CarPlay, notifications, becoming-noisy/headset disconnect, AudioFocus / `AVAudioSession`, call interruptions, battery-optimization/background rules. OS surfaces (both): app shortcuts, Share-sheet, rotation lock, dynamic/system colors, IME/safe-area insets, metered/Wi-Fi-only downloads. **Android-only (explicitly excluded from iOS):** Lock Screen AOD / keyguard overlay (`LockscreenActivity`, `LockscreenPlayerManager`, and `LockscreenBiometricHelper` — note: Chorus has **no biometric authentication**, this helper only detects sensor type for the Android lock screen), **home screen widgets (`widget/`, explicitly not planned for iOS)**, Quick Settings tile, APK updater (`chorusmusic/updater`), WorkManager, `ucrop`, Android `Palette`, `SystemSpatializerInfo`, `Spatial360AudioProcessor`, `GpuStartupWarmup`, `FailsafeCacheHandler`, `smoothCorner`, `lottie-compose`. |
+> | **Desktop** | Windows, macOS, Linux (`:desktopApp`) | Persistent **sidebar rail** + full-width **bottom playback bar**, centered modals / popovers / side drawers, hover states, **right-click context menus**, explicit refresh button / `Ctrl+R` / `F5`. Windowing & OS: custom/frameless title bar, window size/position persistence, multi-window / detachable lyrics or queue, minimize/close-to-tray, launch at startup, global/local hotkeys, drag-and-drop audio/playlist/backup files, scroll-wheel volume & seek. Audio & files: `mpv` (via `PlayerController`), output device selector, per-app volume, local folder watching, direct filesystem paths & *Open in Explorer/Finder*. Extras: native Discord Rich Presence, SMTC (Windows) / Now Playing (macOS) / MPRIS (Linux), Fullscreen Ambient / AOD / StandBy idle mode (+ OLED burn-in shift & always-on-top mini window), `jpackage` installers (MSI/DMG/AppImage). |
+> | **Terminal** | Windows, macOS, Linux (`:tuiApp`) | One-shot CLI commands (`search`, `play`, `pause`, `next`), scriptable JSON/plain stdout + exit codes. Pane-based TUI (search/queue/synced lyrics/library), Vim-style keys (`j/k`, `/`, `q`, `Space`), adaptive ANSI colors & ASCII/Unicode art, UTF-8 console setup (esp. Windows). Headless/SSH/`tmux` friendly, zero Compose/Skiko/GPU overhead, local socket/IPC status export (e.g., `waybar`/`polybar`/prompt), plain config (`~/.config/chorus/`), clear `mpv`-missing error. |
+
 This means:
 - You can stop the migration at any point and still have a fully working Android app.
 - Nothing is ever deleted from existing code — only new things are added alongside it.
@@ -227,12 +250,12 @@ Target layout, modeled on how Metrolist is organized (structure only, Rule 4):
 
 | Step | What | Library / approach | Touches `app` | Status (details in PROGRESS.md) |
 |---|---|---|---|---|
-| D0 | Align Compose Multiplatform with Android's Compose 1.10 | CMP 1.10.3 | No | ✅ committed (`94aeb5b`) |
+| D0 | Align Compose Multiplatform with Android's Compose & Material3 | CMP `1.13.0`, `composeMultiplatformMaterial3` `1.13.0` (aligned from `1.10.0-alpha05` in Step 1) | No | ✅ aligned (build check pending) |
 | D1 | Create empty `:shared` module (android + desktop targets) | `com.android.kotlin.multiplatform.library` + KMP | No | ✅ committed (`94aeb5b`) |
 | D2 | Move models, constants, clean utils | plain moves | Yes | ✅ committed (`94aeb5b`), section "D2 details" |
 | D3 | Database | Room multiplatform. As built: entities + `CommonDao` (Flow/suspend) in `:shared`; Android `InternalDatabase` + migrations + blocking `DatabaseDao` stay in `app`; separate `DesktopDatabase` v1 | Yes | ✅ committed (`c17a1c9`), section "D3" |
 | D4 | Preferences | multiplatform DataStore. As built: keys + read helpers shared; Android keeps its one `Context.dataStore`; desktop store `~/.chorus/settings.preferences_pb` | Yes | ✅ committed (`f27c317`), section "D4" |
-| D5 | Dependency injection | As built: Koin on desktop only (D5a); Android keeps Hilt, shared classes use plain constructors | Yes | ✅ D5a committed (`f27c317`), section "D5" |
+| D5 | Dependency injection | As built: Koin on desktop/TUI only (D5a); Android keeps Hilt, shared classes use plain constructors. **Note (2026-12-27):** `pushkar.chorus.music.di.desktopModule` is currently missing from `shared/src/jvmMain/` (still imported by `tuiApp`) and will be restored in Step 2. | Yes | 🔶 needs `desktopModule()` in `jvmMain` (Step 2) |
 | D6 | ViewModels | multiplatform `androidx.lifecycle` ViewModel; Android builds shared VMs through empty `@HiltViewModel` subclasses in `app` | Yes | 🔶 28 of 38 VMs shared (`f738b23`); 12 left need bigger seams; sections "D6", "D6c", "D6c2" |
 | D7 | Player | common player interface in `shared`; Media3 implementation stays in `app`; desktop implementation in `desktopMain` (mpv vs FFmpeg, decided once, reused by terminal) | Yes | 🔶 D7a–D7c committed (`85188c5`). **Staged (step-73):** `DesktopPlayerController` in `desktopMain`, registered in `DesktopModule` |
 | D8 | Navigation | multiplatform navigation-compose (closest to what `app` uses) | Yes | 🔶 D8a staged (step-37: shared `AppNavigator`, Android adapter over NavController); D8c library choice before D10 |

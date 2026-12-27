@@ -45,12 +45,12 @@ object LyricsProviderRegistry {
         "Paxsenix",
         "Unison",
         "SimpMusic",
+        "YouTubeSubtitle",
+        "YouTubeMusic",
         "PetitLyrics",
         "LrcLib",
         "Kugou",
         "Musixmatch",
-        "YouTubeSubtitle",
-        "YouTubeMusic",
         "Megalobiz",
         "JioSaavn",
         "Genius",
@@ -60,18 +60,20 @@ object LyricsProviderRegistry {
         deserializeProviderOrder(orderString).mapNotNull { getProviderByName(it) }
 
     fun getProviderNameForEnum(enum: PreferredLyricsProvider): String = when (enum) {
-        PreferredLyricsProvider.LRCLIB        -> "LrcLib"
-        PreferredLyricsProvider.KUGOU         -> "Kugou"
-        PreferredLyricsProvider.BETTER_LYRICS -> "BetterLyrics"
-        PreferredLyricsProvider.SIMPMUSIC     -> "SimpMusic"
-        PreferredLyricsProvider.YOULYPLUS     -> "YouLyPlus"
-        PreferredLyricsProvider.PAXSENIX      -> "Paxsenix"
-        PreferredLyricsProvider.UNISON        -> "Unison"
-        PreferredLyricsProvider.MUSIXMATCH    -> "Musixmatch"
-        PreferredLyricsProvider.LRC_RED       -> "LrcRed"
-        PreferredLyricsProvider.BINI_LYRICS   -> "BiniLyrics"
-        PreferredLyricsProvider.GENIUS        -> "Genius"
-        PreferredLyricsProvider.MEGALOBIZ     -> "Megalobiz"
+        PreferredLyricsProvider.LRCLIB           -> "LrcLib"
+        PreferredLyricsProvider.KUGOU            -> "Kugou"
+        PreferredLyricsProvider.BETTER_LYRICS    -> "BetterLyrics"
+        PreferredLyricsProvider.SIMPMUSIC        -> "SimpMusic"
+        PreferredLyricsProvider.YOULYPLUS        -> "YouLyPlus"
+        PreferredLyricsProvider.PAXSENIX         -> "Paxsenix"
+        PreferredLyricsProvider.UNISON           -> "Unison"
+        PreferredLyricsProvider.MUSIXMATCH       -> "Musixmatch"
+        PreferredLyricsProvider.LRC_RED          -> "LrcRed"
+        PreferredLyricsProvider.BINI_LYRICS      -> "BiniLyrics"
+        PreferredLyricsProvider.YOUTUBE_MUSIC    -> "YouTubeMusic"
+        PreferredLyricsProvider.YOUTUBE_SUBTITLE -> "YouTubeSubtitle"
+        PreferredLyricsProvider.GENIUS           -> "Genius"
+        PreferredLyricsProvider.MEGALOBIZ        -> "Megalobiz"
     }
 
     fun getDisplayName(name: String): String = when (name) {

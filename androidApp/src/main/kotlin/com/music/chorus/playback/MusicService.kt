@@ -2047,8 +2047,15 @@ class MusicService :
 
     fun toggleLike() {
         scope.launch {
-            val songToToggle = currentSong.first()
-            songToToggle?.let {
+            val meta = currentMediaMetadata.value ?: player.currentMetadata ?: return@launch
+            var existing = database.song(meta.id).first()
+            if (existing == null) {
+                database.query { insert(meta) }
+                existing = kotlinx.coroutines.withTimeoutOrNull(1_000L) {
+                    database.song(meta.id).first { it != null }
+                }
+            }
+            existing?.let {
                 val song = it.song.toggleLike()
                 database.query {
                     update(song)

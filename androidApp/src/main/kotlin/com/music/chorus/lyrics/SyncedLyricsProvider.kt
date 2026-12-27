@@ -14,7 +14,23 @@ internal fun List<LyricLine>.toChorusLyrics(): String {
         if (alignment == LyricAlignment.End) append("{agent:v2}")
         if (words.isEmpty()) append(text) else words.forEachIndexed { index, word ->
             if (index > 0) append(' ')
-            append("<${stamp(word.startMs)}>${word.text}")
+            if (word.syllables.size > 1) {
+                word.syllables.forEach { syl ->
+                    val piece = word.text.substring(
+                        syl.startChar.coerceIn(0, word.text.length),
+                        syl.endChar.coerceIn(0, word.text.length),
+                    )
+                    if (piece.isNotEmpty()) {
+                        val s = syl.startMs.coerceAtLeast(0L)
+                        val e = syl.endMs.coerceAtLeast(s)
+                        append("<${stamp(s)}|${stamp(e)}>$piece")
+                    }
+                }
+            } else {
+                val s = word.startMs.coerceAtLeast(0L)
+                val e = word.endMs.coerceAtLeast(s)
+                append("<${stamp(s)}|${stamp(e)}>${word.text}")
+            }
         }
     }
     return flatMap { line -> listOfNotNull(line.row(), line.background?.row(true)) }.joinToString("\n")

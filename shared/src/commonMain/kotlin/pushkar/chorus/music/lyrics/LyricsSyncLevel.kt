@@ -4,23 +4,29 @@ enum class LyricsSyncLevel(val label: String) {
     PLAIN("Plain lyrics"), LINE("Line synced"), WORD("Word by word");
 
     companion object {
-        private val lineStamp = Regex("""^\[(\d{1,3}):(\d{2})\.(\d{2,3})]""")
-        private val wordStamp = Regex("""<(\d{1,3}):(\d{2})\.(\d{2,3})(?:\|(\d{1,3}):(\d{2})\.(\d{2,3}))?>([^<]+)""")
+        private val lineStamp = Regex("""^\[(\d{1,3}):(\d{2})[.:](\d{2,3})]""")
+        private val wordStamp = Regex("""<(\d{1,3}):(\d{2})[.:](\d{2,3})(?:\|(\d{1,3}):(\d{2})[.:](\d{2,3}))?>([^<]+)""")
         private fun MatchResult.time(offset: Int = 1): Long =
             groupValues[offset].toLong() * 60_000 + groupValues[offset + 1].toLong() * 1000 +
                     groupValues[offset + 2].padEnd(3, '0').toLong()
 
         private val ttmlTimedSpan = Regex("""<span\b[^>]*\bbegin\s*=\s*"[^"]+"[^>]*\bend\s*=\s*"[^"]+"[^>]*>""", RegexOption.IGNORE_CASE)
         private val ttmlTimedParagraph = Regex("""<p\b[^>]*\bbegin\s*=\s*"[^"]+"[^>]*>""", RegexOption.IGNORE_CASE)
+        private val karaokeLine = Regex("""^\[\d{1,8},\d{1,8}].*\(\d{1,8},\d{1,8}(?:,\d{1,8})?\)""")
 
         fun detect(lyrics: String): LyricsSyncLevel {
-            if (lyrics.contains("<tt", ignoreCase = true) || lyrics.contains("<p begin=", ignoreCase = true)) {
-                if (ttmlTimedSpan.containsMatchIn(lyrics)) return WORD
-                if (ttmlTimedParagraph.containsMatchIn(lyrics)) return LINE
+            val normalized = if (lyrics.contains("&lt;tt", ignoreCase = true)) {
+                lyrics.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"")
+                    .replace("&#39;", "'").replace("&apos;", "'").replace("&amp;", "&")
+            } else lyrics
+            if (normalized.contains("<tt", ignoreCase = true) || normalized.contains("<p begin=", ignoreCase = true)) {
+                if (ttmlTimedSpan.containsMatchIn(normalized)) return WORD
+                if (ttmlTimedParagraph.containsMatchIn(normalized)) return LINE
             }
             val lineTimes = hashSetOf<Long>()
-            for (raw in lyrics.lineSequence()) {
+            for (raw in normalized.lineSequence()) {
                 val line = raw.trim()
+                if (karaokeLine.containsMatchIn(line)) return WORD
                 lineStamp.find(line)?.let { lineTimes.add(it.time()) }
                 val words = wordStamp.findAll(line).filter { word ->
                     word.groupValues[7].isNotBlank() &&

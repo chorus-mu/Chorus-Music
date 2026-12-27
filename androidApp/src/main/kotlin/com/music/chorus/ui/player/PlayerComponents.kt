@@ -758,6 +758,8 @@ internal fun MorphingTrackHeaderRow(
                     contentDescription = null,
                     tint = if (isNothing) {
                         if (liked) nothingTokens.accentRed else nothingTokens.textPrimary
+                    } else if (liked) {
+                        Color(0xFFFFD54F)
                     } else {
                         Color.White
                     },

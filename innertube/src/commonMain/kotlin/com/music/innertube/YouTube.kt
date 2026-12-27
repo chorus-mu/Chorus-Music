@@ -1372,22 +1372,44 @@ object YouTube {
 
     private fun extractTimedLyricsLrc(root: kotlinx.serialization.json.JsonElement): String? {
         val data = findJsonArrayNamed(root, "timedLyricsData") ?: return null
-        val lines = data.mapNotNull { element ->
+        val rawCues = data.mapNotNull { element ->
             val obj = element as? kotlinx.serialization.json.JsonObject ?: return@mapNotNull null
             val rawText = (obj["lyricLine"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
             if (rawText.isEmpty()) return@mapNotNull null
             val cue = obj["cueRange"] as? kotlinx.serialization.json.JsonObject
             val startMs = (cue?.get("startTimeMilliseconds") as? JsonPrimitive)
                 ?.contentOrNull?.toLongOrNull() ?: return@mapNotNull null
+            val endMs = (cue?.get("endTimeMilliseconds") as? JsonPrimitive)
+                ?.contentOrNull?.toLongOrNull()
             val text = if (rawText.all { it == '♪' || it.isWhitespace() }) "" else rawText
-            startMs to text
+            Triple(startMs, endMs, text)
         }.sortedBy { it.first }
-        if (lines.none { it.second.isNotEmpty() }) return null
-        return lines.joinToString("\n") { (startMs, text) ->
-            val minutes = startMs / 60_000L
-            val seconds = (startMs / 1_000L) % 60L
-            val millis = startMs % 1_000L
-            "[%02d:%02d.%03d]%s".format(minutes, seconds, millis, text)
+        // Collapse consecutive empty instrumental markers and drop leading/trailing blanks.
+        val lines = ArrayList<Triple<Long, Long?, String>>(rawCues.size)
+        for (cue in rawCues) {
+            if (cue.third.isEmpty() && lines.lastOrNull()?.third?.isEmpty() == true) continue
+            lines += cue
+        }
+        while (lines.isNotEmpty() && lines.first().third.isEmpty()) lines.removeAt(0)
+        while (lines.isNotEmpty() && lines.last().third.isEmpty()) lines.removeAt(lines.lastIndex)
+        if (lines.none { it.third.isNotEmpty() }) return null
+        fun stamp(ms: Long): String {
+            val safe = ms.coerceAtLeast(0L)
+            val minutes = (safe / 60_000L).toString().padStart(2, '0')
+            val seconds = ((safe / 1_000L) % 60L).toString().padStart(2, '0')
+            val millis = (safe % 1_000L).toString().padStart(3, '0')
+            return "$minutes:$seconds.$millis"
+        }
+        return buildString {
+            for (i in lines.indices) {
+                val (startMs, endMs, text) = lines[i]
+                if (i > 0) append('\n')
+                append('[').append(stamp(startMs)).append(']').append(text)
+                val nextStart = lines.getOrNull(i + 1)?.first
+                if (text.isNotEmpty() && endMs != null && endMs > startMs && nextStart != null && nextStart - endMs >= 4_000L) {
+                    append('\n').append('[').append(stamp(endMs)).append(']')
+                }
+            }
         }
     }
 
@@ -1493,14 +1515,36 @@ object YouTube {
     }
 
     suspend fun transcript(videoId: String): Result<String> = runCatching {
-        val response = innerTube.getTranscript(WEB, videoId).body<GetTranscriptResponse>()
-        response.actions?.firstOrNull()?.updateEngagementPanelAction?.content?.transcriptRenderer?.body?.transcriptBodyRenderer?.cueGroups?.joinToString(separator = "\n") { group ->
-            val time = group.transcriptCueGroupRenderer.cues[0].transcriptCueRenderer.startOffsetMs
-            val text = group.transcriptCueGroupRenderer.cues[0].transcriptCueRenderer.cue.simpleText
-                .trim('♪')
-                .trim(' ')
-            "[%02d:%02d.%03d]$text".format(time / 60000, (time / 1000) % 60, time % 1000)
-        }!!
+        val rawBody = innerTube.getTranscript(WEB, videoId).bodyAsText()
+        val root = Json.parseToJsonElement(rawBody)
+        val cues = ArrayList<Pair<Long, String>>()
+        fun collectCues(element: kotlinx.serialization.json.JsonElement) {
+            when (element) {
+                is kotlinx.serialization.json.JsonObject -> {
+                    (element["transcriptCueRenderer"] as? kotlinx.serialization.json.JsonObject)?.let { cue ->
+                        val startMs = (cue["startOffsetMs"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull()
+                        val text = cue["cue"]?.let(::collectJsonTextRuns)?.joinToString("").orEmpty()
+                            .trim(' ', '\n', '♪')
+                        if (startMs != null && text.isNotEmpty()) {
+                            cues += startMs to text
+                        }
+                    }
+                    element.values.forEach(::collectCues)
+                }
+                is kotlinx.serialization.json.JsonArray -> element.forEach(::collectCues)
+                else -> Unit
+            }
+        }
+        collectCues(root)
+        check(cues.isNotEmpty()) { "Transcript unavailable" }
+        cues.sortBy { it.first }
+        cues.joinToString("\n") { (time, text) ->
+            val safe = time.coerceAtLeast(0L)
+            val m = (safe / 60_000L).toString().padStart(2, '0')
+            val s = ((safe / 1_000L) % 60L).toString().padStart(2, '0')
+            val ms = (safe % 1_000L).toString().padStart(3, '0')
+            "[$m:$s.$ms]$text"
+        }
     }
 
     suspend fun visitorData(): Result<String> = runCatching {

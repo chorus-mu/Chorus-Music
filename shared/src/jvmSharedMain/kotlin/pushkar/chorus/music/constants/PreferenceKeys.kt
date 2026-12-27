@@ -426,6 +426,8 @@ enum class PreferredLyricsProvider {
     MUSIXMATCH,
     LRC_RED,
     BINI_LYRICS,
+    YOUTUBE_MUSIC,
+    YOUTUBE_SUBTITLE,
     GENIUS,
     MEGALOBIZ
 }

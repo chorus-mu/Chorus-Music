@@ -115,15 +115,21 @@ constructor(
         val cleanTitle = mediaMetadata.title.forLyricsSearch()
         val artistName = mediaMetadata.artists.joinToString { it.name }.artistForLyricsSearch()
         val resolvedIsrc = resolveIsrc(mediaMetadata)
+        val isInstrumentalTitle = pushkar.chorus.music.lyrics.LyricsUtils.isInstrumentalTrackTitle(mediaMetadata.title)
+        val effectiveProviders = if (isInstrumentalTitle) {
+            providers.filter { it.name == "YouTube Music" || it.name == "YouTube Subtitle" }
+        } else {
+            providers
+        }
 
         return coroutineScope {
             val policy = LyricsUpgradePolicy()
-            initialLyrics?.takeIf { initial -> providers.any { it.name == initial.provider } }?.let {
-                policy.consider(it.provider, providers.indexOfFirst { p -> p.name == it.provider }, it.lyrics)
+            initialLyrics?.takeIf { initial -> effectiveProviders.any { it.name == initial.provider } }?.let {
+                policy.consider(it.provider, effectiveProviders.indexOfFirst { p -> p.name == it.provider }, it.lyrics)
             }
-            val remaining = providers.indices.toMutableList()
+            val remaining = effectiveProviders.indices.toMutableList()
             if (!prioritizeSyllableSync) {
-                val fallback = providers.indexOfFirst { it.name == "LrcLib" }
+                val fallback = effectiveProviders.indexOfFirst { it.name == "LrcLib" }
                 if (fallback > 2) {
                     remaining.remove(fallback)
                     remaining.add(2, fallback)
@@ -144,7 +150,7 @@ constructor(
                     inFlight++
                     jobs += launch(Dispatchers.IO) {
                         try {
-                            val result = providers[index].getLyrics(
+                            val result = effectiveProviders[index].getLyrics(
                                 mediaMetadata.id,
                                 cleanTitle,
                                 artistName,
@@ -170,7 +176,7 @@ constructor(
                     val (index, result) = answer
                     inFlight--
                     completed += index
-                    val provider = providers[index]
+                    val provider = effectiveProviders[index]
                     result.getOrNull()?.takeIf {
                         it.isNotBlank() && it != LYRICS_NOT_FOUND &&
                                 provider.isEnabled(context) &&

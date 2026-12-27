@@ -90,6 +90,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -317,7 +318,7 @@ fun Queue(
 
         val coroutineScope = rememberCoroutineScope()
 
-        val headerItems = 1
+        val headerItems = if (isInlineFluid) 1 else 0
         val lazyListState = rememberLazyListState()
         var dragInfo by remember { mutableStateOf<Pair<Int, Int>?>(null) }
 
@@ -915,10 +916,6 @@ fun Queue(
                         .nestedScroll(queueDeckNestedScroll)
                         .nestedScroll(state.preUpPostDownNestedScrollConnection)
                 ) {
-                    item(key = "queue_top_spacer") {
-                        Spacer(modifier = Modifier.height(0.dp))
-                    }
-
                     if (isInlineFluid) {
                         item(key = "inline_queue_controls") {
                             queueControlsContent()
@@ -932,7 +929,7 @@ fun Queue(
                         ReorderableItem(
                             state = reorderableState,
                             key = window.uid.toString(),
-                        ) {
+                        ) { isDragging ->
                             val currentItem by rememberUpdatedState(window)
                             val isActive = window.uid == currentPlayingUid
                             val dismissBoxState =
@@ -994,9 +991,9 @@ fun Queue(
                                             isActive = isActive,
                                             isPlaying = isPlaying && isActive,
                                             drawHighlight = !isInlineFluid,
-                                            shape = listItemShape(index, mutableQueueWindows.size),
+                                            shape = if (isInlineFluid && isDragging) RoundedCornerShape(14.dp) else listItemShape(index, mutableQueueWindows.size),
                                             color = if (isInlineFluid) {
-                                                Color.Transparent
+                                                if (isDragging) Color.White.copy(alpha = 0.14f) else Color.Transparent
                                             } else {
                                                 MaterialTheme.colorScheme.surfaceContainer
                                             },
@@ -1047,7 +1044,10 @@ fun Queue(
                                         modifier =
                                             Modifier
                                                 .fillMaxWidth()
-                                                .background(background)
+                                                .zIndex(if (isDragging) 1f else 0f)
+                                                .background(
+                                                    if (isInlineFluid && isDragging) Color.Black.copy(alpha = 0.28f) else background
+                                                )
                                                 .combinedClickable(
                                                     onClick = {
                                                         if (inSelectMode) {

@@ -3,7 +3,7 @@ package pushkar.chorus.music.lyrics.synced
 object EnhancedLrc {
 
     private val LINE = Regex("""^\[(\d{1,3}):(\d{2})[.:](\d{2,3})](.*)$""")
-    private val WORD = Regex("""<(\d{1,3}):(\d{2})[.:](\d{2,3})>([^<]*)""")
+    private val WORD = Regex("""<(\d{1,3}):(\d{2})[.:](\d{2,3})(?:\|(\d{1,3}):(\d{2})[.:](\d{2,3}))?>([^<]*)""")
 
     fun parse(lrc: String): List<LyricLine> {
         val rows = lrc.lineSequence()
@@ -32,9 +32,12 @@ object EnhancedLrc {
 
             val runs = row.words.mapIndexed { i, match ->
                 val wordStart = stamp(match)
-                val wordEnd = (row.words.getOrNull(i + 1)?.let { stamp(it) } ?: lineEnd)
-                    .coerceAtLeast(wordStart + 120L)
-                TimedRun(wordStart, wordEnd, decodeEntities(match.groupValues[4]))
+                val explicitEnd = match.groupValues.getOrNull(4)?.takeIf { it.isNotEmpty() }?.let {
+                    stamp(it, match.groupValues[5], match.groupValues[6])
+                }
+                val wordEnd = (explicitEnd ?: (row.words.getOrNull(i + 1)?.let { stamp(it) } ?: lineEnd))
+                    .coerceAtLeast(wordStart + 40L)
+                TimedRun(wordStart, wordEnd, decodeEntities(match.groupValues[7]))
             }
             val words = wordsFromRuns(runs)
             if (words.isEmpty()) return@mapIndexedNotNull null

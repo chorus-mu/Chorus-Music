@@ -348,7 +348,6 @@ internal fun parseChorusLyricsToSynced(raw: String): List<LyricLine> {
     val linePattern = Regex("""^\[(\d{1,3}:\d{2}[.:]\d{2,3})](.*)$""")
     val agentPattern = Regex("""\{agent:([^}]+)\}""")
     val bgPattern = Regex("""\{bg\}""")
-    val pipeTimingPattern = Regex("""<(\d{1,3}:\d{2}[.:]\d{2,3})\|\d{1,3}:\d{2}[.:]\d{2,3}>""")
 
     var firstAgent: String? = null
     data class TaggedLine(val isBg: Boolean, val alignment: LyricAlignment, val cleaned: String)
@@ -371,7 +370,6 @@ internal fun parseChorusLyricsToSynced(raw: String): List<LyricLine> {
         val cleaned = trimmed
             .replace(bgPattern, "")
             .replace(agentPattern, "")
-            .replace(pipeTimingPattern) { "<${it.groupValues[1]}>" }
         if (linePattern.matches(cleaned) || !cleaned.startsWith("[")) {
             TaggedLine(isBg = isBg, alignment = alignment, cleaned = cleaned)
         } else {

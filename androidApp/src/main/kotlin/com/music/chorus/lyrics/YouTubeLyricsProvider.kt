@@ -9,6 +9,8 @@ object YouTubeLyricsProvider : LyricsProvider {
 
     override fun isEnabled(context: Context) = true
 
+    private val YOUTUBE_ID = Regex("""[A-Za-z0-9_-]{11}""")
+
     override suspend fun getLyrics(
         id: String,
         title: String,
@@ -17,6 +19,7 @@ object YouTubeLyricsProvider : LyricsProvider {
         album: String?,
     ): Result<String> =
         runCatching {
+            require(YOUTUBE_ID.matches(id)) { "Not a YouTube video ID" }
             val nextResult = YouTube.next(WatchEndpoint(videoId = id)).getOrThrow()
             YouTube
                 .lyrics(

@@ -658,7 +658,7 @@ internal fun ColumnScope.PlayerControls(
                                 Icon(
                                     imageVector = if (liked) Icons.Rounded.Star else Icons.Rounded.StarOutline,
                                     contentDescription = null,
-                                    tint = defaultBtnTint,
+                                    tint = if (liked && !MaterialTheme.isNothingTheme) Color(0xFFFFD54F) else defaultBtnTint,
                                     modifier = Modifier.size(22.dp)
                                 )
                             }

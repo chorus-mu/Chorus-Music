@@ -275,10 +275,18 @@ object LyricsUtils {
         return lines.lastIndex
     }
 
+    private val INSTRUMENTAL_TITLE_REGEX = Regex(
+        """(?i)(?:\(\s*instrumental(?:\s+version)?\s*\)|\[\s*instrumental(?:\s+version)?\s*]|-\s*instrumental\b|\binstrumental\s+version\b|\bkaraoke\s+version\b)""",
+    )
+
+    fun isInstrumentalTrackTitle(title: String): Boolean =
+        INSTRUMENTAL_TITLE_REGEX.containsMatchIn(title)
+
     fun isValidLyrics(lyrics: String, expectedTitle: String): Boolean {
         val lower = lyrics.lowercase()
         if (lower.contains("lyrics not available") ||
             lower.contains("instrumental") ||
+            lower.contains("pure music, please enjoy") ||
             lower.contains("no lyrics")
         ) {
             return false

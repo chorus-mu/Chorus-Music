@@ -98,11 +98,13 @@ object TtmlLyrics {
         }
 
         val begin = time(paragraph.getAttribute("begin")) ?: words.first().startMs
+        val end = time(paragraph.getAttribute("end"))?.takeIf { it > begin }
         return LyricLine(
             timeMs = minOf(begin, words.first().startMs),
             text = words.joinToString(" ") { it.text },
             words = words,
             background = backing,
+            sungUntilMs = end,
         )
     }
 

@@ -202,6 +202,7 @@ class PlayerConnection(
     private val sponsorBlockSegments = MutableStateFlow<List<SponsorBlockSegment>>(emptyList())
     val sponsorSegments: StateFlow<List<SponsorBlockSegment>> = sponsorBlockSegments.asStateFlow()
     val isCrossmixTransitioning: StateFlow<Boolean> = service.isCrossmixTransitioning
+    val activeBlendDurationMs: StateFlow<Long> = service.activeBlendDurationMs
     private var sponsorBlockAutoSkip = false
 
     init {

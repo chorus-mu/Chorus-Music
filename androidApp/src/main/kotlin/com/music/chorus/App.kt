@@ -76,6 +76,19 @@ class App : Application(), SingletonImageLoader.Factory {
         }
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+            pushkar.chorus.music.ui.utils.FailsafeCacheHandler.trimMemory()
+        }
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+            try {
+                SingletonImageLoader.get(this).memoryCache?.clear()
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         if (BuildConfig.DEBUG) {
@@ -89,6 +102,8 @@ class App : Application(), SingletonImageLoader.Factory {
         LyricsUtils.romanizationCacheDir = cacheDir
 
         CrashHandler.install(this)
+
+        pushkar.chorus.music.ui.utils.RenderQualityController.install(this)
 
         CipherDeobfuscator.initialize(this)
 
@@ -321,7 +336,7 @@ class App : Application(), SingletonImageLoader.Factory {
 
             memoryCache {
                 MemoryCache.Builder()
-                    .maxSizePercent(context, 0.25)
+                    .maxSizePercent(context, 0.12)
                     .build()
             }
             if (cacheSize == 0) {

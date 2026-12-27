@@ -1,9 +1,15 @@
 package pushkar.chorus.music.ui.components
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -14,35 +20,51 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Reply
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DoneAll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
@@ -51,15 +73,35 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import pushkar.chorus.music.sync.ServerMessage.ChatMessage
 import pushkar.chorus.music.ui.theme.NothingRed
 import pushkar.chorus.music.ui.theme.isNothingTheme
@@ -67,16 +109,25 @@ import pushkar.chorus.music.ui.theme.nothing
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.sqrt
 
-private val QUICK_REACTIONS = listOf("🔥", "❤️", "😂", "🎵", "👏")
+private val QUICK_REACTIONS = listOf("🔥", "❤️", "😂", "🎵", "👏", "😮")
+
+private data class KeyedChatMessage(
+    val key: String,
+    val message: ChatMessage,
+)
 
 /**
- * In-room Jamming Chat panel supporting:
- * - Grouped left/right bubbles with asymmetric tails, avatars, and timestamps
- * - Animated 3-dot live typing indicator
- * - Tap/long-press quick emoji reactions
- * - Reply-to quote bar above the rounded composer
- * - Full Default M3, Monochrome, and Nothing OS styling
+ * In-room Jamming Chat panel styled after WhatsApp & Telegram:
+ * - Separate LazyListState for inline card vs expanded full-screen Dialog (zero layout collision)
+ * - Clean flush-left/flush-right grouped bubbles with inline bottom-right timestamps + ticks
+ * - Swipe right on any message to reply (rubber-band slide, reply icon, haptic tick & spring snap-back)
+ * - In-bubble quoted reply cards (tap to scroll & briefly highlight the original message)
+ * - Long-press floating emoji reaction picker + multi-select contextual header (Reply, Copy, Delete for me + Undo)
+ * - Incoming 3-dot staggered typing bubble inside the chat list
+ * - Multi-line rounded composer & full Default M3 / Dynamic / Monochrome / Nothing OS theming
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -86,6 +137,7 @@ fun JammingChatPanel(
     isConnected: Boolean,
     chatInput: String,
     typingUsers: List<String> = emptyList(),
+    replyLookup: Map<String, ChatMessage> = emptyMap(),
     onInputChange: (String) -> Unit,
     onSend: (text: String, replyTo: ChatMessage?) -> Unit,
     onReact: (messageId: String, emoji: String) -> Unit = { _, _ -> },
@@ -94,81 +146,362 @@ fun JammingChatPanel(
     val isNothing = MaterialTheme.isNothingTheme
     val tokens = MaterialTheme.nothing
     val colors = MaterialTheme.colorScheme
-    val listState = rememberLazyListState()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
+    val density = LocalDensity.current
+
+    // Separate list states so the inline card and expanded Dialog never fight over one LazyListState.
+    val inlineListState = rememberLazyListState()
+    val expandedListState = rememberLazyListState()
+
     var replyingTo by remember { mutableStateOf<ChatMessage?>(null) }
     var reactingToId by remember { mutableStateOf<String?>(null) }
+    var highlightedMessageKey by remember { mutableStateOf<String?>(null) }
     var isExpanded by remember { mutableStateOf(false) }
-    val localReactions = remember { mutableStateMapOf<String, MutableMap<String, Int>>() }
+    var isClosingExpanded by remember { mutableStateOf(false) }
+    var inlineCardBounds by remember { mutableStateOf<Rect?>(null) }
+    val expandProgress = remember { Animatable(0f) }
+
+    // Selection, local delete-for-me, and Undo state (matching WhatsApp/Telegram UX).
+    var selectedKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var deletedKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var lastDeletedBatch by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
+
+    // Per-message reaction counts and the current user's selected emoji for toggle/switch behavior.
+    val localReactions = remember { mutableStateMapOf<String, Map<String, Int>>() }
+    val myReactions = remember { mutableStateMapOf<String, String>() }
     val timeFormatter = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
 
-    LaunchedEffect(messages.size) {
-        if (messages.isNotEmpty()) {
-            listState.animateScrollToItem(messages.lastIndex)
+    // Build stable, guaranteed-unique keys independent of deletions.
+    val keyedMessages = remember(messages) {
+        val seen = HashMap<String, Int>(messages.size)
+        messages.mapIndexed { idx, msg ->
+            val base = msg.id.ifBlank { "${msg.userId}_${msg.sentAtMs}_${msg.text.hashCode()}" }
+            val count = seen.getOrDefault(base, 0)
+            seen[base] = count + 1
+            val uniqueKey = if (count == 0 && msg.id.isNotBlank()) base else "${base}_#${count}_${idx}"
+            KeyedChatMessage(key = uniqueKey, message = msg)
         }
     }
 
-    Surface(
-        shape = RoundedCornerShape(if (isNothing) tokens.cardRadius else 24.dp),
-        color = if (isNothing) tokens.surface1 else colors.surfaceContainer,
-        border = if (isNothing) BorderStroke(tokens.borderWidth, tokens.border) else null,
-        modifier = modifier.fillMaxWidth(),
-    ) {
-        Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
-            // Header
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+    val visibleMessages = remember(keyedMessages, deletedKeys) {
+        if (deletedKeys.isEmpty()) keyedMessages
+        else keyedMessages.filterNot { it.key in deletedKeys }
+    }
+
+    fun requestCollapse() {
+        if (isClosingExpanded || !isExpanded) return
+        isClosingExpanded = true
+        scope.launch {
+            expandProgress.animateTo(
+                targetValue = 0f,
+                animationSpec = spring(
+                    dampingRatio = 0.80f,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+            )
+            isExpanded = false
+            isClosingExpanded = false
+        }
+    }
+
+    LaunchedEffect(isExpanded) {
+        if (isExpanded) {
+            isClosingExpanded = false
+            expandProgress.snapTo(0f)
+            val totalItems = visibleMessages.size + if (typingUsers.isNotEmpty()) 1 else 0
+            if (totalItems > 0) {
+                expandedListState.scrollToItem(totalItems - 1)
+            }
+            expandProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(
+                    dampingRatio = 0.80f,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+            )
+        }
+    }
+
+    LaunchedEffect(visibleMessages.size, typingUsers.isNotEmpty(), isExpanded) {
+        val totalItems = visibleMessages.size + if (typingUsers.isNotEmpty()) 1 else 0
+        if (totalItems > 0) {
+            val activeState = if (isExpanded) expandedListState else inlineListState
+            activeState.animateScrollToItem(totalItems - 1)
+        }
+    }
+
+    LaunchedEffect(highlightedMessageKey) {
+        if (highlightedMessageKey != null) {
+            delay(1_100L)
+            highlightedMessageKey = null
+        }
+    }
+
+    LaunchedEffect(lastDeletedBatch) {
+        if (lastDeletedBatch.isNotEmpty()) {
+            delay(4_500L)
+            lastDeletedBatch = emptySet()
+        }
+    }
+
+    fun toggleReaction(messageId: String, emoji: String) {
+        val current = myReactions[messageId]
+        val counts = localReactions[messageId].orEmpty().toMutableMap()
+        if (current == emoji) {
+            myReactions.remove(messageId)
+            val next = (counts[emoji] ?: 1) - 1
+            if (next <= 0) counts.remove(emoji) else counts[emoji] = next
+        } else {
+            if (current != null) {
+                val oldNext = (counts[current] ?: 1) - 1
+                if (oldNext <= 0) counts.remove(current) else counts[current] = oldNext
+            }
+            myReactions[messageId] = emoji
+            counts[emoji] = (counts[emoji] ?: 0) + 1
+        }
+        localReactions[messageId] = counts
+        onReact(messageId, emoji)
+    }
+
+    fun copySelectedMessages() {
+        val chosen = visibleMessages.filter { it.key in selectedKeys }.map { it.message }
+        if (chosen.isEmpty()) return
+        val text = if (chosen.size == 1) {
+            chosen.first().text
+        } else {
+            chosen.joinToString("\n") { "${it.username}: ${it.text}" }
+        }
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        clipboard?.setPrimaryClip(ClipData.newPlainText("Chat messages", text))
+        Toast.makeText(
+            context,
+            if (chosen.size == 1) "Message copied" else "${chosen.size} messages copied",
+            Toast.LENGTH_SHORT,
+        ).show()
+        selectedKeys = emptySet()
+        reactingToId = null
+    }
+
+    val isSelectionMode = selectedKeys.isNotEmpty()
+
+    if (showDeleteConfirm && selectedKeys.isNotEmpty()) {
+        val count = selectedKeys.size
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            title = {
+                Text(
+                    text = if (count == 1) "Delete message?" else "Delete $count messages?",
+                )
+            },
+            text = {
+                Text(
+                    text = if (count == 1) {
+                        "This message will be removed from your view in this chat."
+                    } else {
+                        "These messages will be removed from your view in this chat."
+                    },
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) {
+                    Text("Cancel")
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val batch = selectedKeys
+                        deletedKeys = deletedKeys + batch
+                        lastDeletedBatch = batch
+                        selectedKeys = emptySet()
+                        reactingToId = null
+                        showDeleteConfirm = false
+                    },
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(if (isConnected) (if (isNothing) NothingRed else Color(0xFF22C55E)) else colors.outline),
-                    )
                     Text(
-                        text = if (isNothing) "CHAT ROOM" else "Chat Room",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color = if (isNothing) tokens.textPrimary else colors.onSurface,
+                        text = "Delete for me",
+                        color = if (isNothing) NothingRed else colors.error,
                     )
                 }
+            },
+        )
+    }
+
+    val chatBody: @Composable (fullScreen: Boolean, listState: LazyListState) -> Unit = { fullScreen, listState ->
+        Column(
+            modifier = Modifier
+                .then(if (fullScreen) Modifier.fillMaxSize() else Modifier.fillMaxWidth())
+                .padding(14.dp),
+        ) {
+            // Header — transforms into contextual selection bar when messages are selected
+            if (isSelectionMode) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 10.dp),
                 ) {
-                    Text(
-                        text = if (isConnected) "Live" else "Connecting…",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (isNothing) tokens.textSecondary else colors.onSurfaceVariant,
-                    )
-                    if (messages.isNotEmpty()) {
-                        Surface(
-                            onClick = { isExpanded = !isExpanded },
-                            shape = RoundedCornerShape(999.dp),
-                            color = if (isNothing) tokens.surface2 else colors.surfaceContainerHigh,
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        IconButton(
+                            onClick = {
+                                selectedKeys = emptySet()
+                                reactingToId = null
+                            },
+                            modifier = Modifier.size(32.dp),
                         ) {
-                            Text(
-                                text = if (isExpanded) "Compact" else "Expand",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (isNothing) tokens.textPrimary else colors.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = "Cancel selection",
+                                tint = if (isNothing) tokens.textPrimary else colors.onSurface,
+                                modifier = Modifier.size(20.dp),
                             )
+                        }
+                        Text(
+                            text = if (selectedKeys.size == 1) "1 Selected" else "${selectedKeys.size} Selected",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = if (isNothing) tokens.textPrimary else colors.onSurface,
+                        )
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        if (selectedKeys.size == 1) {
+                            val singleMsg = visibleMessages.firstOrNull { it.key in selectedKeys }?.message
+                            if (singleMsg != null) {
+                                IconButton(
+                                    onClick = {
+                                        replyingTo = singleMsg
+                                        selectedKeys = emptySet()
+                                        reactingToId = null
+                                    },
+                                    modifier = Modifier.size(34.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.Reply,
+                                        contentDescription = "Reply",
+                                        tint = if (isNothing) tokens.textPrimary else colors.onSurface,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            }
+                        }
+                        IconButton(
+                            onClick = { copySelectedMessages() },
+                            modifier = Modifier.size(34.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ContentCopy,
+                                contentDescription = "Copy",
+                                tint = if (isNothing) tokens.textPrimary else colors.onSurface,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        IconButton(
+                            onClick = { showDeleteConfirm = true },
+                            modifier = Modifier.size(34.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Delete,
+                                contentDescription = "Delete for me",
+                                tint = if (isNothing) NothingRed else colors.error,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                }
+            } else {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 10.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (isConnected) (if (isNothing) NothingRed else Color(0xFF22C55E))
+                                    else colors.outline,
+                                ),
+                        )
+                        Text(
+                            text = if (isNothing) "CHAT ROOM" else "Chat Room",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = if (isNothing) tokens.textPrimary else colors.onSurface,
+                        )
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = if (isConnected) "Live" else "Connecting…",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isNothing) tokens.textSecondary else colors.onSurfaceVariant,
+                        )
+                        if (fullScreen) {
+                            Surface(
+                                onClick = { requestCollapse() },
+                                shape = RoundedCornerShape(999.dp),
+                                color = if (isNothing) tokens.surface2 else colors.surfaceContainerHigh,
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Collapse chat",
+                                        tint = if (isNothing) tokens.textPrimary else colors.onSurfaceVariant,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                    Text(
+                                        text = "Collapse",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (isNothing) tokens.textPrimary else colors.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        } else if (visibleMessages.isNotEmpty() || typingUsers.isNotEmpty()) {
+                            Surface(
+                                onClick = { isExpanded = true },
+                                shape = RoundedCornerShape(999.dp),
+                                color = if (isNothing) tokens.surface2 else colors.surfaceContainerHigh,
+                            ) {
+                                Text(
+                                    text = "Expand",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (isNothing) tokens.textPrimary else colors.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                )
+                            }
                         }
                     }
                 }
             }
 
             // Messages area
-            if (messages.isEmpty()) {
+            if (visibleMessages.isEmpty() && typingUsers.isEmpty()) {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(110.dp)
+                        .then(if (fullScreen) Modifier.weight(1f) else Modifier.height(110.dp))
                         .clip(RoundedCornerShape(16.dp))
                         .background(if (isNothing) tokens.surface2 else colors.surfaceContainerLow),
                 ) {
@@ -179,38 +512,59 @@ fun JammingChatPanel(
                     )
                 }
             } else {
-                val chatHeight by animateDpAsState(
-                    targetValue = if (isExpanded) 460.dp else 220.dp,
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = 360f,
-                    ),
-                    label = "jammingChatHeight",
-                )
+                val maxSwipePx = with(density) { 72.dp.toPx() }
+                val triggerSwipePx = with(density) { 52.dp.toPx() }
+
                 LazyColumn(
                     state = listState,
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(chatHeight)
+                        .then(if (fullScreen) Modifier.weight(1f) else Modifier.height(240.dp))
                         .clip(RoundedCornerShape(16.dp))
-                        .background(if (isNothing) tokens.canvas.copy(alpha = 0.45f) else colors.surfaceContainerLow)
-                        .padding(horizontal = 8.dp, vertical = 10.dp),
+                        .background(if (isNothing) tokens.canvas.copy(alpha = 0.45f) else colors.surfaceContainerLow),
                 ) {
-                    itemsIndexed(messages, key = { idx, m -> m.id.ifBlank { "${idx}_${m.sentAtMs}" } }) { idx, msg ->
+                    itemsIndexed(
+                        items = visibleMessages,
+                        key = { _, item -> item.key },
+                    ) { idx, item ->
+                        val msg = item.message
+                        val msgKey = item.key
                         val isMine = msg.userId == myUserId
-                        val prevSame = idx > 0 && messages[idx - 1].userId == msg.userId
+                        val prevSame = idx > 0 && visibleMessages[idx - 1].message.userId == msg.userId
+                        val nextSame = idx < visibleMessages.lastIndex && visibleMessages[idx + 1].message.userId == msg.userId
+                        val topGap = if (idx == 0) 0.dp else if (prevSame) 2.dp else 8.dp
+                        val isSelected = msgKey in selectedKeys
+
                         val bubbleShape = RoundedCornerShape(
-                            topStart = if (!isMine && prevSame) 6.dp else 18.dp,
-                            topEnd = if (isMine && prevSame) 6.dp else 18.dp,
-                            bottomStart = if (!isMine) 4.dp else 18.dp,
-                            bottomEnd = if (isMine) 4.dp else 18.dp,
+                            topStart = if (!isMine && !prevSame) 4.dp else if (!isMine) 6.dp else 16.dp,
+                            topEnd = if (isMine && !prevSame) 4.dp else if (isMine) 6.dp else 16.dp,
+                            bottomStart = if (!isMine && nextSame) 6.dp else 16.dp,
+                            bottomEnd = if (isMine && nextSame) 6.dp else 16.dp,
                         )
-                        val bubbleBg = if (isMine) {
+                        val baseBubbleBg = if (isMine) {
                             if (isNothing) NothingRed else colors.primaryContainer
                         } else {
                             if (isNothing) tokens.surface2 else colors.surfaceContainerHighest
                         }
+                        val bubbleBg by animateColorAsState(
+                            targetValue = if (highlightedMessageKey == msgKey) {
+                                (if (isNothing) NothingRed else colors.primary).copy(alpha = 0.35f)
+                            } else {
+                                baseBubbleBg
+                            },
+                            animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+                            label = "chatBubbleHighlight",
+                        )
+                        val rowHighlightBg by animateColorAsState(
+                            targetValue = if (isSelected) {
+                                (if (isNothing) NothingRed else colors.primary).copy(alpha = 0.16f)
+                            } else {
+                                Color.Transparent
+                            },
+                            animationSpec = tween(durationMillis = 150),
+                            label = "chatRowSelection",
+                        )
                         val bubbleFg = if (isMine) {
                             if (isNothing) Color.White else colors.onPrimaryContainer
                         } else {
@@ -219,143 +573,531 @@ fun JammingChatPanel(
                         val ts = remember(msg.sentAtMs) {
                             if (msg.sentAtMs > 0L) timeFormatter.format(Date(msg.sentAtMs)) else ""
                         }
-                        val reactions = localReactions[msg.id].orEmpty()
+                        val quotedMsg = replyLookup[msg.id] ?: replyLookup[msg.text]
+                        val reactions = localReactions[msgKey].orEmpty()
+                        val myEmoji = myReactions[msgKey]
+
+                        val swipeOffsetX = remember(msgKey) { Animatable(0f) }
+                        var hapticFired by remember(msgKey) { mutableStateOf(false) }
+                        val swipeProgress = (swipeOffsetX.value / triggerSwipePx).coerceIn(0f, 1f)
 
                         Column(
                             horizontalAlignment = if (isMine) Alignment.End else Alignment.Start,
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .padding(top = topGap)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(rowHighlightBg)
                                 .animateItem(
                                     fadeInSpec = tween(durationMillis = 140),
+                                    fadeOutSpec = tween(durationMillis = 140),
                                     placementSpec = spring(
                                         dampingRatio = Spring.DampingRatioNoBouncy,
-                                        stiffness = 420f,
+                                        stiffness = Spring.StiffnessMedium,
                                     ),
                                 ),
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.Bottom,
-                                horizontalArrangement = if (isMine) Arrangement.End else Arrangement.Start,
-                                modifier = Modifier.fillMaxWidth(),
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .combinedClickable(
+                                        enabled = isSelectionMode,
+                                        onClick = {
+                                            selectedKeys = if (isSelected) selectedKeys - msgKey else selectedKeys + msgKey
+                                            reactingToId = null
+                                        },
+                                        onLongClick = {},
+                                    )
+                                    .then(
+                                        if (!isSelectionMode) {
+                                            Modifier.pointerInput(msgKey) {
+                                                awaitEachGesture {
+                                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                                    var lockedHorizontal = false
+                                                    var totalX = 0f
+                                                    val slop = viewConfiguration.touchSlop
+                                                    while (!lockedHorizontal) {
+                                                        val event = awaitPointerEvent()
+                                                        val ch = event.changes.firstOrNull { it.id == down.id } ?: break
+                                                        if (!ch.pressed) return@awaitEachGesture
+                                                        val diff = ch.position - down.position
+                                                        if (diff.getDistance() >= slop) {
+                                                            if (diff.x > 0f && abs(diff.x) > abs(diff.y) * 1.25f) {
+                                                                lockedHorizontal = true
+                                                                ch.consume()
+                                                            } else {
+                                                                return@awaitEachGesture
+                                                            }
+                                                        }
+                                                    }
+                                                    hapticFired = false
+                                                    horizontalDrag(down.id) { change ->
+                                                        val dx = change.positionChange().x
+                                                        totalX = (totalX + dx).coerceAtLeast(0f)
+                                                        change.consume()
+                                                        val damped = (maxSwipePx * (sqrt(1f + totalX / 48f) - 1f) * 0.55f)
+                                                            .coerceIn(0f, maxSwipePx)
+                                                        scope.launch { swipeOffsetX.snapTo(damped) }
+                                                        if (damped >= triggerSwipePx && !hapticFired) {
+                                                            hapticFired = true
+                                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        }
+                                                    }
+                                                    val triggered = swipeOffsetX.value >= triggerSwipePx
+                                                    scope.launch {
+                                                        swipeOffsetX.animateTo(
+                                                            targetValue = 0f,
+                                                            animationSpec = spring(
+                                                                dampingRatio = 0.65f,
+                                                                stiffness = Spring.StiffnessMediumLow,
+                                                            ),
+                                                        )
+                                                    }
+                                                    if (triggered) {
+                                                        replyingTo = msg
+                                                    }
+                                                }
+                                            }
+                                        } else {
+                                            Modifier
+                                        },
+                                    ),
                             ) {
-                                if (!isMine) {
-                                    if (!prevSame) {
+                                // Scaling circular reply indicator behind the left edge while swiping right.
+                                if (swipeProgress > 0.04f) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = if (isNothing) tokens.surface2 else colors.surfaceContainerHigh,
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (swipeProgress >= 1f) {
+                                                if (isNothing) NothingRed else colors.primary
+                                            } else {
+                                                if (isNothing) tokens.border else colors.outlineVariant
+                                            },
+                                        ),
+                                        modifier = Modifier
+                                            .align(Alignment.CenterStart)
+                                            .padding(start = 6.dp)
+                                            .size(30.dp)
+                                            .graphicsLayer {
+                                                val s = 0.55f + 0.45f * swipeProgress
+                                                scaleX = s
+                                                scaleY = s
+                                                alpha = swipeProgress
+                                            },
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Rounded.Reply,
+                                                contentDescription = "Reply",
+                                                tint = if (swipeProgress >= 1f) {
+                                                    if (isNothing) NothingRed else colors.primary
+                                                } else {
+                                                    if (isNothing) tokens.textSecondary else colors.onSurfaceVariant
+                                                },
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = if (isSelectionMode) 2.dp else 0.dp)
+                                        .graphicsLayer { translationX = swipeOffsetX.value },
+                                ) {
+                                    // Telegram-style circular selection checkbox on the left edge
+                                    if (isSelectionMode) {
                                         Box(
                                             contentAlignment = Alignment.Center,
                                             modifier = Modifier
-                                                .size(28.dp)
+                                                .padding(start = 4.dp, end = 6.dp)
+                                                .size(20.dp)
                                                 .clip(CircleShape)
-                                                .background(if (isNothing) tokens.surface2 else colors.secondaryContainer),
+                                                .background(
+                                                    if (isSelected) (if (isNothing) NothingRed else colors.primary)
+                                                    else Color.Transparent,
+                                                )
+                                                .border(
+                                                    width = 1.5.dp,
+                                                    color = if (isSelected) {
+                                                        if (isNothing) NothingRed else colors.primary
+                                                    } else {
+                                                        (if (isNothing) tokens.textSecondary else colors.outline)
+                                                    },
+                                                    shape = CircleShape,
+                                                ),
                                         ) {
-                                            Text(
-                                                text = msg.username.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?",
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = if (isNothing) NothingRed else colors.onSecondaryContainer,
-                                            )
+                                            if (isSelected) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Check,
+                                                    contentDescription = null,
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(13.dp),
+                                                )
+                                            }
                                         }
-                                    } else {
-                                        Spacer(Modifier.width(28.dp))
                                     }
-                                    Spacer(Modifier.width(6.dp))
-                                }
 
-                                Surface(
-                                    shape = bubbleShape,
-                                    color = bubbleBg,
-                                    border = if (isNothing && !isMine) BorderStroke(1.dp, tokens.border) else null,
-                                    modifier = Modifier
-                                        .widthIn(max = 260.dp)
-                                        .combinedClickable(
-                                            onClick = {
-                                                reactingToId = if (reactingToId == msg.id) null else msg.id
-                                            },
-                                            onLongClick = { replyingTo = msg },
-                                        ),
-                                ) {
-                                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                                        if (!isMine && !prevSame) {
-                                            Text(
-                                                text = msg.username,
-                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                                color = if (isNothing) NothingRed else colors.primary,
-                                            )
+                                    Row(
+                                        verticalAlignment = Alignment.Top,
+                                        horizontalArrangement = if (isMine) Arrangement.End else Arrangement.Start,
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        if (!isMine) {
+                                            if (!prevSame) {
+                                                Box(
+                                                    contentAlignment = Alignment.Center,
+                                                    modifier = Modifier
+                                                        .size(28.dp)
+                                                        .clip(CircleShape)
+                                                        .background(if (isNothing) tokens.surface2 else colors.secondaryContainer),
+                                                ) {
+                                                    Text(
+                                                        text = msg.username.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?",
+                                                        fontSize = 11.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = if (isNothing) NothingRed else colors.onSecondaryContainer,
+                                                    )
+                                                }
+                                            } else {
+                                                Spacer(Modifier.width(28.dp))
+                                            }
+                                            Spacer(Modifier.width(6.dp))
                                         }
-                                        Text(
-                                            text = msg.text,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = bubbleFg,
-                                        )
-                                        if (ts.isNotEmpty()) {
-                                            Text(
-                                                text = ts,
-                                                fontSize = 10.sp,
-                                                color = bubbleFg.copy(alpha = 0.65f),
-                                                modifier = Modifier.align(Alignment.End).padding(top = 2.dp),
-                                            )
+
+                                        Box(contentAlignment = if (isMine) Alignment.BottomEnd else Alignment.BottomStart) {
+                                            Surface(
+                                                shape = bubbleShape,
+                                                color = bubbleBg,
+                                                border = if (isNothing && !isMine) BorderStroke(1.dp, tokens.border) else null,
+                                                modifier = Modifier
+                                                    .widthIn(min = 56.dp, max = 276.dp)
+                                                    .combinedClickable(
+                                                        onClick = {
+                                                            if (isSelectionMode) {
+                                                                selectedKeys = if (isSelected) selectedKeys - msgKey else selectedKeys + msgKey
+                                                                reactingToId = null
+                                                            } else if (reactingToId == msgKey) {
+                                                                reactingToId = null
+                                                            }
+                                                        },
+                                                        onLongClick = {
+                                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                            if (!isSelectionMode) {
+                                                                selectedKeys = setOf(msgKey)
+                                                                reactingToId = msgKey
+                                                            } else {
+                                                                selectedKeys = if (isSelected) selectedKeys - msgKey else selectedKeys + msgKey
+                                                            }
+                                                        },
+                                                    ),
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier.padding(
+                                                        start = 11.dp,
+                                                        end = 9.dp,
+                                                        top = 6.dp,
+                                                        bottom = if (reactions.isNotEmpty()) 11.dp else 6.dp,
+                                                    ),
+                                                ) {
+                                                    if (!isMine && !prevSame) {
+                                                        Text(
+                                                            text = msg.username,
+                                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                            color = if (isNothing) NothingRed else colors.primary,
+                                                            modifier = Modifier.padding(bottom = 2.dp),
+                                                        )
+                                                    }
+
+                                                    // Quoted reply card inside bubble (tap to jump & highlight)
+                                                    if (quotedMsg != null) {
+                                                        Surface(
+                                                            shape = RoundedCornerShape(8.dp),
+                                                            color = bubbleFg.copy(alpha = 0.08f),
+                                                            modifier = Modifier
+                                                                .padding(bottom = 5.dp)
+                                                                .clickable {
+                                                                    val targetIdx = visibleMessages.indexOfFirst {
+                                                                        (quotedMsg.id.isNotBlank() && it.message.id == quotedMsg.id) ||
+                                                                            (it.message.text == quotedMsg.text && it.message.username == quotedMsg.username)
+                                                                    }
+                                                                    if (targetIdx >= 0) {
+                                                                        highlightedMessageKey = visibleMessages[targetIdx].key
+                                                                        scope.launch {
+                                                                            listState.animateScrollToItem(targetIdx)
+                                                                        }
+                                                                    }
+                                                                },
+                                                        ) {
+                                                            Row(
+                                                                verticalAlignment = Alignment.CenterVertically,
+                                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                                            ) {
+                                                                Box(
+                                                                    modifier = Modifier
+                                                                        .width(3.dp)
+                                                                        .height(26.dp)
+                                                                        .background(
+                                                                            if (isNothing) NothingRed else colors.primary,
+                                                                            RoundedCornerShape(999.dp),
+                                                                        ),
+                                                                )
+                                                                Spacer(Modifier.width(7.dp))
+                                                                Column {
+                                                                    Text(
+                                                                        text = quotedMsg.username,
+                                                                        fontSize = 11.sp,
+                                                                        fontWeight = FontWeight.Bold,
+                                                                        color = if (isNothing && isMine) Color.White else if (isNothing) NothingRed else colors.primary,
+                                                                        maxLines = 1,
+                                                                        overflow = TextOverflow.Ellipsis,
+                                                                    )
+                                                                    Text(
+                                                                        text = quotedMsg.text,
+                                                                        fontSize = 11.sp,
+                                                                        color = bubbleFg.copy(alpha = 0.78f),
+                                                                        maxLines = 1,
+                                                                        overflow = TextOverflow.Ellipsis,
+                                                                    )
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+
+                                                    // Message text + crisp bottom-right inline timestamp & double-tick
+                                                    Row(
+                                                        verticalAlignment = Alignment.Bottom,
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                    ) {
+                                                        Text(
+                                                            text = msg.text,
+                                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                                lineHeight = 19.sp,
+                                                            ),
+                                                            color = bubbleFg,
+                                                            modifier = Modifier
+                                                                .weight(1f, fill = false)
+                                                                .padding(bottom = 1.dp),
+                                                        )
+                                                        if (ts.isNotEmpty() || isMine) {
+                                                            Row(
+                                                                verticalAlignment = Alignment.CenterVertically,
+                                                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                                            ) {
+                                                                if (ts.isNotEmpty()) {
+                                                                    Text(
+                                                                        text = ts,
+                                                                        fontSize = 10.sp,
+                                                                        lineHeight = 12.sp,
+                                                                        color = bubbleFg.copy(alpha = 0.68f),
+                                                                        maxLines = 1,
+                                                                        softWrap = false,
+                                                                    )
+                                                                }
+                                                                if (isMine) {
+                                                                    Icon(
+                                                                        imageVector = Icons.Rounded.DoneAll,
+                                                                        contentDescription = null,
+                                                                        tint = bubbleFg.copy(alpha = 0.75f),
+                                                                        modifier = Modifier.size(13.dp),
+                                                                    )
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            // Floating long-press reaction picker overlay (zero layout shift)
+                                            if (reactingToId == msgKey) {
+                                                Popup(
+                                                    alignment = if (isMine) Alignment.TopEnd else Alignment.TopStart,
+                                                    offset = IntOffset(0, with(density) { (-48).dp.roundToPx() }),
+                                                    onDismissRequest = { reactingToId = null },
+                                                    properties = PopupProperties(focusable = true),
+                                                ) {
+                                                    Surface(
+                                                        shape = CircleShape,
+                                                        color = if (isNothing) tokens.surface2 else colors.surfaceContainerHigh,
+                                                        shadowElevation = 6.dp,
+                                                        border = BorderStroke(1.dp, if (isNothing) tokens.border else colors.outlineVariant),
+                                                    ) {
+                                                        Row(
+                                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                        ) {
+                                                            QUICK_REACTIONS.forEach { emoji ->
+                                                                val selected = myEmoji == emoji
+                                                                Box(
+                                                                    contentAlignment = Alignment.Center,
+                                                                    modifier = Modifier
+                                                                        .size(28.dp)
+                                                                        .clip(CircleShape)
+                                                                        .background(
+                                                                            if (selected) {
+                                                                                (if (isNothing) NothingRed else colors.primary).copy(alpha = 0.22f)
+                                                                            } else {
+                                                                                Color.Transparent
+                                                                            },
+                                                                        )
+                                                                        .clickable {
+                                                                            toggleReaction(msgKey, emoji)
+                                                                            reactingToId = null
+                                                                            selectedKeys = emptySet()
+                                                                        },
+                                                                ) {
+                                                                    Text(text = emoji, fontSize = 18.sp)
+                                                                }
+                                                            }
+                                                            Icon(
+                                                                imageVector = Icons.AutoMirrored.Rounded.Reply,
+                                                                contentDescription = "Reply",
+                                                                tint = if (isNothing) tokens.textPrimary else colors.onSurface,
+                                                                modifier = Modifier
+                                                                    .size(20.dp)
+                                                                    .clickable {
+                                                                        replyingTo = msg
+                                                                        reactingToId = null
+                                                                        selectedKeys = emptySet()
+                                                                    },
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
                                 }
                             }
 
-                            // Quick reaction picker on tap
-                            AnimatedVisibility(visible = reactingToId == msg.id, enter = fadeIn(), exit = fadeOut()) {
+                            // Overlapping bottom-corner reaction pill
+                            if (reactions.isNotEmpty()) {
                                 Surface(
                                     shape = CircleShape,
-                                    color = if (isNothing) tokens.surface2 else colors.surfaceContainerHigh,
-                                    border = BorderStroke(1.dp, if (isNothing) tokens.border else colors.outlineVariant),
-                                    modifier = Modifier.padding(top = 4.dp),
+                                    color = if (isNothing) tokens.surface1 else colors.surfaceContainerHigh,
+                                    shadowElevation = 2.dp,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (isNothing) tokens.border else colors.surfaceContainerLow,
+                                    ),
+                                    modifier = Modifier
+                                        .padding(
+                                            start = if (isMine) 0.dp else 40.dp,
+                                            end = if (isMine) 8.dp else 0.dp,
+                                        )
+                                        .offset(y = (-8).dp)
+                                        .clickable {
+                                            reactingToId = if (reactingToId == msgKey) null else msgKey
+                                        },
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                                         verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                                     ) {
-                                        QUICK_REACTIONS.forEach { emoji ->
+                                        val total = reactions.values.sum()
+                                        reactions.keys.forEach { emoji ->
+                                            Text(text = emoji, fontSize = 12.sp)
+                                        }
+                                        if (total > 1) {
                                             Text(
-                                                text = emoji,
-                                                fontSize = 16.sp,
-                                                modifier = Modifier.clickable {
-                                                    val map = localReactions.getOrPut(msg.id) { mutableMapOf() }
-                                                    map[emoji] = (map[emoji] ?: 0) + 1
-                                                    onReact(msg.id, emoji)
-                                                    reactingToId = null
-                                                },
+                                                text = "$total",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                color = if (isNothing) tokens.textPrimary else colors.onSurfaceVariant,
                                             )
                                         }
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Rounded.Reply,
-                                            contentDescription = "Reply",
-                                            tint = if (isNothing) tokens.textPrimary else colors.onSurface,
-                                            modifier = Modifier
-                                                .size(18.dp)
-                                                .clickable {
-                                                    replyingTo = msg
-                                                    reactingToId = null
-                                                },
-                                        )
                                     }
                                 }
                             }
+                        }
+                    }
 
-                            if (reactions.isNotEmpty()) {
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                    modifier = Modifier.padding(top = 3.dp, start = if (isMine) 0.dp else 34.dp),
+                    // Incoming WhatsApp-style 3-dot staggered typing bubble inside the chat list
+                    if (typingUsers.isNotEmpty()) {
+                        item(key = "typing_bubble") {
+                            val inf = rememberInfiniteTransition(label = "typingDotsBubble")
+                            val dot0 by inf.animateFloat(
+                                initialValue = 0f,
+                                targetValue = -4.5f,
+                                animationSpec = infiniteRepeatable(tween(420, delayMillis = 0), RepeatMode.Reverse),
+                                label = "typingDot0",
+                            )
+                            val dot1 by inf.animateFloat(
+                                initialValue = 0f,
+                                targetValue = -4.5f,
+                                animationSpec = infiniteRepeatable(tween(420, delayMillis = 120), RepeatMode.Reverse),
+                                label = "typingDot1",
+                            )
+                            val dot2 by inf.animateFloat(
+                                initialValue = 0f,
+                                targetValue = -4.5f,
+                                animationSpec = infiniteRepeatable(tween(420, delayMillis = 240), RepeatMode.Reverse),
+                                label = "typingDot2",
+                            )
+                            val dotColor = if (isNothing) NothingRed else colors.onSurfaceVariant
+                            Row(
+                                verticalAlignment = Alignment.Top,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 8.dp),
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .clip(CircleShape)
+                                        .background(if (isNothing) tokens.surface2 else colors.secondaryContainer),
                                 ) {
-                                    reactions.forEach { (emoji, count) ->
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = if (isNothing) tokens.surface2 else colors.surfaceContainerHigh,
-                                            border = BorderStroke(0.5.dp, if (isNothing) tokens.border else colors.outlineVariant),
-                                        ) {
-                                            Text(
-                                                text = "$emoji $count",
-                                                fontSize = 11.sp,
-                                                color = if (isNothing) tokens.textPrimary else colors.onSurface,
-                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                                            )
-                                        }
+                                    Text(
+                                        text = typingUsers.first().trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isNothing) NothingRed else colors.onSecondaryContainer,
+                                    )
+                                }
+                                Spacer(Modifier.width(6.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(
+                                        topStart = 4.dp,
+                                        topEnd = 16.dp,
+                                        bottomStart = 16.dp,
+                                        bottomEnd = 16.dp,
+                                    ),
+                                    color = if (isNothing) tokens.surface2 else colors.surfaceContainerHighest,
+                                    border = if (isNothing) BorderStroke(1.dp, tokens.border) else null,
+                                ) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                    ) {
+                                        Box(
+                                            Modifier
+                                                .size(7.dp)
+                                                .offset(y = dot0.dp)
+                                                .clip(CircleShape)
+                                                .background(dotColor),
+                                        )
+                                        Box(
+                                            Modifier
+                                                .size(7.dp)
+                                                .offset(y = dot1.dp)
+                                                .clip(CircleShape)
+                                                .background(dotColor),
+                                        )
+                                        Box(
+                                            Modifier
+                                                .size(7.dp)
+                                                .offset(y = dot2.dp)
+                                                .clip(CircleShape)
+                                                .background(dotColor),
+                                        )
                                     }
                                 }
                             }
@@ -364,37 +1106,52 @@ fun JammingChatPanel(
                 }
             }
 
-            // Live animated typing indicator
-            AnimatedVisibility(visible = typingUsers.isNotEmpty(), enter = fadeIn(), exit = fadeOut()) {
-                val inf = rememberInfiniteTransition(label = "typingDots")
-                val dot0 by inf.animateFloat(0f, -4f, infiniteRepeatable(tween(420), RepeatMode.Reverse), label = "d0")
-                val dot1 by inf.animateFloat(-4f, 0f, infiniteRepeatable(tween(420), RepeatMode.Reverse), label = "d1")
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.padding(top = 8.dp, start = 4.dp),
+            // WhatsApp-style inline Undo banner after deleting messages locally
+            AnimatedVisibility(visible = lastDeletedBatch.isNotEmpty(), enter = fadeIn(), exit = fadeOut()) {
+                val count = lastDeletedBatch.size
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (isNothing) tokens.surface2 else colors.inverseSurface,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp),
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Box(Modifier.size(6.dp).offset(y = dot0.dp).clip(CircleShape).background(if (isNothing) NothingRed else colors.primary))
-                        Box(Modifier.size(6.dp).offset(y = dot1.dp).clip(CircleShape).background(if (isNothing) NothingRed else colors.primary))
-                        Box(Modifier.size(6.dp).offset(y = dot0.dp).clip(CircleShape).background(if (isNothing) NothingRed else colors.primary))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    ) {
+                        Text(
+                            text = if (count == 1) "Message deleted for me" else "$count messages deleted for me",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (isNothing) tokens.textPrimary else colors.inverseOnSurface,
+                        )
+                        Text(
+                            text = "UNDO",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = if (isNothing) NothingRed else colors.inversePrimary,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable {
+                                    deletedKeys = deletedKeys - lastDeletedBatch
+                                    lastDeletedBatch = emptySet()
+                                }
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
                     }
-                    Text(
-                        text = "${typingUsers.joinToString(", ")} is typing…",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (isNothing) tokens.textSecondary else colors.onSurfaceVariant,
-                    )
                 }
             }
 
-            // Reply preview bar
+            // Reply preview bar above composer
             AnimatedVisibility(visible = replyingTo != null, enter = fadeIn(), exit = fadeOut()) {
                 val target = replyingTo
                 if (target != null) {
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = if (isNothing) tokens.surface2 else colors.surfaceContainerHigh,
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp),
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -431,18 +1188,18 @@ fun JammingChatPanel(
 
             Spacer(Modifier.height(10.dp))
 
-            // Rounded message composer
+            // Multi-line rounded message composer
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = Alignment.Bottom,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 TextField(
                     value = chatInput,
                     onValueChange = onInputChange,
                     placeholder = { Text("Message…") },
-                    singleLine = true,
-                    shape = CircleShape,
+                    maxLines = 4,
+                    shape = RoundedCornerShape(24.dp),
                     colors = TextFieldDefaults.colors(
                         focusedContainerColor = if (isNothing) tokens.surface2 else colors.surfaceContainerHigh,
                         unfocusedContainerColor = if (isNothing) tokens.surface2 else colors.surfaceContainerLow,
@@ -480,6 +1237,89 @@ fun JammingChatPanel(
                             modifier = Modifier.size(20.dp),
                         )
                     }
+                }
+            }
+        }
+    }
+
+    // Inline card view (uses inlineListState)
+    Surface(
+        shape = RoundedCornerShape(if (isNothing) tokens.cardRadius else 24.dp),
+        color = if (isNothing) tokens.surface1 else colors.surfaceContainer,
+        border = if (isNothing) BorderStroke(tokens.borderWidth, tokens.border) else null,
+        modifier = modifier
+            .fillMaxWidth()
+            .onGloballyPositioned { coords ->
+                val bounds = coords.boundsInRoot()
+                if (bounds.width > 0f && bounds.height > 0f) {
+                    inlineCardBounds = bounds
+                }
+            },
+    ) {
+        chatBody(false, inlineListState)
+    }
+
+    // Full-screen spring-animated overlay (uses expandedListState)
+    if (isExpanded) {
+        val cardRadius = if (isNothing) tokens.cardRadius else 24.dp
+        Dialog(
+            onDismissRequest = {
+                if (isSelectionMode) {
+                    selectedKeys = emptySet()
+                    reactingToId = null
+                } else {
+                    requestCollapse()
+                }
+            },
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false,
+            ),
+        ) {
+            var overlayWidth by remember { mutableStateOf(0f) }
+            var overlayHeight by remember { mutableStateOf(0f) }
+            Surface(
+                color = if (isNothing) tokens.canvas else colors.background,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .onSizeChanged { sz ->
+                        overlayWidth = sz.width.toFloat()
+                        overlayHeight = sz.height.toFloat()
+                    }
+                    .graphicsLayer {
+                        val p = expandProgress.value.coerceIn(0f, 1.15f)
+                        val clampedP = p.coerceIn(0f, 1f)
+                        val rect = inlineCardBounds
+                        if (rect != null && overlayWidth > 0f && overlayHeight > 0f) {
+                            val startScaleX = (rect.width / overlayWidth).coerceIn(0.25f, 1f)
+                            val startScaleY = (rect.height / overlayHeight).coerceIn(0.20f, 1f)
+                            val startTx = rect.center.x - overlayWidth / 2f
+                            val startTy = rect.center.y - overlayHeight / 2f
+                            scaleX = startScaleX + (1f - startScaleX) * p
+                            scaleY = startScaleY + (1f - startScaleY) * p
+                            translationX = startTx * (1f - p)
+                            translationY = startTy * (1f - p)
+                        } else {
+                            val s = 0.94f + 0.06f * p
+                            scaleX = s
+                            scaleY = s
+                            translationY = (1f - p) * 64.dp.toPx()
+                        }
+                        alpha = (clampedP * 1.6f).coerceIn(0f, 1f)
+                        val cornerPx = (cardRadius * (1f - clampedP)).toPx()
+                        shape = RoundedCornerShape(cornerPx)
+                        clip = cornerPx > 0.5f
+                        compositingStrategy = CompositingStrategy.Auto
+                    },
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .imePadding(),
+                ) {
+                    chatBody(true, expandedListState)
                 }
             }
         }

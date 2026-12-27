@@ -35,6 +35,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,6 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.music.chorus.auth.ChorusAccountManager
 import com.music.chorus.sync.AvatarSync
 import kotlinx.coroutines.launch
 import androidx.compose.ui.res.painterResource
@@ -57,6 +59,7 @@ import pushkar.chorus.music.blend.BlendApi
 import pushkar.chorus.music.blend.BlendEventBus
 import pushkar.chorus.music.blend.BlendStore
 import pushkar.chorus.music.ui.component.BlendNameDialog
+import pushkar.chorus.music.ui.screens.auth.ChorusAuthSheet
 import pushkar.chorus.music.ui.theme.isNothingTheme
 import pushkar.chorus.music.ui.theme.nothing
 
@@ -76,10 +79,16 @@ fun CreateBlendScreen(
     val tokens = MaterialTheme.nothing
     val colors = MaterialTheme.colorScheme
 
+    val chorusAccount by remember(context) {
+        ChorusAccountManager.observeActiveAccount(context)
+    }.collectAsState(initial = null)
+    val isChorusSignedIn = !chorusAccount?.username.isNullOrBlank()
+
     val savedName = remember { BlendStore.getDisplayName(context) }
     val avatarRaw = remember { BlendStore.getAvatarUrl(context) }
     val avatarUrl = remember(avatarRaw) { AvatarSync.resolveAvatarUrl(avatarRaw) }
 
+    var showAuthSheet by remember { mutableStateOf(false) }
     var showNameDialog by remember { mutableStateOf(false) }
     var showJoinDialog by remember { mutableStateOf(false) }
     var joinInput by remember { mutableStateOf("") }
@@ -142,12 +151,12 @@ fun CreateBlendScreen(
                         .size(116.dp)
                         .offset(x = 42.dp)
                         .clip(CircleShape)
-                        .background(if (isNothing) tokens.surface2 else colors.surfaceContainerHighest),
+                        .background(if (isNothing) tokens.surface2 else colors.secondaryContainer),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Add,
                         contentDescription = "Invite friend",
-                        tint = fgColor.copy(alpha = 0.85f),
+                        tint = if (isNothing) fgColor.copy(alpha = 0.85f) else colors.onSecondaryContainer,
                         modifier = Modifier.size(44.dp),
                     )
                 }
@@ -158,7 +167,7 @@ fun CreateBlendScreen(
                         .offset(x = (-42).dp)
                         .clip(CircleShape)
                         .background(if (isNothing) tokens.surface1 else colors.primaryContainer)
-                        .border(BorderStroke(3.dp, fgColor.copy(alpha = 0.9f)), CircleShape),
+                        .border(BorderStroke(3.dp, if (isNothing) fgColor.copy(alpha = 0.9f) else colors.primary), CircleShape),
                 ) {
                     if (!avatarUrl.isNullOrBlank()) {
                         AsyncImage(
@@ -201,9 +210,13 @@ fun CreateBlendScreen(
             Spacer(Modifier.height(14.dp))
 
             Text(
-                text = "Note: Once a friend joins, the Blend playlist appears automatically in everyone's Library. Share the same link with more friends to update it dynamically. Blends are auto-generated — you can save songs out to your own playlists anytime.",
+                text = if (isChorusSignedIn) {
+                    "Note: Once a friend joins, the Blend playlist appears automatically in everyone's Library. Share the same link with more friends to update it dynamically. Blends are auto-generated — you can save songs out to your own playlists anytime."
+                } else {
+                    "A Chorus account is required to create or join a Blend. Sign in or create an account to continue."
+                },
                 style = MaterialTheme.typography.bodySmall,
-                color = mutedColor,
+                color = if (isChorusSignedIn) mutedColor else if (isNothing) tokens.accentRed else colors.primary,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(horizontal = 8.dp),
             )
@@ -211,26 +224,28 @@ fun CreateBlendScreen(
             Spacer(Modifier.height(34.dp))
 
             Button(
-                onClick = { showNameDialog = true },
+                onClick = {
+                    if (isChorusSignedIn) showNameDialog = true else showAuthSheet = true
+                },
                 enabled = !creating,
                 shape = RoundedCornerShape(999.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = if (isNothing) tokens.accentRed else fgColor,
-                    contentColor = if (isNothing) tokens.canvas else bgColor,
+                    containerColor = if (isNothing) tokens.accentRed else colors.primary,
+                    contentColor = if (isNothing) tokens.canvas else colors.onPrimary,
                 ),
                 modifier = Modifier
                     .height(50.dp)
-                    .width(168.dp),
+                    .width(if (isChorusSignedIn) 168.dp else 210.dp),
             ) {
                 if (creating) {
                     CircularProgressIndicator(
                         strokeWidth = 2.dp,
-                        color = if (isNothing) tokens.canvas else bgColor,
+                        color = if (isNothing) tokens.canvas else colors.onPrimary,
                         modifier = Modifier.size(20.dp),
                     )
                 } else {
                     Text(
-                        text = "Invite",
+                        text = if (isChorusSignedIn) "Invite" else "Sign in to Blend",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                     )
@@ -242,13 +257,17 @@ fun CreateBlendScreen(
             Text(
                 text = "Have an invite link? Join a Blend",
                 style = MaterialTheme.typography.labelLarge,
-                color = mutedColor,
+                color = if (isNothing) mutedColor else colors.primary,
                 modifier = Modifier
                     .clip(RoundedCornerShape(999.dp))
                     .clickable {
-                        joinInput = ""
-                        joinError = null
-                        showJoinDialog = true
+                        if (isChorusSignedIn) {
+                            joinInput = ""
+                            joinError = null
+                            showJoinDialog = true
+                        } else {
+                            showAuthSheet = true
+                        }
                     }
                     .padding(horizontal = 14.dp, vertical = 8.dp),
             )
@@ -371,6 +390,13 @@ fun CreateBlendScreen(
                     Text("Cancel")
                 }
             },
+        )
+    }
+
+    if (showAuthSheet) {
+        ChorusAuthSheet(
+            onDismiss = { showAuthSheet = false },
+            onAuthenticated = { showAuthSheet = false },
         )
     }
 }

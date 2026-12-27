@@ -280,9 +280,7 @@ private fun NewMiniPlayer(
     }
 
     val offsetXAnimatable = remember { Animatable(0f) }
-    val pullLiftY = remember { mutableFloatStateOf(0f) }
     var isTrayPressed by remember { mutableStateOf(false) }
-    var pullSettleJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var dragStartTime by remember { mutableLongStateOf(0L) }
     var totalDragDistance by remember { mutableFloatStateOf(0f) }
 
@@ -347,62 +345,18 @@ private fun NewMiniPlayer(
             .let { baseModifier ->
                 if (swipeThumbnail) {
                     baseModifier.pointerInput(canSkipPrevious, canSkipNext, swipeSensitivity, layoutDirection) {
-                        val liftEasePx = 72.dp.toPx()
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
                             isTrayPressed = true
                             dragStartTime = System.currentTimeMillis()
                             totalDragDistance = 0f
-                            var verticalPullMode = false
-                            var lockedAxis = false
-                            var pulledUp = 0f
-                            val touchSlop = viewConfiguration.touchSlop
-                            val activePointerId = down.id
-                            var startDragOffset = androidx.compose.ui.geometry.Offset.Zero
-
-                            while (!lockedAxis) {
-                                val event = awaitPointerEvent()
-                                val change = event.changes.firstOrNull { it.id == activePointerId } ?: break
-                                if (!change.pressed) {
-                                    isTrayPressed = false
-                                    return@awaitEachGesture
-                                }
-                                val delta = change.position - down.position
-                                if (delta.getDistance() >= touchSlop) {
-                                    verticalPullMode = delta.y < 0f && kotlin.math.abs(delta.x) < -delta.y * 1.5f
-                                    if (!verticalPullMode && kotlin.math.abs(delta.x) < kotlin.math.abs(delta.y)) {
-                                        isTrayPressed = false
-                                        return@awaitEachGesture
-                                    }
-                                    lockedAxis = true
-                                    startDragOffset = delta
-                                    change.consume()
-                                }
+                            var initialDelta = 0f
+                            val slop = awaitHorizontalTouchSlopOrCancellation(down.id) { change, over ->
+                                change.consume()
+                                initialDelta = over
                             }
-
-                            if (!lockedAxis) {
+                            if (slop == null) {
                                 isTrayPressed = false
-                                return@awaitEachGesture
-                            }
-
-                            if (verticalPullMode) {
-                                pullSettleJob?.cancel()
-                                pulledUp = (-startDragOffset.y).coerceAtLeast(0f)
-                                pullLiftY.floatValue = 0.5f * 2f * liftEasePx * (kotlin.math.sqrt(1f + pulledUp / liftEasePx) - 1f)
-                                verticalDrag(activePointerId) { change ->
-                                    val dy = change.positionChange().y
-                                    pulledUp = (pulledUp - dy).coerceAtLeast(0f)
-                                    pullLiftY.floatValue = 0.5f * 2f * liftEasePx * (kotlin.math.sqrt(1f + pulledUp / liftEasePx) - 1f)
-                                }
-                                isTrayPressed = false
-                                val from = pullLiftY.floatValue
-                                pullSettleJob = coroutineScope.launch {
-                                    androidx.compose.animation.core.animate(
-                                        initialValue = from,
-                                        targetValue = 0f,
-                                        animationSpec = animationSpec,
-                                    ) { value, _ -> pullLiftY.floatValue = value }
-                                }
                                 return@awaitEachGesture
                             }
 
@@ -424,9 +378,9 @@ private fun NewMiniPlayer(
                                 }
                             }
 
-                            if (startDragOffset.x != 0f) applyDrag(startDragOffset.x)
+                            if (initialDelta != 0f) applyDrag(initialDelta)
 
-                            val completed = horizontalDrag(activePointerId) { change ->
+                            val completed = horizontalDrag(slop.id) { change ->
                                 val delta = change.positionChange().x
                                 change.consume()
                                 if (delta != 0f) applyDrag(delta)
@@ -503,7 +457,6 @@ private fun NewMiniPlayer(
                     .height(MiniPlayerHeight)
                     .graphicsLayer {
                         translationX = offsetXAnimatable.value
-                        translationY = -pullLiftY.floatValue
                         scaleX = pressScale
                         scaleY = pressScale
                         compositingStrategy = CompositingStrategy.Auto
@@ -942,20 +895,6 @@ private fun MiniPlayerControls(
             label = "cookieIndent",
         )
 
-        val infiniteTransition = androidx.compose.animation.core.rememberInfiniteTransition(label = "rotation")
-        val rotation by infiniteTransition.animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
-            animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-                animation = androidx.compose.animation.core.tween(
-                    8000,
-                    easing = androidx.compose.animation.core.LinearEasing
-                ),
-                repeatMode = androidx.compose.animation.core.RepeatMode.Restart
-            ),
-            label = "rotation"
-        )
-
         val playPauseAction: () -> Unit = {
             if (isCasting) {
                 if (castIsPlaying) castHandler?.pause() else castHandler?.play()
@@ -1032,6 +971,23 @@ private fun MiniPlayerControls(
                 }
             }
         } else {
+        val rotation = if (effectiveIsPlaying) {
+            val infiniteTransition = androidx.compose.animation.core.rememberInfiniteTransition(label = "rotation")
+            infiniteTransition.animateFloat(
+                initialValue = 0f,
+                targetValue = 360f,
+                animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+                    animation = androidx.compose.animation.core.tween(
+                        8000,
+                        easing = androidx.compose.animation.core.LinearEasing
+                    ),
+                    repeatMode = androidx.compose.animation.core.RepeatMode.Restart
+                ),
+                label = "rotation"
+            ).value
+        } else {
+            0f
+        }
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier

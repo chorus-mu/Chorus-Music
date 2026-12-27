@@ -112,6 +112,8 @@ class CrossmixController(
     val analysisProgress: StateFlow<MixAnalysisProgress> = _analysisProgress.asStateFlow()
     private val _isTransitioning = MutableStateFlow(false)
     val isTransitioning: StateFlow<Boolean> = _isTransitioning.asStateFlow()
+    private val _activeBlendDurationMs = MutableStateFlow(0L)
+    val activeBlendDurationMs: StateFlow<Long> = _activeBlendDurationMs.asStateFlow()
 
     private data class MixPrefSnapshot(
         val settings: CrossmixSettings,
@@ -322,6 +324,7 @@ class CrossmixController(
         blendIncomingItem = queueItems.first()
         blendStartMs = System.currentTimeMillis()
         blendDurationMs = durationMs.coerceAtLeast(1_200L)
+        _activeBlendDurationMs.value = blendDurationMs
 
         blendOutgoingFilter?.open()
         blendIncomingFilter?.open()
@@ -415,6 +418,7 @@ class CrossmixController(
         handedOff = false
         phase = Phase.IDLE
         _isTransitioning.value = false
+        _activeBlendDurationMs.value = 0L
         reorderedForTrackId = null
         if (player.isPlaying) {
             scheduleQueueAnalysis()
@@ -458,6 +462,7 @@ class CrossmixController(
         handedOff = false
         phase = Phase.IDLE
         _isTransitioning.value = false
+        _activeBlendDurationMs.value = 0L
     }
 
     private fun reorderBestNextIfEnabled() {

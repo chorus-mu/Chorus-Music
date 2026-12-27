@@ -1,4 +1,4 @@
-﻿@file:Suppress("DEPRECATION")
+@file:Suppress("DEPRECATION")
 package pushkar.chorus.music.ui.component
 
 import androidx.compose.foundation.background
@@ -256,12 +256,14 @@ fun String.parseMarkdown(): androidx.compose.ui.text.AnnotatedString {
 fun ChangelogItem(
     text: String,
     shape: androidx.compose.ui.graphics.Shape,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    dotColor: Color = MaterialTheme.colorScheme.primary,
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = shape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh
+        color = containerColor
     ) {
         val context = LocalContext.current
         val annotatedText = text.parseMarkdown()
@@ -273,7 +275,7 @@ fun ChangelogItem(
             Box(
                 modifier = Modifier
                     .size(6.dp)
-                    .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(50))
+                    .background(dotColor, RoundedCornerShape(50))
             )
             androidx.compose.foundation.layout.Spacer(modifier = Modifier.size(16.dp))
             ClickableText(

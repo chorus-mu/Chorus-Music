@@ -14,7 +14,11 @@ Update both when a step changes the plan; update this file after every step.
 
 **Where we are (keep this block short and current):**
 
-**Desktop App:** `desktopApp/` is the current Tauri + Svelte desktop app.
+**Desktop App:** Planned as a **KMP Compose Desktop** thin shell (`:desktopApp`) sharing **both UI and backend** from `:shared` (`desktopApp/` is not currently on disk).
+
+**Current on-disk notes (measured 2026-12-27):**
+- `shared/build.gradle.kts` uses `jvm()` / `shared/src/jvmMain/` (5 platform helper files currently on disk; no `DesktopPlayerController` or `DesktopModule` file on disk yet).
+- Version catalog (`gradle/libs.versions.toml`): `kotlin = 2.5.0`, `androidGradlePlugin = 9.3.3`, `composeMultiplatform = 1.13.0`, `compose = 1.13.1`, `material3 = 1.5.0`, `lifecycle = 2.11.1`, `navigation = 2.10.2`, `jbNavigation = 2.10.0`, `room = 2.8.5`, `koin = 4.2.2`, `ktor = 3.6.3`. Note mismatch to align when scaffolding `:desktopApp`: `composeMultiplatformMaterial3` is still `1.10.0-alpha05`.
 
 **Last pushed commit:** `a16ee44` "feat(kmp): share mood, new release, browse screens and item components"
 
@@ -43,7 +47,7 @@ Checkpoint: `step-70-D9-shared-youtube-grid-item.patch`.
 **Next — D9 remaining bottom-up moves:**
 1. Move `ItemThumbnail` / `YouTubeGridItem` / `YouTubeListItem` / `SongListItem` (and menus) into `:shared`.
 2. Move remaining screens whose ViewModels are already in `:shared` (`YouTubeBrowseScreen`, `BrowseScreen`, `OnlinePlaylistScreen`, `AccountScreen`, `StatsScreen`, `HistoryScreen`, etc.).
-3. D10: `desktopApp/` (Tauri + Svelte) is connected as the current desktop app.
+3. D10: Scaffold thin Compose Desktop `:desktopApp` shell (window, Koin start, `ComposeAppStrings`/`ComposeAppDrawables`, `PlayerController` backend in `jvmMain`) sharing both UI and backend from `:shared`. Align `composeMultiplatformMaterial3` (`1.10.0-alpha05`) with `composeMultiplatform` (`1.13.0`) / Android `material3` (`1.5.0`) before moving Material3-heavy screens.
 
 **Commits since v2.0 (newest first):**
 - `a16ee44` feat(kmp): share mood, new release, browse screens and item components

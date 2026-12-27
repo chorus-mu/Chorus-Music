@@ -136,8 +136,8 @@ object LrcToTtmlConverter {
                 metricsPerLine[index] = m
                 // Exclude sparse short lines before long instrumental breaks so they don't skew tempo
                 val isSparseBeforeGap = (m?.tokens?.size ?: 0) <= 3 && availableMs > 3_200L
-                if (m != null && !isSparseBeforeGap && availableMs in 550L..6_800L) {
-                    val pace = (availableMs.toFloat() / m.totalWeight).coerceIn(85f, 340f)
+                if (m != null && !isSparseBeforeGap && availableMs in 280L..6_800L) {
+                    val pace = (availableMs.toFloat() / m.totalWeight).coerceIn(45f, 340f)
                     pacePerLine[index] = pace
                     allValidPaces += pace
                 }
@@ -255,11 +255,18 @@ object LrcToTtmlConverter {
                     line.copy(sungUntilMs = resolvedEnd, background = updatedBg)
                 }
             } else {
-                val resolvedEnd = listOfNotNull(
-                    line.sungUntilMs,
-                    words.last().endMs,
-                    updatedBg?.sungUntilMs,
-                ).maxOrNull()
+                // Only advertise sungUntilMs when the source already knew the real line end
+                // (or on the final line), preventing synthetic word estimates from spawning
+                // false 3-dot instrumental breaks between normal LRC lines.
+                val resolvedEnd = if (line.sungUntilMs != null || index == lines.lastIndex) {
+                    listOfNotNull(
+                        line.sungUntilMs,
+                        words.last().endMs,
+                        updatedBg?.sungUntilMs,
+                    ).maxOrNull()
+                } else {
+                    null
+                }
                 line.copy(
                     words = words,
                     sungUntilMs = resolvedEnd,
@@ -275,7 +282,7 @@ object LrcToTtmlConverter {
         availableMs: Long,
         msPerWeight: Float,
         fillPhrase: Boolean = false,
-        minEstimatedMs: Long = 480L,
+        minEstimatedMs: Long = 220L,
     ): List<LyricWord> {
         val metrics = measureLineWeights(text) ?: return emptyList()
         val tokens = metrics.tokens
@@ -287,9 +294,9 @@ object LrcToTtmlConverter {
         val phraseFloorMs = if (fillPhrase) {
             minOf((availableMs * 0.72f).toLong(), (estimatedMs * 1.15f).toLong())
         } else {
-            300L
+            200L
         }
-        val baseWindowMs = minOf(availableMs, maxOf(estimatedMs, phraseFloorMs)).coerceAtLeast(300L)
+        val baseWindowMs = minOf(availableMs, maxOf(estimatedMs, phraseFloorMs)).coerceAtLeast(200L)
 
         // Keep converted words flowing smoothly like natural TTML, with a modest
         // final-word hold only when the phrase genuinely breathes before a gap.

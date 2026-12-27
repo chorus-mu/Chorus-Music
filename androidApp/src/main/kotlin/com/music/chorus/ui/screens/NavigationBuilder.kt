@@ -548,6 +548,19 @@ fun NavGraphBuilder.navigationBuilder(
         )
     }
 
+    composable("chorus_profile") {
+        pushkar.chorus.music.ui.screens.settings.ChorusProfileScreen(
+            navController = navController,
+            scrollBehavior = scrollBehavior,
+        )
+    }
+
+    composable("account_stats") {
+        pushkar.chorus.music.ui.screens.settings.AccountStatsScreen(
+            navController = navController,
+        )
+    }
+
     composable(
         route = "settings/appearance?highlightKey={highlightKey}",
         arguments = listOf(navArgument("highlightKey") { type = NavType.StringType; nullable = true })

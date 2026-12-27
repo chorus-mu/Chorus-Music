@@ -61,6 +61,7 @@ import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.launch
 import pushkar.chorus.music.LocalPlayerAwareWindowInsets
 import pushkar.chorus.music.R
+import pushkar.chorus.music.constants.ArtworkMorphEnabledKey
 import pushkar.chorus.music.constants.CanvasSource
 import pushkar.chorus.music.constants.CanvasSourceKey
 import pushkar.chorus.music.constants.CanvasThumbnailAnimationKey
@@ -137,7 +138,7 @@ fun PlayerAppearanceSettings(
     )
     val (defaultLyricsQueueBlur, onDefaultLyricsQueueBlurChange) = rememberPreference(
         DefaultLyricsQueueBlurKey,
-        defaultValue = true,
+        defaultValue = false,
     )
     val (defaultBackdropCrossfadeMs, onDefaultBackdropCrossfadeMsChange) = rememberPreference(
         DefaultBackdropCrossfadeMsKey,
@@ -155,6 +156,10 @@ fun PlayerAppearanceSettings(
     val (artworkStyle, onArtworkStyleChange) = rememberEnumPreference(
         PlayerArtworkStyleKey,
         defaultValue = PlayerArtworkStyle.CARD,
+    )
+    val (artworkMorphEnabled, onArtworkMorphEnabledChange) = rememberPreference(
+        ArtworkMorphEnabledKey,
+        defaultValue = false,
     )
     val (vinylTonearm, onVinylTonearmChange) = rememberPreference(
         VinylTonearmKey,
@@ -543,7 +548,7 @@ fun PlayerAppearanceSettings(
                 .hazeSource(state = hazeState)
                 .windowInsetsPadding(
                     LocalPlayerAwareWindowInsets.current.only(
-                        WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom,
+                        WindowInsetsSides.Horizontal,
                     ),
                 )
                 .verticalScroll(scrollState)
@@ -751,6 +756,28 @@ fun PlayerAppearanceSettings(
                         onClick = { showSensitivityDialog = true },
                     ),
                     Material3SettingsItem(
+                        isHighlighted = (highlightKey == "Artwork morph transition"),
+                        icon = painterResource(R.drawable.gradient),
+                        title = { Text("Artwork morph transition") },
+                        description = { Text("Smooth melt/ripple artwork transition between songs on all devices") },
+                        trailingContent = {
+                            Switch(
+                                checked = artworkMorphEnabled,
+                                onCheckedChange = onArtworkMorphEnabledChange,
+                                thumbContent = {
+                                    Icon(
+                                        painter = painterResource(
+                                            id = if (artworkMorphEnabled) R.drawable.check else R.drawable.close,
+                                        ),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(SwitchDefaults.IconSize),
+                                    )
+                                },
+                            )
+                        },
+                        onClick = { onArtworkMorphEnabledChange(!artworkMorphEnabled) },
+                    ),
+                    Material3SettingsItem(
                         isHighlighted = (highlightKey == "Show codec on player"),
                         icon = painterResource(R.drawable.info),
                         title = { Text("Show codec on player") },
@@ -956,7 +983,7 @@ fun PlayerAppearanceSettings(
                             Text("$status · Beat grid, vocal clash & dual-deck blend")
                         },
                         onClick = {
-                            if (!allMlReady && !anyMlDownloading) enableAllMlAndDownload()
+                            navController.navigate("settings/transitions")
                         },
                     ),
                     Material3SettingsItem(
@@ -1010,9 +1037,13 @@ fun PlayerAppearanceSettings(
             )
 
             Spacer(modifier = Modifier.height(32.dp))
+            Spacer(Modifier.windowInsetsPadding(LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Bottom)))
         }
 
-        pushkar.chorus.music.ui.component.TopBarHazeOverlay(hazeState = hazeState)
+        pushkar.chorus.music.ui.component.TopBarHazeOverlay(
+            hazeState = hazeState,
+            visible = scrollState.value > 0,
+        )
 
         CenterAlignedTopAppBar(
             title = { AppTopBarTitle(stringResource(R.string.player)) },

@@ -50,20 +50,50 @@ data class ConvertedSongLog(
     val artists: String,
 )
 
+data class PendingPortBackup(
+    val uri: Uri,
+    val ownerUsername: String,
+)
+
 @HiltViewModel
 class BackupRestoreViewModel @Inject constructor(
     val database: MusicDatabase,
 ) : ViewModel() {
 
+    private val _pendingPortBackup = MutableStateFlow<PendingPortBackup?>(null)
+    val pendingPortBackup: StateFlow<PendingPortBackup?> = _pendingPortBackup.asStateFlow()
+
+    fun dismissPortBackup() {
+        _pendingPortBackup.value = null
+    }
+
+    suspend fun confirmPortBackup(context: Context) {
+        val pending = _pendingPortBackup.value ?: return
+        _pendingPortBackup.value = null
+        restore(context, pending.uri, allowPortGuestToAccount = true)
+    }
+
     suspend fun backup(context: Context, uri: Uri) = withContext(Dispatchers.IO) {
         runCatching {
             val portableJson = pushkar.chorus.music.backup.PortableBackupIO.exportJson(context, database)
+            val portableJsonBytes = portableJson.toByteArray(Charsets.UTF_8)
+            val metaJson = pushkar.chorus.music.backup.BackupOwnership.createMetaJsonForExport(
+                context = context,
+                portableJsonBytes = portableJsonBytes,
+            )
             context.applicationContext.contentResolver.openOutputStream(uri)?.use {
                 it.buffered().zipOutputStream().use { outputStream ->
                     // Cross-platform Chorus Portable Backup v2 entry (Android <-> Desktop <-> future iOS)
                     outputStream.putNextEntry(ZipEntry(pushkar.chorus.music.backup.PortableBackupCodec.ARCHIVE_ENTRY_JSON))
                     try {
-                        outputStream.write(portableJson.toByteArray(Charsets.UTF_8))
+                        outputStream.write(portableJsonBytes)
+                    } finally {
+                        outputStream.closeEntry()
+                    }
+                    // Ownership & integrity metadata (guest vs signed Chorus account)
+                    outputStream.putNextEntry(ZipEntry(pushkar.chorus.music.backup.BackupOwnership.ARCHIVE_ENTRY_META))
+                    try {
+                        outputStream.write(metaJson.toByteArray(Charsets.UTF_8))
                     } finally {
                         outputStream.closeEntry()
                     }
@@ -117,7 +147,11 @@ class BackupRestoreViewModel @Inject constructor(
         }
     }
 
-    suspend fun restore(context: Context, uri: Uri) = withContext(Dispatchers.IO) {
+    suspend fun restore(
+        context: Context,
+        uri: Uri,
+        allowPortGuestToAccount: Boolean = false,
+    ) = withContext(Dispatchers.IO) {
         val stagingDir = java.io.File(context.cacheDir, "restore_staging")
         runCatching {
             Timber.tag("RESTORE").i("Starting two-pass safe restore from URI: $uri")
@@ -125,6 +159,7 @@ class BackupRestoreViewModel @Inject constructor(
             stagingDir.mkdirs()
 
             var stagedPortableJson: java.io.File? = null
+            var stagedMetaFile: java.io.File? = null
             var stagedDbFile: java.io.File? = null
             var stagedSettingsFile: java.io.File? = null
             var foundAny = false
@@ -168,6 +203,14 @@ class BackupRestoreViewModel @Inject constructor(
                                 }
                                 safeCopy(target)
                                 stagedPortableJson = target
+                            }
+                            entry.name == pushkar.chorus.music.backup.BackupOwnership.ARCHIVE_ENTRY_META -> {
+                                val target = java.io.File(stagingDir, pushkar.chorus.music.backup.BackupOwnership.ARCHIVE_ENTRY_META)
+                                if (!target.canonicalPath.startsWith(canonicalStaging)) {
+                                    throw SecurityException("Invalid backup entry path")
+                                }
+                                safeCopy(target)
+                                stagedMetaFile = target
                             }
                             entry.name == SETTINGS_FILENAME -> {
                                 foundAny = true
@@ -215,6 +258,29 @@ class BackupRestoreViewModel @Inject constructor(
                     Toast.makeText(context, context.getString(R.string.restore_failed) + ": Empty or invalid backup.", Toast.LENGTH_LONG).show()
                 }
                 return@withContext
+            }
+
+            val verifyResult = pushkar.chorus.music.backup.BackupOwnership.verifyRestoreAllowed(
+                context = context,
+                metaFile = stagedMetaFile,
+                portableJsonFile = stagedPortableJson,
+                stagedDbFile = stagedDbFile,
+                allowPortGuestToAccount = allowPortGuestToAccount,
+            )
+            when (verifyResult) {
+                is pushkar.chorus.music.backup.BackupVerifyResult.NeedsPortConfirmation -> {
+                    stagingDir.deleteRecursively()
+                    _pendingPortBackup.value = PendingPortBackup(uri, verifyResult.ownerUsername)
+                    return@withContext
+                }
+                is pushkar.chorus.music.backup.BackupVerifyResult.Rejected -> {
+                    stagingDir.deleteRecursively()
+                    withContext(Dispatchers.Main) {
+                        Toast.makeText(context, verifyResult.reason, Toast.LENGTH_LONG).show()
+                    }
+                    return@withContext
+                }
+                pushkar.chorus.music.backup.BackupVerifyResult.Allowed -> Unit
             }
 
             val portableFile = stagedPortableJson

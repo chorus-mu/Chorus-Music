@@ -1080,13 +1080,6 @@ fun SyncedLyricsView(
 
     val density = LocalDensity.current
     val focusTopOffsetPx = 0
-    val lyricScrollSpring = remember {
-        spring<Float>(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = 175f,
-            visibilityThreshold = 0.5f,
-        )
-    }
     LaunchedEffect(focusLine, browsing, showLyrics) {
         if (!showLyrics || browsing || focusLine !in lines.indices) return@LaunchedEffect
         val visible = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == focusLine }
@@ -1099,7 +1092,10 @@ fun SyncedLyricsView(
             if (abs(distance) > 4f) {
                 since.floatValue = 0f
                 run = ScrollRun(run.id + 1, distance, span)
-                listState.animateScrollBy(distance, lyricScrollSpring)
+                listState.animateScrollBy(
+                    distance,
+                    tween(durationMillis = span, easing = LYRIC_EASING),
+                )
             }
         } else {
             listState.animateScrollToItem(focusLine, scrollOffset = -focusTopOffsetPx)

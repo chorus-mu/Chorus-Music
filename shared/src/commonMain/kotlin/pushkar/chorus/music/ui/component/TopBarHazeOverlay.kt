@@ -66,7 +66,7 @@ fun TopFadeBlur(
                         if (pageColor == Color.Transparent) emptyList()
                         else listOf(HazeColorEffect.tint(pageColor.copy(alpha = 0.12f))),
                     )
-                    blurRadius(24.dp)
+                    blurRadius(14.dp)
                     noiseFactor(0f)
                     progressive(
                         HazeProgressive.verticalGradient(

@@ -38,8 +38,8 @@ android {
         applicationId = "pushkar.chorus.music"
         minSdk = 26
         targetSdk = 36
-        versionCode = 10
-        versionName = "2.1"
+        versionCode = 11
+        versionName = "2.1.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
@@ -135,6 +135,10 @@ android {
             dimension = "abi"
             isDefault = true
             buildConfigField("String", "ARCHITECTURE", "\"universal\"")
+            ndk {
+                // Covers both modern 64-bit and low-end 32-bit Android phones; drops emulator-only x86/x86_64.
+                abiFilters.addAll(listOf("arm64-v8a", "armeabi-v7a"))
+            }
         }
         create("arm64") {
             dimension = "abi"
@@ -250,21 +254,7 @@ android {
     packaging {
         jniLibs {
             useLegacyPackaging = true
-            keepDebugSymbols += listOf(
-                "**/libandroidx.graphics.path.so",
-                "**/libdatastore_shared_counter.so",
-                // Prebuilt upstream libraries (already stripped or non-strippable without custom NDK)
-                "**/libavcodec*.so",
-                "**/libavdevice*.so",
-                "**/libavfilter*.so",
-                "**/libavformat*.so",
-                "**/libavutil*.so",
-                "**/libc++_shared.so",
-                "**/libffmpegkit*.so",
-                "**/libonnxruntime*.so",
-                "**/libswresample*.so",
-                "**/libswscale*.so",
-            )
+            // Strip debug symbols in release across all ABIs (universal & arm64) to minimize APK size.
         }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -410,6 +400,7 @@ dependencies {
     implementation(libs.compose.material.icons.extended)
     implementation(libs.work.runtime.ktx)
     implementation(libs.androidx.core.splashscreen)
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     implementation(libs.ffmpeg.kit.audio)
 
     testImplementation(libs.junit)

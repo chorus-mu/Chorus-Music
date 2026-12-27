@@ -7,6 +7,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import pushkar.chorus.music.eq.audio.Spatial360AudioProcessor
+import pushkar.chorus.music.eq.audio.Spatial360Telemetry
 import pushkar.chorus.music.eq.audio.SpatialReverbAudioProcessor
 import pushkar.chorus.music.eq.audio.StereoWidenerAudioProcessor
 
@@ -25,6 +27,7 @@ object AudioLabController {
 
     private var reverbProcessor: SpatialReverbAudioProcessor? = null
     private var widenerProcessor: StereoWidenerAudioProcessor? = null
+    private var spatial360Processor: Spatial360AudioProcessor? = null
 
     private val _settings = MutableStateFlow(AudioEffectSettings())
     val settings: StateFlow<AudioEffectSettings> = _settings.asStateFlow()
@@ -35,9 +38,11 @@ object AudioLabController {
     fun attachProcessors(
         reverb: SpatialReverbAudioProcessor,
         widener: StereoWidenerAudioProcessor,
+        spatial360: Spatial360AudioProcessor? = null,
     ) {
         reverbProcessor = reverb
         widenerProcessor = widener
+        spatial360Processor = spatial360
         pushToProcessors(_settings.value)
     }
 
@@ -83,6 +88,9 @@ object AudioLabController {
 
     fun reset(context: Context) = update(context, AudioEffectSettings())
 
+    fun getSpatial360Telemetry(): Spatial360Telemetry =
+        spatial360Processor?.getTelemetry() ?: Spatial360Telemetry()
+
     private fun pushToProcessors(s: AudioEffectSettings) {
         reverbProcessor?.updateSettings(s.reverb)
         widenerProcessor?.let { w ->
@@ -91,5 +99,6 @@ object AudioLabController {
             w.spatial8dSpeedHz = s.spatial8dSpeed
             w.spatial8dDepth = s.spatial8dDepth
         }
+        spatial360Processor?.updateSettings(s.spatial360)
     }
 }

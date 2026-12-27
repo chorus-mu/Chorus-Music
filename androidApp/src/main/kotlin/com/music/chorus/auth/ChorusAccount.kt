@@ -34,6 +34,25 @@ data class ChorusUser(
     val displayName: String,
     val avatarUrl: String,
     val updatedAt: Long,
+    val emailMasked: String? = null,
+    val hasEmail: Boolean = false,
+    val emailVerified: Boolean = false,
+)
+
+data class SecurityChallenge(
+    val id: String,
+    val code: String,
+    val purpose: String,
+    val requesterDevice: String,
+    val expiresAt: Long,
+)
+
+data class SignedBackupManifest(
+    val ownerUserId: String,
+    val ownerUsername: String,
+    val sha256: String,
+    val signature: String,
+    val signedAt: Long,
 )
 
 enum class ChorusIdentitySource {
@@ -77,6 +96,10 @@ object ChorusAccountManager {
 
     fun attachDatabase(accountDao: ChorusAccountDao) {
         cachedDao = accountDao
+    }
+
+    fun invalidateDao() {
+        cachedDao = null
     }
 
     private fun backendOrigin(): String {
@@ -166,12 +189,17 @@ object ChorusAccountManager {
         username: String,
         displayName: String,
         password: String,
+        email: String = "",
     ): Result<ChorusUser> = withContext(Dispatchers.IO) {
         runCatching {
             val payload = JSONObject()
                 .put("username", username.trim().lowercase().removePrefix("@"))
                 .put("displayName", displayName.trim())
                 .put("password", password)
+                .apply {
+                    val cleanEmail = email.trim().lowercase()
+                    if (cleanEmail.isNotEmpty()) put("email", cleanEmail)
+                }
                 .toString()
             val req = Request.Builder()
                 .url("${backendOrigin()}/auth/register")
@@ -240,10 +268,246 @@ object ChorusAccountManager {
         }
     }
 
+    private fun currentDeviceLabel(): String {
+        val model = android.os.Build.MODEL?.trim().orEmpty()
+        val release = android.os.Build.VERSION.RELEASE?.trim().orEmpty()
+        val base = model.ifBlank { SyncPreferences.defaultDeviceName() }
+        return if (release.isNotBlank()) "$base · Android $release" else base
+    }
+
+    suspend fun requestPasswordReset(
+        username: String,
+        channel: String = "both",
+        requesterDevice: String = currentDeviceLabel(),
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val payload = JSONObject()
+                .put("username", username.trim().lowercase().removePrefix("@"))
+                .put("channel", channel)
+                .put("requesterDevice", requesterDevice.take(64))
+                .toString()
+            val req = Request.Builder()
+                .url("${backendOrigin()}/auth/password/forgot")
+                .post(payload.toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                val json = JSONObject(resp.body.string())
+                if (!resp.isSuccessful) {
+                    error(json.optString("message", "Could not request reset code"))
+                }
+                json.optString(
+                    "message",
+                    "If your account has a linked email or signed-in Chorus device, a 6-digit code has been sent.",
+                )
+            }
+        }
+    }
+
+    suspend fun fetchPendingSecurityChallenge(context: Context): Result<SecurityChallenge?> = withContext(Dispatchers.IO) {
+        runCatching {
+            val token = getSessionToken(context) ?: return@runCatching null
+            val req = Request.Builder()
+                .url("${backendOrigin()}/auth/security-challenges")
+                .header("Authorization", "Bearer $token")
+                .get()
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (resp.code == 401) {
+                    clearLocalSession(context)
+                    return@runCatching null
+                }
+                val json = JSONObject(resp.body.string())
+                if (!resp.isSuccessful) {
+                    error(json.optString("message", "Could not check security codes"))
+                }
+                val pending = json.optJSONObject("pending") ?: return@runCatching null
+                val code = pending.optString("code")
+                val id = pending.optString("id")
+                if (code.length != 6 || id.isBlank()) return@runCatching null
+                SecurityChallenge(
+                    id = id,
+                    code = code,
+                    purpose = pending.optString("purpose", "password_reset"),
+                    requesterDevice = pending.optString("requesterDevice", "Another Chorus device"),
+                    expiresAt = pending.optLong("expiresAt", 0L),
+                )
+            }
+        }
+    }
+
+    suspend fun denySecurityChallenge(context: Context, challengeId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val token = getSessionToken(context) ?: error("Not signed in")
+            val payload = JSONObject().put("id", challengeId).toString()
+            val req = Request.Builder()
+                .url("${backendOrigin()}/auth/security-challenges/deny")
+                .header("Authorization", "Bearer $token")
+                .post(payload.toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    error("Could not deny security code")
+                }
+            }
+        }
+    }
+
+    suspend fun requestEmailVerification(
+        context: Context,
+        email: String,
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val token = getSessionToken(context) ?: error("Not signed in")
+            val payload = JSONObject().put("email", email.trim().lowercase()).toString()
+            val req = Request.Builder()
+                .url("${backendOrigin()}/auth/email/verify/request")
+                .header("Authorization", "Bearer $token")
+                .post(payload.toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                val json = JSONObject(resp.body.string())
+                if (!resp.isSuccessful) {
+                    error(json.optString("message", "Could not send verification code"))
+                }
+                json.optString("message", "Verification code sent to your email.")
+            }
+        }
+    }
+
+    suspend fun confirmEmailVerification(
+        context: Context,
+        otp: String,
+    ): Result<ChorusUser> = withContext(Dispatchers.IO) {
+        runCatching {
+            val token = getSessionToken(context) ?: error("Not signed in")
+            val payload = JSONObject().put("otp", otp.trim()).toString()
+            val req = Request.Builder()
+                .url("${backendOrigin()}/auth/email/verify/confirm")
+                .header("Authorization", "Bearer $token")
+                .post(payload.toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                val json = JSONObject(resp.body.string())
+                if (!resp.isSuccessful) {
+                    error(json.optString("message", "Invalid verification code"))
+                }
+                val serverUser = parseUser(json.getJSONObject("user"))
+                mergeServerUser(context, serverUser)
+            }
+        }
+    }
+
+    suspend fun generateRecoveryCodes(context: Context): Result<List<String>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val token = getSessionToken(context) ?: error("Not signed in")
+            val req = Request.Builder()
+                .url("${backendOrigin()}/auth/recovery-codes/generate")
+                .header("Authorization", "Bearer $token")
+                .post("{}".toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                val json = JSONObject(resp.body.string())
+                if (!resp.isSuccessful) {
+                    error(json.optString("message", "Could not generate recovery codes"))
+                }
+                val arr = json.optJSONArray("codes") ?: return@runCatching emptyList()
+                List(arr.length()) { idx -> arr.getString(idx) }
+            }
+        }
+    }
+
+    suspend fun signBackupManifest(
+        context: Context,
+        sha256: String,
+    ): Result<SignedBackupManifest> = withContext(Dispatchers.IO) {
+        runCatching {
+            val token = getSessionToken(context) ?: error("Not signed in")
+            val payload = JSONObject().put("sha256", sha256.lowercase()).toString()
+            val req = Request.Builder()
+                .url("${backendOrigin()}/auth/backup/sign")
+                .header("Authorization", "Bearer $token")
+                .post(payload.toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                val json = JSONObject(resp.body.string())
+                if (!resp.isSuccessful) {
+                    error(json.optString("message", "Could not sign backup"))
+                }
+                SignedBackupManifest(
+                    ownerUserId = json.getString("ownerUserId"),
+                    ownerUsername = json.getString("ownerUsername"),
+                    sha256 = json.getString("sha256"),
+                    signature = json.getString("signature"),
+                    signedAt = json.getLong("signedAt"),
+                )
+            }
+        }
+    }
+
+    suspend fun verifyBackupManifest(
+        context: Context,
+        ownerUserId: String,
+        sha256: String,
+        signature: String,
+        signedAt: Long,
+    ): Result<Boolean> = withContext(Dispatchers.IO) {
+        runCatching {
+            val token = getSessionToken(context) ?: error("Not signed in")
+            val payload = JSONObject()
+                .put("ownerUserId", ownerUserId)
+                .put("sha256", sha256.lowercase())
+                .put("signature", signature.lowercase())
+                .put("signedAt", signedAt)
+                .toString()
+            val req = Request.Builder()
+                .url("${backendOrigin()}/auth/backup/verify")
+                .header("Authorization", "Bearer $token")
+                .post(payload.toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                val json = JSONObject(resp.body.string())
+                if (!resp.isSuccessful) {
+                    error(json.optString("message", "Could not verify backup"))
+                }
+                json.optBoolean("valid", false)
+            }
+        }
+    }
+
+    suspend fun resetPassword(
+        context: Context,
+        username: String,
+        otp: String,
+        newPassword: String,
+    ): Result<ChorusUser> = withContext(Dispatchers.IO) {
+        runCatching {
+            val payload = JSONObject()
+                .put("username", username.trim().lowercase().removePrefix("@"))
+                .put("otp", otp.trim())
+                .put("newPassword", newPassword)
+                .toString()
+            val req = Request.Builder()
+                .url("${backendOrigin()}/auth/password/reset")
+                .post(payload.toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                val json = JSONObject(resp.body.string())
+                if (!resp.isSuccessful) {
+                    error(json.optString("message", "Could not reset password"))
+                }
+                val token = json.getString("sessionToken")
+                val user = parseUser(json.getJSONObject("user"))
+                persistSignedInUser(context, token, user)
+                user
+            }
+        }
+    }
+
     suspend fun updateProfile(
         context: Context,
         displayName: String? = null,
         avatarUrl: String? = null,
+        email: String? = null,
     ): Result<ChorusUser> = withContext(Dispatchers.IO) {
         runCatching {
             val accountDao = dao(context)
@@ -265,6 +529,7 @@ object ChorusAccountManager {
             val payloadObj = JSONObject().put("updatedAt", now)
             if (displayName != null) payloadObj.put("displayName", nextDisplayName)
             if (avatarUrl != null) payloadObj.put("avatarUrl", nextAvatarUrl)
+            if (email != null) payloadObj.put("email", email.trim().lowercase())
 
             accountDao.deleteOutboxByKind(OUTBOX_KIND_PROFILE)
             accountDao.enqueueOutbox(
@@ -318,7 +583,56 @@ object ChorusAccountManager {
         }
     }
 
-    suspend fun logout(context: Context, revokeAllDevices: Boolean = false): Result<Unit> = withContext(Dispatchers.IO) {
+    suspend fun clearAccountDataOnServer(context: Context): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val token = getSessionToken(context) ?: error("Not signed in")
+            val req = Request.Builder()
+                .url("${backendOrigin()}/auth/clear-data")
+                .header("Authorization", "Bearer $token")
+                .post("{}".toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    error("Could not clear server account data")
+                }
+            }
+        }
+    }
+
+    suspend fun deleteAccount(context: Context): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val userId = ChorusWorkspace.activeUserId(context)
+            val token = getSessionToken(context) ?: error("Not signed in")
+            val req = Request.Builder()
+                .url("${backendOrigin()}/auth/delete")
+                .header("Authorization", "Bearer $token")
+                .post("{}".toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful && resp.code != 401) {
+                    val json = runCatching { JSONObject(resp.body.string()) }.getOrNull()
+                    error(json?.optString("message", "Could not delete account") ?: "Could not delete account")
+                }
+            }
+            ConnectedIntegrationsLogout.clearAllIntegrations(context, includeYouTubeMusic = true)
+            clearLocalSession(context)
+            if (!userId.isNullOrBlank()) {
+                ChorusWorkspace.clearWorkspaceData(context, userId)
+            }
+            val changed = ChorusWorkspace.switchWorkspace(context, null)
+            if (changed) {
+                ChorusWorkspace.restartApp(context)
+            }
+        }
+    }
+
+    suspend fun logout(
+        context: Context,
+        revokeAllDevices: Boolean = false,
+        disconnectIntegrations: Boolean = true,
+        includeYouTubeMusic: Boolean = true,
+        restartOnWorkspaceChange: Boolean = true,
+    ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val token = getSessionToken(context)
             if (!token.isNullOrBlank()) {
@@ -330,12 +644,20 @@ object ChorusAccountManager {
                     .build()
                 val _ = runCatching { client.newCall(req).execute().close() }
             }
+            if (disconnectIntegrations) {
+                ConnectedIntegrationsLogout.clearAllIntegrations(context, includeYouTubeMusic)
+            }
             clearLocalSession(context)
+            val changedWorkspace = ChorusWorkspace.switchWorkspace(context, null)
+            if (changedWorkspace && restartOnWorkspaceChange) {
+                ChorusWorkspace.restartApp(context)
+            }
         }
     }
 
     private suspend fun persistSignedInUser(context: Context, token: String, user: ChorusUser) {
         saveSessionToken(context, token)
+        val changedWorkspace = ChorusWorkspace.switchWorkspace(context, user.userId)
         val entity = ChorusAccountEntity(
             userId = user.userId,
             username = user.username,
@@ -349,6 +671,9 @@ object ChorusAccountManager {
         accountDao.clearAllAccounts()
         accountDao.upsertAccount(entity)
         mirrorToSyncAndBlend(context, entity)
+        if (changedWorkspace) {
+            ChorusWorkspace.restartApp(context)
+        }
     }
 
     private suspend fun mergeServerUser(context: Context, serverUser: ChorusUser): ChorusUser {
@@ -376,6 +701,8 @@ object ChorusAccountManager {
             displayName = winner.displayName,
             avatarUrl = winner.avatarUrl.orEmpty(),
             updatedAt = winner.updatedAt,
+            emailMasked = serverUser.emailMasked,
+            hasEmail = serverUser.hasEmail,
         )
     }
 
@@ -401,5 +728,8 @@ object ChorusAccountManager {
         displayName = obj.optString("displayName", obj.getString("username")),
         avatarUrl = obj.optString("avatarUrl", ""),
         updatedAt = obj.optLong("updatedAt", System.currentTimeMillis()),
+        emailMasked = obj.optString("emailMasked", "").takeIf { it.isNotBlank() },
+        hasEmail = obj.optBoolean("hasEmail", false),
+        emailVerified = obj.optBoolean("emailVerified", false),
     )
 }

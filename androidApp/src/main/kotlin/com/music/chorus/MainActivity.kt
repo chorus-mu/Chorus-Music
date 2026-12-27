@@ -349,13 +349,11 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        IconUtils.syncSeasonalIconIfNeeded(
-            context = applicationContext,
-            isDynamic = dataStore.get(EnableDynamicIconKey, true),
-            isLegacy = false
-        )
         super.onStop()
     }
+
+    @Volatile
+    private var stopMusicOnTaskClear = false
 
     override fun onDestroy() {
         super.onDestroy()
@@ -366,7 +364,7 @@ class MainActivity : ComponentActivity() {
                 nm?.cancel(pushkar.chorus.music.playback.LockscreenPlayerManager.LOCKSCREEN_NOTIFICATION_ID)
             } catch (_: Exception) {}
         }
-        if (isFinishing && dataStore.get(StopMusicOnTaskClearKey, true)) {
+        if (isFinishing && stopMusicOnTaskClear) {
             try {
                 stopService(Intent(this, MusicService::class.java))
             } catch (e: Exception) {
@@ -433,6 +431,13 @@ class MainActivity : ComponentActivity() {
                 ?.let { Locale.forLanguageTag(it) }
                 ?: Locale.getDefault()
             setAppLocale(this, locale)
+        }
+
+        lifecycleScope.launch {
+            dataStore.data
+                .map { it[StopMusicOnTaskClearKey] ?: false }
+                .distinctUntilChanged()
+                .collectLatest { stopMusicOnTaskClear = it }
         }
 
         lifecycleScope.launch {
@@ -883,7 +888,7 @@ class MainActivity : ComponentActivity() {
                         // (Import, Login, Discord, Last.fm, Ambient, Music Flow, Update, Lockscreen)
                         // never drops collapsedBound below animatable.value and triggers a fake expand.
                         bottomInset +
-                            NavigationBarHeight +
+                            MiniPlayerHeight +
                             FloatingToolbarBottomPadding +
                             (if (useNewMiniPlayerDesign) MiniPlayerBottomSpacing else 0.dp) +
                             MiniPlayerHeight
@@ -921,7 +926,7 @@ class MainActivity : ComponentActivity() {
                 ) {
                     var bottom = bottomInset
                     if (shouldShowNavigationBar && !showRail && !inLockscreenSettings) {
-                        bottom += NavigationBarHeight + FloatingToolbarBottomPadding
+                        bottom += MiniPlayerHeight + FloatingToolbarBottomPadding
                     }
                     if (!playerBottomSheetState.isDismissed && shouldShowMiniPlayer && !inLockscreenSettings) {
                         bottom += MiniPlayerHeight + (if (useNewMiniPlayerDesign) MiniPlayerBottomSpacing else 0.dp)
@@ -1112,10 +1117,24 @@ class MainActivity : ComponentActivity() {
                 var pendingBlendInviter by remember { mutableStateOf<String?>(null) }
                 var pendingBlendError by remember { mutableStateOf<String?>(null) }
                 var pendingBlendJoining by remember { mutableStateOf(false) }
+                var showBlendAuthSheet by remember { mutableStateOf(false) }
                 val blendJoinScope = rememberCoroutineScope()
                 val blendCtx = LocalContext.current
-                LaunchedEffect(pendingBlendToken) {
+                val blendChorusAccount by remember(blendCtx) {
+                    com.music.chorus.auth.ChorusAccountManager.observeActiveAccount(blendCtx)
+                }.collectAsState(initial = null)
+                val isBlendAccountSignedIn = !blendChorusAccount?.username.isNullOrBlank()
+                LaunchedEffect(pendingBlendToken, isBlendAccountSignedIn) {
                     val tok = pendingBlendToken ?: return@LaunchedEffect
+                    if (!isBlendAccountSignedIn) {
+                        android.widget.Toast.makeText(
+                            blendCtx,
+                            "Sign in to a Chorus account to join or create a Blend.",
+                            android.widget.Toast.LENGTH_LONG,
+                        ).show()
+                        showBlendAuthSheet = true
+                        return@LaunchedEffect
+                    }
                     pendingBlendError = null
                     pendingBlendJoining = false
                     pendingBlendInviter = null
@@ -1131,6 +1150,17 @@ class MainActivity : ComponentActivity() {
                             ).show()
                             pushkar.chorus.music.blend.BlendEventBus.pendingInviteToken.value = null
                         }
+                }
+                if (showBlendAuthSheet) {
+                    pushkar.chorus.music.ui.screens.auth.ChorusAuthSheet(
+                        onDismiss = {
+                            showBlendAuthSheet = false
+                            if (!isBlendAccountSignedIn) {
+                                pushkar.chorus.music.blend.BlendEventBus.pendingInviteToken.value = null
+                            }
+                        },
+                        onAuthenticated = { showBlendAuthSheet = false },
+                    )
                 }
                 if (pendingBlendToken != null && pendingBlendInviter != null) {
                     val tok = pendingBlendToken!!
@@ -1413,7 +1443,7 @@ class MainActivity : ComponentActivity() {
                             }
                             val effectiveAvatar = when {
                                 isOffline -> null
-                                !chorusAvatar.isNullOrBlank() -> chorusAvatar
+                                chorusAccount != null -> chorusAvatar
                                 else -> accountImageUrl
                             }
                             pushkar.chorus.music.ui.component.TopBarAccountButton(
@@ -1423,6 +1453,9 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                     }
+
+                    com.music.chorus.auth.SecurityChallengeMonitor()
+                    pushkar.chorus.music.ui.utils.GpuStartupWarmup()
 
                     topRefreshOverlayState.pullRefreshState?.let { refreshState ->
                         val isPullingOrRefreshing = refreshState.distanceFraction > 0.01f || topRefreshOverlayState.isRefreshing

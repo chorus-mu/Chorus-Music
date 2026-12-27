@@ -331,7 +331,7 @@ fun LastFMSettingsScreen(
             .hazeSource(state = hazeState)
             .windowInsetsPadding(
                 LocalPlayerAwareWindowInsets.current.only(
-                    WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom
+                    WindowInsetsSides.Horizontal
                 )
             )
             .verticalScroll(scrollState)
@@ -672,6 +672,7 @@ fun LastFMSettingsScreen(
                 ),
             )
         )
+        Spacer(Modifier.windowInsetsPadding(LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Bottom)))
     }
 
     pushkar.chorus.music.ui.component.TopBarHazeOverlay(

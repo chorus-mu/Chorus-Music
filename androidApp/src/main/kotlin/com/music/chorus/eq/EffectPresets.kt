@@ -19,6 +19,17 @@ data class ReverbSettings(
 )
 
 @Serializable
+data class Spatial360Settings(
+    val enabled: Boolean = false,
+    val mode: String = "studio_sphere", // studio_sphere, live_arena, intimate_dome, cinema_360
+    val width: Float = 0.72f, // 0..1
+    val elevation: Float = 0.55f, // 0..1
+    val vocalFocus: Float = 0.65f, // 0..1
+    val earProfile: String = "standard", // small, standard, wide
+    val headDrift: Boolean = false,
+)
+
+@Serializable
 data class AudioEffectSettings(
     val speed: Float = 1.0f, // 0.5..2.0 (step 0.05)
     val semitones: Int = 0, // -12..+12
@@ -27,6 +38,7 @@ data class AudioEffectSettings(
     val spatial8dSpeed: Float = 0.14f,
     val spatial8dDepth: Float = 0.75f,
     val stereoWidener: Boolean = false,
+    val spatial360: Spatial360Settings = Spatial360Settings(),
 )
 
 @Serializable
@@ -53,6 +65,73 @@ object EffectPresets {
     )
 
     val DEFAULT_REVERB = ReverbSettings()
+
+    data class Spatial360Mode(
+        val id: String,
+        val label: String,
+        val subtitle: String,
+        val width: Float,
+        val elevation: Float,
+        val vocalFocus: Float,
+    )
+
+    val SPATIAL_360_MODES = listOf(
+        Spatial360Mode(
+            id = "studio_sphere",
+            label = "Studio Sphere",
+            subtitle = "Balanced 360° reference stage",
+            width = 0.72f,
+            elevation = 0.55f,
+            vocalFocus = 0.65f,
+        ),
+        Spatial360Mode(
+            id = "live_arena",
+            label = "Live Arena",
+            subtitle = "Wide venue wrap with tall air",
+            width = 0.94f,
+            elevation = 0.78f,
+            vocalFocus = 0.50f,
+        ),
+        Spatial360Mode(
+            id = "intimate_dome",
+            label = "Intimate Dome",
+            subtitle = "Forward vocals with soft wrap",
+            width = 0.52f,
+            elevation = 0.42f,
+            vocalFocus = 0.85f,
+        ),
+        Spatial360Mode(
+            id = "cinema_360",
+            label = "Cinema 360",
+            subtitle = "Deep side & rear separation",
+            width = 1.00f,
+            elevation = 0.68f,
+            vocalFocus = 0.58f,
+        ),
+    )
+
+    val EAR_PROFILES = listOf(
+        "small" to "Small",
+        "standard" to "Standard",
+        "wide" to "Wide",
+    )
+
+    fun withSpatial360Mode(current: Spatial360Settings, modeId: String): Spatial360Settings {
+        val m = SPATIAL_360_MODES.firstOrNull { it.id == modeId } ?: SPATIAL_360_MODES.first()
+        return current.copy(
+            enabled = true,
+            mode = m.id,
+            width = m.width,
+            elevation = m.elevation,
+            vocalFocus = m.vocalFocus,
+        )
+    }
+
+    fun spatial360Label(modeId: String): String =
+        SPATIAL_360_MODES.firstOrNull { it.id == modeId }?.label ?: "Studio Sphere"
+
+    fun earProfileLabel(id: String): String =
+        EAR_PROFILES.firstOrNull { it.first == id }?.second ?: "Standard"
 
     fun withRoom(reverb: ReverbSettings, roomId: Int): ReverbSettings {
         val room = ROOMS.firstOrNull { it.id == roomId } ?: ROOMS[2]

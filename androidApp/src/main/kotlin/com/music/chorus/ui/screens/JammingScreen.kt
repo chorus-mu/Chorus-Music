@@ -125,6 +125,11 @@ fun JammingScreen(
     val identity by remember(context) {
         com.music.chorus.auth.ChorusAccountManager.observeIdentity(context)
     }.collectAsState(initial = null)
+    val chorusAccount by remember(context) {
+        com.music.chorus.auth.ChorusAccountManager.observeActiveAccount(context)
+    }.collectAsState(initial = null)
+    val isChorusSignedIn = !chorusAccount?.username.isNullOrBlank()
+    var showChorusAuthSheet by remember { mutableStateOf(false) }
 
     var nameInput by remember(settings.displayName, identity?.displayName) {
         mutableStateOf(identity?.displayName?.takeIf { it.isNotBlank() } ?: settings.displayName)
@@ -181,6 +186,37 @@ fun JammingScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             if (ltState.role == LtRole.NONE) {
+                if (!isChorusSignedIn) {
+                    item(key = "jamming_account_notice") {
+                        Card(
+                            shape = cardShape,
+                            colors = CardDefaults.cardColors(containerColor = cardColor),
+                            border = cardBorder,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                            ) {
+                                Text(
+                                    text = "A Chorus account is required to create or join a Jamming room.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (isNothing) tokens.textPrimary else MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Button(
+                                    onClick = { showChorusAuthSheet = true },
+                                    shape = RoundedCornerShape(999.dp),
+                                ) {
+                                    Text("Sign in")
+                                }
+                            }
+                        }
+                    }
+                }
                 // Pre-Room Create / Join Card
                 item(key = "create_join_card") {
                     JoinCreateRoomCard(
@@ -198,6 +234,10 @@ fun JammingScreen(
                         errorMessage = ltState.error,
                         isConnecting = ltState.status == LtStatus.CONNECTING,
                         onCreateRoom = {
+                            if (!isChorusSignedIn) {
+                                showChorusAuthSheet = true
+                                return@JoinCreateRoomCard
+                            }
                             ChorusSyncManager.createRoom(
                                 context = context,
                                 username = nameInput,
@@ -206,6 +246,10 @@ fun JammingScreen(
                             )
                         },
                         onJoinRoom = {
+                            if (!isChorusSignedIn) {
+                                showChorusAuthSheet = true
+                                return@JoinCreateRoomCard
+                            }
                             ChorusSyncManager.joinRoom(
                                 context = context,
                                 roomCode = codeInput.trim(),
@@ -331,12 +375,6 @@ fun JammingScreen(
                         roomCode = roomCode,
                         isHost = isHost,
                         listenerCount = connectedUsers.size,
-                        onCopyLink = {
-                            val link = "https://chorus-sync.chorus-music.workers.dev/room/$roomCode"
-                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            cm.setPrimaryClip(ClipData.newPlainText("Room Link", link))
-                            Toast.makeText(context, "Invite link copied", Toast.LENGTH_SHORT).show()
-                        },
                         onCopyCode = {
                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                             cm.setPrimaryClip(ClipData.newPlainText("Room Code", roomCode))
@@ -450,14 +488,19 @@ fun JammingScreen(
 
                 // 5. Blended Real-Time Chat Room
                 item(key = "chat_room") {
+                    val replyLookup = remember { androidx.compose.runtime.mutableStateMapOf<String, pushkar.chorus.music.sync.ServerMessage.ChatMessage>() }
                     JammingChatPanel(
                         messages = ltState.chatMessages,
                         myUserId = ltState.myId,
                         isConnected = ltState.status == LtStatus.CONNECTED,
                         chatInput = chatInput,
+                        replyLookup = replyLookup,
                         onInputChange = { chatInput = it },
-                        onSend = { msg, _ ->
+                        onSend = { msg, replyTo ->
                             if (ltState.status == LtStatus.CONNECTED) {
+                                if (replyTo != null) {
+                                    replyLookup[msg] = replyTo
+                                }
                                 ChorusSyncManager.lt.sendChat(msg)
                                 chatInput = ""
                             } else {
@@ -517,6 +560,13 @@ fun JammingScreen(
             onDismiss = { selectedUser = null },
         )
     }
+
+    if (showChorusAuthSheet) {
+        pushkar.chorus.music.ui.screens.auth.ChorusAuthSheet(
+            onDismiss = { showChorusAuthSheet = false },
+            onAuthenticated = { showChorusAuthSheet = false },
+        )
+    }
 }
 
 @Composable
@@ -572,12 +622,12 @@ private fun JoinCreateRoomCard(
                         colors = ButtonDefaults.buttonColors(
                             containerColor = when {
                                 active && isNothing -> NothingRed
-                                active -> MaterialTheme.colorScheme.onSurface
+                                active -> MaterialTheme.colorScheme.primary
                                 else -> Color.Transparent
                             },
                             contentColor = when {
                                 active && isNothing -> Color.White
-                                active -> MaterialTheme.colorScheme.surface
+                                active -> MaterialTheme.colorScheme.onPrimary
                                 else -> MaterialTheme.colorScheme.onSurfaceVariant
                             },
                         ),
@@ -779,8 +829,8 @@ private fun JoinCreateRoomCard(
                 enabled = nameInput.isNotBlank() && (showCreateMode || codeInput.isNotBlank()) && !isConnecting,
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = if (isNothing) NothingRed else MaterialTheme.colorScheme.onSurface,
-                    contentColor = if (isNothing) Color.White else MaterialTheme.colorScheme.surface,
+                    containerColor = if (isNothing) NothingRed else MaterialTheme.colorScheme.primary,
+                    contentColor = if (isNothing) Color.White else MaterialTheme.colorScheme.onPrimary,
                 ),
                 modifier = Modifier.fillMaxWidth().height(50.dp),
             ) {
@@ -804,7 +854,6 @@ private fun RoomStatusCard(
     roomCode: String,
     isHost: Boolean,
     listenerCount: Int,
-    onCopyLink: () -> Unit,
     onCopyCode: () -> Unit,
     onSyncNow: () -> Unit,
 ) {
@@ -833,7 +882,7 @@ private fun RoomStatusCard(
             Text(
                 text = roomCode,
                 style = MaterialTheme.typography.displaySmall,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = if (isNothing) tokens.textPrimary else MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 5.sp,
             )
@@ -844,22 +893,21 @@ private fun RoomStatusCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(16.dp))
+            val actionButtonColors = ButtonDefaults.filledTonalButtonColors(
+                containerColor = if (isNothing) tokens.surface2 else MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = if (isNothing) tokens.textPrimary else MaterialTheme.colorScheme.onSecondaryContainer,
+            )
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             ) {
-                FilledTonalButton(onClick = onCopyLink, shape = RoundedCornerShape(12.dp)) {
-                    Icon(painterResource(R.drawable.link), contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Copy Link")
-                }
-                FilledTonalButton(onClick = onCopyCode, shape = RoundedCornerShape(12.dp)) {
+                FilledTonalButton(onClick = onCopyCode, colors = actionButtonColors, shape = RoundedCornerShape(12.dp)) {
                     Icon(painterResource(R.drawable.content_copy), contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Copy Code")
                 }
-                FilledTonalButton(onClick = onSyncNow, shape = RoundedCornerShape(12.dp)) {
+                FilledTonalButton(onClick = onSyncNow, colors = actionButtonColors, shape = RoundedCornerShape(12.dp)) {
                     Icon(painterResource(R.drawable.sync), contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Sync")

@@ -136,7 +136,7 @@ fun MusicFlowSettings(navController: NavController) {
             modifier = Modifier
                 .fillMaxSize()
                 .hazeSource(state = hazeState)
-                .windowInsetsPadding(LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+                .windowInsetsPadding(LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Horizontal))
                 .verticalScroll(scrollState)
                 .padding(horizontal = 16.dp),
         ) {
@@ -155,6 +155,7 @@ fun MusicFlowSettings(navController: NavController) {
             )
 
             Spacer(modifier = Modifier.height(24.dp))
+            Spacer(Modifier.windowInsetsPadding(LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Bottom)))
         }
 
         TopBarHazeOverlay(hazeState = hazeState)

@@ -92,6 +92,7 @@ fun UpdateSettings(
     }
 
     LaunchedEffect(Unit) {
+        pushkar.chorus.music.chorusmusic.updater.autoClearOldApks(context)
         val fetched = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             runCatching {
                 val conn = (java.net.URL("https://api.github.com/repos/chorus-mu/Chorus-Music/releases/latest")

@@ -316,10 +316,10 @@ object PlainTextToTtmlConverter {
             }
         }
 
-        // Extract distinct vocal segments preserving genuine silent/instrumental gaps (>= 2.5s)
-        // so no lyric line is ever stretched across an instrumental break or solo.
+        // Extract distinct vocal segments preserving genuine silent/instrumental gaps (>= 3.5s)
+        // so brief vocal dips never trigger false 3-dot breaks while real solos still pause cleanly.
         data class VocalSegment(val startFrame: Int, val endFrame: Int, val energyMass: Float)
-        val minBreakFrames = (2_500f / frameMs).toInt().coerceAtLeast(1)
+        val minBreakFrames = (3_500f / frameMs).toInt().coerceAtLeast(1)
         val rawSegments = ArrayList<VocalSegment>()
         i = 0
         while (i < active.size) {
@@ -398,16 +398,24 @@ object PlainTextToTtmlConverter {
 
         var cursorWeight = 0f
         var prevEndMs = 0L
+        val lastSegEndMs = (segments.last().endFrame * frameMs).toLong().coerceAtMost(maxAudioMs)
         val timedLines = parsed.mapIndexed { idx, line ->
             if (line.stanzaBreakBefore && idx > 0) {
                 cursorWeight += stanzaPauseWeight
             }
+            val isLastLine = idx == parsed.lastIndex
             var startMs = timeAtWeightRatio(cursorWeight / totalLineWeight)
+            // Keep monotonic order during fast vocal pacing so lines never overlap or invert.
+            if (prevEndMs > 0L && startMs < prevEndMs + 10L) {
+                startMs = prevEndMs + 10L
+            }
             // Keep line starts inside active vocal segments (never inside a >=2.5s instrumental gap).
             val startSeg = segmentForMs(startMs)
             val segStartMs = (startSeg.startFrame * frameMs).toLong()
             val segEndMs = (startSeg.endFrame * frameMs).toLong()
-            if (startMs < segStartMs) startMs = segStartMs
+            if (startMs < segStartMs && segStartMs >= prevEndMs) {
+                startMs = segStartMs
+            }
 
             if (idx == 0 || line.stanzaBreakBefore) {
                 val snapped = pushkar.chorus.music.ml.BeatTrackerEngine.snapToNearestAnchor(
@@ -424,11 +432,23 @@ object PlainTextToTtmlConverter {
                 )
                 if (snapped >= prevEndMs && snapped in segStartMs..segEndMs) startMs = snapped
             }
+            // Ensure the final line always has visible playback headroom before the track ends.
+            if (isLastLine) {
+                val latestStart = (maxOf(lastSegEndMs, maxAudioMs) - 1_000L).coerceAtLeast(1L)
+                if (startMs > latestStart && latestStart >= prevEndMs) {
+                    startMs = latestStart
+                }
+            }
             cursorWeight += line.syllableWeight
             val rawEndMs = timeAtWeightRatio(cursorWeight / totalLineWeight)
-            // Never stretch a single line across a genuine >=2.5s instrumental gap.
-            val clampedSegEnd = if (rawEndMs > segEndMs) segEndMs else rawEndMs
-            val endMs = clampedSegEnd.coerceAtLeast(startMs + 600L).coerceAtMost(maxAudioMs)
+            // Never stretch a single line across a genuine >=2.5s instrumental gap,
+            // and use a 250ms minimum (instead of 600ms) so fast vocal lines don't drift.
+            val clampedSegEnd = if (rawEndMs > segEndMs && segEndMs > startMs + 250L) segEndMs else rawEndMs
+            val endMs = if (isLastLine) {
+                maxOf(clampedSegEnd, lastSegEndMs, startMs + 800L).coerceAtMost(maxAudioMs)
+            } else {
+                clampedSegEnd.coerceAtLeast(startMs + 250L).coerceAtMost(maxAudioMs)
+            }
             prevEndMs = endMs
             LyricLine(
                 timeMs = startMs.coerceAtLeast(1L),

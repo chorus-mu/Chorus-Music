@@ -1319,16 +1319,20 @@ internal fun ColumnScope.PlayerControls(
                                 label = "cookieIndent",
                             )
 
-                            val infiniteTransition = rememberInfiniteTransition(label = "rotation")
-                            val rotation by infiniteTransition.animateFloat(
-                                initialValue = 0f,
-                                targetValue = 360f,
-                                animationSpec = infiniteRepeatable(
-                                    animation = tween(8000, easing = LinearEasing),
-                                    repeatMode = RepeatMode.Restart
-                                ),
-                                label = "rotation"
-                            )
+                            val rotation = if (effectiveIsPlaying) {
+                                val infiniteTransition = rememberInfiniteTransition(label = "rotation")
+                                infiniteTransition.animateFloat(
+                                    initialValue = 0f,
+                                    targetValue = 360f,
+                                    animationSpec = infiniteRepeatable(
+                                        animation = tween(8000, easing = LinearEasing),
+                                        repeatMode = RepeatMode.Restart
+                                    ),
+                                    label = "rotation"
+                                ).value
+                            } else {
+                                0f
+                            }
 
                             val playPauseAction: () -> Unit = {
                                 if (isCasting) {

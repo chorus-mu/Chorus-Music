@@ -188,6 +188,7 @@ import pushkar.chorus.music.LocalDatabase
 import pushkar.chorus.music.LocalDownloadUtil
 import pushkar.chorus.music.LocalPlayerConnection
 import pushkar.chorus.music.R
+import pushkar.chorus.music.constants.ArtworkMorphEnabledKey
 import pushkar.chorus.music.constants.AudioQuality
 import pushkar.chorus.music.constants.AudioQualityKey
 import pushkar.chorus.music.constants.DarkModeKey
@@ -243,6 +244,7 @@ import pushkar.chorus.music.ui.theme.PlayerSliderColors
 import pushkar.chorus.music.ui.utils.ShowMediaInfo
 import pushkar.chorus.music.ui.utils.ShowOffsetDialog
 import pushkar.chorus.music.ui.utils.rememberIsForeground
+import pushkar.chorus.music.ui.utils.resize
 import pushkar.chorus.music.utils.makeTimeString
 import pushkar.chorus.music.utils.isLocalMediaId
 import pushkar.chorus.music.utils.rememberEnumPreference
@@ -344,6 +346,11 @@ fun BottomSheetPlayer(
 
     val showCodecOnPlayer by rememberPreference(pushkar.chorus.music.constants.ShowCodecOnPlayerKey, false)
     val hidePlayerSlider by rememberPreference(pushkar.chorus.music.constants.HidePlayerSliderKey, false)
+    val artworkMorphEnabled by rememberPreference(ArtworkMorphEnabledKey, defaultValue = false)
+    val activeBlendDurationMs by playerConnection.activeBlendDurationMs.collectAsState()
+    val artworkCrossfadeMillis = remember(activeBlendDurationMs) {
+        activeBlendDurationMs.takeIf { it > 0L }?.toInt() ?: 450
+    }
     val mediaMetadata by playerConnection.mediaMetadata.collectAsState()
     val trackChoreography = rememberTrackChoreography(mediaMetadata)
     val textMetadata = trackChoreography.text.value ?: mediaMetadata
@@ -392,7 +399,7 @@ fun BottomSheetPlayer(
     )
     val defaultLyricsQueueBlur by rememberPreference(
         key = pushkar.chorus.music.constants.DefaultLyricsQueueBlurKey,
-        defaultValue = true
+        defaultValue = false
     )
     val defaultBackdropCrossfadeMs by rememberPreference(
         key = pushkar.chorus.music.constants.DefaultBackdropCrossfadeMsKey,
@@ -971,7 +978,7 @@ fun BottomSheetPlayer(
     val overlaySpringSpec = remember {
         androidx.compose.animation.core.spring<Float>(
             dampingRatio = androidx.compose.animation.core.Spring.DampingRatioNoBouncy,
-            stiffness = 130f,
+            stiffness = 280f,
             visibilityThreshold = 0.001f,
         )
     }
@@ -1190,7 +1197,7 @@ fun BottomSheetPlayer(
             ) {
                 if (!isNothing) {
                 DefaultPlayerBackdrop(
-                    artworkUrl = backgroundThumbnailUrl,
+                    artworkUrl = ambientMetadata?.thumbnailUrl,
                     gradientColors = gradientColors,
                     p = defaultCollapseProgress,
                     theme = defaultPlayerTheme,
@@ -1419,7 +1426,7 @@ fun BottomSheetPlayer(
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .graphicsLayer {
-                                            compositingStrategy = CompositingStrategy.Auto
+                                            compositingStrategy = CompositingStrategy.ModulateAlpha
                                             val p = defaultCollapseProgress()
                                             val artSide = minOf(size.width, size.height).coerceAtLeast(1f) * 0.88f
                                             val targetScale = (targetThumbPx / artSide).coerceIn(0.12f, 0.35f)
@@ -1453,6 +1460,9 @@ fun BottomSheetPlayer(
                                         onToggleVideoFullscreen = { MusicVideoEngine.setFullscreen(true) },
                                         onOpenVideoQuality = { showVideoQualitySheet = true },
                                         artScale = artScale,
+                                        artworkMorphEnabled = artworkMorphEnabled && (!songFullBleedMode || fullBleedCardProgress > 0.5f),
+                                        crossfadeMillis = artworkCrossfadeMillis,
+                                        artworkMetadataOverride = artworkMetadata,
                                         trailingHeaderContent = {}
                                     )
                                 }
@@ -1627,13 +1637,13 @@ fun BottomSheetPlayer(
                             if (returnFade) {
                                 deckAlpha.snapTo(0f)
                                 deckReveal.snapTo(1f)
-                                deckAlpha.animateTo(1f, tween(280, easing = LinearEasing))
+                                deckAlpha.animateTo(1f, tween(700, easing = LinearEasing))
                             } else {
                                 deckAlpha.snapTo(1f)
-                                deckReveal.animateTo(1f, tween(320, easing = FastOutSlowInEasing))
+                                deckReveal.animateTo(1f, tween(420, easing = FastOutSlowInEasing))
                             }
                         } else {
-                            deckReveal.animateTo(0f, tween(320, easing = FastOutSlowInEasing))
+                            deckReveal.animateTo(0f, tween(420, easing = FastOutSlowInEasing))
                         }
                     }
 
@@ -1762,6 +1772,19 @@ fun BottomSheetPlayer(
                                             val overlayDim = if (isDefaultOverlayOpen) 0.55f else 1f
                                             alpha = collapseFade * overlayDim
                                         }
+                                )
+                            }
+                            val heroRenderTier by pushkar.chorus.music.ui.utils.RenderQualityController.tier.collectAsState()
+                            if (artworkMorphEnabled && fullBleedCardProgress <= 0.5f) {
+                                // Drawn after CanvasArtworkPlayer so the melt transitions over live canvas too.
+                                ArtworkMorphHost(
+                                    contentKey = artworkMetadata?.id,
+                                    artworkUrl = artworkMetadata?.thumbnailUrl?.resize(1200, 1200),
+                                    enabled = true,
+                                    tier = heroRenderTier,
+                                    crossfadeMillis = artworkCrossfadeMillis,
+                                    aberration = if (isNothing) 0f else 0.35f,
+                                    modifier = Modifier.fillMaxSize(),
                                 )
                             }
                         }
@@ -1949,13 +1972,12 @@ fun BottomSheetPlayer(
                                 if (showInlineLyrics) lyricsMounted = true
                                 if (showInlineQueue || queueDragging) queueMounted = true
                             }
-                            // Pre-warm Lyrics and Queue offscreen after the player finishes expanding
-                            // so first-time taps glide immediately with zero cold-mount frame drop.
-                            LaunchedEffect(state.isExpanded) {
-                                if (state.isExpanded && (!lyricsMounted || !queueMounted)) {
-                                    delay(250L)
-                                    lyricsMounted = true
-                                    queueMounted = true
+                            // Pre-warm Lyrics and Queue as soon as the player begins opening (or has active media)
+                            // so first-time taps after launch/new track glide immediately with zero cold-mount drop.
+                            LaunchedEffect(state.progress > 0.02f, mediaMetadata?.id) {
+                                if ((state.progress > 0.02f || state.isExpanded) && mediaMetadata != null) {
+                                    if (!lyricsMounted) lyricsMounted = true
+                                    if (!queueMounted) queueMounted = true
                                 }
                             }
                             val overlayProgressNow = maxOf(queueSlide.floatValue, animatedOverlayCollapse.value)
@@ -1980,10 +2002,29 @@ fun BottomSheetPlayer(
                             }
 
                             var headerRowHeightPx by remember { mutableIntStateOf(0) }
+                            var liveUpperBoxHeightPx by remember { mutableIntStateOf(0) }
+                            LaunchedEffect(
+                                deckVisible,
+                                deckReveal.value > 0.99f,
+                                isDefaultOverlayOpen,
+                                queueDragging,
+                                liveUpperBoxHeightPx,
+                            ) {
+                                if (liveUpperBoxHeightPx > 0 &&
+                                    !isDefaultOverlayOpen &&
+                                    !queueDragging &&
+                                    defaultCollapseProgress() < 0.001f &&
+                                    deckVisible &&
+                                    deckReveal.value > 0.99f
+                                ) {
+                                    restingUpperBoxHeightPx = liveUpperBoxHeightPx
+                                }
+                            }
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .onSizeChanged {
+                                        liveUpperBoxHeightPx = it.height
                                         if (restingUpperBoxHeightPx == 0 ||
                                             (!isDefaultOverlayOpen && !queueDragging && defaultCollapseProgress() < 0.001f && deckVisible && deckReveal.value > 0.99f)
                                         ) {
@@ -2022,7 +2063,7 @@ fun BottomSheetPlayer(
                                             bottom = reservedBottomDp,
                                         )
                                         .graphicsLayer {
-                                            compositingStrategy = CompositingStrategy.Auto
+                                            compositingStrategy = CompositingStrategy.ModulateAlpha
                                             val p = defaultCollapseProgress()
                                             val baseH = if (restingUpperBoxHeightPx > 0) {
                                                 restingUpperBoxHeightPx.toFloat()
@@ -2067,6 +2108,9 @@ fun BottomSheetPlayer(
                                         suppressCanvas = songFullBleedMode && enableCanvas && prewarmedCanvas != null && !isDefaultOverlayOpen,
                                         swipeEnabled = !songFullBleedMode && !isDefaultOverlayOpen,
                                         collapseCornerRadiusDp = liveHeaderCornerDp,
+                                        artworkMorphEnabled = artworkMorphEnabled && (!songFullBleedMode || fullBleedCardProgress > 0.5f),
+                                        crossfadeMillis = artworkCrossfadeMillis,
+                                        artworkMetadataOverride = artworkMetadata,
                                         onFrameSampled = if (!isNothing) {
                                             { bmp ->
                                                 val img = bmp.asImageBitmap()
@@ -2103,7 +2147,7 @@ fun BottomSheetPlayer(
                                                     if (showInlineLyrics || lyricsFade > 0.01f) IntOffset.Zero else IntOffset(100_000, 0)
                                                 }
                                                 .graphicsLayer {
-                                                    compositingStrategy = CompositingStrategy.Auto
+                                                    compositingStrategy = CompositingStrategy.ModulateAlpha
                                                     val f = lyricsFade.coerceIn(0f, 1f)
                                                     alpha = f
                                                     translationY = (1f - f) * 28.dp.toPx()
@@ -2135,7 +2179,7 @@ fun BottomSheetPlayer(
                                                     if (queueVisible || queueFade > 0.01f) IntOffset.Zero else IntOffset(100_000, 0)
                                                 }
                                                 .graphicsLayer {
-                                                    compositingStrategy = CompositingStrategy.Auto
+                                                    compositingStrategy = CompositingStrategy.ModulateAlpha
                                                     val f = if (queueDragging) {
                                                         ((queueSlide.floatValue - 0.72f) / 0.28f).coerceIn(0f, 1f)
                                                     } else {
@@ -2183,6 +2227,7 @@ fun BottomSheetPlayer(
                                 }
 
                                 mediaMetadata?.let { meta ->
+                                    val headerIndentPx = with(density) { (thumbWidthDp + 12.dp).toPx() }
                                     Box(
                                         modifier = Modifier
                                             .align(Alignment.TopStart)
@@ -2193,13 +2238,21 @@ fun BottomSheetPlayer(
                                                 }
                                             }
                                             .graphicsLayer {
-                                                compositingStrategy = CompositingStrategy.Auto
+                                                compositingStrategy = CompositingStrategy.ModulateAlpha
                                                 val p = defaultCollapseProgress()
-                                                val restingTop = (restingUpperBoxHeightPx - headerRowHeightPx).coerceAtLeast(0)
+                                                val effectiveUpperHeight = when {
+                                                    !isDefaultOverlayOpen && !queueDragging && p < 0.001f && liveUpperBoxHeightPx > 0 ->
+                                                        liveUpperBoxHeightPx
+                                                    liveUpperBoxHeightPx > 0 && restingUpperBoxHeightPx > 0 ->
+                                                        minOf(restingUpperBoxHeightPx, liveUpperBoxHeightPx)
+                                                    else ->
+                                                        restingUpperBoxHeightPx.takeIf { it > 0 } ?: liveUpperBoxHeightPx
+                                                }
+                                                val restingTop = (effectiveUpperHeight - headerRowHeightPx).coerceAtLeast(0)
                                                 translationY = restingTop * (1f - p)
                                             }
                                             .layout { measurable, constraints ->
-                                                val indent = ((thumbWidthDp + 12.dp) * defaultCollapseProgress()).roundToPx()
+                                                val indent = (headerIndentPx * defaultCollapseProgress()).roundToInt()
                                                 val placeable = measurable.measure(constraints.offset(horizontal = -indent))
                                                 layout(
                                                     constraints.constrainWidth(placeable.width + indent),

@@ -610,13 +610,17 @@ class HomeViewModel @Inject constructor(
         val current = quickPicksSource.value.orEmpty()
         if (current.size >= HomeAlgorithm.QUICK_PICKS_MAX) return
 
-        val rankedSections = page.sections
-            .sortedByDescending { sectionPriorityScore(it.title) }
-        val homeSongs = rankedSections
-            .flatMap { it.items }
-            .filterIsInstance<SongItem>()
-            .filter { it.isAudioOnlyQuickPick() }
-            .distinctBy { it.id }
+        val shuffleSeed = LocalDate.now().toEpochDay().toInt() + refreshSeed.value
+        val perSectionSongs = page.sections
+            .mapIndexedNotNull { index, section ->
+                section.items
+                    .filterIsInstance<SongItem>()
+                    .filter { it.isAudioOnlyQuickPick() }
+                    .distinctBy { it.id }
+                    .takeIf { it.isNotEmpty() }
+                    ?.let { HomeAlgorithm.seededShuffle(it, shuffleSeed + index * 31) }
+            }
+        val homeSongs = HomeAlgorithm.interleave(perSectionSongs).distinctBy { it.id }
         if (homeSongs.isEmpty()) return
 
         val existingIds = current.mapTo(HashSet()) { it.id }
@@ -657,20 +661,22 @@ class HomeViewModel @Inject constructor(
             .take(2)
         if (playlists.isEmpty()) return
 
-        val fetchedSongs = mutableListOf<SongItem>()
-        for (playlist in playlists) {
-            if (fetchedSongs.size >= HomeAlgorithm.QUICK_PICKS_MAX) break
+        val shuffleSeed = LocalDate.now().toEpochDay().toInt() + refreshSeed.value
+        val fetchedLists = mutableListOf<List<SongItem>>()
+        for ((index, playlist) in playlists.withIndex()) {
             throttledNetworkCall { YouTube.playlist(playlist.id).getOrNull() }
                 ?.songs
                 ?.filter { it.isAudioOnlyQuickPick() }
-                ?.let { fetchedSongs.addAll(it) }
+                ?.distinctBy { it.id }
+                ?.takeIf { it.isNotEmpty() }
+                ?.let { fetchedLists.add(HomeAlgorithm.seededShuffle(it, shuffleSeed + index * 17)) }
         }
+        val fetchedSongs = HomeAlgorithm.interleave(fetchedLists).distinctBy { it.id }
         if (fetchedSongs.isEmpty()) return
 
         val current = quickPicksSource.value.orEmpty()
         val existingIds = current.mapTo(HashSet()) { it.id }
         val candidates = current + fetchedSongs
-            .distinctBy { it.id }
             .filter { it.id !in existingIds }
             .map { it.toInMemorySong() }
 
@@ -957,8 +963,23 @@ class HomeViewModel @Inject constructor(
         val hideExplicit = context.dataStore.get(HideExplicitKey, false)
         val hideVideoSongs = context.dataStore.get(HideVideoSongsKey, false)
         val hideYoutubeShorts = context.dataStore.get(HideYoutubeShortsKey, false)
+        val ytmLinked = context.dataStore.get(pushkar.chorus.music.constants.YtmLinkedToChorusKey, false)
+        val lastYtmSync = context.dataStore.get(pushkar.chorus.music.constants.YtmLinkLastSyncAtKey, 0L)
+        if (ytmLinked && YouTube.cookie != null) {
+            YouTube.useLoginForBrowse = true
+        }
 
         coroutineScope {
+            if (ytmLinked && YouTube.cookie != null && System.currentTimeMillis() - lastYtmSync > 6L * 60L * 60L * 1000L) {
+                launch(Dispatchers.IO) {
+                    runCatching { syncUtils.performFullSyncSuspend() }
+                        .onSuccess {
+                            context.dataStore.edit {
+                                it[pushkar.chorus.music.constants.YtmLinkLastSyncAtKey] = System.currentTimeMillis()
+                            }
+                        }
+                }
+            }
             launch(Dispatchers.IO) {
                 YouTube.home().onSuccess { page ->
                     val filteredHome = page.copy(
@@ -1002,6 +1023,7 @@ class HomeViewModel @Inject constructor(
     }
 
     private suspend fun load() {
+        seenContinuations.clear()
         val isConnected = pushkar.chorus.music.utils.NetworkConnectivityObserver(context).isCurrentlyConnected()
         isLoading.value = true
         try {
@@ -1039,41 +1061,66 @@ class HomeViewModel @Inject constructor(
     }
 
     private val _isLoadingMore = MutableStateFlow(false)
+    private val seenContinuations = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+
     fun loadMoreYouTubeItems(continuation: String?) {
         if (continuation == null || _isLoadingMore.value) return
+        if (continuation in seenContinuations) return
+        val existingCount = homePage.value?.sections?.size ?: 0
+        if (existingCount >= MAX_HOME_SECTIONS) return
+
         val hideExplicit = context.dataStore.get(HideExplicitKey, false)
         val hideVideoSongs = context.dataStore.get(HideVideoSongsKey, false)
         val hideYoutubeShorts = context.dataStore.get(HideYoutubeShortsKey, false)
 
         viewModelScope.launch(Dispatchers.IO) {
             _isLoadingMore.value = true
-            var currentContinuation = continuation
-            var hasNewItems = false
+            try {
+                var currentContinuation: String? = continuation
+                var hasNewItems = false
+                var emptyPages = 0
 
-            while (currentContinuation != null && !hasNewItems) {
-                val nextSections = YouTube.home(currentContinuation).getOrNull() ?: break
-                currentContinuation = nextSections.continuation
+                while (currentContinuation != null && !hasNewItems && emptyPages < MAX_EMPTY_CONTINUATION_PAGES) {
+                    if (!seenContinuations.add(currentContinuation)) break
+                    val nextSections = YouTube.home(currentContinuation).getOrNull() ?: break
+                    val nextToken = nextSections.continuation
+                    if (nextToken != null && nextToken == currentContinuation) {
+                        currentContinuation = null
+                    } else {
+                        currentContinuation = nextToken
+                    }
 
-                val newSections = nextSections.sections.mapNotNull { section ->
-                    val filteredItems = section.items.filterExplicit(hideExplicit).filterVideoSongs(hideVideoSongs).filterYoutubeShorts(hideYoutubeShorts)
-                    if (filteredItems.isEmpty()) null else section.copy(items = filteredItems)
+                    val newSections = nextSections.sections.mapNotNull { section ->
+                        val filteredItems = section.items
+                            .filterExplicit(hideExplicit)
+                            .filterVideoSongs(hideVideoSongs)
+                            .filterYoutubeShorts(hideYoutubeShorts)
+                        if (filteredItems.isEmpty()) null else section.copy(items = filteredItems)
+                    }
+
+                    if (newSections.isNotEmpty()) {
+                        hasNewItems = true
+                    } else {
+                        emptyPages++
+                    }
+
+                    val merged = homePage.value?.sections.orEmpty() + newSections
+                    val capped = merged.size >= MAX_HOME_SECTIONS
+                    homePage.value = nextSections.copy(
+                        chips = homePage.value?.chips,
+                        continuation = if (capped) null else currentContinuation,
+                        sections = merged.take(MAX_HOME_SECTIONS),
+                    )
+                    if (capped) break
                 }
-
-                if (newSections.isNotEmpty()) {
-                    hasNewItems = true
-                }
-
-                homePage.value = nextSections.copy(
-                    chips = homePage.value?.chips,
-                    continuation = currentContinuation,
-                    sections = homePage.value?.sections.orEmpty() + newSections
-                )
+            } finally {
+                _isLoadingMore.value = false
             }
-            _isLoadingMore.value = false
         }
     }
 
     fun toggleChip(chip: HomePage.Chip?) {
+        seenContinuations.clear()
         if (chip == null || chip == selectedChip.value && previousHomePage.value != null) {
             homePage.value = previousHomePage.value
             previousHomePage.value = null
@@ -1140,6 +1187,7 @@ class HomeViewModel @Inject constructor(
         }
 
         viewModelScope.launch(Dispatchers.IO) {
+            kotlinx.coroutines.delay(2_500L)
             syncUtils.tryAutoSync()
         }
     }
@@ -1156,6 +1204,7 @@ class HomeViewModel @Inject constructor(
         }
 
         viewModelScope.launch(Dispatchers.IO) {
+            kotlinx.coroutines.delay(2_500L)
             syncUtils.tryAutoSync()
         }
 
@@ -1197,5 +1246,10 @@ class HomeViewModel @Inject constructor(
                     }
                 }
         }
+    }
+
+    companion object {
+        private const val MAX_EMPTY_CONTINUATION_PAGES = 3
+        private const val MAX_HOME_SECTIONS = 24
     }
 }

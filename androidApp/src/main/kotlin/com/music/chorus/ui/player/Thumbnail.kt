@@ -109,6 +109,8 @@ import pushkar.chorus.music.constants.CanvasThumbnailAnimationKey
 import pushkar.chorus.music.canvas.BoiduCanvasProvider
 import pushkar.chorus.music.canvas.CanvasArtwork
 import pushkar.chorus.music.extensions.metadata
+import pushkar.chorus.music.ui.utils.RenderQualityController
+import pushkar.chorus.music.ui.utils.RenderQualityTier
 import pushkar.chorus.music.ui.utils.resize
 import pushkar.chorus.music.utils.OfflineArtworkPlaceholder
 import pushkar.chorus.music.utils.isLocalMediaId
@@ -326,11 +328,15 @@ fun Thumbnail(
     suppressCanvas: Boolean = false,
     swipeEnabled: Boolean = true,
     collapseCornerRadiusDp: (() -> Float)? = null,
+    artworkMorphEnabled: Boolean = false,
+    crossfadeMillis: Int = 450,
+    artworkMetadataOverride: pushkar.chorus.music.models.MediaMetadata? = null,
 ) {
     val playerConnection = LocalPlayerConnection.current ?: return
     val context = LocalContext.current
 
-    val mediaMetadata by playerConnection.mediaMetadata.collectAsState()
+    val liveMediaMetadata by playerConnection.mediaMetadata.collectAsState()
+    val mediaMetadata = artworkMetadataOverride ?: liveMediaMetadata
     val error by playerConnection.error.collectAsState()
     val queueTitle by playerConnection.queueTitle.collectAsState()
     val canSkipPrevious by playerConnection.canSkipPrevious.collectAsState()
@@ -374,8 +380,12 @@ fun Thumbnail(
     val currentItem by remember { derivedStateOf { thumbnailLazyGridState.firstVisibleItemIndex } }
     val itemScrollOffset by remember { derivedStateOf { thumbnailLazyGridState.firstVisibleItemScrollOffset } }
 
+    // Distinguishes programmatic song-finish scroll resyncs from real user drags so the
+    // swipe detector and artwork morph never mistake auto-advance for a manual swipe.
+    var isSyncingPosition by remember { mutableStateOf(false) }
+
     LaunchedEffect(itemScrollOffset) {
-        if (!thumbnailLazyGridState.isScrollInProgress || !swipeThumbnail || itemScrollOffset != 0 || currentMediaIndex < 0) return@LaunchedEffect
+        if (!thumbnailLazyGridState.isScrollInProgress || isSyncingPosition || !swipeThumbnail || itemScrollOffset != 0 || currentMediaIndex < 0) return@LaunchedEffect
 
         if (currentItem > currentMediaIndex && canSkipNext) {
             playerConnection.player.seekToNext()
@@ -387,18 +397,14 @@ fun Thumbnail(
     LaunchedEffect(mediaMetadata, canSkipPrevious, canSkipNext) {
         val index = maxOf(0, currentMediaIndex)
         if (index >= 0 && index < mediaItems.size) {
+            isSyncingPosition = true
             try {
                 thumbnailLazyGridState.animateScrollToItem(index)
             } catch (e: Exception) {
                 thumbnailLazyGridState.scrollToItem(index)
+            } finally {
+                isSyncingPosition = false
             }
-        }
-    }
-
-    LaunchedEffect(playerConnection.player.currentMediaItemIndex) {
-        val index = mediaItemsData.currentIndex
-        if (index >= 0 && index != currentItem) {
-            thumbnailLazyGridState.scrollToItem(index)
         }
     }
 
@@ -476,6 +482,35 @@ fun Thumbnail(
                         derivedStateOf { swipeEnabled && swipeThumbnail && isPlayerExpanded() }
                     }
 
+                    val renderTier by RenderQualityController.tier.collectAsState()
+                    val isNothingTheme = MaterialTheme.isNothingTheme
+                    val (rawArtworkStyle) = rememberEnumPreference(PlayerArtworkStyleKey, defaultValue = PlayerArtworkStyle.CARD)
+                    val activeArtworkStyle = if (
+                        isNothingTheme &&
+                        rawArtworkStyle != PlayerArtworkStyle.CARD &&
+                        rawArtworkStyle != PlayerArtworkStyle.FULL_BLEED
+                    ) {
+                        PlayerArtworkStyle.CARD
+                    } else {
+                        rawArtworkStyle
+                    }
+                    val activeCoverStyle = activeArtworkStyle.coverStyle()
+                    val resolvedMorphMillis = crossfadeMillis.coerceIn(450, 8_000)
+                    val isMorphSupportedStyle = activeArtworkStyle == PlayerArtworkStyle.CARD ||
+                        activeArtworkStyle == PlayerArtworkStyle.FULL_BLEED
+                    val morphEnabledHere = artworkMorphEnabled &&
+                        isMorphSupportedStyle &&
+                        !enableMusicVideoSurface &&
+                        renderTier != RenderQualityTier.THERMAL_SAFE
+                    val activeArtworkUrl = mediaMetadata?.thumbnailUrl?.resize(1200, 1200)
+                    val activeMediaId = mediaMetadata?.id
+                    val preloadUrls = remember(mediaItems, currentMediaIndex) {
+                        buildList {
+                            mediaItems.getOrNull(currentMediaIndex - 1)?.mediaMetadata?.artworkUri?.toString()?.resize(1200, 1200)?.let(::add)
+                            mediaItems.getOrNull(currentMediaIndex + 1)?.mediaMetadata?.artworkUri?.toString()?.resize(1200, 1200)?.let(::add)
+                        }.distinct()
+                    }
+
                     LazyHorizontalGrid(
                         state = thumbnailLazyGridState,
                         rows = GridCells.Fixed(1),
@@ -509,6 +544,44 @@ fun Thumbnail(
                                 onOpenVideoQuality = onOpenVideoQuality,
                                 suppressCanvas = suppressCanvas,
                                 collapseCornerRadiusDp = collapseCornerRadiusDp,
+                                artworkMorphEnabled = false,
+                                crossfadeMillis = resolvedMorphMillis,
+                            )
+                        }
+                    }
+
+                    if (morphEnabledHere) {
+                        val morphShapeCache = remember { HashMap<Int, RoundedCornerShape>() }
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .size(dimensions.thumbnailSize)
+                                .graphicsLayer {
+                                    if (collapseCornerRadiusDp != null && (activeArtworkStyle == PlayerArtworkStyle.CARD || activeArtworkStyle == PlayerArtworkStyle.VINYL_SLEEVE)) {
+                                        val r = collapseCornerRadiusDp().coerceAtLeast(0f)
+                                        val bucket = (r * 2f).roundToInt() / 2f
+                                        shape = morphShapeCache.getOrPut((bucket * 10f).roundToInt()) { RoundedCornerShape(bucket.dp) }
+                                        clip = true
+                                    }
+                                }
+                                .then(
+                                    if (collapseCornerRadiusDp != null && (activeArtworkStyle == PlayerArtworkStyle.CARD || activeArtworkStyle == PlayerArtworkStyle.VINYL_SLEEVE)) {
+                                        Modifier
+                                    } else {
+                                        Modifier.clip(activeCoverStyle.shape(dimensions.cornerRadius))
+                                    }
+                                ),
+                        ) {
+                            ArtworkMorphHost(
+                                contentKey = activeMediaId,
+                                artworkUrl = activeArtworkUrl,
+                                enabled = morphEnabledHere,
+                                tier = renderTier,
+                                crossfadeMillis = resolvedMorphMillis,
+                                preloadUrls = preloadUrls,
+                                isUserDragging = { thumbnailLazyGridState.isScrollInProgress && !isSyncingPosition },
+                                aberration = if (isNothingTheme) 0f else 0.35f,
+                                modifier = Modifier.fillMaxSize(),
                             )
                         }
                     }
@@ -604,6 +677,8 @@ private fun ThumbnailItem(
     suppressCanvas: Boolean = false,
     swipeEnabled: Boolean = true,
     collapseCornerRadiusDp: (() -> Float)? = null,
+    artworkMorphEnabled: Boolean = false,
+    crossfadeMillis: Int = 450,
 ) {
     val (rawArtworkStyle) = rememberEnumPreference(PlayerArtworkStyleKey, defaultValue = PlayerArtworkStyle.CARD)
     val isNothingTheme = pushkar.chorus.music.ui.theme.LocalNothingTokens.current.let { MaterialTheme.isNothingTheme }
@@ -660,7 +735,7 @@ private fun ThumbnailItem(
                         ((itemCenter - center) / visibleItem.size.width.toFloat()).coerceIn(-1.4f, 1.4f)
                     } else 0f
 
-                    // Convx 3D Carousel Morph: Parabolic gravity arc & 3D tilt
+                    // 3D Carousel Morph: Parabolic gravity arc & 3D tilt
                     translationY = 28.dp.toPx() * t * t
                     rotationZ = 7f * t
 
@@ -786,6 +861,7 @@ private fun ThumbnailItem(
                         artworkUri = artworkUriToUse?.resize(1200, 1200),
                         rawArtworkUri = artworkUriToUse,
                         cropArtwork = true,
+                        crossfadeMillis = crossfadeMillis,
                         fallbackLocalAudioUri = if (item.mediaId.startsWith("content://")) item.mediaId else null,
                     )
 
@@ -870,7 +946,9 @@ private fun ThumbnailImage(
     fallbackLocalAudioUri: String? = null,
     rawArtworkUri: String? = null,
 ) {
-    val resolvedCrossfadeMillis = crossfadeMillis.coerceIn(450, 4_000)
+    val resolvedCrossfadeMillis = crossfadeMillis.coerceIn(450, 8_000)
+    val context = LocalContext.current
+
     var currentUrl by remember { mutableStateOf(artworkUri) }
     var loadFailed by remember(artworkUri) { mutableStateOf(false) }
     var outgoingUrl by remember { mutableStateOf<String?>(null) }
@@ -882,15 +960,18 @@ private fun ThumbnailImage(
 
     LaunchedEffect(artworkUri) {
         if (artworkUri == currentUrl) return@LaunchedEffect
-        if (currentUrl != null) {
+        val interrupted = morph.isRunning
+        if (currentUrl != null && (!interrupted || morph.value >= 0.5f)) {
             outgoingUrl = currentUrl
+        }
+        if (currentUrl != null) {
             morph.snapTo(0f)
         }
         loadFailed = false
         currentUrl = artworkUri
         morph.animateTo(
             targetValue = 1f,
-            animationSpec = tween(resolvedCrossfadeMillis, easing = FastOutSlowInEasing)
+            animationSpec = tween(resolvedCrossfadeMillis, easing = ArtworkMorphEasing)
         )
         outgoingUrl = null
     }
@@ -900,7 +981,6 @@ private fun ThumbnailImage(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surfaceVariant)
     ) {
-        val context = LocalContext.current
         val contentScale = if (cropArtwork) ContentScale.Crop else ContentScale.Fit
 
         val placeholderKey = remember(rawArtworkUri, currentUrl, context) {
@@ -967,9 +1047,9 @@ private fun ThumbnailImage(
                 fallback = painterResource(R.drawable.ic_launcher_nobg),
                 onSuccess = { loadFailed = false },
                 onError = {
-                    val url = currentUrl
-                    if (url != null && url.contains("maxresdefault.jpg")) {
-                        currentUrl = url.replace("maxresdefault.jpg", "hqdefault.jpg")
+                    val fallback = nextThumbnailFallback(currentUrl)
+                    if (fallback != null) {
+                        currentUrl = fallback
                     } else {
                         loadFailed = true
                     }
@@ -980,6 +1060,14 @@ private fun ThumbnailImage(
             )
         }
     }
+}
+
+private fun nextThumbnailFallback(url: String?): String? = when {
+    url == null -> null
+    url.contains("maxresdefault.jpg") -> url.replace("maxresdefault.jpg", "sddefault.jpg")
+    url.contains("sddefault.jpg") -> url.replace("sddefault.jpg", "hqdefault.jpg")
+    url.contains("hqdefault.jpg") -> url.replace("hqdefault.jpg", "mqdefault.jpg")
+    else -> null
 }
 
 internal fun normalizeCanvasSongTitle(raw: String): String {

@@ -92,7 +92,7 @@ fun BottomSheet(
                 .graphicsLayer {
                     val p = state.progress.coerceIn(0f, 1f)
                     alpha = (p * 0.42f).coerceIn(0f, 0.42f)
-                    compositingStrategy = CompositingStrategy.Auto
+                    compositingStrategy = CompositingStrategy.ModulateAlpha
                 }
                 .background(androidx.compose.ui.graphics.Color.Black)
         )
@@ -134,7 +134,7 @@ fun BottomSheet(
                         alpha = ((p - SHEET_FADE_LEAD) / (1f - SHEET_FADE_LEAD)).coerceIn(0f, 1f)
                         shape = sheetShape
                         clip = true
-                        compositingStrategy = CompositingStrategy.Auto
+                        compositingStrategy = CompositingStrategy.ModulateAlpha
                     },
                 content = background,
             )
@@ -144,7 +144,7 @@ fun BottomSheet(
                     .graphicsLayer {
                         val p = state.progress.coerceIn(0f, 1f)
                         alpha = ((p - SHEET_FADE_LEAD) / (1f - SHEET_FADE_LEAD)).coerceIn(0f, 1f)
-                        compositingStrategy = CompositingStrategy.Auto
+                        compositingStrategy = CompositingStrategy.ModulateAlpha
                     },
                 content = content
             )
@@ -206,6 +206,9 @@ fun BottomSheet(
                             0f
                         }
                         val dismissDrop = (state.collapsedBound - state.value).toPx().coerceAtLeast(0f)
+                        val dismissSpan = (state.collapsedBound - state.dismissedBound).value.coerceAtLeast(1f)
+                        val dismissFraction = ((state.collapsedBound - state.value).value / dismissSpan).coerceIn(0f, 1f)
+                        val dismissAlpha = (1f - dismissFraction * dismissFraction).coerceIn(0f, 1f)
                         translationY = dismissDrop + pinnedCollapsedOffsetY() - rubberBandLift
                         val liftScale = 1f - 0.03f * (p / 0.25f).coerceIn(0f, 1f)
                         scaleX = liftScale
@@ -214,22 +217,10 @@ fun BottomSheet(
                             0f
                         } else {
                             val t = (1f - (p / 0.45f)).coerceIn(0f, 1f)
-                            t * t * (3f - 2f * t)
+                            (t * t * (3f - 2f * t)) * dismissAlpha
                         }
-                        compositingStrategy = CompositingStrategy.Auto
-                    }
-                    .then(
-                        if (isPinnedMiniInteractive) {
-                            Modifier.sheetVerticalDrag(
-                                state = state,
-                                isExpandable = isExpandable,
-                                bottomSystemGesturePx = bottomSystemGesturePx,
-                                onDismiss = onDismiss,
-                            )
-                        } else {
-                            Modifier
-                        }
-                    ),
+                        compositingStrategy = CompositingStrategy.ModulateAlpha
+                    },
             ) {
                 Box(
                     modifier = Modifier
@@ -237,11 +228,18 @@ fun BottomSheet(
                         .wrapContentHeight(Alignment.Top)
                         .then(
                             if (isPinnedMiniInteractive) {
-                                Modifier.clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                    onClick = { if (isExpandable) state.expandSoft() },
-                                )
+                                Modifier
+                                    .sheetVerticalDrag(
+                                        state = state,
+                                        isExpandable = isExpandable,
+                                        bottomSystemGesturePx = bottomSystemGesturePx,
+                                        onDismiss = onDismiss,
+                                    )
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                        onClick = { if (isExpandable) state.expandSoft() },
+                                    )
                             } else {
                                 Modifier
                             }
@@ -441,14 +439,27 @@ class BottomSheetState(
         )
     }
 
-    fun dismiss() {
+    fun dismiss(onFinished: (() -> Unit)? = null) {
         activeAnimationJob?.cancel()
+        activeTarget = dismissedBound
         activeAnimationJob = coroutineScope.launch {
-            animatable.animateTo(
-                targetValue = animatable.lowerBound!!,
-                initialVelocity = animatable.velocity,
-            )
-            onAnchorChanged(dismissedAnchor)
+            var completed = false
+            try {
+                animatable.animateTo(
+                    targetValue = animatable.lowerBound!!,
+                    animationSpec = tween(
+                        durationMillis = 240,
+                        easing = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f),
+                    ),
+                )
+                completed = true
+                onAnchorChanged(dismissedAnchor)
+            } finally {
+                if (activeTarget == dismissedBound) activeTarget = null
+            }
+            if (completed) {
+                onFinished?.invoke()
+            }
         }
     }
 
@@ -473,8 +484,7 @@ class BottomSheetState(
             settleFromFling(expandedBound, velocity)
         } else if (velocity < -250) {
             if (value < collapsedBound && onDismiss != null) {
-                dismiss()
-                onDismiss.invoke()
+                dismiss(onFinished = onDismiss)
             } else {
                 settleFromFling(collapsedBound, velocity)
             }
@@ -487,8 +497,7 @@ class BottomSheetState(
             when (value) {
                 in l0..l1 -> {
                     if (onDismiss != null) {
-                        dismiss()
-                        onDismiss.invoke()
+                        dismiss(onFinished = onDismiss)
                     } else {
                         settleFromFling(collapsedBound, velocity)
                     }

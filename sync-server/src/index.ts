@@ -21,7 +21,187 @@ type AuthEnv = Env & {
   AVATAR_DO: DurableObjectNamespace;
   ACCOUNT_DO: DurableObjectNamespace;
   SESSION_DO: DurableObjectNamespace;
+  BREVO_API_KEY?: string;
+  RESET_EMAIL_FROM?: string;
 };
+
+async function sendResetEmailViaBrevo(
+  env: AuthEnv,
+  toEmail: string,
+  displayName: string,
+  otp: string,
+): Promise<boolean> {
+  if (!env.BREVO_API_KEY || !env.RESET_EMAIL_FROM) {
+    console.warn("BREVO_API_KEY or RESET_EMAIL_FROM secret is not configured.");
+    return false;
+  }
+  const safeName = displayName.replace(/[<>&"']/g, "");
+  const formattedOtp = `${otp.slice(0, 3)} ${otp.slice(3)}`;
+  const textContent = [
+    `Hi ${safeName},`,
+    "",
+    `Your Chorus Music verification code is: ${otp}`,
+    "",
+    "This code expires in 15 minutes.",
+    "If you didn't request this, you can safely ignore this email.",
+    "",
+    "— Chorus Music (chorusmusic.fun)",
+  ].join("\n");
+
+  const htmlContent = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Your Chorus verification code</title>
+</head>
+<body style="margin:0;padding:0;background-color:#0f0f12;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#f5f5f7;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#0f0f12;padding:32px 16px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:460px;background-color:#18181c;border:1px solid #2a2a32;border-radius:20px;overflow:hidden;">
+          <tr>
+            <td style="padding:28px 28px 8px 28px;">
+              <table role="presentation" cellpadding="0" cellspacing="0">
+                <tr>
+                  <td style="vertical-align:middle;padding-right:10px;">
+                    <img src="https://raw.githubusercontent.com/chorus-mu/Chorus-Music/main/androidApp/src/main/res/drawable/ic_launcher_nobg.png" width="36" height="36" alt="Chorus Music" style="display:block;border-radius:10px;border:0;" />
+                  </td>
+                  <td style="vertical-align:middle;">
+                    <span style="font-size:15px;font-weight:700;letter-spacing:0.2px;color:#f5f5f7;">Chorus Music</span>
+                  </td>
+                </tr>
+              </table>
+              <h1 style="margin:18px 0 8px 0;font-size:22px;line-height:1.3;font-weight:700;color:#ffffff;">
+                Your verification code
+              </h1>
+              <p style="margin:0;font-size:14px;line-height:1.6;color:#a1a1aa;">
+                Hi ${safeName}, use the code below to change or reset your Chorus account password.
+              </p>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:20px 28px;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#111115;border:1px solid #2e2e36;border-radius:16px;">
+                <tr>
+                  <td align="center" style="padding:22px 16px;">
+                    <span style="font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:34px;font-weight:700;letter-spacing:8px;color:#ffffff;">
+                      ${formattedOtp}
+                    </span>
+                  </td>
+                </tr>
+              </table>
+              <p style="margin:16px 0 0 0;font-size:13px;line-height:1.5;color:#a1a1aa;text-align:center;">
+                This code expires in <strong style="color:#e4e4e7;">15 minutes</strong>.
+              </p>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:0 28px 28px 28px;">
+              <p style="margin:0;padding-top:16px;border-top:1px solid #26262e;font-size:12px;line-height:1.6;color:#71717a;">
+                If you didn't request this code, you can safely ignore this email — your password won't change.
+              </p>
+              <p style="margin:10px 0 0 0;font-size:12px;color:#52525b;">
+                Sent by Chorus Music &middot; chorusmusic.fun
+              </p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+
+  const res = await fetch("https://api.brevo.com/v3/smtp/email", {
+    method: "POST",
+    headers: {
+      "api-key": env.BREVO_API_KEY,
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    },
+    body: JSON.stringify({
+      sender: { name: "Chorus Music", email: env.RESET_EMAIL_FROM },
+      to: [{ email: toEmail, name: safeName }],
+      subject: "Your Chorus verification code",
+      textContent,
+      htmlContent,
+    }),
+  });
+  return res.ok;
+}
+
+async function sendEmailVerifyLinkAndCodeViaBrevo(
+  env: Env,
+  toEmail: string,
+  displayName: string,
+  otp: string,
+  verifyUrl: string,
+): Promise<boolean> {
+  if (!env.BREVO_API_KEY || !env.RESET_EMAIL_FROM) {
+    console.warn("BREVO_API_KEY or RESET_EMAIL_FROM secret is not configured.");
+    return false;
+  }
+  const safeName = displayName.replace(/[<>&"]/g, "");
+  const textContent = [
+    `Hi ${safeName},`,
+    "",
+    "Verify your Chorus recovery email using the link below (expires in 15 minutes):",
+    verifyUrl,
+    "",
+    `Or enter this 6-digit code in the app: ${otp}`,
+  ].join("\n");
+  const htmlContent = `<!doctype html>
+<html><body style="background:#0B0B0D;color:#FFFFFF;font-family:system-ui,-apple-system,sans-serif;padding:32px;">
+  <div style="max-width:440px;margin:0 auto;background:#151519;border-radius:18px;padding:28px;border:1px solid #26262C;">
+    <h2 style="margin:0 0 12px;">Verify your Chorus email</h2>
+    <p style="color:#B4B4BE;font-size:14px;line-height:1.5;">Hi ${safeName}, tap the button below to confirm this email address for account recovery.</p>
+    <p style="margin:24px 0;"><a href="${verifyUrl}" style="display:inline-block;background:#FFFFFF;color:#0B0B0D;text-decoration:none;font-weight:700;padding:12px 24px;border-radius:999px;">Verify Email</a></p>
+    <p style="color:#8A8A94;font-size:12px;margin:0 0 6px;">Or enter this 6-digit code in Chorus:</p>
+    <div style="font-size:26px;font-weight:800;letter-spacing:6px;">${otp}</div>
+    <p style="color:#6E6E78;font-size:11px;margin-top:20px;">This link and code expire in 15 minutes.</p>
+  </div>
+</body></html>`;
+  const res = await fetch("https://api.brevo.com/v3/smtp/email", {
+    method: "POST",
+    headers: {
+      "api-key": env.BREVO_API_KEY,
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    },
+    body: JSON.stringify({
+      sender: { name: "Chorus Music", email: env.RESET_EMAIL_FROM },
+      to: [{ email: toEmail, name: safeName }],
+      subject: "Verify your Chorus recovery email",
+      textContent,
+      htmlContent,
+    }),
+  });
+  return res.ok;
+}
+
+async function sendEmailChangedNotice(
+  env: AuthEnv,
+  oldEmail: string,
+  displayName: string,
+): Promise<void> {
+  if (!env.BREVO_API_KEY || !env.RESET_EMAIL_FROM) return;
+  const safeName = displayName.replace(/[<>&"']/g, "");
+  await fetch("https://api.brevo.com/v3/smtp/email", {
+    method: "POST",
+    headers: {
+      "api-key": env.BREVO_API_KEY,
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    },
+    body: JSON.stringify({
+      sender: { name: "Chorus Music", email: env.RESET_EMAIL_FROM },
+      to: [{ email: oldEmail, name: safeName }],
+      subject: "Your Chorus recovery email was changed",
+      textContent: `Hi ${safeName},\n\nThe recovery email for your Chorus Music account was just changed. If this wasn't you, reset your password or contact support immediately.\n\n— Chorus Music (chorusmusic.fun)`,
+    }),
+  }).catch(() => {});
+}
 
 function extractBearerToken(request: Request): string | null {
   const header = request.headers.get("Authorization") ?? "";
@@ -250,11 +430,300 @@ export default {
           return authJson({ error: "invalid_json" }, 400);
         }
         const stub = authEnv.ACCOUNT_DO.get(authEnv.ACCOUNT_DO.idFromName(`handle:${resolved.user.username}`));
-        return stub.fetch("https://account/?action=profile", {
+        const res = await stub.fetch("https://account/?action=profile", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ ...body, expectedEpoch: resolved.session.sessionEpoch }),
         });
+        if (!res.ok) return res;
+        const data = (await res.json()) as { user: PublicUser; previousEmail?: string; merged?: boolean };
+        if (data.previousEmail) {
+          await sendEmailChangedNotice(authEnv, data.previousEmail, data.user.displayName);
+        }
+        return authJson({ user: data.user, ...(data.merged ? { merged: true } : {}) });
+      }
+
+      if (url.pathname === "/auth/security-challenges" && request.method === "GET") {
+        const resolved = await resolveSession(authEnv, request);
+        if (!resolved) return authJson({ error: "unauthorized" }, 401);
+        const stub = authEnv.ACCOUNT_DO.get(authEnv.ACCOUNT_DO.idFromName(`handle:${resolved.user.username}`));
+        return stub.fetch(`https://account/?action=get_security_challenge&epoch=${resolved.session.sessionEpoch}`, {
+          method: "GET",
+        });
+      }
+
+      if (url.pathname === "/auth/security-challenges/deny" && request.method === "POST") {
+        const resolved = await resolveSession(authEnv, request);
+        if (!resolved) return authJson({ error: "unauthorized" }, 401);
+        const raw = await request.text();
+        if (raw.length > MAX_AUTH_BODY_BYTES) return authJson({ error: "payload_too_large" }, 413);
+        let body: Record<string, unknown> = {};
+        try {
+          body = JSON.parse(raw || "{}") as Record<string, unknown>;
+        } catch {
+          return authJson({ error: "invalid_json" }, 400);
+        }
+        const stub = authEnv.ACCOUNT_DO.get(authEnv.ACCOUNT_DO.idFromName(`handle:${resolved.user.username}`));
+        return stub.fetch("https://account/?action=deny_security_challenge", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            id: typeof body.id === "string" ? body.id : "",
+            expectedEpoch: resolved.session.sessionEpoch,
+          }),
+        });
+      }
+
+      if (url.pathname === "/auth/backup/sign" && request.method === "POST") {
+        const resolved = await resolveSession(authEnv, request);
+        if (!resolved) return authJson({ error: "unauthorized" }, 401);
+        const raw = await request.text();
+        if (raw.length > MAX_AUTH_BODY_BYTES) return authJson({ error: "payload_too_large" }, 413);
+        let body: Record<string, unknown> = {};
+        try {
+          body = JSON.parse(raw || "{}") as Record<string, unknown>;
+        } catch {
+          return authJson({ error: "invalid_json" }, 400);
+        }
+        const stub = authEnv.ACCOUNT_DO.get(authEnv.ACCOUNT_DO.idFromName(`handle:${resolved.user.username}`));
+        return stub.fetch("https://account/?action=sign_backup_manifest", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            sha256: typeof body.sha256 === "string" ? body.sha256 : "",
+            expectedEpoch: resolved.session.sessionEpoch,
+          }),
+        });
+      }
+
+      if (url.pathname === "/auth/backup/verify" && request.method === "POST") {
+        const resolved = await resolveSession(authEnv, request);
+        if (!resolved) return authJson({ error: "unauthorized" }, 401);
+        const raw = await request.text();
+        if (raw.length > MAX_AUTH_BODY_BYTES) return authJson({ error: "payload_too_large" }, 413);
+        let body: Record<string, unknown> = {};
+        try {
+          body = JSON.parse(raw || "{}") as Record<string, unknown>;
+        } catch {
+          return authJson({ error: "invalid_json" }, 400);
+        }
+        const stub = authEnv.ACCOUNT_DO.get(authEnv.ACCOUNT_DO.idFromName(`handle:${resolved.user.username}`));
+        return stub.fetch("https://account/?action=verify_backup_manifest", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ownerUserId: typeof body.ownerUserId === "string" ? body.ownerUserId : "",
+            sha256: typeof body.sha256 === "string" ? body.sha256 : "",
+            signature: typeof body.signature === "string" ? body.signature : "",
+            signedAt: Number(body.signedAt),
+            expectedEpoch: resolved.session.sessionEpoch,
+          }),
+        });
+      }
+
+      if (url.pathname === "/auth/email/verify/link" && request.method === "GET") {
+        const htmlHeaders = {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "no-store",
+          "Referrer-Policy": "no-referrer",
+          "X-Content-Type-Options": "nosniff",
+        };
+        const username = normalizeUsername(url.searchParams.get("u") ?? "");
+        const token = (url.searchParams.get("t") ?? "").trim().toLowerCase();
+        if (!isValidUsername(username) || !/^[a-f0-9]{48}$/.test(token)) {
+          return new Response(
+            `<!doctype html><html><body style="background:#0B0B0D;color:#fff;font-family:system-ui;padding:40px;text-align:center;"><h2>Invalid verification link</h2><p style="color:#9a9aa6;">Please request a new link from the Chorus app.</p></body></html>`,
+            { status: 400, headers: htmlHeaders },
+          );
+        }
+        const stub = authEnv.ACCOUNT_DO.get(authEnv.ACCOUNT_DO.idFromName(`handle:${username}`));
+        const res = await stub.fetch("https://account/?action=confirm_email_verification_link", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ token }),
+        });
+        if (!res.ok) {
+          return new Response(
+            `<!doctype html><html><body style="background:#0B0B0D;color:#fff;font-family:system-ui;padding:40px;text-align:center;"><h2>Link expired or invalid</h2><p style="color:#9a9aa6;">Please request a new verification email in Chorus.</p></body></html>`,
+            { status: 400, headers: htmlHeaders },
+          );
+        }
+        const data = (await res.json()) as { user: PublicUser; previousEmail?: string };
+        if (data.previousEmail) {
+          await sendEmailChangedNotice(
+            authEnv,
+            data.previousEmail,
+            data.user.displayName || username,
+          ).catch(() => undefined);
+        }
+        return new Response(
+          `<!doctype html><html><body style="background:#0B0B0D;color:#fff;font-family:system-ui;padding:40px;text-align:center;"><h2>Email verified!</h2><p style="color:#b4b4be;">Your recovery email for <strong>@${username}</strong> is now confirmed.</p><p style="margin-top:24px;"><a href="chorusmusic://email-verified" style="display:inline-block;background:#fff;color:#0B0B0D;text-decoration:none;font-weight:700;padding:12px 24px;border-radius:999px;">Return to Chorus</a></p></body></html>`,
+          { status: 200, headers: htmlHeaders },
+        );
+      }
+
+      if (url.pathname === "/auth/email/verify/request" && request.method === "POST") {
+        const resolved = await resolveSession(authEnv, request);
+        if (!resolved) return authJson({ error: "unauthorized" }, 401);
+        const raw = await request.text();
+        if (raw.length > MAX_AUTH_BODY_BYTES) return authJson({ error: "payload_too_large" }, 413);
+        let body: Record<string, unknown> = {};
+        try {
+          body = JSON.parse(raw || "{}") as Record<string, unknown>;
+        } catch {
+          return authJson({ error: "invalid_json" }, 400);
+        }
+        const stub = authEnv.ACCOUNT_DO.get(authEnv.ACCOUNT_DO.idFromName(`handle:${resolved.user.username}`));
+        const res = await stub.fetch("https://account/?action=request_email_verification", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            email: typeof body.email === "string" ? body.email : "",
+            expectedEpoch: resolved.session.sessionEpoch,
+          }),
+        });
+        if (!res.ok) return res;
+        const data = (await res.json()) as {
+          send?: boolean;
+          email?: string;
+          displayName?: string;
+          otp?: string;
+          linkToken?: string;
+        };
+        if (data.send && data.email && data.otp && data.linkToken) {
+          const verifyUrl = `${url.origin}/auth/email/verify/link?u=${encodeURIComponent(resolved.user.username)}&t=${encodeURIComponent(data.linkToken)}`;
+          const sent = await sendEmailVerifyLinkAndCodeViaBrevo(
+            authEnv,
+            data.email,
+            data.displayName || resolved.user.username,
+            data.otp,
+            verifyUrl,
+          ).catch(() => false);
+          if (!sent) {
+            return authJson({
+              error: "email_send_failed",
+              message: "Could not send verification email right now. Check server email configuration.",
+            }, 502);
+          }
+        }
+        return authJson({ ok: true, message: "Verification link & code sent to your email." });
+      }
+
+      if (url.pathname === "/auth/email/verify/confirm" && request.method === "POST") {
+        const resolved = await resolveSession(authEnv, request);
+        if (!resolved) return authJson({ error: "unauthorized" }, 401);
+        const raw = await request.text();
+        if (raw.length > MAX_AUTH_BODY_BYTES) return authJson({ error: "payload_too_large" }, 413);
+        let body: Record<string, unknown> = {};
+        try {
+          body = JSON.parse(raw || "{}") as Record<string, unknown>;
+        } catch {
+          return authJson({ error: "invalid_json" }, 400);
+        }
+        const stub = authEnv.ACCOUNT_DO.get(authEnv.ACCOUNT_DO.idFromName(`handle:${resolved.user.username}`));
+        const res = await stub.fetch("https://account/?action=confirm_email_verification", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            otp: typeof body.otp === "string" ? body.otp : "",
+            expectedEpoch: resolved.session.sessionEpoch,
+          }),
+        });
+        if (!res.ok) return res;
+        const data = (await res.json()) as { user: PublicUser; previousEmail?: string };
+        if (data.previousEmail) {
+          await sendEmailChangedNotice(
+            authEnv,
+            data.previousEmail,
+            data.user.displayName || resolved.user.username,
+          ).catch(() => undefined);
+        }
+        return authJson({ ok: true, user: data.user });
+      }
+
+      if (url.pathname === "/auth/recovery-codes/generate" && request.method === "POST") {
+        const resolved = await resolveSession(authEnv, request);
+        if (!resolved) return authJson({ error: "unauthorized" }, 401);
+        const stub = authEnv.ACCOUNT_DO.get(authEnv.ACCOUNT_DO.idFromName(`handle:${resolved.user.username}`));
+        return stub.fetch("https://account/?action=generate_recovery_codes", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ expectedEpoch: resolved.session.sessionEpoch }),
+        });
+      }
+
+      if (url.pathname === "/auth/password/forgot" && request.method === "POST") {
+        const raw = await request.text();
+        if (raw.length > MAX_AUTH_BODY_BYTES) return authJson({ error: "payload_too_large" }, 413);
+        let body: Record<string, unknown>;
+        try {
+          body = JSON.parse(raw || "{}") as Record<string, unknown>;
+        } catch {
+          return authJson({ error: "invalid_json" }, 400);
+        }
+        const username = normalizeUsername(body.username);
+        const rawChannel = typeof body.channel === "string" ? body.channel.trim().toLowerCase() : "both";
+        const channel = rawChannel === "email" || rawChannel === "device" ? rawChannel : "both";
+        const requesterDevice = typeof body.requesterDevice === "string" ? body.requesterDevice : "";
+        if (isValidUsername(username)) {
+          const stub = authEnv.ACCOUNT_DO.get(authEnv.ACCOUNT_DO.idFromName(`handle:${username}`));
+          const res = await stub.fetch("https://account/?action=prepare_reset", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ channel, requesterDevice }),
+          });
+          if (res.ok) {
+            const data = (await res.json()) as {
+              send?: boolean;
+              email?: string;
+              displayName?: string;
+              otp?: string;
+            };
+            if (data.send && data.email && data.otp) {
+              await sendResetEmailViaBrevo(
+                authEnv,
+                data.email,
+                data.displayName || username,
+                data.otp,
+              ).catch(() => false);
+            }
+          }
+        }
+        // Always return generic success to prevent account/email enumeration.
+        return authJson({
+          ok: true,
+          message:
+            channel === "device"
+              ? "If your account has a signed-in Chorus device, a 6-digit code has been sent there."
+              : channel === "email"
+                ? "If an email is linked to this account, a 6-digit reset code has been sent."
+                : "If your account has a linked email or signed-in Chorus device, a 6-digit code has been sent.",
+        });
+      }
+
+      if (url.pathname === "/auth/password/reset" && request.method === "POST") {
+        const raw = await request.text();
+        if (raw.length > MAX_AUTH_BODY_BYTES) return authJson({ error: "payload_too_large" }, 413);
+        let body: Record<string, unknown>;
+        try {
+          body = JSON.parse(raw || "{}") as Record<string, unknown>;
+        } catch {
+          return authJson({ error: "invalid_json" }, 400);
+        }
+        const username = normalizeUsername(body.username);
+        if (!isValidUsername(username)) {
+          return authJson({ error: "invalid_username", message: "Enter a valid username." }, 400);
+        }
+        const stub = authEnv.ACCOUNT_DO.get(authEnv.ACCOUNT_DO.idFromName(`handle:${username}`));
+        const res = await stub.fetch("https://account/?action=reset_password", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        if (!res.ok) return res;
+        const { user, sessionEpoch } = (await res.json()) as { user: PublicUser; sessionEpoch: number };
+        const sessionToken = await createSession(authEnv, user, sessionEpoch);
+        return authJson({ user, sessionToken });
       }
 
       if (url.pathname === "/auth/logout" && request.method === "POST") {
@@ -264,6 +733,37 @@ export default {
           const sessStub = authEnv.SESSION_DO.get(authEnv.SESSION_DO.idFromName(`session:${tokenHash}`));
           await sessStub.fetch("https://session/", { method: "DELETE" });
         }
+        return authJson({ ok: true });
+      }
+
+      if (url.pathname === "/auth/clear-data" && request.method === "POST") {
+        const resolved = await resolveSession(authEnv, request);
+        if (!resolved) return authJson({ error: "unauthorized" }, 401);
+        const stub = authEnv.ACCOUNT_DO.get(authEnv.ACCOUNT_DO.idFromName(`handle:${resolved.user.username}`));
+        return stub.fetch("https://account/?action=clear_account_data", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ expectedEpoch: resolved.session.sessionEpoch }),
+        });
+      }
+
+      if (url.pathname === "/auth/delete" && request.method === "POST") {
+        const resolved = await resolveSession(authEnv, request);
+        if (!resolved) return authJson({ error: "unauthorized" }, 401);
+        const stub = authEnv.ACCOUNT_DO.get(authEnv.ACCOUNT_DO.idFromName(`handle:${resolved.user.username}`));
+        const res = await stub.fetch("https://account/?action=delete_account", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ expectedEpoch: resolved.session.sessionEpoch }),
+        });
+        if (!res.ok) return res;
+        // Also remove uploaded avatar and active session.
+        const avatarStub = authEnv.AVATAR_DO.get(authEnv.AVATAR_DO.idFromName(`avatar:${resolved.user.userId}`));
+        await avatarStub.fetch(`https://avatar/?userId=${encodeURIComponent(resolved.user.userId)}`, {
+          method: "DELETE",
+        }).catch(() => {});
+        const sessStub = authEnv.SESSION_DO.get(authEnv.SESSION_DO.idFromName(`session:${resolved.tokenHash}`));
+        await sessStub.fetch("https://session/", { method: "DELETE" });
         return authJson({ ok: true });
       }
 

@@ -12,12 +12,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -25,6 +27,7 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
@@ -56,13 +59,15 @@ private const val LIVING_BLUR_RADIUS = 2
 private const val LIVING_SAMPLE_MAX = 128
 private const val LIVING_FADE_MS = 900
 private const val LIVING_LIVE_FADE_MS = 100
-private const val LIVING_TICK_MS = 50L
-private const val LIVING_PERIOD_SEC = 55f
-private const val LIVING_ORBIT_AMP = 0.12f
+private const val LIVING_TICK_FULL_MS = 33L
+private const val LIVING_TICK_BALANCED_MS = 32L
+private const val LIVING_PERIOD_SEC = 48f
+private const val LIVING_ORBIT_AMP = 0.18f
 private const val LIVING_FALLOFF_STOPS = 16
-private const val LIVING_POCKET_A_ALPHA = 0.28f
-private const val LIVING_POCKET_B_ALPHA = 0.20f
-private const val LIVING_DEFAULT_VIBRANCE = 1.10f
+private const val LIVING_POCKET_A_ALPHA = 0.36f
+private const val LIVING_POCKET_B_ALPHA = 0.28f
+private const val LIVING_POCKET_C_ALPHA = 0.20f
+private const val LIVING_DEFAULT_VIBRANCE = 1.04f
 private const val LIVING_FLOOR = 0.045f
 private const val LIVING_ATTEMPTS = 4
 private const val LIVING_RETRY_DELAY_MS = 1_500L
@@ -90,6 +95,7 @@ data class LivingMeshData(
     val baseField: ImageBitmap,
     val pocketA: LivingMeshPocket,
     val pocketB: LivingMeshPocket,
+    val pocketC: LivingMeshPocket = pocketB,
 )
 
 private val livingMeshCache = LruCache<String, LivingMeshData>(64)
@@ -193,17 +199,23 @@ fun LivingMeshBackdrop(
     val effectiveFadeMs = if (live) LIVING_LIVE_FADE_MS else fadeDurationMs.coerceIn(240, 1400)
     val following by rememberUpdatedState(live)
 
-    var phaseRad by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(reduceMotion) {
-        if (reduceMotion) {
-            phaseRad = 0f
+    val renderTier by pushkar.chorus.music.ui.utils.RenderQualityController.tier.collectAsState()
+    val phaseRad = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(reduceMotion, renderTier) {
+        if (reduceMotion || renderTier == pushkar.chorus.music.ui.utils.RenderQualityTier.THERMAL_SAFE) {
+            phaseRad.floatValue = 0f
             return@LaunchedEffect
+        }
+        val tickMs = if (renderTier == pushkar.chorus.music.ui.utils.RenderQualityTier.FULL) {
+            LIVING_TICK_FULL_MS
+        } else {
+            LIVING_TICK_BALANCED_MS
         }
         val startMs = System.currentTimeMillis()
         while (isActive) {
             val elapsedSec = (System.currentTimeMillis() - startMs) / 1000f
-            phaseRad = (elapsedSec / LIVING_PERIOD_SEC) * TWO_PI
-            delay(LIVING_TICK_MS)
+            phaseRad.floatValue = (elapsedSec / LIVING_PERIOD_SEC) * TWO_PI
+            delay(tickMs)
         }
     }
 
@@ -245,41 +257,57 @@ fun LivingMeshBackdrop(
         val w = size.width.roundToInt().coerceAtLeast(1)
         val h = size.height.roundToInt().coerceAtLeast(1)
         val f = fade.value.coerceIn(0f, 1f)
+        val t = phaseRad.floatValue
 
-        shown?.let { base ->
-            drawImage(
-                image = base.baseField,
-                srcOffset = IntOffset.Zero,
-                srcSize = IntSize(base.baseField.width, base.baseField.height),
-                dstOffset = IntOffset.Zero,
-                dstSize = IntSize(w, h),
-                alpha = 1f,
-                filterQuality = FilterQuality.Low,
-            )
-        }
-        incoming?.let { next ->
-            if (f > 0.001f) {
+        // Subtle whole-field drift/breathe (overscanned so edges never reveal gaps)
+        val fieldScale = if (reduceMotion) 1f else 1.14f + 0.03f * sin(t * 0.7f)
+        val fieldDriftX = if (reduceMotion) 0f else size.width * 0.03f * sin(t * 0.8f)
+        val fieldDriftY = if (reduceMotion) 0f else size.height * 0.03f * cos(t * 0.6f)
+        val fieldRotDeg = if (reduceMotion) 0f else 1.5f * sin(t * 0.5f)
+
+        withTransform({
+            translate(left = fieldDriftX, top = fieldDriftY)
+            rotate(degrees = fieldRotDeg, pivot = center)
+            scale(scaleX = fieldScale, scaleY = fieldScale, pivot = center)
+        }) {
+            shown?.let { base ->
                 drawImage(
-                    image = next.baseField,
+                    image = base.baseField,
                     srcOffset = IntOffset.Zero,
-                    srcSize = IntSize(next.baseField.width, next.baseField.height),
+                    srcSize = IntSize(base.baseField.width, base.baseField.height),
                     dstOffset = IntOffset.Zero,
                     dstSize = IntSize(w, h),
-                    alpha = f,
+                    alpha = 1f,
                     filterQuality = FilterQuality.Low,
                 )
+            }
+            incoming?.let { next ->
+                if (f > 0.001f) {
+                    drawImage(
+                        image = next.baseField,
+                        srcOffset = IntOffset.Zero,
+                        srcSize = IntSize(next.baseField.width, next.baseField.height),
+                        dstOffset = IntOffset.Zero,
+                        dstSize = IntSize(w, h),
+                        alpha = f,
+                        filterQuality = FilterQuality.Low,
+                    )
+                }
             }
         }
 
         val activePocketA = lerpPocket(shown?.pocketA, incoming?.pocketA, f)
         val activePocketB = lerpPocket(shown?.pocketB, incoming?.pocketB, f)
-        val t = phaseRad
+        val activePocketC = lerpPocket(shown?.pocketC, incoming?.pocketC, f)
         val maxDim = size.maxDimension
+        val breatheA = 1f + 0.14f * sin(t * 1.3f)
+        val breatheB = 1f + 0.14f * cos(t * 1.1f)
+        val breatheC = 1f + 0.12f * sin(t * 0.9f + 1.2f)
 
         if (activePocketA != null && activePocketA.strength > 0.02f) {
             val cx = (activePocketA.anchorX + LIVING_ORBIT_AMP * sin(t)).coerceIn(0.02f, 0.98f) * size.width
             val cy = (activePocketA.anchorY + LIVING_ORBIT_AMP * cos(t * GOLDEN_RATIO)).coerceIn(0.02f, 0.98f) * size.height
-            val radius = maxDim * 0.60f
+            val radius = maxDim * 0.66f * breatheA
             val peakAlpha = LIVING_POCKET_A_ALPHA * activePocketA.strength
             drawCircle(
                 brush = Brush.radialGradient(
@@ -298,7 +326,7 @@ fun LivingMeshBackdrop(
         if (activePocketB != null && activePocketB.strength > 0.02f) {
             val cx = (activePocketB.anchorX + LIVING_ORBIT_AMP * cos(t * SQRT_2)).coerceIn(0.02f, 0.98f) * size.width
             val cy = (activePocketB.anchorY + LIVING_ORBIT_AMP * sin(t)).coerceIn(0.02f, 0.98f) * size.height
-            val radius = maxDim * 0.56f
+            val radius = maxDim * 0.60f * breatheB
             val peakAlpha = LIVING_POCKET_B_ALPHA * activePocketB.strength
             drawCircle(
                 brush = Brush.radialGradient(
@@ -314,11 +342,30 @@ fun LivingMeshBackdrop(
             )
         }
 
+        if (activePocketC != null && activePocketC.strength > 0.02f) {
+            val cx = (activePocketC.anchorX + LIVING_ORBIT_AMP * 0.85f * sin(t * 0.75f + 2.1f)).coerceIn(0.02f, 0.98f) * size.width
+            val cy = (activePocketC.anchorY + LIVING_ORBIT_AMP * 0.85f * cos(t * 0.62f + 0.9f)).coerceIn(0.02f, 0.98f) * size.height
+            val radius = maxDim * 0.54f * breatheC
+            val peakAlpha = LIVING_POCKET_C_ALPHA * activePocketC.strength
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colorStops = Array(LIVING_FALLOFF_STOPS + 1) { i ->
+                        val u = i / LIVING_FALLOFF_STOPS.toFloat()
+                        u to activePocketC.color.copy(alpha = peakAlpha * (1f - quinticSmootherStep(u)))
+                    },
+                    center = androidx.compose.ui.geometry.Offset(cx, cy),
+                    radius = radius,
+                ),
+                radius = radius,
+                center = androidx.compose.ui.geometry.Offset(cx, cy),
+            )
+        }
+
         drawRect(
             brush = Brush.verticalGradient(
                 0f to Color.Black.copy(alpha = 0.08f),
-                0.5f to Color.Black.copy(alpha = 0.16f),
-                1f to Color.Black.copy(alpha = 0.30f),
+                0.5f to Color.Black.copy(alpha = 0.18f),
+                1f to Color.Black.copy(alpha = 0.36f),
             ),
         )
     }
@@ -359,6 +406,7 @@ private fun blendLivingMesh(from: LivingMeshData, to: LivingMeshData, amount: Fl
         baseField = blendedBitmap,
         pocketA = lerpPocket(from.pocketA, to.pocketA, t) ?: to.pocketA,
         pocketB = lerpPocket(from.pocketB, to.pocketB, t) ?: to.pocketB,
+        pocketC = lerpPocket(from.pocketC, to.pocketC, t) ?: to.pocketC,
     )
 }
 
@@ -449,6 +497,23 @@ internal fun extractLivingMesh(source: Bitmap, vibrance: Float): LivingMeshData?
         }
     }
     if (idxB < 0) idxB = idxA
+    val bx = idxB % cols
+    val by = idxB / cols
+
+    // Dynamic pocket C: highest saliency cell separated from both A and B.
+    var idxC = -1
+    var bestC = -1f
+    for (i in 0 until cells) {
+        val cx = i % cols
+        val cy = i / cols
+        val da = (cx - ax) * (cx - ax) + (cy - ay) * (cy - ay)
+        val db = (cx - bx) * (cx - bx) + (cy - by) * (cy - by)
+        if (da >= 4 && db >= 4 && cellScore[i] > bestC) {
+            bestC = cellScore[i]
+            idxC = i
+        }
+    }
+    if (idxC < 0) idxC = idxB
 
     fun pocketFromCell(index: Int): LivingMeshPocket {
         val cx = ((index % cols) + 0.5f) / cols
@@ -457,7 +522,7 @@ internal fun extractLivingMesh(source: Bitmap, vibrance: Float): LivingMeshData?
         val strength = (sat / 0.65f).coerceIn(0f, 1f)
         ColorUtils.colorToHSL(cellArgb[index], hsl)
         hsl[1] = (hsl[1] * vibrance).coerceAtMost(0.92f)
-        hsl[2] = hsl[2].coerceIn(0.18f, 0.46f)
+        hsl[2] = hsl[2].coerceIn(0.12f, 0.38f)
         return LivingMeshPocket(
             color = Color(ColorUtils.HSLToColor(hsl)),
             anchorX = cx,
@@ -530,6 +595,7 @@ internal fun extractLivingMesh(source: Bitmap, vibrance: Float): LivingMeshData?
         baseField = Bitmap.createBitmap(texels, LIVING_TEX, LIVING_TEX, Bitmap.Config.ARGB_8888).asImageBitmap(),
         pocketA = pocketFromCell(idxA),
         pocketB = pocketFromCell(idxB),
+        pocketC = pocketFromCell(idxC),
     )
 }
 

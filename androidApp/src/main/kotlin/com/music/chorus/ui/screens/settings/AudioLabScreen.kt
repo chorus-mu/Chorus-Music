@@ -3,6 +3,7 @@ package pushkar.chorus.music.ui.screens.settings
 import pushkar.chorus.music.ui.component.ChorusSlider
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -62,8 +63,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import android.content.Intent
+import android.provider.Settings
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -82,8 +90,12 @@ import pushkar.chorus.music.constants.AppBarHeight
 import pushkar.chorus.music.eq.AudioEffectSettings
 import pushkar.chorus.music.eq.AudioLabController
 import pushkar.chorus.music.eq.EffectPresets
+import pushkar.chorus.music.eq.SystemSpatializerState
+import pushkar.chorus.music.eq.audio.Spatial360Telemetry
+import pushkar.chorus.music.eq.rememberSystemSpatializerState
 import pushkar.chorus.music.ml.StemSeparatorEngine
 import pushkar.chorus.music.ui.screens.equalizer.EQViewModel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import pushkar.chorus.music.ui.theme.NothingRed
 import pushkar.chorus.music.ui.theme.isNothingTheme
@@ -92,8 +104,11 @@ import pushkar.chorus.music.ui.component.AppTopBarTitle
 import pushkar.chorus.music.ui.component.TopBarHazeOverlay
 import pushkar.chorus.music.ui.component.TopBarIconButton
 import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 @androidx.annotation.OptIn(UnstableApi::class)
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -106,6 +121,7 @@ fun AudioLabScreen(
     val playerConnection = LocalPlayerConnection.current
     val settings by AudioLabController.settings.collectAsState()
     val customPresets by AudioLabController.customPresets.collectAsState()
+    val osSpatializer = rememberSystemSpatializerState(context)
 
     var showSaveDialog by remember { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
@@ -126,6 +142,7 @@ fun AudioLabScreen(
     }
 
     val anyActive = settings.reverb.enabled ||
+        settings.spatial360.enabled ||
         settings.spatial8dEnabled ||
         settings.stereoWidener ||
         settings.speed != 1.0f ||
@@ -417,6 +434,171 @@ fun AudioLabScreen(
                         }
                     }
                 }
+                SignalConnector(active = settings.spatial360.enabled)
+            }
+
+            item(key = "stage_360") {
+                val s360 = settings.spatial360
+                val isNothing = MaterialTheme.isNothingTheme
+                val nothingTokens = MaterialTheme.nothing
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(if (isNothing) nothingTokens.cardRadius else 22.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (isNothing) {
+                            if (s360.enabled) nothingTokens.surface2 else nothingTokens.surface1
+                        } else if (s360.enabled) {
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerLow
+                        },
+                    ),
+                    border = BorderStroke(
+                        if (isNothing) nothingTokens.borderWidth else 1.dp,
+                        if (isNothing) {
+                            if (s360.enabled) NothingRed else nothingTokens.border
+                        } else if (s360.enabled) {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                        } else {
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                        },
+                    ),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            NodeIcon(painterResource(R.drawable.ic_chorus_360), active = s360.enabled)
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Chorus 360 Spatial",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Text(
+                                    text = if (s360.enabled) {
+                                        "${EffectPresets.spatial360Label(s360.mode)} · ${EffectPresets.earProfileLabel(s360.earProfile)} ear fit"
+                                    } else {
+                                        "Spherical headphone soundstage (off)"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Switch(
+                                checked = s360.enabled,
+                                onCheckedChange = {
+                                    applySettings(settings.copy(spatial360 = s360.copy(enabled = it)))
+                                },
+                            )
+                        }
+
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            EffectPresets.SPATIAL_360_MODES.forEach { mode ->
+                                FilterChip(
+                                    selected = s360.enabled && s360.mode == mode.id,
+                                    onClick = {
+                                        applySettings(
+                                            settings.copy(
+                                                spatial360 = EffectPresets.withSpatial360Mode(s360, mode.id),
+                                            ),
+                                        )
+                                    },
+                                    label = { Text(mode.label) },
+                                )
+                            }
+                        }
+
+                        AnimatedVisibility(visible = s360.enabled) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Spatial360StagePreview(
+                                    width = s360.width,
+                                    elevation = s360.elevation,
+                                    vocalFocus = s360.vocalFocus,
+                                    earProfile = s360.earProfile,
+                                    accentColor = if (isNothing) NothingRed else MaterialTheme.colorScheme.primary,
+                                    onSurfaceColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+
+                                Text(
+                                    text = "EAR PROFILE (HRTF FIT)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    EffectPresets.EAR_PROFILES.forEach { (id, label) ->
+                                        FilterChip(
+                                            selected = s360.earProfile == id,
+                                            onClick = {
+                                                applySettings(
+                                                    settings.copy(
+                                                        spatial360 = s360.copy(earProfile = id),
+                                                    ),
+                                                )
+                                            },
+                                            label = { Text(label) },
+                                        )
+                                    }
+                                }
+
+                                LabeledSlider(
+                                    label = "Spatial width",
+                                    valueText = "${(s360.width * 100f).roundToInt()}%",
+                                    value = s360.width,
+                                    onValueChange = {
+                                        applySettings(settings.copy(spatial360 = s360.copy(width = it)))
+                                    },
+                                )
+                                LabeledSlider(
+                                    label = "Elevation / Air",
+                                    valueText = "${(s360.elevation * 100f).roundToInt()}%",
+                                    value = s360.elevation,
+                                    onValueChange = {
+                                        applySettings(settings.copy(spatial360 = s360.copy(elevation = it)))
+                                    },
+                                )
+                                LabeledSlider(
+                                    label = "Vocal focus",
+                                    valueText = "${(s360.vocalFocus * 100f).roundToInt()}%",
+                                    value = s360.vocalFocus,
+                                    onValueChange = {
+                                        applySettings(settings.copy(spatial360 = s360.copy(vocalFocus = it)))
+                                    },
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Gentle head drift",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.Medium,
+                                        )
+                                        Text(
+                                            text = "Subtle front-stage sway without 8D spin",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    Switch(
+                                        checked = s360.headDrift,
+                                        onCheckedChange = {
+                                            applySettings(settings.copy(spatial360 = s360.copy(headDrift = it)))
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
                 SignalConnector(active = settings.spatial8dEnabled)
             }
             item(key = "stage_8d") {
@@ -489,6 +671,19 @@ fun AudioLabScreen(
                             checked = settings.stereoWidener,
                             onCheckedChange = { applySettings(settings.copy(stereoWidener = it)) },
                         )
+                    },
+                )
+            }
+
+            item(key = "os_spatializer") {
+                Spacer(modifier = Modifier.height(14.dp))
+                SystemSpatializerCard(
+                    state = osSpatializer,
+                    onOpenSoundSettings = {
+                        try {
+                            context.startActivity(Intent(Settings.ACTION_SOUND_SETTINGS))
+                        } catch (_: Throwable) {
+                        }
                     },
                 )
             }
@@ -600,6 +795,402 @@ fun AudioLabScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SystemSpatializerCard(
+    state: SystemSpatializerState,
+    onOpenSoundSettings: () -> Unit,
+) {
+    val isNothing = MaterialTheme.isNothingTheme
+    val nothingTokens = MaterialTheme.nothing
+    val active = state.isEnabled && state.isAvailable
+
+    val statusSubtitle = when {
+        !state.apiSupported -> state.immersiveLevelLabel
+        !state.isHardwareSupported -> "Not supported by this device's audio HAL"
+        active && state.isHeadTrackerAvailable -> "Active · Head tracking ready"
+        active -> "Active · OS spatial audio on"
+        state.isAvailable && !state.isEnabled -> "Available · Off in system settings"
+        else -> "Connect supported headphones to activate"
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(if (isNothing) nothingTokens.cardRadius else 22.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (isNothing) {
+                if (active) nothingTokens.surface2 else nothingTokens.surface1
+            } else if (active) {
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.24f)
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerLow
+            },
+        ),
+        border = BorderStroke(
+            if (isNothing) nothingTokens.borderWidth else 1.dp,
+            if (isNothing) {
+                if (active) NothingRed else nothingTokens.border
+            } else if (active) {
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.32f)
+            } else {
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+            },
+        ),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                NodeIcon(painterResource(R.drawable.ic_spatial_os), active = active)
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "System Spatial Audio (OS)",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = statusSubtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                TextButton(onClick = onOpenSoundSettings) {
+                    Text("Settings")
+                }
+            }
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                SpatialStatusBadge(
+                    label = "Level: ${state.immersiveLevelLabel}",
+                    highlighted = state.isHardwareSupported,
+                )
+                SpatialStatusBadge(
+                    label = if (state.isEnabled) "OS: On" else "OS: Off",
+                    highlighted = state.isEnabled,
+                )
+                SpatialStatusBadge(
+                    label = if (state.isHeadTrackerAvailable) "Head Track: Ready" else "Head Track: Off",
+                    highlighted = state.isHeadTrackerAvailable,
+                )
+                SpatialStatusBadge(
+                    label = if (state.canSpatializeMultichannel) "5.1: Supported" else "5.1: No",
+                    highlighted = state.canSpatializeMultichannel,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpatialStatusBadge(
+    label: String,
+    highlighted: Boolean,
+) {
+    val accent = if (MaterialTheme.isNothingTheme) NothingRed else MaterialTheme.colorScheme.primary
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = if (highlighted) {
+            accent.copy(alpha = 0.14f)
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.7f)
+        },
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (highlighted) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+            fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Normal,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+        )
+    }
+}
+
+@androidx.annotation.OptIn(UnstableApi::class)
+@Composable
+private fun Spatial360StagePreview(
+    width: Float,
+    elevation: Float,
+    vocalFocus: Float,
+    earProfile: String,
+    accentColor: Color,
+    onSurfaceColor: Color,
+) {
+    // Poll real RMS telemetry from Spatial360AudioProcessor at ~30 fps while visible
+    var telemetry by remember { mutableStateOf(AudioLabController.getSpatial360Telemetry()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            telemetry = AudioLabController.getSpatial360Telemetry()
+            delay(33L)
+        }
+    }
+
+    val headRadiusCm = when (earProfile) {
+        "small" -> 7.80f
+        "wide" -> 9.80f
+        else -> 8.75f
+    }
+    val itdMs = if (telemetry.active) telemetry.maxItdMs else ((headRadiusCm / 100f) / 343f) * ((95f * PI.toFloat() / 180f) + 0.996f) * 1000f
+    val corrText = String.format(Locale.US, "%+.2f", telemetry.correlation)
+    val widthLabel = when {
+        telemetry.correlation < 0.35f -> "Ultra-Wide"
+        telemetry.correlation < 0.70f -> "Spatial"
+        else -> "Focused"
+    }
+
+    val profileRadius = when (earProfile) {
+        "small" -> 0.88f
+        "wide" -> 1.0f
+        else -> 0.94f
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(196.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(accentColor.copy(alpha = 0.055f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize().padding(18.dp)) {
+                val center = Offset(size.width / 2f, size.height / 2f)
+                val maxR = (size.minDimension / 2f) * profileRadius
+                val dash = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f)
+
+                // Concentric spherical reference rings (Outer 360°, Mid, Inner)
+                drawCircle(
+                    color = onSurfaceColor.copy(alpha = 0.22f),
+                    radius = maxR,
+                    center = center,
+                    style = Stroke(width = 1.5f, pathEffect = dash),
+                )
+                drawCircle(
+                    color = onSurfaceColor.copy(alpha = 0.14f),
+                    radius = maxR * 0.68f,
+                    center = center,
+                    style = Stroke(width = 1.1f),
+                )
+                drawCircle(
+                    color = onSurfaceColor.copy(alpha = 0.10f),
+                    radius = maxR * 0.36f,
+                    center = center,
+                    style = Stroke(width = 1.0f),
+                )
+
+                // Azimuth crosshair guides
+                drawLine(
+                    color = onSurfaceColor.copy(alpha = 0.12f),
+                    start = Offset(center.x, center.y - maxR),
+                    end = Offset(center.x, center.y + maxR),
+                    strokeWidth = 1f,
+                )
+                drawLine(
+                    color = onSurfaceColor.copy(alpha = 0.12f),
+                    start = Offset(center.x - maxR, center.y),
+                    end = Offset(center.x + maxR, center.y),
+                    strokeWidth = 1f,
+                )
+
+                // Real Height (> 5.8 kHz) atmospheric halo ring
+                val hEnergy = if (telemetry.active) telemetry.height else (elevation * 0.25f)
+                val haloR = maxR * (0.42f + elevation * 0.38f + hEnergy * 0.20f)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            accentColor.copy(alpha = (0.06f + hEnergy * 0.22f).coerceIn(0f, 0.34f)),
+                            accentColor.copy(alpha = 0.01f),
+                        ),
+                        center = center,
+                        radius = haloR,
+                    ),
+                    radius = haloR,
+                    center = center,
+                )
+
+                // Sub-bass center pulse (< 180 Hz)
+                val bassEnergy = if (telemetry.active) telemetry.bass else 0.1f
+                if (bassEnergy > 0.02f) {
+                    drawCircle(
+                        color = accentColor.copy(alpha = (bassEnergy * 0.28f).coerceIn(0f, 0.32f)),
+                        radius = maxR * (0.14f + bassEnergy * 0.24f),
+                        center = center,
+                    )
+                }
+
+                // Real 7-channel virtual speaker azimuth positions (clockwise from front 0° = -90° canvas)
+                val anglesDeg = floatArrayOf(0f, 35f, 95f, 140f, -140f, -95f, -35f)
+                val liveLevels = floatArrayOf(
+                    if (telemetry.active) telemetry.center else vocalFocus * 0.45f,
+                    if (telemetry.active) telemetry.frontR else 0.35f,
+                    if (telemetry.active) telemetry.sideR else width * 0.30f,
+                    if (telemetry.active) telemetry.rearR else width * 0.22f,
+                    if (telemetry.active) telemetry.rearL else width * 0.22f,
+                    if (telemetry.active) telemetry.sideL else width * 0.30f,
+                    if (telemetry.active) telemetry.frontL else 0.35f,
+                )
+
+                // Live acoustic energy polygon connecting all 7 speaker vectors
+                val fieldPath = Path()
+                for (i in anglesDeg.indices) {
+                    val rad = Math.toRadians((anglesDeg[i] - 90f).toDouble())
+                    val lvl = liveLevels[i].coerceIn(0.08f, 1f)
+                    val r = maxR * (0.28f + lvl * 0.70f)
+                    val px = center.x + (cos(rad) * r).toFloat()
+                    val py = center.y + (sin(rad) * r).toFloat()
+                    if (i == 0) fieldPath.moveTo(px, py) else fieldPath.lineTo(px, py)
+                }
+                fieldPath.close()
+
+                drawPath(
+                    path = fieldPath,
+                    color = accentColor.copy(alpha = 0.16f),
+                )
+                drawPath(
+                    path = fieldPath,
+                    color = accentColor.copy(alpha = 0.72f),
+                    style = Stroke(width = 2.0f),
+                )
+
+                // Draw speaker nodes at their real spherical-head perimeter azimuths
+                for (i in anglesDeg.indices) {
+                    val rad = Math.toRadians((anglesDeg[i] - 90f).toDouble())
+                    val px = center.x + (cos(rad) * maxR).toFloat()
+                    val py = center.y + (sin(rad) * maxR).toFloat()
+                    val lvl = liveLevels[i].coerceIn(0f, 1f)
+
+                    drawCircle(
+                        color = accentColor.copy(alpha = (0.14f + lvl * 0.36f).coerceIn(0f, 0.55f)),
+                        radius = 7f + lvl * 10f,
+                        center = Offset(px, py),
+                    )
+                    drawCircle(
+                        color = if (lvl > 0.12f) accentColor else onSurfaceColor.copy(alpha = 0.45f),
+                        radius = 4f + lvl * 3f,
+                        center = Offset(px, py),
+                    )
+                }
+
+                // Listener head icon at center (circle + nose pointer facing 0° front)
+                drawCircle(
+                    color = onSurfaceColor.copy(alpha = 0.90f),
+                    radius = 7f,
+                    center = center,
+                    style = Stroke(width = 2f),
+                )
+                drawLine(
+                    color = onSurfaceColor.copy(alpha = 0.90f),
+                    start = Offset(center.x, center.y - 7f),
+                    end = Offset(center.x, center.y - 12f),
+                    strokeWidth = 2f,
+                )
+            }
+
+            // Corner HUD labels (real telemetry indicators)
+            Text(
+                text = if (telemetry.active) "7.1.2 LIVE" else "7.1.2 VIRTUAL",
+                style = MaterialTheme.typography.labelSmall,
+                color = accentColor.copy(alpha = 0.9f),
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            )
+            Text(
+                text = "0° FRONT",
+                style = MaterialTheme.typography.labelSmall,
+                color = onSurfaceColor.copy(alpha = 0.6f),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 6.dp),
+            )
+            Text(
+                text = "L",
+                style = MaterialTheme.typography.labelSmall,
+                color = onSurfaceColor.copy(alpha = 0.5f),
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .padding(start = 10.dp),
+            )
+            Text(
+                text = "R",
+                style = MaterialTheme.typography.labelSmall,
+                color = onSurfaceColor.copy(alpha = 0.5f),
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 10.dp),
+            )
+            Text(
+                text = "180° REAR",
+                style = MaterialTheme.typography.labelSmall,
+                color = onSurfaceColor.copy(alpha = 0.5f),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 6.dp),
+            )
+        }
+
+        // Compact real acoustic telemetry strip
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            SpatialTelemetryPill(
+                label = "ITD",
+                value = "${String.format(Locale.US, "%.2f", itdMs)} ms",
+                modifier = Modifier.weight(1f),
+            )
+            SpatialTelemetryPill(
+                label = "HEAD",
+                value = "${String.format(Locale.US, "%.2f", headRadiusCm)} cm",
+                modifier = Modifier.weight(1f),
+            )
+            SpatialTelemetryPill(
+                label = "PHASE",
+                value = "$widthLabel $corrText",
+                modifier = Modifier.weight(1.3f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SpatialTelemetryPill(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
 @Composable
 private fun SignalNodeCard(
     icon: ImageVector,
@@ -676,6 +1267,27 @@ private fun NodeIcon(icon: ImageVector, active: Boolean) {
     ) {
         Icon(
             imageVector = icon,
+            contentDescription = null,
+            tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
+@Composable
+private fun NodeIcon(painter: androidx.compose.ui.graphics.painter.Painter, active: Boolean) {
+    Box(
+        modifier = Modifier
+            .size(38.dp)
+            .clip(CircleShape)
+            .background(
+                if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                else MaterialTheme.colorScheme.surfaceContainerHigh,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painter = painter,
             contentDescription = null,
             tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(20.dp),

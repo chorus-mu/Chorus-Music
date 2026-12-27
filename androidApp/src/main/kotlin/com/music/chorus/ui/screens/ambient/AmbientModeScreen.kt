@@ -173,7 +173,7 @@ fun AmbientModeScreen(navController: NavController) {
     )
     val defaultLyricsQueueBlur by rememberPreference(
         key = DefaultLyricsQueueBlurKey,
-        defaultValue = true,
+        defaultValue = false,
     )
     val defaultBackdropCrossfadeMs by rememberPreference(
         key = DefaultBackdropCrossfadeMsKey,

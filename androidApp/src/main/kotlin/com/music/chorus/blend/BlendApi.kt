@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -226,11 +227,21 @@ object BlendApi {
         return this
     }
 
-    suspend fun createBlend(context: Context, snapshot: TasteSnapshot): Result<BlendResult> =
-        postBlend(context, "$baseUrl/blend/create?viewerId=${snapshot.userId}", snapshot, token = null)
+    suspend fun createBlend(context: Context, snapshot: TasteSnapshot): Result<BlendResult> {
+        val account = com.music.chorus.auth.ChorusAccountManager.observeActiveAccount(context).firstOrNull()
+        if (account == null || account.username.isBlank()) {
+            return Result.failure(IllegalStateException("A Chorus account is required to create a Blend."))
+        }
+        return postBlend(context, "$baseUrl/blend/create?viewerId=${snapshot.userId}", snapshot, token = null)
+    }
 
-    suspend fun joinBlend(context: Context, inviteCodeOrToken: String, snapshot: TasteSnapshot): Result<BlendResult> =
-        postBlend(context, "$baseUrl/blend/${inviteCodeOrToken.trim().lowercase()}/join?viewerId=${snapshot.userId}", snapshot, token = null)
+    suspend fun joinBlend(context: Context, inviteCodeOrToken: String, snapshot: TasteSnapshot): Result<BlendResult> {
+        val account = com.music.chorus.auth.ChorusAccountManager.observeActiveAccount(context).firstOrNull()
+        if (account == null || account.username.isBlank()) {
+            return Result.failure(IllegalStateException("A Chorus account is required to join a Blend."))
+        }
+        return postBlend(context, "$baseUrl/blend/${inviteCodeOrToken.trim().lowercase()}/join?viewerId=${snapshot.userId}", snapshot, token = null)
+    }
 
     suspend fun syncBlend(context: Context, token: String, snapshot: TasteSnapshot, force: Boolean = false): Result<BlendResult> {
         val qs = if (force) "viewerId=${snapshot.userId}&force=1" else "viewerId=${snapshot.userId}"

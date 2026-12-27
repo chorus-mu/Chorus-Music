@@ -139,6 +139,7 @@ import pushkar.chorus.music.di.PlayerCache
 import pushkar.chorus.music.eq.AudioLabController
 import pushkar.chorus.music.eq.EqualizerService
 import pushkar.chorus.music.eq.audio.CustomEqualizerAudioProcessor
+import pushkar.chorus.music.eq.audio.Spatial360AudioProcessor
 import pushkar.chorus.music.eq.audio.SpatialReverbAudioProcessor
 import pushkar.chorus.music.eq.audio.StereoWidenerAudioProcessor
 import pushkar.chorus.music.eq.data.EQProfileRepository
@@ -330,6 +331,9 @@ class MusicService :
     val isCrossmixTransitioning: kotlinx.coroutines.flow.StateFlow<Boolean>
         get() = crossmixController?.isTransitioning
             ?: kotlinx.coroutines.flow.MutableStateFlow(false)
+    val activeBlendDurationMs: kotlinx.coroutines.flow.StateFlow<Long>
+        get() = crossmixController?.activeBlendDurationMs
+            ?: kotlinx.coroutines.flow.MutableStateFlow(0L)
     val isMuted = MutableStateFlow(false)
 
     private fun restorePlayerVolume(volume: Float): Float =
@@ -442,6 +446,7 @@ class MusicService :
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
                 Intent.ACTION_SCREEN_OFF -> {
+                    stopWidgetUpdates()
                     if (!player.isPlaying) {
                         scope.launch(Dispatchers.IO) {
                             DiscordPresenceManager.stop()
@@ -451,6 +456,8 @@ class MusicService :
 
                 Intent.ACTION_SCREEN_ON -> {
                     if (player.isPlaying) {
+                        updateWidgetUI(true)
+                        startWidgetUpdates()
                         scope.launch {
                             currentSong.value?.let { song ->
                                 ensurePresenceManager()
@@ -1056,8 +1063,9 @@ class MusicService :
 
         val reverbProcessor = SpatialReverbAudioProcessor()
         val widenerProcessor = StereoWidenerAudioProcessor()
+        val spatial360Processor = Spatial360AudioProcessor()
         AudioLabController.load(this)
-        AudioLabController.attachProcessors(reverbProcessor, widenerProcessor)
+        AudioLabController.attachProcessors(reverbProcessor, widenerProcessor, spatial360Processor)
 
         val silenceProcessor = SilenceDetectorAudioProcessor { handleLongSilenceDetected() }
 
@@ -1074,6 +1082,7 @@ class MusicService :
                     eqProcessor = eqProcessor,
                     reverbProcessor = reverbProcessor,
                     widenerProcessor = widenerProcessor,
+                    spatial360Processor = spatial360Processor,
                     silenceProcessor = silenceProcessor,
                     transitionFilter = activeTransitionFilter,
                 ),
@@ -1125,6 +1134,9 @@ class MusicService :
         val eqProc = CustomEqualizerAudioProcessor()
         val revProc = SpatialReverbAudioProcessor()
         val wideProc = StereoWidenerAudioProcessor()
+        val s360Proc = Spatial360AudioProcessor().apply {
+            updateSettings(AudioLabController.settings.value.spatial360)
+        }
         val silProc = SilenceDetectorAudioProcessor {}
         val filter = standbyTransitionFilter
         return ExoPlayer.Builder(this)
@@ -1134,6 +1146,7 @@ class MusicService :
                     eqProcessor = eqProc,
                     reverbProcessor = revProc,
                     widenerProcessor = wideProc,
+                    spatial360Processor = s360Proc,
                     silenceProcessor = silProc,
                     transitionFilter = filter,
                 ),
@@ -1252,7 +1265,6 @@ class MusicService :
             }
 
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
-                // Keep focus during transient duck so background playback is not marked lost.
                 if (player.isPlaying) {
                     player.volume = if (isMuted.value) 0f else (playerVolume.value * 0.2f)
                 }
@@ -2414,6 +2426,7 @@ class MusicService :
             updateWidgetUI(player.isPlaying)
             lockscreenPlayerManager?.onPlaybackStateChanged(player.isPlaying)
             if (player.isPlaying) {
+                ensureServiceStarted()
                 startWidgetUpdates()
                 acquireWifiLock()
             } else {
@@ -3540,6 +3553,7 @@ class MusicService :
         eqProcessor: CustomEqualizerAudioProcessor,
         reverbProcessor: SpatialReverbAudioProcessor,
         widenerProcessor: StereoWidenerAudioProcessor,
+        spatial360Processor: Spatial360AudioProcessor = Spatial360AudioProcessor(),
         silenceProcessor: SilenceDetectorAudioProcessor,
         transitionFilter: pushkar.chorus.music.playback.mix.TransitionFilterProcessor = deckATransitionFilter,
     ) =
@@ -3571,6 +3585,7 @@ class MusicService :
                             eqProcessor,
                             reverbProcessor,
                             widenerProcessor,
+                            spatial360Processor,
                             bassSwapProcessor,
                             transitionFilter,
                             silenceProcessor,
@@ -3611,6 +3626,23 @@ class MusicService :
                         ),
                     )
                 } catch (_: SQLException) {
+                }
+            }
+            scope.launch(Dispatchers.IO) {
+                val activeAccount = com.music.chorus.auth.ChorusAccountManager
+                    .observeActiveAccount(this@MusicService)
+                    .firstOrNull()
+                if (activeAccount != null) {
+                    val meta = mediaItem.mediaMetadata
+                    com.music.chorus.auth.AccountStatsStore.recordPlay(
+                        context = this@MusicService,
+                        userId = activeAccount.userId,
+                        songId = mediaItem.mediaId,
+                        title = meta.title?.toString().orEmpty(),
+                        artist = meta.artist?.toString().orEmpty(),
+                        thumbnailUrl = meta.artworkUri?.toString(),
+                        durationPlayedMs = playbackStats.totalPlayTimeMs,
+                    )
                 }
             }
         }
@@ -3847,13 +3879,64 @@ class MusicService :
         stopSelf()
     }
 
+    private fun ensureServiceStarted() {
+        try {
+            val intent = Intent(this, MusicService::class.java)
+            if (isCurrentlyForeground) {
+                startService(intent)
+            } else {
+                startForegroundService(intent)
+            }
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "ensureServiceStarted suppressed")
+        }
+    }
+
+    private fun releaseIdleStandbyPlayer() {
+        if (isCrossmixTransitioning.value) return
+        standbyPlayer?.let { sp ->
+            playerSilenceProcessors.remove(sp)
+            try {
+                sp.release()
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Failed releasing idle standbyPlayer on trim")
+            }
+        }
+        standbyPlayer = null
+    }
+
+    private fun trimSongUrlCache(clearAll: Boolean) {
+        if (clearAll) {
+            songUrlCache.clear()
+            return
+        }
+        val now = System.currentTimeMillis()
+        songUrlCache.entries.removeIf { it.value.expiresAtMs <= now }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+            trimSongUrlCache(clearAll = false)
+        }
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+            releaseIdleStandbyPlayer()
+        }
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        trimSongUrlCache(clearAll = true)
+        releaseIdleStandbyPlayer()
+    }
+
     override fun onTaskRemoved(rootIntent: Intent?) {
         val removedClass = rootIntent?.component?.className
         if (removedClass == LockscreenActivity::class.java.name) {
             Timber.tag(TAG).d("onTaskRemoved ignored for LockscreenActivity task")
             return
         }
-        val stopOnTaskClear = dataStore.get(StopMusicOnTaskClearKey, true)
+        val stopOnTaskClear = dataStore.get(StopMusicOnTaskClearKey, false)
         Timber.tag(TAG).d("onTaskRemoved triggered: stopOnTaskClear=$stopOnTaskClear")
         if (stopOnTaskClear) {
             try {
@@ -4014,12 +4097,19 @@ class MusicService :
 
     private fun startWidgetUpdates() {
         widgetUpdateJob?.cancel()
+        val powerManager = getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+        if (powerManager != null && !powerManager.isInteractive) {
+            return
+        }
         widgetUpdateJob = scope.launch {
             while (isActive) {
+                if (powerManager != null && !powerManager.isInteractive) {
+                    break
+                }
                 if (player.isPlaying) {
                     updateWidgetUI(true)
                 }
-                delay(200)
+                delay(1_000)
             }
         }
     }

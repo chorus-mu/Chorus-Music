@@ -6,9 +6,13 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import pushkar.chorus.music.models.MediaMetadata
 import kotlinx.coroutines.delay
+import pushkar.chorus.music.models.MediaMetadata
 
+/**
+ * Staggers track changes across artwork, text, details, and ambient backdrop layers
+ * so heavy updates never land in a single frame. Same-track refreshes propagate immediately.
+ */
 @Stable
 class TrackChoreography internal constructor(
     val artwork: State<MediaMetadata?>,
@@ -47,6 +51,5 @@ fun rememberTrackChoreography(metadata: MediaMetadata?): TrackChoreography {
         delay(STAGE_AMBIENT_MS - STAGE_DETAIL_MS)
         ambient.value = metadata
     }
-
     return remember { TrackChoreography(artwork, text, detail, ambient) }
 }

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -93,6 +94,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -107,7 +109,8 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.res.painterResource
-import androidx.compose.foundation.text.ClickableText
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextDecoration
 
 data class ChangelogSection(val title: String, val items: List<String>)
@@ -235,9 +238,11 @@ fun UpdateScreen(navController: NavHostController) {
         }
     }
 
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+
     Scaffold(
         topBar = {
-            CenterAlignedTopAppBar(
+            LargeTopAppBar(
                 title = {
                     val titleText = if (status is ChorusUpdateStatus.Available) {
                         buildAnnotatedString {
@@ -256,17 +261,26 @@ fun UpdateScreen(navController: NavHostController) {
                     }
                     Text(
                         text = titleText,
-                        style = pushkar.chorus.music.ui.component.appTopBarTitleStyle(),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 },
                 navigationIcon = {
-                    TopBarBackButton(navController = navController)
+                    Box(modifier = Modifier.padding(start = 16.dp, end = 16.dp)) {
+                        ExpressiveIconButton(
+                            onClick = { navController.navigateUp() },
+                            painter = painterResource(R.drawable.arrow_back),
+                            contentDescription = stringResource(R.string.cancel),
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
                 },
+                scrollBehavior = scrollBehavior,
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color.Transparent,
-                    scrolledContainerColor = Color.Transparent
+                    containerColor = MaterialTheme.colorScheme.background,
+                    scrolledContainerColor = MaterialTheme.colorScheme.background,
+                    titleContentColor = MaterialTheme.colorScheme.onBackground,
                 )
             )
         },
@@ -344,6 +358,7 @@ fun UpdateScreen(navController: NavHostController) {
         modifier = Modifier
             .widthIn(max = 700.dp)
             .fillMaxSize()
+            .nestedScroll(scrollBehavior.nestedScrollConnection)
     ) { padding ->
         Box(
             modifier = Modifier
@@ -439,28 +454,34 @@ fun UpdateScreen(navController: NavHostController) {
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Spacer(modifier = Modifier.height(24.dp))
-                                    if (!currentStatus.imageUrl.isNullOrBlank()) {
-                                        AsyncImage(
-                                            model = currentStatus.imageUrl,
-                                            contentDescription = null,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(200.dp)
-                                                .clip(RoundedCornerShape(24.dp)),
-                                            contentScale = ContentScale.Crop
-                                        )
-                                        Spacer(modifier = Modifier.height(24.dp))
-                                    }
                                     if (!currentStatus.description.isNullOrBlank()) {
                                         val annotatedText = currentStatus.description.parseMarkdown()
+                                        var textLayoutResult by remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
 
-                                        androidx.compose.material3.Text(
+                                        Text(
                                             text = annotatedText,
+                                            onTextLayout = { textLayoutResult = it },
                                             style = MaterialTheme.typography.bodyMedium.copy(
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 lineHeight = 20.sp
                                             ),
-                                            modifier = Modifier.padding(bottom = 24.dp)
+                                            modifier = Modifier
+                                                .padding(bottom = 24.dp)
+                                                .pointerInput(annotatedText) {
+                                                    detectTapGestures { pos ->
+                                                        val offset = textLayoutResult?.getOffsetForPosition(pos) ?: return@detectTapGestures
+                                                        annotatedText
+                                                            .getStringAnnotations("URL", offset, offset)
+                                                            .firstOrNull()
+                                                            ?.let { url ->
+                                                                val _ = runCatching {
+                                                                    context.startActivity(
+                                                                        Intent(Intent.ACTION_VIEW, Uri.parse(url.item))
+                                                                    )
+                                                                }
+                                                            }
+                                                    }
+                                                }
                                         )
                                     }
 
@@ -776,27 +797,9 @@ suspend fun checkForUpdate(
                             body = body.replace(match.value, "").trim()
                         }
 
-                        val items = mutableListOf<String>()
-                        val remainingDescriptionLines = mutableListOf<String>()
-
-                        body.lines().forEach { line ->
-                            val trimmed = line.trim()
-                            if (trimmed.startsWith("* ") || trimmed.startsWith("- ")) {
-                                val cleanItem = trimmed.substring(2).trim()
-                                if (cleanItem.isNotEmpty()) {
-                                    items.add(cleanItem)
-                                }
-                            } else if (trimmed.isNotEmpty()) {
-                                remainingDescriptionLines.add(line)
-                            }
-                        }
-
-                        if (items.isNotEmpty()) {
-                            changelogList.add(ChangelogSection("What's New", items))
-                        }
-
-                        val parsedDescription = remainingDescriptionLines.joinToString("\n").trim()
-                        description = parsedDescription.takeIf { it.isNotEmpty() }
+                        val (parsedDesc, parsedSections) = parseMarkdownToSections(body)
+                        description = parsedDesc ?: body.takeIf { parsedSections.isEmpty() }
+                        changelogList.addAll(parsedSections)
                     }
                 }
 
@@ -938,7 +941,216 @@ suspend fun fetchChangelogForVersion(currentVersion: String): WhatsNewInfo? =
             if (changelogList.isEmpty() && description.isNullOrBlank()) return@withContext null
             WhatsNewInfo(changelogList, description)
         } catch (e: Exception) {
-            Log.e("WhatsNew", "Failed to fetch changelog for $currentVersion: ${e.message}", e)
+            Log.e("WhatsNew", "Failed to fetch release notes for $currentVersion: ${e.message}", e)
             null
         }
     }
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+fun WhatsNewDialog(
+    version: String,
+    info: WhatsNewInfo,
+    onDismiss: () -> Unit,
+) {
+    val isNothing = MaterialTheme.isNothingTheme
+    val nothingTokens = MaterialTheme.nothing
+    val accentColor = if (isNothing) pushkar.chorus.music.ui.theme.NothingRed else MaterialTheme.colorScheme.primary
+    val accentContainer = if (isNothing) accentColor.copy(alpha = 0.14f) else MaterialTheme.colorScheme.primaryContainer
+    val onAccentContainer = if (isNothing) accentColor else MaterialTheme.colorScheme.onPrimaryContainer
+
+    val cardShape = if (isNothing) RoundedCornerShape(24.dp) else racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape(30.dp, 60)
+    val blockShape = if (isNothing) RoundedCornerShape(18.dp) else racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape(22.dp, 60)
+    val badgeShape = if (isNothing) androidx.compose.foundation.shape.CircleShape else racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape(12.dp, 60)
+    val buttonShape = if (isNothing) androidx.compose.foundation.shape.CircleShape else racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape(18.dp, 60)
+
+    val (effectiveDescription, effectiveSections) = remember(info) {
+        if (info.changelog.isNotEmpty()) {
+            Pair(info.description?.takeIf { it.isNotBlank() }, info.changelog)
+        } else if (!info.description.isNullOrBlank()) {
+            parseMarkdownToSections(info.description)
+        } else {
+            Pair(null, emptyList())
+        }
+    }
+
+    androidx.compose.material3.BasicAlertDialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            modifier = Modifier
+                .padding(horizontal = 20.dp)
+                .fillMaxWidth()
+                .widthIn(max = 420.dp),
+            shape = cardShape,
+            color = if (isNothing) nothingTokens.surface1 else MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = if (isNothing) 0.dp else 6.dp,
+            shadowElevation = 0.dp,
+            border = BorderStroke(
+                width = 1.dp,
+                color = if (isNothing) nothingTokens.border else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
+            ),
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = blockShape,
+                    color = if (isNothing) nothingTokens.surface2 else MaterialTheme.colorScheme.surfaceContainer,
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Surface(shape = badgeShape, color = accentContainer) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.new_release),
+                                        contentDescription = null,
+                                        tint = onAccentContainer,
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                    Text(
+                                        text = "v$version",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = onAccentContainer,
+                                    )
+                                }
+                            }
+
+                            Surface(
+                                onClick = onDismiss,
+                                shape = androidx.compose.foundation.shape.CircleShape,
+                                color = if (isNothing) nothingTokens.surface1 else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                modifier = Modifier.size(32.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.close),
+                                        contentDescription = stringResource(android.R.string.cancel),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            }
+                        }
+
+                        Text(
+                            text = if (isNothing) "WHAT'S NEW" else "What's New",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+
+                        effectiveDescription?.let { description ->
+                            Text(
+                                text = parseSimpleMarkdown(description, accentColor),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+
+                if (effectiveSections.isNotEmpty()) {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f, fill = false),
+                        shape = blockShape,
+                        color = if (isNothing) nothingTokens.canvas else MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = if (isNothing) BorderStroke(1.dp, nothingTokens.border) else null,
+                    ) {
+                        val itemBg = if (isNothing) nothingTokens.surface1 else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 360.dp),
+                            contentPadding = PaddingValues(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            effectiveSections.forEachIndexed { sectionIndex, section ->
+                                if (section.title.isNotBlank()) {
+                                    item(key = "section_header_$sectionIndex") {
+                                        Row(
+                                            modifier = Modifier.padding(
+                                                top = if (sectionIndex == 0) 2.dp else 12.dp,
+                                                bottom = 6.dp,
+                                                start = 4.dp,
+                                            ),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(width = 3.dp, height = 14.dp)
+                                                    .clip(androidx.compose.foundation.shape.CircleShape)
+                                                    .background(accentColor),
+                                            )
+                                            Text(
+                                                text = if (isNothing) section.title.uppercase() else section.title,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = accentColor,
+                                            )
+                                        }
+                                    }
+                                }
+                                itemsIndexed(
+                                    items = section.items,
+                                    key = { itemIndex, _ -> "section_${sectionIndex}_item_$itemIndex" },
+                                ) { index, entry ->
+                                    val shape = when {
+                                        section.items.size == 1 -> detachedItemShape()
+                                        index == 0 -> leadingItemShape()
+                                        index == section.items.size - 1 -> endItemShape()
+                                        else -> middleItemShape()
+                                    }
+                                    ChangelogItem(
+                                        text = entry,
+                                        shape = shape,
+                                        containerColor = itemBg,
+                                        dotColor = accentColor,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                androidx.compose.material3.Button(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp),
+                    shape = buttonShape,
+                    elevation = androidx.compose.material3.ButtonDefaults.buttonElevation(defaultElevation = 0.dp),
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                        containerColor = accentColor,
+                        contentColor = if (isNothing) Color.White else MaterialTheme.colorScheme.onPrimary,
+                    ),
+                ) {
+                    Text(
+                        text = stringResource(android.R.string.ok),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+        }
+    }
+}

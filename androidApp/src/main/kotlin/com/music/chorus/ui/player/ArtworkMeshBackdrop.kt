@@ -111,6 +111,15 @@ fun rememberArtworkMesh(
             stillMesh = it
             return@LaunchedEffect
         }
+        // Check persistent disk cache via FailsafeCacheHandler before regenerating.
+        val diskHit = withContext(Dispatchers.IO) {
+            pushkar.chorus.music.ui.utils.FailsafeCacheHandler.getBitmap(context, cacheKey)?.asImageBitmap()
+        }
+        if (diskHit != null) {
+            meshCache.put(cacheKey, diskHit)
+            stillMesh = diskHit
+            return@LaunchedEffect
+        }
         var loaded: ImageBitmap? = null
         for (attempt in 0 until MESH_ATTEMPTS) {
             loaded = withContext(Dispatchers.IO) {
@@ -138,6 +147,13 @@ fun rememberArtworkMesh(
         if (loaded != null) {
             meshCache.put(cacheKey, loaded)
             stillMesh = loaded
+            withContext(Dispatchers.IO) {
+                pushkar.chorus.music.ui.utils.FailsafeCacheHandler.putBitmap(
+                    context = context,
+                    key = cacheKey,
+                    bitmap = loaded.asAndroidBitmap(),
+                )
+            }
         }
     }
 

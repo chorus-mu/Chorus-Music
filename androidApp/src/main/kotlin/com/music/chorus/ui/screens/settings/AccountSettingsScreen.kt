@@ -123,6 +123,15 @@ fun AccountSettingsScreen(
     val (listenBrainzToken, onListenBrainzTokenChange) = rememberPreference(ListenBrainzTokenKey, "")
     val (useLoginForBrowse, onUseLoginForBrowseChange) = rememberPreference(UseLoginForBrowse, true)
     val (ytmSync, onYtmSyncChange) = rememberPreference(YtmSyncKey, true)
+    val (ytmLinkedToChorus, onYtmLinkedToChorusChange) = rememberPreference(
+        pushkar.chorus.music.constants.YtmLinkedToChorusKey,
+        defaultValue = false,
+    )
+    val (ytmLinkLastSyncAt, onYtmLinkLastSyncAtChange) = rememberPreference(
+        pushkar.chorus.music.constants.YtmLinkLastSyncAtKey,
+        defaultValue = 0L,
+    )
+    var isSyncingYtmLink by remember { mutableStateOf(false) }
 
     val isYtmLoggedIn = remember(innerTubeCookie) {
         "SAPISID" in parseCookieString(innerTubeCookie)
@@ -189,7 +198,7 @@ fun AccountSettingsScreen(
                 .hazeSource(state = hazeState)
                 .windowInsetsPadding(
                     LocalPlayerAwareWindowInsets.current.only(
-                        WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom,
+                        WindowInsetsSides.Horizontal,
                     ),
                 )
                 .verticalScroll(scrollState)
@@ -217,10 +226,8 @@ fun AccountSettingsScreen(
                                         .size(40.dp)
                                         .clip(RoundedCornerShape(12.dp))
                                         .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.1f))
-                                        .clickable(enabled = isChorusSignedIn && !isUploadingAvatar) {
-                                            avatarPicker.launch(
-                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                                            )
+                                        .clickable(enabled = isChorusSignedIn) {
+                                            navController.navigate("chorus_profile")
                                         },
                                     contentAlignment = Alignment.Center,
                                 ) {
@@ -250,75 +257,42 @@ fun AccountSettingsScreen(
                             painterResource(R.drawable.account)
                         },
                         title = {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Text(
-                                    text = if (isChorusSignedIn) {
-                                        chorusAccount?.displayName.orEmpty().ifBlank { chorusAccount?.username.orEmpty() }
-                                    } else {
-                                        "Chorus Account"
-                                    },
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                if (isChorusSignedIn) {
-                                    Surface(
-                                        shape = RoundedCornerShape(50),
-                                        color = actionBg,
-                                    ) {
-                                        Text(
-                                            text = "Synced",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = actionFg,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                        )
-                                    }
-                                }
-                            }
+                            Text(
+                                text = if (isChorusSignedIn) {
+                                    chorusAccount?.displayName.orEmpty().ifBlank { chorusAccount?.username.orEmpty() }
+                                } else {
+                                    "Chorus Account"
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         },
                         description = {
                             Text(
                                 text = if (isChorusSignedIn) {
-                                    "@${chorusAccount?.username} · Jamming & Blend"
+                                    "@${chorusAccount?.username}"
                                 } else {
-                                    "Sync your profile for Jamming & Blend"
+                                    "Sign in to your Chorus account"
                                 },
                             )
                         },
                         trailingContent = {
                             if (isChorusSignedIn) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Surface(
-                                        onClick = { showEditChorusNameDialog = true },
-                                        shape = RoundedCornerShape(50),
-                                        color = actionBg,
-                                        border = actionBorder,
-                                    ) {
-                                        Text(
-                                            text = "Edit",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = actionFg,
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                                        )
-                                    }
-                                    Surface(
-                                        onClick = { showChorusLogoutDialog = true },
-                                        shape = RoundedCornerShape(50),
-                                        color = Color.Transparent,
-                                        border = BorderStroke(
-                                            width = if (isNothing) nothingTokens.borderWidth else 1.dp,
-                                            color = if (isNothing) nothingTokens.border else MaterialTheme.colorScheme.outlineVariant,
-                                        ),
-                                    ) {
-                                        Text(
-                                            text = "Sign out",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                                        )
-                                    }
+                                Surface(
+                                    onClick = { showChorusLogoutDialog = true },
+                                    shape = RoundedCornerShape(50),
+                                    color = Color.Transparent,
+                                    border = BorderStroke(
+                                        width = if (isNothing) nothingTokens.borderWidth else 1.dp,
+                                        color = if (isNothing) nothingTokens.border else MaterialTheme.colorScheme.outlineVariant,
+                                    ),
+                                ) {
+                                    Text(
+                                        text = "Sign out",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                    )
                                 }
                             } else {
                                 Surface(
@@ -337,7 +311,7 @@ fun AccountSettingsScreen(
                             }
                         },
                         onClick = if (isChorusSignedIn) {
-                            { showEditChorusNameDialog = true }
+                            { navController.navigate("chorus_profile") }
                         } else {
                             { showChorusAuthSheet = true }
                         },
@@ -372,10 +346,17 @@ fun AccountSettingsScreen(
                         },
                         description = {
                             Text(
-                                text = if (isYtmLoggedIn) {
-                                    accountEmail.ifBlank { "Connected · Tap to view library" }
-                                } else {
-                                    "Sign in for your library & recommendations"
+                                text = when {
+                                    isYtmLoggedIn && isChorusSignedIn && ytmLinkedToChorus ->
+                                        accountEmail.ifBlank { "Linked with @${chorusAccount?.username.orEmpty()} for playback" }
+                                    isYtmLoggedIn && isChorusSignedIn ->
+                                        accountEmail.ifBlank { "Signed in separately — link below to unify playback" }
+                                    isYtmLoggedIn ->
+                                        accountEmail.ifBlank { "Connected" }
+                                    isChorusSignedIn ->
+                                        "Optional — sign in anytime to play your YouTube Music library"
+                                    else ->
+                                        "Sign in to play your YouTube Music playlists and likes"
                                 },
                             )
                         },
@@ -428,38 +409,130 @@ fun AccountSettingsScreen(
                 Material3SettingsGroup(
                     scrollState = scrollState,
                     title = stringResource(R.string.settings_section_player_content),
-                    items = listOf(
-                        Material3SettingsItem(
-                            isHighlighted = highlightKey == stringResource(R.string.more_content),
-                            icon = painterResource(R.drawable.add_circle),
-                            title = { Text(stringResource(R.string.more_content)) },
-                            trailingContent = {
-                                Switch(
-                                    checked = useLoginForBrowse,
-                                    onCheckedChange = {
-                                        YouTube.useLoginForBrowse = it
-                                        onUseLoginForBrowseChange(it)
-                                    },
-                                    thumbContent = {
-                                        Icon(
-                                            painter = painterResource(
-                                                id = if (useLoginForBrowse) R.drawable.check else R.drawable.close,
-                                            ),
-                                            contentDescription = null,
-                                            modifier = Modifier.size(SwitchDefaults.IconSize),
+                    items = buildList {
+                        if (isChorusSignedIn) {
+                            add(
+                                Material3SettingsItem(
+                                    icon = painterResource(R.drawable.link),
+                                    title = { Text("Link with Chorus") },
+                                    description = {
+                                        Text(
+                                            if (ytmLinkedToChorus) {
+                                                val ago = if (ytmLinkLastSyncAt > 0L) {
+                                                    " · Synced ${android.text.format.DateUtils.getRelativeTimeSpanString(ytmLinkLastSyncAt)}"
+                                                } else ""
+                                                "Optional playback link active$ago. Chorus name & avatar stay separate."
+                                            } else {
+                                                "Optional — sync playlists, likes & playback with @${chorusAccount?.username.orEmpty()}. Cookies stay on device."
+                                            },
                                         )
                                     },
+                                    trailingContent = {
+                                        Switch(
+                                            checked = ytmLinkedToChorus,
+                                            enabled = !isSyncingYtmLink,
+                                            onCheckedChange = { enabled ->
+                                                onYtmLinkedToChorusChange(enabled)
+                                                if (enabled) {
+                                                    YouTube.useLoginForBrowse = true
+                                                    onUseLoginForBrowseChange(true)
+                                                    isSyncingYtmLink = true
+                                                    scope.launch {
+                                                        runCatching {
+                                                            homeViewModel.syncUtils.performFullSyncSuspend()
+                                                        }.let { }
+                                                        onYtmLinkLastSyncAtChange(System.currentTimeMillis())
+                                                        isSyncingYtmLink = false
+                                                        homeViewModel.refresh()
+                                                    }
+                                                }
+                                            },
+                                            thumbContent = {
+                                                Icon(
+                                                    painter = painterResource(
+                                                        id = if (ytmLinkedToChorus) R.drawable.check else R.drawable.close,
+                                                    ),
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(SwitchDefaults.IconSize),
+                                                )
+                                            },
+                                        )
+                                    },
+                                    onClick = {
+                                        if (isSyncingYtmLink) return@Material3SettingsItem
+                                        val next = !ytmLinkedToChorus
+                                        onYtmLinkedToChorusChange(next)
+                                        if (next) {
+                                            YouTube.useLoginForBrowse = true
+                                            onUseLoginForBrowseChange(true)
+                                            isSyncingYtmLink = true
+                                            scope.launch {
+                                                runCatching {
+                                                    homeViewModel.syncUtils.performFullSyncSuspend()
+                                                }.let { }
+                                                onYtmLinkLastSyncAtChange(System.currentTimeMillis())
+                                                isSyncingYtmLink = false
+                                                homeViewModel.refresh()
+                                            }
+                                        }
+                                    },
                                 )
-                            },
-                            onClick = {
-                                val newValue = !useLoginForBrowse
-                                YouTube.useLoginForBrowse = newValue
-                                onUseLoginForBrowseChange(newValue)
-                            },
-                        ),
-                        Material3SettingsItem(
-                            isHighlighted = highlightKey == stringResource(R.string.yt_sync),
-                            icon = painterResource(R.drawable.cached),
+                            )
+                            if (ytmLinkedToChorus) {
+                                add(
+                                    Material3SettingsItem(
+                                        icon = painterResource(R.drawable.sync),
+                                        title = { Text(if (isSyncingYtmLink) "Syncing YouTube Music…" else "Sync YouTube Music now") },
+                                        onClick = {
+                                            if (isSyncingYtmLink) return@Material3SettingsItem
+                                            isSyncingYtmLink = true
+                                            scope.launch {
+                                                runCatching {
+                                                    homeViewModel.syncUtils.performFullSyncSuspend()
+                                                }.let { }
+                                                onYtmLinkLastSyncAtChange(System.currentTimeMillis())
+                                                isSyncingYtmLink = false
+                                                homeViewModel.refresh()
+                                            }
+                                        },
+                                    )
+                                )
+                            }
+                        }
+                        add(
+                            Material3SettingsItem(
+                                isHighlighted = highlightKey == stringResource(R.string.more_content),
+                                icon = painterResource(R.drawable.add_circle),
+                                title = { Text(stringResource(R.string.more_content)) },
+                                trailingContent = {
+                                    Switch(
+                                        checked = useLoginForBrowse,
+                                        onCheckedChange = {
+                                            YouTube.useLoginForBrowse = it
+                                            onUseLoginForBrowseChange(it)
+                                        },
+                                        thumbContent = {
+                                            Icon(
+                                                painter = painterResource(
+                                                    id = if (useLoginForBrowse) R.drawable.check else R.drawable.close,
+                                                ),
+                                                contentDescription = null,
+                                                modifier = Modifier.size(SwitchDefaults.IconSize),
+                                            )
+                                        },
+                                    )
+                                },
+                                onClick = {
+                                    val newValue = !useLoginForBrowse
+                                    YouTube.useLoginForBrowse = newValue
+                                    onUseLoginForBrowseChange(newValue)
+                                },
+                            )
+                        )
+                        add(
+                            Material3SettingsItem(
+                                isHighlighted = highlightKey == stringResource(R.string.yt_sync),
+                                icon = painterResource(R.drawable.cached),
                             title = { Text(stringResource(R.string.yt_sync)) },
                             trailingContent = {
                                 Switch(
@@ -478,7 +551,8 @@ fun AccountSettingsScreen(
                             },
                             onClick = { onYtmSyncChange(!ytmSync) },
                         ),
-                    ),
+                        )
+                    },
                 )
 
                 Spacer(modifier = Modifier.height(16.dp))
@@ -558,6 +632,11 @@ fun AccountSettingsScreen(
             )
 
             Spacer(modifier = Modifier.height(24.dp))
+            Spacer(
+                Modifier.windowInsetsPadding(
+                    LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Bottom),
+                ),
+            )
         }
 
         if (showChorusAuthSheet) {
@@ -602,6 +681,7 @@ fun AccountSettingsScreen(
         }
 
         if (showChorusLogoutDialog) {
+            var alsoSignOutYtm by remember { mutableStateOf(isYtmLoggedIn) }
             DefaultDialog(
                 onDismiss = { showChorusLogoutDialog = false },
                 title = { Text("Sign out of Chorus Account?") },
@@ -612,10 +692,37 @@ fun AccountSettingsScreen(
                             .padding(top = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
+                        if (isYtmLoggedIn) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                androidx.compose.material3.Checkbox(
+                                    checked = alsoSignOutYtm,
+                                    onCheckedChange = { alsoSignOutYtm = it },
+                                )
+                                Text(
+                                    text = "Also sign out of YouTube Music",
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                        }
+                        Text(
+                            text = "Signing out disconnects Spotify, Discord, Last.fm, and ListenBrainz on this device. Your playlists, imports, and stats stay saved under @${chorusAccount?.username.orEmpty()} for when you sign back in.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                         Button(
                             onClick = {
                                 showChorusLogoutDialog = false
-                                scope.launch { ChorusAccountManager.logout(context, revokeAllDevices = false) }
+                                scope.launch {
+                                    ChorusAccountManager.logout(
+                                        context = context,
+                                        revokeAllDevices = false,
+                                        disconnectIntegrations = true,
+                                        includeYouTubeMusic = alsoSignOutYtm,
+                                    )
+                                }
                             },
                             modifier = Modifier.fillMaxWidth(),
                         ) {
@@ -624,12 +731,31 @@ fun AccountSettingsScreen(
                         FilledTonalButton(
                             onClick = {
                                 showChorusLogoutDialog = false
-                                scope.launch { ChorusAccountManager.logout(context, revokeAllDevices = true) }
+                                scope.launch {
+                                    ChorusAccountManager.logout(
+                                        context = context,
+                                        revokeAllDevices = true,
+                                        disconnectIntegrations = true,
+                                        includeYouTubeMusic = alsoSignOutYtm,
+                                    )
+                                }
                             },
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text(
                                 text = "Sign out all devices",
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                        TextButton(
+                            onClick = {
+                                showChorusLogoutDialog = false
+                                navController.navigate("chorus_profile")
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = "Manage or delete account",
                                 color = MaterialTheme.colorScheme.error,
                             )
                         }

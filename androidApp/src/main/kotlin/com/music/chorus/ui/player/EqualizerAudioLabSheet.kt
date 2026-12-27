@@ -40,13 +40,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.util.UnstableApi
+import pushkar.chorus.music.R
 import pushkar.chorus.music.constants.EqBandMode
 import pushkar.chorus.music.constants.EqSource
 import pushkar.chorus.music.eq.AudioLabController
+import pushkar.chorus.music.eq.EffectPresets
 import pushkar.chorus.music.eq.EqualizerService
 import pushkar.chorus.music.ui.theme.NothingRed
 import pushkar.chorus.music.ui.theme.isNothingTheme
@@ -87,6 +90,7 @@ fun EqualizerAudioLabSheet(
     val labSettings by AudioLabController.settings.collectAsState()
     val activeLabCount = listOf(
         labSettings.reverb.enabled,
+        labSettings.spatial360.enabled,
         labSettings.stereoWidener,
         labSettings.spatial8dEnabled,
     ).count { it }
@@ -292,6 +296,27 @@ fun EqualizerAudioLabSheet(
                     },
                 )
                 AudioLabToggleRow(
+                    title = "Chorus 360 Spatial",
+                    subtitle = if (labSettings.spatial360.enabled) {
+                        "Active · ${EffectPresets.spatial360Label(labSettings.spatial360.mode)}"
+                    } else {
+                        "360° spherical headphone stage"
+                    },
+                    checked = labSettings.spatial360.enabled,
+                    accentColor = accentColor,
+                    titleColor = titleColor,
+                    mutedTextColor = mutedTextColor,
+                    iconResId = R.drawable.ic_chorus_360,
+                    onCheckedChange = { enabled ->
+                        AudioLabController.update(
+                            context,
+                            labSettings.copy(
+                                spatial360 = labSettings.spatial360.copy(enabled = enabled),
+                            ),
+                        )
+                    },
+                )
+                AudioLabToggleRow(
                     title = "Stereo Widener",
                     subtitle = if (labSettings.stereoWidener) "Expanded soundstage" else "Off",
                     checked = labSettings.stereoWidener,
@@ -332,12 +357,22 @@ private fun AudioLabToggleRow(
     accentColor: Color,
     titleColor: Color,
     mutedTextColor: Color,
+    iconResId: Int? = null,
     onCheckedChange: (Boolean) -> Unit,
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth(),
     ) {
+        if (iconResId != null) {
+            Icon(
+                painter = painterResource(iconResId),
+                contentDescription = null,
+                tint = if (checked) accentColor else mutedTextColor,
+                modifier = Modifier.size(20.dp),
+            )
+            Spacer(Modifier.width(10.dp))
+        }
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,

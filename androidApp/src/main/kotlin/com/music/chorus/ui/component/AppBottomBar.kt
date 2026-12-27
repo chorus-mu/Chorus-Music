@@ -156,7 +156,7 @@ fun AppBottomBar(
             } else {
                 0f
             }
-            val collapseDockDrop = NavigationBarHeight +
+            val collapseDockDrop = MiniPlayerHeight +
                 (if (useNewMiniPlayerDesign) MiniPlayerBottomSpacing else 0.dp)
 
             Box(
@@ -166,7 +166,7 @@ fun AppBottomBar(
                         val hide = 1f - miniPlayerVisibility
                         translationY = chromeSlideDistance.toPx() * hide
                         alpha = miniPlayerVisibility
-                        compositingStrategy = CompositingStrategy.Auto
+                        compositingStrategy = CompositingStrategy.ModulateAlpha
                     }
             ) {
                 BottomSheetPlayer(
@@ -200,7 +200,7 @@ fun AppBottomBar(
                             val p = playerBottomSheetState.progress.coerceIn(0f, 1f)
                             translationY = navSlideDistance.toPx() * hideFraction
                             alpha = if (p >= 0.99f) 0f else (1f - hideFraction).coerceIn(0f, 1f)
-                            compositingStrategy = CompositingStrategy.Auto
+                            compositingStrategy = CompositingStrategy.ModulateAlpha
                         },
                 ) {
                     val isOnMainTab = currentRoute != null &&

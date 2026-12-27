@@ -80,13 +80,16 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.Modifier
@@ -267,7 +270,7 @@ fun CommunityPlaylistCard(
                     Column(modifier = Modifier.fillMaxSize()) {
                         Row(modifier = Modifier.weight(1f)) {
                             AsyncImage(
-                                model = item.songs.getOrNull(0)?.thumbnail?.resize(544, 544),
+                                model = item.songs.getOrNull(0)?.thumbnail?.resize(180, 180),
                                 contentDescription = null,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
@@ -275,7 +278,7 @@ fun CommunityPlaylistCard(
                                     .fillMaxSize()
                             )
                             AsyncImage(
-                                model = item.songs.getOrNull(1)?.thumbnail?.resize(544, 544),
+                                model = item.songs.getOrNull(1)?.thumbnail?.resize(180, 180),
                                 contentDescription = null,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
@@ -285,7 +288,7 @@ fun CommunityPlaylistCard(
                         }
                         Row(modifier = Modifier.weight(1f)) {
                             AsyncImage(
-                                model = item.songs.getOrNull(2)?.thumbnail?.resize(544, 544),
+                                model = item.songs.getOrNull(2)?.thumbnail?.resize(180, 180),
                                 contentDescription = null,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
@@ -293,7 +296,7 @@ fun CommunityPlaylistCard(
                                     .fillMaxSize()
                             )
                             AsyncImage(
-                                model = item.songs.getOrNull(3)?.thumbnail?.resize(544, 544),
+                                model = item.songs.getOrNull(3)?.thumbnail?.resize(180, 180),
                                 contentDescription = null,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
@@ -710,12 +713,19 @@ fun HomeScreen(
         }
     }
 
+    val currentContinuation by rememberUpdatedState(homePage?.continuation)
     LaunchedEffect(Unit) {
-        snapshotFlow { lazylistState.layoutInfo.visibleItemsInfo.lastOrNull()?.index }
-            .collect { lastVisibleIndex ->
-                val len = lazylistState.layoutInfo.totalItemsCount
-                if (lastVisibleIndex != null && lastVisibleIndex >= len - 3) {
-                    viewModel.loadMoreYouTubeItems(homePage?.continuation)
+        snapshotFlow {
+            val info = lazylistState.layoutInfo
+            val last = info.visibleItemsInfo.lastOrNull()?.index ?: return@snapshotFlow null
+            last to info.totalItemsCount
+        }
+            .distinctUntilChanged()
+            .collect { pair ->
+                val (lastVisibleIndex, len) = pair ?: return@collect
+                val token = currentContinuation
+                if (token != null && len > 0 && lastVisibleIndex >= len - 3) {
+                    viewModel.loadMoreYouTubeItems(token)
                 }
             }
     }
@@ -997,14 +1007,14 @@ fun HomeScreen(
 
             LazyColumn(
                 state = lazylistState,
-                contentPadding = LocalPlayerAwareWindowInsets.current.asPaddingValues()
+                contentPadding = LocalPlayerAwareWindowInsets.current.asPaddingValues(),
             ) {
                 if (isOffline) {
                     if (downloadedSongs.isNotEmpty()) {
-                        item(key = "offline_downloads_title") {
+                        item(key = "offline_downloads_title", contentType = "section_title") {
                             NavigationTitle(title = "Downloads")
                         }
-                        item(key = "offline_downloads_list") {
+                        item(key = "offline_downloads_list", contentType = "horizontal_shelf") {
                             androidx.compose.foundation.lazy.LazyRow(
                                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
                                 horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(16.dp),
@@ -1019,7 +1029,7 @@ fun HomeScreen(
                                     )
                                     pushkar.chorus.music.ui.component.YouTubeGridItem(
                                         item = songItem,
-                                        isActive = song.id in listOf(mediaMetadata?.album?.id, mediaMetadata?.id),
+                                        isActive = song.id == mediaMetadata?.id || song.id == mediaMetadata?.album?.id,
                                         isPlaying = isPlaying,
                                         coroutineScope = scope,
                                         thumbnailRatio = 1f,
@@ -1061,10 +1071,10 @@ fun HomeScreen(
                         item(key = "offline_cached_spacer") {
                             androidx.compose.foundation.layout.Spacer(modifier = Modifier.height(16.dp))
                         }
-                        item(key = "offline_cached_title") {
+                        item(key = "offline_cached_title", contentType = "section_title") {
                             NavigationTitle(title = "Cached Songs")
                         }
-                        item(key = "offline_cached_list") {
+                        item(key = "offline_cached_list", contentType = "horizontal_shelf") {
                             androidx.compose.foundation.lazy.LazyRow(
                                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
                                 horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(16.dp),
@@ -1079,7 +1089,7 @@ fun HomeScreen(
                                     )
                                     pushkar.chorus.music.ui.component.YouTubeGridItem(
                                         item = songItem,
-                                        isActive = song.id in listOf(mediaMetadata?.album?.id, mediaMetadata?.id),
+                                        isActive = song.id == mediaMetadata?.id || song.id == mediaMetadata?.album?.id,
                                         isPlaying = isPlaying,
                                         coroutineScope = scope,
                                         thumbnailRatio = 1f,
@@ -1303,13 +1313,13 @@ fun HomeScreen(
                     when (section) {
                         HomeSection.SpeedDial -> {
                             speedDialItems.takeIf { it.size >= 3 }?.let { items ->
-                                item(key = "speed_dial_title") {
+                                item(key = "speed_dial_title", contentType = "section_title") {
                                     NavigationTitle(
                                         title = stringResource(R.string.speed_dial),
                                     )
                                 }
 
-                                item(key = "speed_dial_list") {
+                                item(key = "speed_dial_list", contentType = "horizontal_shelf") {
                                     val targetItemSize = 160.dp
                                     val availableWidth = maxWidth - 32.dp
                                     val columns = (availableWidth / targetItemSize).toInt().coerceAtLeast(3)
@@ -1502,7 +1512,7 @@ fun HomeScreen(
                         HomeSection.QuickPicks -> {
                             quickPicks?.takeIf { it.size >= 3 }?.let { quickPicks ->
 
-                                item(key = "quick_picks_list") {
+                                item(key = "quick_picks_list", contentType = "horizontal_shelf") {
                                     val distinctQuickPicks = quickPicks.distinctBy { it.id }
                                     if (distinctQuickPicks.isNotEmpty()) {
                                         val itemCount = distinctQuickPicks.size
@@ -1665,13 +1675,13 @@ fun HomeScreen(
                         }
                         HomeSection.FromTheCommunity -> {
                             communityPlaylists?.takeIf { it.isNotEmpty() }?.let { playlists ->
-                                item(key = "community_playlists_title") {
+                                item(key = "community_playlists_title", contentType = "section_title") {
                                     NavigationTitle(
                                         title = stringResource(R.string.from_the_community),
                                     )
                                 }
 
-                                item(key = "community_playlists_content") {
+                                item(key = "community_playlists_content", contentType = "horizontal_shelf") {
                                     LazyRow(
                                         contentPadding = PaddingValues(horizontal = 16.dp),
                                         horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -1699,7 +1709,7 @@ fun HomeScreen(
                         HomeSection.DailyDiscover -> {
                             dailyDiscover?.takeIf { it.isNotEmpty() }?.let { discoverList ->
 
-                                item(key = "daily_discover_title") {
+                                item(key = "daily_discover_title", contentType = "section_title") {
                                     val title = stringResource(R.string.your_daily_discover)
                                     NavigationTitle(
                                         title = title,
@@ -1719,7 +1729,7 @@ fun HomeScreen(
                                         }
                                     )
                                 }
-                                item(key = "daily_discover_content") {
+                                item(key = "daily_discover_content", contentType = "horizontal_shelf") {
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -1761,13 +1771,13 @@ fun HomeScreen(
                         }
                         HomeSection.KeepListening -> {
                             keepListening?.takeIf { it.isNotEmpty() }?.let { keepListening ->
-                                item(key = "keep_listening_title") {
+                                item(key = "keep_listening_title", contentType = "section_title") {
                                     NavigationTitle(
                                         title = stringResource(R.string.keep_listening),
                                     )
                                 }
 
-                                item(key = "keep_listening_list") {
+                                item(key = "keep_listening_list", contentType = "horizontal_shelf") {
                                     val rows = if (keepListening.size > 6) 2 else 1
                                     LazyHorizontalGrid(
                                         state = rememberLazyGridState(),
@@ -1791,7 +1801,7 @@ fun HomeScreen(
                         }
                         HomeSection.AccountPlaylists -> {
                             accountPlaylists?.takeIf { it.isNotEmpty() }?.let { accountPlaylists ->
-                                item(key = "account_playlists_title") {
+                                item(key = "account_playlists_title", contentType = "section_title") {
                                     NavigationTitle(
                                         label = stringResource(R.string.your_youtube_playlists),
                                         title = accountName,
@@ -1827,7 +1837,7 @@ fun HomeScreen(
                                     )
                                 }
 
-                                item(key = "account_playlists_list") {
+                                item(key = "account_playlists_list", contentType = "horizontal_shelf") {
                                     LazyRow(
                                         contentPadding = WindowInsets.systemBars
                                             .only(WindowInsetsSides.Horizontal)
@@ -1845,7 +1855,7 @@ fun HomeScreen(
                         }
                         HomeSection.ForgottenFavorites -> {
                             forgottenFavorites?.takeIf { it.isNotEmpty() }?.let { forgottenFavorites ->
-                                item(key = "forgotten_favorites_title") {
+                                item(key = "forgotten_favorites_title", contentType = "section_title") {
                                     val forgottenFavoritesTitle = stringResource(R.string.forgotten_favorites)
                                     NavigationTitle(
                                         title = forgottenFavoritesTitle,
@@ -1860,7 +1870,7 @@ fun HomeScreen(
                                     )
                                 }
 
-                                item(key = "forgotten_favorites_list") {
+                                item(key = "forgotten_favorites_list", contentType = "horizontal_shelf") {
 
                                     val rows = min(4, forgottenFavorites.size)
                                     LazyHorizontalGrid(

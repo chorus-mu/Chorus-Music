@@ -1,4 +1,4 @@
-name: "CodeQL"
+name: "Security Scan (Semgrep)"
 
 on:
   push:
@@ -7,20 +7,16 @@ on:
     branches: [ "main" ]
   schedule:
     - cron: '30 12 * * 1'
+  workflow_dispatch:
 
 jobs:
-  analyze:
-    name: Analyze
+  semgrep:
+    name: Analyze (Kotlin/Android)
     runs-on: ubuntu-latest
     permissions:
       actions: read
       contents: read
       security-events: write
-
-    strategy:
-      fail-fast: false
-      matrix:
-        language: [ 'java-kotlin' ]
 
     steps:
     - name: Checkout repository
@@ -28,28 +24,29 @@ jobs:
       with:
         submodules: recursive
 
-    - name: Setup Java
-      uses: actions/setup-java@v5
+    - name: Setup Python
+      uses: actions/setup-python@v5
       with:
-        distribution: 'temurin'
-        java-version: '21'
-        cache: 'gradle'
+        python-version: '3.12'
 
-    - name: Initialize CodeQL
-      uses: github/codeql-action/init@v4
-      with:
-        languages: ${{ matrix.language }}
-        build-mode: manual
-
-    - name: Build project
+    - name: Install Semgrep
       run: |
-        mkdir -p ~/.android
-        keytool -genkey -v -keystore ~/.android/debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "C=US, O=Android, CN=Android Debug"
-        chmod +x gradlew
-        ./gradlew assembleDebug
-        ./gradlew --stop
+        python -m pip install --upgrade pip
+        pip install semgrep
 
-    - name: Perform CodeQL Analysis
-      uses: github/codeql-action/analyze@v4
+    - name: Run Semgrep scan
+      run: |
+        semgrep scan \
+          --config "p/kotlin" \
+          --config "p/android" \
+          --config "p/java" \
+          --config "p/secrets" \
+          --sarif \
+          --output semgrep.sarif \
+          --metrics=off
+
+    - name: Upload SARIF results to GitHub Security
+      uses: github/codeql-action/upload-sarif@v4
       with:
-        category: "/language:${{matrix.language}}"
+        sarif_file: semgrep.sarif
+        category: "semgrep-kotlin-android"

@@ -173,16 +173,21 @@ fun MusicFlowScreen(
         val cm = context.getSystemService(ConnectivityManager::class.java)
         cm?.isActiveNetworkMetered == true
     }
-    val infiniteTransition = rememberInfiniteTransition(label = "flowBg")
-    val bgScale by infiniteTransition.animateFloat(
-        initialValue = 1.0f,
-        targetValue = 1.08f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 8_000, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "flowBgScale",
-    )
+    val renderTier by pushkar.chorus.music.ui.utils.RenderQualityController.tier.collectAsState()
+    val bgScale = if (animatedBackground && renderTier != pushkar.chorus.music.ui.utils.RenderQualityTier.THERMAL_SAFE) {
+        val infiniteTransition = rememberInfiniteTransition(label = "flowBg")
+        infiniteTransition.animateFloat(
+            initialValue = 1.0f,
+            targetValue = 1.08f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 8_000, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "flowBgScale",
+        ).value
+    } else {
+        1.0f
+    }
 
     LaunchedEffect(autoNext, playerConnection) {
         playerConnection.player.pauseAtEndOfMediaItems = !autoNext

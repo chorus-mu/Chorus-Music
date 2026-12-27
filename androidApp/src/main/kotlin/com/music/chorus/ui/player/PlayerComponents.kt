@@ -978,12 +978,15 @@ internal fun DefaultLyricPreviewStrip(
         }
     }
     val songId = currentSong?.song?.id
+    LaunchedEffect(songId) {
+        clock.longValue = 0L
+    }
     val introLines = androidx.compose.ui.res.stringArrayResource(R.array.lyrics_intro_lines)
     val loadingLines = androidx.compose.ui.res.stringArrayResource(R.array.lyrics_loading_lines)
-    val introLine = remember(songId, introLines) {
+    val introLine = remember(songId) {
         introLines.random()
     }
-    val loadingLine = remember(songId, loadingLines) {
+    val loadingLine = remember(songId) {
         loadingLines.random()
     }
     val firstSungIndex = remember(parsedLines) { parsedLines.indexOfFirst { !it.isGap } }
@@ -1130,29 +1133,37 @@ internal fun DefaultLyricPreviewStrip(
             Spacer(Modifier.width(6.dp))
         }
         AnimatedContent(
-            targetState = previewIndex,
+            targetState = songId to previewIndex,
             contentAlignment = Alignment.CenterStart,
             transitionSpec = {
-                val duration = 340
-                slideInVertically(
-                    animationSpec = tween(duration, easing = FastOutSlowInEasing)
-                ) { height -> (height * 0.35f).toInt() }
-                    .togetherWith(
-                        fadeOut(animationSpec = tween(240, easing = FastOutSlowInEasing)) +
-                            slideOutVertically(
-                                animationSpec = tween(duration, easing = FastOutSlowInEasing)
-                            ) { height -> -(height * 0.35f).toInt() }
-                    )
-                    .using(
-                        SizeTransform(
-                            clip = false,
-                            sizeAnimationSpec = { _, _ -> tween(duration, easing = FastOutSlowInEasing) }
+                val trackChanged = initialState.first != targetState.first
+                if (trackChanged) {
+                    fadeIn(animationSpec = tween(180, easing = FastOutSlowInEasing))
+                        .togetherWith(fadeOut(animationSpec = tween(100, easing = FastOutSlowInEasing)))
+                        .using(SizeTransform(clip = true))
+                } else {
+                    val duration = 340
+                    (fadeIn(animationSpec = tween(duration, easing = FastOutSlowInEasing)) +
+                        slideInVertically(
+                            animationSpec = tween(duration, easing = FastOutSlowInEasing)
+                        ) { height -> (height * 0.35f).toInt() })
+                        .togetherWith(
+                            fadeOut(animationSpec = tween(220, easing = FastOutSlowInEasing)) +
+                                slideOutVertically(
+                                    animationSpec = tween(duration, easing = FastOutSlowInEasing)
+                                ) { height -> -(height * 0.35f).toInt() }
                         )
-                    )
+                        .using(
+                            SizeTransform(
+                                clip = true,
+                                sizeAnimationSpec = { _, _ -> tween(duration, easing = FastOutSlowInEasing) }
+                            )
+                        )
+                }
             },
             modifier = Modifier.weight(1f, fill = false),
             label = "DefaultLyricPreviewStrip"
-        ) { itemIndex ->
+        ) { (_, itemIndex) ->
             val lineItem = parsedLines.getOrNull(itemIndex)
             val itemInstrumental = isSynced && (lineItem == null || lineItem.isGap)
             val itemIsIntro = itemInstrumental && firstSungIndex >= 0 && itemIndex < firstSungIndex

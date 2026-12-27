@@ -42,9 +42,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import pushkar.chorus.music.blend.BlendApi
+import androidx.compose.runtime.collectAsState
+import com.music.chorus.auth.ChorusAccountManager
 import pushkar.chorus.music.blend.BlendEventBus
 import pushkar.chorus.music.blend.BlendResult
 import pushkar.chorus.music.blend.BlendStore
+import pushkar.chorus.music.ui.screens.auth.ChorusAuthSheet
 import pushkar.chorus.music.ui.theme.isNothingTheme
 import pushkar.chorus.music.ui.theme.nothing
 
@@ -62,6 +65,11 @@ fun ChorusBlendCard(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val chorusAccount by remember(context) {
+        ChorusAccountManager.observeActiveAccount(context)
+    }.collectAsState(initial = null)
+    val isChorusSignedIn = !chorusAccount?.username.isNullOrBlank()
+    var showAuthSheet by remember { mutableStateOf(false) }
     var showNameDialog by remember { mutableStateOf(false) }
     var showJoinDialog by remember { mutableStateOf(false) }
     var joinInput by remember { mutableStateOf("") }
@@ -133,8 +141,10 @@ fun ChorusBlendCard(
                                 else -> ""
                             }
                             "${b.story.matchScore}%$delta · ${b.story.tierLabel} · ${b.members.size}/10"
-                        } else {
+                        } else if (isChorusSignedIn) {
                             "Invite a friend to create a shared playlist"
+                        } else {
+                            "Chorus account required to create or join a Blend"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = if (isNothing) tokens.textSecondary else colors.onPrimaryContainer.copy(alpha = 0.8f),
@@ -179,7 +189,9 @@ fun ChorusBlendCard(
                     }
                 } else {
                     Button(
-                        onClick = { showNameDialog = true },
+                        onClick = {
+                            if (isChorusSignedIn) showNameDialog = true else showAuthSheet = true
+                        },
                         shape = RoundedCornerShape(999.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = if (isNothing) tokens.accentRed else colors.primary,
@@ -189,13 +201,23 @@ fun ChorusBlendCard(
                     ) {
                         Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.size(6.dp))
-                        Text(if (sharing) "Creating link..." else "Invite Friend")
+                        Text(
+                            when {
+                                sharing -> "Creating link..."
+                                isChorusSignedIn -> "Invite Friend"
+                                else -> "Sign in to Blend"
+                            },
+                        )
                     }
                     OutlinedButton(
                         onClick = {
-                            joinInput = ""
-                            joinError = null
-                            showJoinDialog = true
+                            if (isChorusSignedIn) {
+                                joinInput = ""
+                                joinError = null
+                                showJoinDialog = true
+                            } else {
+                                showAuthSheet = true
+                            }
                         },
                         shape = RoundedCornerShape(999.dp),
                         border = BorderStroke(1.dp, if (isNothing) tokens.border else colors.outline),
@@ -282,6 +304,13 @@ fun ChorusBlendCard(
                     }
                 }
             },
+        )
+    }
+
+    if (showAuthSheet) {
+        ChorusAuthSheet(
+            onDismiss = { showAuthSheet = false },
+            onAuthenticated = { showAuthSheet = false },
         )
     }
 }

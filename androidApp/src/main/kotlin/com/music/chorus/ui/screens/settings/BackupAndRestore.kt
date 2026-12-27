@@ -20,6 +20,7 @@ import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.material3.Switch
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -112,6 +113,7 @@ fun BackupAndRestore(
             }
         }
     var isRestoring by rememberSaveable { mutableStateOf(false) }
+    val pendingPortBackup by viewModel.pendingPortBackup.collectAsState()
     val restoreLauncher =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) {
@@ -125,6 +127,38 @@ fun BackupAndRestore(
                 }
             }
         }
+    pendingPortBackup?.let { pending ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { viewModel.dismissPortBackup() },
+            title = { Text("Merge backup into @${pending.ownerUsername}?") },
+            text = {
+                Text(
+                    "This is a guest or legacy backup. Merge its playlists and liked songs into your Chorus workspace without replacing your Account stats?",
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        isRestoring = true
+                        coroutineScope.launch {
+                            try {
+                                viewModel.confirmPortBackup(context)
+                            } finally {
+                                isRestoring = false
+                            }
+                        }
+                    },
+                ) {
+                    Text("Merge into account")
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { viewModel.dismissPortBackup() }) {
+                    Text(stringResource(android.R.string.cancel))
+                }
+            },
+        )
+    }
     val importPlaylistFromCsv =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri == null) return@rememberLauncherForActivityResult

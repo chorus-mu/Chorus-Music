@@ -723,13 +723,14 @@ highlightKey: String? = null) {
                     title = { Text(stringResource(R.string.stop_music_on_task_clear)) },
                     description = { Text(stringResource(R.string.stop_music_on_task_clear_desc)) },
                     trailingContent = {
+                        val keepPlayingAfterClose = !stopMusicOnTaskClear
                         Switch(
-                            checked = stopMusicOnTaskClear,
-                            onCheckedChange = onStopMusicOnTaskClearChange,
+                            checked = keepPlayingAfterClose,
+                            onCheckedChange = { enabled -> onStopMusicOnTaskClearChange(!enabled) },
                             thumbContent = {
                                 Icon(
                                     painter = painterResource(
-                                        id = if (stopMusicOnTaskClear) R.drawable.check else R.drawable.close
+                                        id = if (keepPlayingAfterClose) R.drawable.check else R.drawable.close
                                     ),
                                     contentDescription = null,
                                     modifier = Modifier.size(SwitchDefaults.IconSize)

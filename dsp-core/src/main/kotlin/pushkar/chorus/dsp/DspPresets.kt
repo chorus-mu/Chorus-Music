@@ -37,7 +37,7 @@ object DspPresets {
             DspEqBand(frequencyHz = 60f, gainDb = 6f, q = 0.8f),
             DspEqBand(frequencyHz = 120f, gainDb = 4f, q = 0.9f),
         ),
-        stereoWidth = 1.05f,
+        stereoWidth = 1.0f,
     )
 
     val SPATIAL_WIDE = DspEffectConfig(

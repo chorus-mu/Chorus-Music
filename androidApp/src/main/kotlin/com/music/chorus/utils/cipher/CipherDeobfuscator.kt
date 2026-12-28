@@ -168,6 +168,7 @@ object CipherDeobfuscator {
         val result = PlayerJsFetcher.getPlayerJs(forceRefresh = forceRefresh)
         if (result == null) {
             Timber.tag(TAG).e("Failed to get player JS")
+            println("[PLAYBACK_DEBUG] CipherDeobfuscator: failed to fetch player JS")
             return@withLock null
         }
         val (playerJs, hash) = result
@@ -216,6 +217,7 @@ object CipherDeobfuscator {
 
         if (sigInfo == null) {
             Timber.tag(TAG).e("Could not extract signature function info from player JS")
+            println("[PLAYBACK_DEBUG] CipherDeobfuscator: sigInfo null for playerHash=$playerHash")
             return@withLock null
         }
 

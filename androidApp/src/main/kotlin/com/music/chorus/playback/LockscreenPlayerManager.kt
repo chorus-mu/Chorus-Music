@@ -1,8 +1,6 @@
 package pushkar.chorus.music.playback
 
 import android.app.KeyguardManager
-import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -11,14 +9,13 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
-import androidx.core.app.NotificationCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
-import pushkar.chorus.music.R
 import pushkar.chorus.music.constants.LockscreenPlayerEnabledKey
 import pushkar.chorus.music.constants.LockscreenPlayerStyle
 import pushkar.chorus.music.constants.LockscreenPlayerStyleKey
@@ -40,6 +37,10 @@ class LockscreenPlayerManager(
 
     private val keyguardManager by lazy {
         service.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+    }
+
+    private val powerManager by lazy {
+        service.getSystemService(Context.POWER_SERVICE) as? PowerManager
     }
 
     private val notificationManager by lazy {
@@ -70,7 +71,7 @@ class LockscreenPlayerManager(
     }
 
     fun start() {
-        createNotificationChannel()
+        purgeLegacyNotificationChannel()
         preferenceJob?.cancel()
         preferenceJob = scope.launch(Dispatchers.Main) {
             service.dataStore.data
@@ -126,19 +127,16 @@ class LockscreenPlayerManager(
         service.updateLockscreenMediaPresentation()
     }
 
-    private fun createNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                LOCKSCREEN_CHANNEL_ID,
-                "Lock Screen Music Player",
-                NotificationManager.IMPORTANCE_HIGH
-            ).apply {
-                description = "Displays the Chorus music player over the lock screen during playback"
-                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-                setSound(null, null)
-                enableVibration(false)
+    private fun purgeLegacyNotificationChannel() {
+        // Strip the old "Lock Screen Music Player" notification & channel so it never
+        // pops up as a duplicate "what I'm playing" notification on play/resume.
+        try {
+            notificationManager?.cancel(LOCKSCREEN_NOTIFICATION_ID)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                notificationManager?.deleteNotificationChannel(LOCKSCREEN_CHANNEL_ID)
             }
-            notificationManager?.createNotificationChannel(channel)
+        } catch (e: Exception) {
+            Timber.tag(TAG).d("Failed to purge legacy lockscreen notification channel: ${e.message}")
         }
     }
 
@@ -217,10 +215,6 @@ class LockscreenPlayerManager(
                 Settings.canDrawOverlays(service)
             } else true
 
-            val canUseFsi = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                notificationManager?.canUseFullScreenIntent() == true
-            } else true
-
             // 1. Direct startActivity (unrestricted on API <= 28 or when Overlay permission is granted)
             var directStarted = false
             if (hasOverlay || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
@@ -234,51 +228,26 @@ class LockscreenPlayerManager(
             }
 
             if (!directStarted) {
-                // 2. Always post fullScreenIntent notification on API 29+ when direct launch wasn't used
-                // (Android 14+ can silently ignore PendingIntent.send() without throwing).
-                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-                    try {
-                        pendingIntent.send()
-                        return
-                    } catch (_: Exception) {}
+                // Never post a notification showing what's playing on play/resume.
+                // Only attempt a silent best-effort PendingIntent launch when the screen is interactive.
+                if (fromScreenOff || powerManager?.isInteractive != true) {
+                    Timber.tag(TAG).d("Skipping fallback launch while screen is off")
+                    return
                 }
-
-                if (canUseFsi) {
-                    val currentMediaItem = player.currentMediaItem
-                    val songTitle = currentMediaItem?.mediaMetadata?.title?.toString() ?: "Chorus Music"
-                    val songArtist = currentMediaItem?.mediaMetadata?.artist?.toString() ?: "Now Playing"
-
-                    val notification = NotificationCompat.Builder(service, LOCKSCREEN_CHANNEL_ID)
-                        .setSmallIcon(R.drawable.chorus_music_icon)
-                        .setContentTitle(songTitle)
-                        .setContentText(songArtist)
-                        .setPriority(NotificationCompat.PRIORITY_MAX)
-                        .setCategory(NotificationCompat.CATEGORY_ALARM)
-                        .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-                        .setFullScreenIntent(pendingIntent, true)
-                        .setAutoCancel(true)
-                        .setOngoing(false)
-                        .build()
-
-                    notificationManager?.notify(LOCKSCREEN_NOTIFICATION_ID, notification)
-                    Timber.tag(TAG).d("Dispatched lockscreen launch via fullScreenIntent notification")
-                } else {
-                    // Best-effort PendingIntent fallback when FSI permission is revoked on Android 14+.
-                    try {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                            val options = android.app.ActivityOptions.makeBasic().apply {
-                                @Suppress("DEPRECATION")
-                                setPendingIntentBackgroundActivityStartMode(
-                                    android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
-                                )
-                            }
-                            pendingIntent.send(service, 0, null, null, null, null, options.toBundle())
-                        } else {
-                            pendingIntent.send()
+                try {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        val options = android.app.ActivityOptions.makeBasic().apply {
+                            @Suppress("DEPRECATION")
+                            setPendingIntentBackgroundActivityStartMode(
+                                android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                            )
                         }
-                    } catch (e: Exception) {
-                        Timber.tag(TAG).d("Fallback PendingIntent.send failed: ${e.message}")
+                        pendingIntent.send(service, 0, null, null, null, null, options.toBundle())
+                    } else {
+                        pendingIntent.send()
                     }
+                } catch (e: Exception) {
+                    Timber.tag(TAG).d("Fallback PendingIntent.send failed: ${e.message}")
                 }
             }
         } catch (e: Exception) {

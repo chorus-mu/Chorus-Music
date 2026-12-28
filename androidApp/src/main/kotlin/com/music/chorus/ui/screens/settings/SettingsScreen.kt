@@ -580,13 +580,6 @@ fun SettingsScreen(
             navigationIcon = {
                 TopBarBackButton(navController = navController)
             },
-            actions = {
-                TopBarAccountButton(
-                    accountImageUrl = effectiveAvatarUrl,
-                    onClick = { navController.navigate("settings/account") },
-                    modifier = Modifier.padding(end = 8.dp),
-                )
-            },
             colors = TopAppBarDefaults.topAppBarColors(
                 containerColor = Color.Transparent,
                 scrolledContainerColor = Color.Transparent,

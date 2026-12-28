@@ -236,6 +236,7 @@ class PlayerConnection(
         playbackState.value = newPlayer.playbackState
         playWhenReady.value = newPlayer.playWhenReady
         mediaMetadata.value = newPlayer.currentMetadata
+        error.value = newPlayer.playerError
         queueTitle.value = service.queueTitle
         queueWindows.value = newPlayer.getQueueWindows()
         currentWindowIndex.value = newPlayer.getCurrentQueueIndex()
@@ -471,7 +472,7 @@ class PlayerConnection(
 
     override fun onPlaybackStateChanged(state: Int) {
         playbackState.value = state
-        error.value = player.playerError
+        error.value = if (state == Player.STATE_READY && player.playerError == null) null else player.playerError
     }
 
     override fun onPlayWhenReadyChanged(
@@ -479,6 +480,9 @@ class PlayerConnection(
         reason: Int,
     ) {
         playWhenReady.value = newPlayWhenReady
+        if (newPlayWhenReady && player.playerError == null) {
+            error.value = null
+        }
     }
 
     override fun onMediaItemTransition(
@@ -486,6 +490,9 @@ class PlayerConnection(
         reason: Int,
     ) {
         mediaMetadata.value = mediaItem?.resolvedMetadata()
+        if (player.playerError == null) {
+            error.value = null
+        }
         currentMediaItemIndex.value = player.currentMediaItemIndex
         currentWindowIndex.value = player.getCurrentQueueIndex()
         updateCanSkipPreviousAndNext()

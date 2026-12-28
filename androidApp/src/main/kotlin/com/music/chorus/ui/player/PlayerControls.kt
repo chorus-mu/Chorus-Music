@@ -329,24 +329,14 @@ internal fun ColumnScope.PlayerControls(
                 val (showBestPart) = rememberPreference(ShowBestPartKey, defaultValue = true)
                 val lyricsForBestPart by playerConnection.currentLyrics.collectAsState(initial = null)
                 val isCrossmixTransitioning by playerConnection.isCrossmixTransitioning.collectAsState()
-                var heatmapForBestPart by remember(mediaMetadata.id) {
-                    mutableStateOf<pushkar.chorus.music.playback.ReplayHeatmap?>(null)
-                }
-                LaunchedEffect(mediaMetadata.id, showBestPart) {
-                    if (showBestPart && mediaMetadata.id.isNotBlank()) {
-                        heatmapForBestPart = BestPartDetector.fetchHeatmap(context, mediaMetadata.id)
-                    }
-                }
-                val bestPartStartMs = remember(mediaMetadata.id, heatmapForBestPart, lyricsForBestPart?.lyrics, duration) {
-                    if (duration <= 0L || duration == C.TIME_UNSET) null
-                    else {
-                        val parsedLines = BestPartDetector.parseLrcLines(lyricsForBestPart?.lyrics)
-                        val picked = BestPartDetector.pick(heatmapForBestPart, parsedLines, duration)
-                        picked.startMs.takeIf { picked.source != pushkar.chorus.music.playback.BestPartStart.Source.FALLBACK }
-                    }
-                }
+                val bestPartStartMs = rememberBestPartStartMs(
+                    songId = mediaMetadata.id,
+                    durationMs = duration,
+                    lyricsRaw = lyricsForBestPart?.lyrics,
+                    enabled = showBestPart,
+                )
 
-                // Fixed-height slot right under the album card so appearing/vanishing
+                // Fixed-height slot right under the album card in landscape so appearing/vanishing
                 // never shifts the title, progress bar, or playback controls.
                 if (showHeaderRow) {
                     Box(
@@ -364,12 +354,17 @@ internal fun ColumnScope.PlayerControls(
                             bestPartMs = bestPartStartMs,
                             enabled = showBestPart,
                             isMixing = isCrossmixTransitioning,
+                            isActive = !state.isCollapsed && !state.isDismissed && !showInlineLyrics && !showInlineQueue,
                             contentColor = TextBackgroundColor,
                             positionProvider = { sliderPosition ?: effectivePosition },
                             onSeek = { targetMs ->
                                 onLastManualSeekTimeChange(System.currentTimeMillis())
                                 onPositionChange(targetMs)
-                                playerConnection.player.seekTo(targetMs)
+                                if (isCasting) {
+                                    castHandler?.seekTo(targetMs)
+                                } else {
+                                    playerConnection.player.seekTo(targetMs)
+                                }
                             },
                         )
                     }

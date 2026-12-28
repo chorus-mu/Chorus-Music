@@ -76,6 +76,8 @@ class LockscreenActivity : ComponentActivity() {
     lateinit var database: MusicDatabase
 
     private var playerConnection by mutableStateOf<PlayerConnection?>(null)
+    private var isExiting by mutableStateOf(false)
+    private var isDismissing = false
     private var isBound = false
     private val keyguardManager by lazy {
         getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
@@ -125,7 +127,7 @@ class LockscreenActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0)
-            overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
+            overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, android.R.anim.fade_in, android.R.anim.fade_out)
         } else {
             @Suppress("DEPRECATION")
             overridePendingTransition(0, 0)
@@ -134,6 +136,9 @@ class LockscreenActivity : ComponentActivity() {
         if (finishImmediatelyIfUnlocked()) {
             return
         }
+
+        // Guarantee FLAG_KEEP_SCREEN_ON is cleared initially so locking with AOD off turns screen off.
+        applyAodWindowState(false)
 
         // Show over keyguard (do NOT force screen on automatically so sleep and lock work properly)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
@@ -277,6 +282,7 @@ class LockscreenActivity : ComponentActivity() {
                     ) {
                         LockscreenPlayer(
                             onUnlock = ::unlockAndDismiss,
+                            isExiting = isExiting,
                             onAodStateChanged = ::applyAodWindowState,
                         )
                     }
@@ -305,35 +311,87 @@ class LockscreenActivity : ComponentActivity() {
 
     private fun unlockAndDismiss() {
         applyAodWindowState(false)
+        val km = keyguardManager
+        val isLocked = km?.isKeyguardLocked == true
+        val isSecure = km?.isKeyguardSecure == true
+        Timber.tag(TAG).d("unlockAndDismiss invoked: isLocked=$isLocked, isSecure=$isSecure")
+
+        if (!isLocked) {
+            dismissWithFade()
+            return
+        }
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            keyguardManager?.requestDismissKeyguard(this, object : KeyguardManager.KeyguardDismissCallback() {
+            val requestedAt = android.os.SystemClock.elapsedRealtime()
+            km.requestDismissKeyguard(this, object : KeyguardManager.KeyguardDismissCallback() {
                 override fun onDismissSucceeded() {
-                    dismissImmediately()
+                    Timber.tag(TAG).d("requestDismissKeyguard: onDismissSucceeded")
+                    dismissWithFade()
                 }
 
                 override fun onDismissError() {
-                    dismissImmediately()
+                    Timber.tag(TAG).d("requestDismissKeyguard: onDismissError - stepping down to system lock screen")
+                    stepDownToSystemLockscreen()
                 }
 
                 override fun onDismissCancelled() {
-                    // Stay on lock screen player if unlock cancelled
+                    val elapsed = android.os.SystemClock.elapsedRealtime() - requestedAt
+                    Timber.tag(TAG).d("requestDismissKeyguard: onDismissCancelled after ${elapsed}ms")
+                    // Some Android 14/15 OEM skins (e.g. Nothing OS) immediately reject/cancel
+                    // requestDismissKeyguard on showWhenLocked singleInstance activities with no prompt.
+                    // In that case, step down cleanly to the real system lock screen so the user isn't stuck.
+                    if (elapsed < 350L) {
+                        stepDownToSystemLockscreen()
+                    }
                 }
             })
         } else {
-            dismissImmediately()
+            stepDownToSystemLockscreen()
         }
+    }
+
+    private fun stepDownToSystemLockscreen() {
+        if (isDismissing || isFinishing || isDestroyed) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(false)
+        } else {
+            @Suppress("DEPRECATION")
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
+        }
+        dismissWithFade()
     }
 
     private fun finishImmediatelyIfUnlocked(): Boolean {
         if (keyguardManager?.isKeyguardLocked == false) {
             Timber.tag(TAG).d("Keyguard is already unlocked, dismissing LockscreenActivity")
-            dismissImmediately()
+            dismissWithFade()
             return true
         }
         return false
     }
 
+    private fun dismissWithFade() {
+        if (isDismissing || isFinishing || isDestroyed) return
+        isDismissing = true
+        isExiting = true
+        applyAodWindowState(false)
+        getSystemService(NotificationManager::class.java)
+            ?.cancel(LockscreenPlayerManager.LOCKSCREEN_NOTIFICATION_ID)
+        lifecycleScope.launch {
+            delay(200L)
+            if (!isFinishing && !isDestroyed) {
+                finish()
+            }
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                @Suppress("DEPRECATION")
+                overridePendingTransition(0, android.R.anim.fade_out)
+            }
+        }
+    }
+
     private fun dismissImmediately() {
+        if (isDismissing || isFinishing || isDestroyed) return
+        isDismissing = true
         applyAodWindowState(false)
         getSystemService(NotificationManager::class.java)
             ?.cancel(LockscreenPlayerManager.LOCKSCREEN_NOTIFICATION_ID)
@@ -342,7 +400,7 @@ class LockscreenActivity : ComponentActivity() {
         }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             @Suppress("DEPRECATION")
-            overridePendingTransition(0, 0)
+            overridePendingTransition(0, android.R.anim.fade_out)
         }
     }
 
@@ -386,7 +444,7 @@ class LockscreenActivity : ComponentActivity() {
         super.finish()
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             @Suppress("DEPRECATION")
-            overridePendingTransition(0, 0)
+            overridePendingTransition(0, android.R.anim.fade_out)
         }
     }
 

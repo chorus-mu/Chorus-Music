@@ -35,8 +35,10 @@ import pushkar.chorus.music.constants.AccountNameKey
 import pushkar.chorus.music.constants.DataSyncIdKey
 import pushkar.chorus.music.constants.InnerTubeCookieKey
 import pushkar.chorus.music.constants.VisitorDataKey
+import pushkar.chorus.music.constants.YtmLinkedToChorusKey
 import pushkar.chorus.music.ui.screens.auth.AuthUiState
 import pushkar.chorus.music.ui.screens.auth.AuthWebViewShell
+import pushkar.chorus.music.utils.YTPlayerUtils
 import pushkar.chorus.music.utils.rememberPreference
 import pushkar.chorus.music.utils.reportException
 import timber.log.Timber
@@ -71,6 +73,7 @@ fun LoginScreen(
     var accountName by rememberPreference(AccountNameKey, "")
     var accountEmail by rememberPreference(AccountEmailKey, "")
     var accountChannelHandle by rememberPreference(AccountChannelHandleKey, "")
+    var ytmLinkedToChorus by rememberPreference(YtmLinkedToChorusKey, false)
 
     var uiState by remember { mutableStateOf<AuthUiState>(AuthUiState.Loading(0)) }
     var hasCompletedLogin by remember { mutableStateOf(false) }
@@ -174,7 +177,12 @@ fun LoginScreen(
                             }
 
                             val cookie = CookieManager.getInstance().getCookie(url).orEmpty()
-                            if ("SAPISID" !in parseCookieString(cookie)) {
+                            val cookieMap = parseCookieString(cookie)
+                            val hasSessionCookie =
+                                "SAPISID" in cookieMap ||
+                                    "__Secure-3PAPISID" in cookieMap ||
+                                    "__Secure-1PAPISID" in cookieMap
+                            if (!hasSessionCookie) {
                                 return
                             }
 
@@ -196,8 +204,9 @@ fun LoginScreen(
                                         if (cleanDataSync.isNotBlank()) dataSyncId = cleanDataSync
 
                                         YouTube.cookie = cookie
-                                        YouTube.dataSyncId = dataSyncId
-                                        YouTube.visitorData = visitorData
+                                        YouTube.dataSyncId = dataSyncId.takeIf { it.isNotBlank() }
+                                        YouTube.visitorData = visitorData.takeIf { it.isNotBlank() }
+                                        YouTube.useLoginForBrowse = true
 
                                         Timber.d("Login: validating YouTube Music session")
                                         YouTube.accountInfo()
@@ -205,6 +214,10 @@ fun LoginScreen(
                                                 accountName = info.name
                                                 accountEmail = info.email.orEmpty()
                                                 accountChannelHandle = info.channelHandle.orEmpty()
+                                                ytmLinkedToChorus = true
+                                                YouTube.useLoginForBrowse = true
+                                                YTPlayerUtils.onSessionChanged()
+                                                YTPlayerUtils.prewarmAuthSession()
                                                 uiState = AuthUiState.Success(info.name)
                                                 delay(750)
                                                 navController.navigateUp()

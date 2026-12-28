@@ -279,7 +279,9 @@ fun EqualizerAudioLabSheet(
                     }
                 }
 
-                HorizontalDivider(color = inactiveBorderColor)
+                HorizontalDivider(
+                    color = if (isNothing) nothingTokens.border else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f),
+                )
 
                 AudioLabToggleRow(
                     title = "Reverb",

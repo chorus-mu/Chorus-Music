@@ -1221,7 +1221,15 @@ fun Queue(
                 .fillMaxSize()
                 .graphicsLayer { compositingStrategy = CompositingStrategy.Auto },
         ) {
-            queueBody()
+            MaterialTheme(
+                colorScheme = MaterialTheme.colorScheme.copy(
+                    onSurface = Color.White,
+                    onSurfaceVariant = Color.White.copy(alpha = 0.74f),
+                    secondary = Color.White.copy(alpha = 0.78f),
+                ),
+            ) {
+                queueBody()
+            }
         }
     } else {
     BottomSheet(

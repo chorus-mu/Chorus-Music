@@ -130,6 +130,32 @@ class InnerTube {
         }
     }
 
+    private fun HeadersBuilder.appendAuthHeaders(
+        rawCookie: String,
+        origin: String = YouTubeClient.ORIGIN_YOUTUBE_MUSIC,
+        authUser: String? = "0",
+    ) {
+        append("cookie", rawCookie)
+        val sapisid = cookieMap["SAPISID"]
+            ?: cookieMap["__Secure-3PAPISID"]
+            ?: cookieMap["__Secure-1PAPISID"]
+        if (sapisid.isNullOrBlank()) return
+        val currentTime = System.currentTimeMillis() / 1000
+        val authParts = mutableListOf(
+            "SAPISIDHASH ${currentTime}_${sha1("$currentTime $sapisid $origin")}"
+        )
+        cookieMap["__Secure-1PAPISID"]?.takeIf { it.isNotBlank() }?.let { token ->
+            authParts += "SAPISID1PHASH ${currentTime}_${sha1("$currentTime $token $origin")}"
+        }
+        cookieMap["__Secure-3PAPISID"]?.takeIf { it.isNotBlank() }?.let { token ->
+            authParts += "SAPISID3PHASH ${currentTime}_${sha1("$currentTime $token $origin")}"
+        }
+        append("Authorization", authParts.joinToString(" "))
+        if (authUser != null) {
+            append("X-Goog-AuthUser", authUser)
+        }
+    }
+
     private fun HttpRequestBuilder.ytClient(client: YouTubeClient, setLogin: Boolean = false) {
         contentType(ContentType.Application.Json)
         headers {
@@ -142,11 +168,7 @@ class InnerTube {
             visitorData?.let { append("X-Goog-Visitor-Id", it) }
             if (setLogin && client.loginSupported) {
                 cookie?.let { cookie ->
-                    append("cookie", cookie)
-                    if ("SAPISID" !in cookieMap) return@let
-                    val currentTime = System.currentTimeMillis() / 1000
-                    val sapisidHash = sha1("$currentTime ${cookieMap["SAPISID"]} ${YouTubeClient.ORIGIN_YOUTUBE_MUSIC}")
-                    append("Authorization", "SAPISIDHASH ${currentTime}_${sapisidHash}")
+                    appendAuthHeaders(cookie)
                 }
             }
         }
@@ -703,11 +725,7 @@ class InnerTube {
                 append("X-Goog-AuthUser", authUser)
                 append("Origin", YouTubeClient.ORIGIN_YOUTUBE_MUSIC)
                 cookie?.let { cookie ->
-                    append("cookie", cookie)
-                    if ("SAPISID" !in cookieMap) return@let
-                    val currentTime = System.currentTimeMillis() / 1000
-                    val sapisidHash = sha1("$currentTime ${cookieMap["SAPISID"]} ${YouTubeClient.ORIGIN_YOUTUBE_MUSIC}")
-                    append("Authorization", "SAPISIDHASH ${currentTime}_${sapisidHash}")
+                    appendAuthHeaders(cookie, authUser = null)
                 }
             }
             contentType(ContentType.Application.FormUrlEncoded)
@@ -727,11 +745,7 @@ class InnerTube {
                 append("X-Goog-AuthUser", "0")
                 append("Origin", YouTubeClient.ORIGIN_YOUTUBE_MUSIC)
                 cookie?.let { cookie ->
-                    append("cookie", cookie)
-                    if ("SAPISID" !in cookieMap) return@let
-                    val currentTime = System.currentTimeMillis() / 1000
-                    val sapisidHash = sha1("$currentTime ${cookieMap["SAPISID"]} ${YouTubeClient.ORIGIN_YOUTUBE_MUSIC}")
-                    append("Authorization", "SAPISIDHASH ${currentTime}_${sapisidHash}")
+                    appendAuthHeaders(cookie, authUser = null)
                 }
             }
             contentType(ContentType.Application.FormUrlEncoded)
@@ -753,11 +767,7 @@ class InnerTube {
                 append("Referer", YouTubeClient.REFERER_YOUTUBE_MUSIC)
                 append("Origin", YouTubeClient.ORIGIN_YOUTUBE_MUSIC)
                 cookie?.let { cookie ->
-                    append("cookie", cookie)
-                    if ("SAPISID" !in cookieMap) return@let
-                    val currentTime = System.currentTimeMillis() / 1000
-                    val sapisidHash = sha1("$currentTime ${cookieMap["SAPISID"]} ${YouTubeClient.ORIGIN_YOUTUBE_MUSIC}")
-                    append("Authorization", "SAPISIDHASH ${currentTime}_${sapisidHash}")
+                    appendAuthHeaders(cookie)
                 }
             }
             parameter("key", "AIzaSyC9XL3ZjWddXya6X74dJoCTL-WEYFDNX3")

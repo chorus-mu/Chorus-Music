@@ -70,7 +70,9 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import pushkar.chorus.music.ui.screens.Screens
+import pushkar.chorus.music.ui.theme.chromeWashBrush
 import pushkar.chorus.music.ui.theme.isNothingTheme
+import pushkar.chorus.music.ui.theme.pillWashBrush
 import pushkar.chorus.music.ui.theme.nothing
 
 @Composable
@@ -100,7 +102,22 @@ fun FloatingNavigationToolbar(
     val isNothing = MaterialTheme.isNothingTheme
     val nothingTokens = MaterialTheme.nothing
     val haptics = LocalHapticFeedback.current
-    val toolbarContainerColor = if (isNothing) nothingTokens.surface1 else floatingToolbarContainerColor(pureBlack = pureBlack)
+    val activeWash = if (isNothing) null else pushkar.chorus.music.ui.theme.LocalGradientWashPreset.current
+    val washIntensity = pushkar.chorus.music.ui.theme.LocalMultiColorIntensity.current
+    val isDarkChrome = androidx.core.graphics.ColorUtils.calculateLuminance(
+        MaterialTheme.colorScheme.surface.let {
+            android.graphics.Color.rgb((it.red * 255).toInt(), (it.green * 255).toInt(), (it.blue * 255).toInt())
+        },
+    ) < 0.5
+    val chromeBaseColor = if (isNothing) {
+        nothingTokens.surface1
+    } else if (isDarkChrome) {
+        Color.Black
+    } else {
+        floatingToolbarContainerColor(pureBlack = pureBlack)
+    }
+    val chromeTint = (washIntensity * if (isDarkChrome) 1.05f else 0.45f).coerceIn(0.05f, 0.38f)
+    val toolbarContainerColor = chromeBaseColor
     val toolbarColors = FloatingToolbarDefaults.standardFloatingToolbarColors(
         toolbarContainerColor = toolbarContainerColor,
     )
@@ -108,10 +125,24 @@ fun FloatingNavigationToolbar(
     val toolbarShape = RoundedCornerShape(32.dp)
     val toolbarBorderColor = if (isNothing) {
         nothingTokens.border
-    } else if (pureBlack) {
+    } else if (activeWash != null) {
+        activeWash.primary.copy(alpha = if (isDarkChrome) 0.32f else 0.24f)
+    } else if (pureBlack || isDarkChrome) {
         Color.White.copy(alpha = 0.14f)
     } else {
         MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+    }
+    val toolbarBgModifier = if (activeWash != null) {
+        Modifier.background(
+            brush = activeWash.chromeWashBrush(
+                baseColor = chromeBaseColor,
+                isDark = isDarkChrome,
+                intensity = washIntensity,
+            ),
+            shape = toolbarShape,
+        )
+    } else {
+        Modifier.background(toolbarContainerColor, toolbarShape)
     }
     val toolbarBorderWidth = if (isNothing) nothingTokens.borderWidth else 0.75.dp
     val clampedCollapse = collapseProgress.coerceIn(0f, 1f)
@@ -166,7 +197,7 @@ fun FloatingNavigationToolbar(
                         .graphicsLayer { compositingStrategy = CompositingStrategy.Auto }
                         // No parent .clip(toolbarShape) so the lifted selection pill can
                         // smoothly expand slightly past the bar edges during motion.
-                        .background(toolbarContainerColor, toolbarShape)
+                        .then(toolbarBgModifier)
                         .border(width = toolbarBorderWidth, color = toolbarBorderColor, shape = toolbarShape)
                         .then(
                             if (isCollapsedInteractive) {
@@ -255,7 +286,7 @@ fun FloatingNavigationToolbar(
                                 compositingStrategy = CompositingStrategy.Auto
                             }
                             .clip(toolbarShape)
-                            .background(toolbarContainerColor, toolbarShape)
+                            .then(toolbarBgModifier)
                             .border(width = toolbarBorderWidth, color = toolbarBorderColor, shape = toolbarShape)
                             .clickable(enabled = collapsedAlpha > 0.3f) {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -421,9 +452,31 @@ private fun ToolbarItemsContainer(
                         clip = false
                         compositingStrategy = CompositingStrategy.Auto
                     }
-                    .background(
-                        color = baseFillColor,
-                        shape = RoundedCornerShape(percent = 50),
+                    .then(
+                        run {
+                            val pillWash = if (MaterialTheme.isNothingTheme) null else pushkar.chorus.music.ui.theme.LocalGradientWashPreset.current
+                            val pillIntensity = pushkar.chorus.music.ui.theme.LocalMultiColorIntensity.current
+                            val isDarkPill = androidx.core.graphics.ColorUtils.calculateLuminance(
+                                MaterialTheme.colorScheme.surface.let {
+                                    android.graphics.Color.rgb((it.red * 255).toInt(), (it.green * 255).toInt(), (it.blue * 255).toInt())
+                                },
+                            ) < 0.5
+                            if (pillWash != null) {
+                                Modifier.background(
+                                    brush = pillWash.pillWashBrush(
+                                        baseColor = baseFillColor,
+                                        isDark = isDarkPill,
+                                        intensity = pillIntensity,
+                                    ),
+                                    shape = RoundedCornerShape(percent = 50),
+                                )
+                            } else {
+                                Modifier.background(
+                                    color = baseFillColor,
+                                    shape = RoundedCornerShape(percent = 50),
+                                )
+                            }
+                        }
                     )
                     .border(
                         width = 1.dp,

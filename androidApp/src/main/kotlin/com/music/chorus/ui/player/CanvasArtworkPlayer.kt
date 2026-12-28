@@ -54,7 +54,7 @@ import java.util.Locale
 
 internal object CanvasVideoEngine {
     private const val CACHE_BYTES = 64L * 1024L * 1024L
-    private const val MAX_WARM_PLAYERS = 3
+    private const val MAX_WARM_PLAYERS = 8
 
     private class WarmSlot(
         val key: String,
@@ -63,6 +63,8 @@ internal object CanvasVideoEngine {
         var hasRenderedFirstFrame: Boolean = false,
         var aspectRatio: Float = 1f,
         var activeView: TextureView? = null,
+        var attachGeneration: Int = 0,
+        var isReleased: Boolean = false,
     )
 
     private val lock = Any()
@@ -143,7 +145,7 @@ internal object CanvasVideoEngine {
                 .build()
         }
         val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(1_500, 8_000, 50, 150)
+            .setBufferDurationsMs(2_500, 12_000, 100, 250)
             .build()
         return ExoPlayer.Builder(appContext)
             .setTrackSelector(trackSelector)
@@ -190,17 +192,18 @@ internal object CanvasVideoEngine {
         val normalized = url.trim()
         val slotKey = slotKey(normalized, surfaceTag)
         synchronized(lock) {
-            pool[slotKey]?.let { existing ->
+            pool[slotKey]?.takeIf { !it.isReleased }?.let { existing ->
                 val ready = existing.hasRenderedFirstFrame &&
                     existing.player.playbackState == Player.STATE_READY
                 return existing.player to ready
             }
             while (pool.size >= MAX_WARM_PLAYERS) {
+                // Only evict idle slots with no attached TextureView so an active player is never killed.
                 val eldestKey = pool.entries.firstOrNull { it.value.activeView == null }?.key
-                    ?: pool.entries.firstOrNull()?.key
                     ?: break
                 val evicted = pool.remove(eldestKey)
                 if (evicted != null) {
+                    evicted.isReleased = true
                     if (Looper.myLooper() == Looper.getMainLooper()) {
                         evicted.player.release()
                     } else {
@@ -219,6 +222,14 @@ internal object CanvasVideoEngine {
             player.setMediaItem(mediaItem)
             player.prepare()
             return player to false
+        }
+    }
+
+    fun isPlayerAlive(url: String, player: ExoPlayer, surfaceTag: String = "default"): Boolean {
+        val key = slotKey(url, surfaceTag)
+        synchronized(lock) {
+            val slot = pool[key] ?: return false
+            return !slot.isReleased && slot.player === player
         }
     }
 
@@ -263,8 +274,9 @@ internal object CanvasVideoEngine {
     fun attachView(url: String, textureView: TextureView, surfaceTag: String = "default") {
         val key = slotKey(url, surfaceTag)
         synchronized(lock) {
-            pool[key]?.let { slot ->
+            pool[key]?.takeIf { !it.isReleased }?.let { slot ->
                 if (slot.activeView !== textureView) {
+                    slot.attachGeneration += 1
                     slot.activeView = textureView
                     slot.player.setVideoTextureView(textureView)
                 }
@@ -275,20 +287,139 @@ internal object CanvasVideoEngine {
     fun detachView(url: String, textureView: TextureView?, surfaceTag: String = "default") {
         val key = slotKey(url, surfaceTag)
         synchronized(lock) {
-            pool[key]?.let { slot ->
+            pool[key]?.takeIf { !it.isReleased }?.let { slot ->
                 if (textureView == null || slot.activeView === textureView) {
-                    // Pause first and clear asynchronously to avoid blocking the main thread
-                    // waiting for the hardware video decoder during sheet collapse/transitions.
-                    slot.player.playWhenReady = false
+                    val detachGen = slot.attachGeneration
                     slot.activeView = null
                     mainHandler.post {
-                        if (slot.activeView == null) {
-                            slot.player.clearVideoTextureView(textureView)
+                        synchronized(lock) {
+                            if (!slot.isReleased && slot.activeView == null && slot.attachGeneration == detachGen) {
+                                slot.player.playWhenReady = false
+                                slot.player.clearVideoTextureView(textureView)
+                            }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+private class FadingAspectRatioFrameLayout(context: Context) : android.widget.FrameLayout(context) {
+    var textureView: TextureView? = null
+    private var videoAspectRatio: Float = 1f
+    private val transformMatrix = android.graphics.Matrix()
+    private val maskPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN)
+    }
+
+    fun setAspectRatio(aspectRatio: Float) {
+        val safe = if (aspectRatio > 0.05f && aspectRatio.isFinite()) aspectRatio else 1f
+        if (kotlin.math.abs(videoAspectRatio - safe) > 0.001f) {
+            videoAspectRatio = safe
+            applyCenteredCoverMatrix()
+        }
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        applyCenteredCoverMatrix()
+    }
+
+    /**
+     * Exact dead-center full-bleed cover transform on [TextureView]:
+     * guarantees 100% edge-to-edge coverage and perfect centering for every
+     * aspect ratio (9:16 Spotify Canvas, 1:1 Apple Motion, 3:4, 16:9) in every slot.
+     */
+    fun applyCenteredCoverMatrix() {
+        val tv = textureView ?: return
+        val viewW = width.toFloat()
+        val viewH = height.toFloat()
+        if (viewW <= 0f || viewH <= 0f) return
+        val viewAspect = viewW / viewH
+        val vidAspect = videoAspectRatio.coerceAtLeast(0.05f)
+        val scaleX: Float
+        val scaleY: Float
+        if (vidAspect > viewAspect) {
+            scaleX = vidAspect / viewAspect
+            scaleY = 1f
+        } else {
+            scaleX = 1f
+            scaleY = viewAspect / vidAspect
+        }
+        transformMatrix.reset()
+        transformMatrix.setScale(scaleX, scaleY, viewW * 0.5f, viewH * 0.5f)
+        tv.setTransform(transformMatrix)
+    }
+    var fadeBottomFraction: Float = 0f
+        set(value) {
+            val v = value.coerceIn(0f, 0.9f)
+            if (field != v) {
+                field = v
+                updateLayerType()
+                invalidate()
+            }
+        }
+    var fadeRightFraction: Float = 0f
+        set(value) {
+            val v = value.coerceIn(0f, 0.9f)
+            if (field != v) {
+                field = v
+                updateLayerType()
+                invalidate()
+            }
+        }
+
+    init {
+        updateLayerType()
+    }
+
+    private fun updateLayerType() {
+        val needsMask = fadeBottomFraction > 0.001f || fadeRightFraction > 0.001f
+        val desired = if (needsMask) android.view.View.LAYER_TYPE_HARDWARE else android.view.View.LAYER_TYPE_NONE
+        if (layerType != desired) {
+            setLayerType(desired, null)
+        }
+    }
+
+    override fun dispatchDraw(canvas: android.graphics.Canvas) {
+        super.dispatchDraw(canvas)
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+        if (fadeBottomFraction > 0.001f) {
+            val startY = h * (1f - fadeBottomFraction)
+            maskPaint.shader = android.graphics.LinearGradient(
+                0f, startY, 0f, h,
+                SMOOTHSTEP_FADE_COLORS,
+                SMOOTHSTEP_FADE_POSITIONS,
+                android.graphics.Shader.TileMode.CLAMP,
+            )
+            canvas.drawRect(0f, startY, w, h, maskPaint)
+        }
+        if (fadeRightFraction > 0.001f) {
+            val startX = w * (1f - fadeRightFraction)
+            maskPaint.shader = android.graphics.LinearGradient(
+                startX, 0f, w, 0f,
+                SMOOTHSTEP_FADE_COLORS,
+                SMOOTHSTEP_FADE_POSITIONS,
+                android.graphics.Shader.TileMode.CLAMP,
+            )
+            canvas.drawRect(startX, 0f, w, h, maskPaint)
+        }
+    }
+
+    companion object {
+        private val SMOOTHSTEP_FADE_POSITIONS = floatArrayOf(0.00f, 0.18f, 0.36f, 0.54f, 0.72f, 0.88f, 1.00f)
+        private val SMOOTHSTEP_FADE_COLORS = intArrayOf(
+            android.graphics.Color.argb(255, 0, 0, 0),
+            android.graphics.Color.argb(240, 0, 0, 0),
+            android.graphics.Color.argb(194, 0, 0, 0),
+            android.graphics.Color.argb(122, 0, 0, 0),
+            android.graphics.Color.argb(56, 0, 0, 0),
+            android.graphics.Color.argb(13, 0, 0, 0),
+            android.graphics.Color.argb(0, 0, 0, 0),
+        )
     }
 }
 
@@ -299,6 +430,9 @@ fun CanvasArtworkPlayer(
     isPlaying: Boolean,
     modifier: Modifier = Modifier,
     surfaceTag: String = "player",
+    fadeBottomFraction: Float = 0f,
+    fadeRightFraction: Float = 0f,
+    onReadyChanged: ((Boolean) -> Unit)? = null,
     onFrameSampled: ((Bitmap) -> Unit)? = null,
 ) {
     val context = LocalContext.current
@@ -306,8 +440,9 @@ fun CanvasArtworkPlayer(
     val primary = primaryUrl?.takeIf { it.isNotBlank() }
     val fallback = fallbackUrl?.takeIf { it.isNotBlank() }
     val initial = primary ?: fallback ?: return
-    var currentUrl by remember(initial) { mutableStateOf(initial) }
+    var currentUrl by remember(initial, primary, fallback) { mutableStateOf(initial) }
     var textureViewRef by remember(currentUrl) { mutableStateOf<TextureView?>(null) }
+    var reacquireEpoch by remember(currentUrl, surfaceTag) { mutableStateOf(0) }
     var isAppForeground by remember(lifecycleOwner) {
         mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
     }
@@ -324,7 +459,7 @@ fun CanvasArtworkPlayer(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val (exoPlayer, initiallyReady) = remember(currentUrl, surfaceTag) {
+    val (exoPlayer, initiallyReady) = remember(currentUrl, surfaceTag, reacquireEpoch) {
         CanvasVideoEngine.acquire(
             context = context,
             url = currentUrl,
@@ -333,7 +468,7 @@ fun CanvasArtworkPlayer(
             surfaceTag = surfaceTag,
         )
     }
-    var isVideoReady by remember(currentUrl, surfaceTag) {
+    var isVideoReady by remember(currentUrl, surfaceTag, reacquireEpoch) {
         mutableStateOf(
             initiallyReady ||
                 (exoPlayer.playbackState == Player.STATE_READY && exoPlayer.videoSize.width > 0)
@@ -344,9 +479,15 @@ fun CanvasArtworkPlayer(
     }
 
     LaunchedEffect(exoPlayer, currentUrl, surfaceTag, isPlaying, isAppForeground, textureViewRef) {
+        if (!CanvasVideoEngine.isPlayerAlive(currentUrl, exoPlayer, surfaceTag)) {
+            reacquireEpoch += 1
+            return@LaunchedEffect
+        }
         val shouldPlay = isPlaying && isAppForeground
         textureViewRef?.let { tv ->
-            CanvasVideoEngine.attachView(currentUrl, tv, surfaceTag)
+            if (tv.isAvailable) {
+                CanvasVideoEngine.attachView(currentUrl, tv, surfaceTag)
+            }
         }
         if (exoPlayer.playWhenReady != shouldPlay) {
             exoPlayer.playWhenReady = shouldPlay
@@ -372,16 +513,14 @@ fun CanvasArtworkPlayer(
                 } else if (isPlaying && isAppForeground) {
                     exoPlayer.prepare()
                     exoPlayer.playWhenReady = true
+                    exoPlayer.play()
                 }
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 val shouldPlay = isPlaying && isAppForeground
-                if (shouldPlay && playbackState == Player.STATE_ENDED) {
-                    exoPlayer.seekTo(0L)
-                    exoPlayer.playWhenReady = true
-                    exoPlayer.play()
-                } else if (shouldPlay && playbackState == Player.STATE_READY && !exoPlayer.isPlaying) {
+                // Let REPEAT_MODE_ONE wrap seamlessly without a competing seekTo(0L) flush.
+                if (shouldPlay && playbackState == Player.STATE_READY && !exoPlayer.isPlaying) {
                     exoPlayer.playWhenReady = true
                     exoPlayer.play()
                 }
@@ -418,9 +557,50 @@ fun CanvasArtworkPlayer(
         animationSpec = tween(durationMillis = if (initiallyReady) 0 else 180),
         label = "canvasAlpha"
     )
+    LaunchedEffect(isVideoReady, onReadyChanged) {
+        onReadyChanged?.invoke(isVideoReady)
+    }
+    DisposableEffect(currentUrl, surfaceTag) {
+        onDispose { onReadyChanged?.invoke(false) }
+    }
 
-    // Sample a tiny 32x32 frame periodically while visible so callers can gently
-    // re-tint the full-player backdrop color tone with minimal GPU cost.
+    // Auto-recovery watchdog: guarantees an active Live Canvas never stays permanently
+    // frozen after a transient error, surface detach, or pool eviction.
+    LaunchedEffect(exoPlayer, currentUrl, surfaceTag, isPlaying, isAppForeground) {
+        if (!isPlaying || !isAppForeground) return@LaunchedEffect
+        while (isActive) {
+            delay(2_000L)
+            if (!CanvasVideoEngine.isPlayerAlive(currentUrl, exoPlayer, surfaceTag)) {
+                reacquireEpoch += 1
+                return@LaunchedEffect
+            }
+            when (exoPlayer.playbackState) {
+                Player.STATE_IDLE -> {
+                    exoPlayer.prepare()
+                    exoPlayer.playWhenReady = true
+                    exoPlayer.play()
+                }
+                Player.STATE_ENDED -> {
+                    exoPlayer.seekTo(0L)
+                    exoPlayer.playWhenReady = true
+                    exoPlayer.play()
+                }
+                Player.STATE_READY -> {
+                    if (!exoPlayer.isPlaying) {
+                        exoPlayer.playWhenReady = true
+                        exoPlayer.play()
+                    }
+                    if (!isVideoReady && exoPlayer.videoSize.width > 0) {
+                        isVideoReady = true
+                    }
+                }
+                else -> Unit
+            }
+        }
+    }
+
+    // Sample a tiny 32x32 frame every ~380 ms while visible so Living Mesh tracks
+    // live video colors continuously (matched to LIVING_LIVE_FADE_MS = 360 ms).
     LaunchedEffect(isVideoReady, isPlaying, isAppForeground, textureViewRef, onFrameSampled) {
         val callback = onFrameSampled ?: return@LaunchedEffect
         val tv = textureViewRef ?: return@LaunchedEffect
@@ -429,26 +609,78 @@ fun CanvasArtworkPlayer(
             if (tv.isAvailable) {
                 val _ = runCatching { tv.getBitmap(32, 32)?.let(callback) }
             }
-            delay(1_200L)
+            delay(380L)
         }
     }
 
     AndroidView(
         factory = { viewContext ->
-            AspectRatioFrameLayout(viewContext).apply {
+            FadingAspectRatioFrameLayout(viewContext).apply {
                 layoutParams = ViewGroup.LayoutParams(MATCH_PARENT, MATCH_PARENT)
-                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                 isClickable = false
                 isFocusable = false
+                this.fadeBottomFraction = fadeBottomFraction
+                this.fadeRightFraction = fadeRightFraction
 
                 val textureView = TextureView(viewContext).apply {
-                    layoutParams = ViewGroup.LayoutParams(MATCH_PARENT, MATCH_PARENT)
+                    layoutParams = android.widget.FrameLayout.LayoutParams(
+                        MATCH_PARENT,
+                        MATCH_PARENT,
+                        android.view.Gravity.CENTER,
+                    )
                     isClickable = false
                     isFocusable = false
+                    val tv = this
+                    surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                        override fun onSurfaceTextureAvailable(
+                            surface: android.graphics.SurfaceTexture,
+                            width: Int,
+                            height: Int,
+                        ) {
+                            applyCenteredCoverMatrix()
+                            CanvasVideoEngine.attachView(currentUrl, tv, surfaceTag)
+                            val shouldPlay = isPlaying && isAppForeground
+                            if (CanvasVideoEngine.isPlayerAlive(currentUrl, exoPlayer, surfaceTag)) {
+                                exoPlayer.playWhenReady = shouldPlay
+                                if (shouldPlay && exoPlayer.playbackState == Player.STATE_READY && !exoPlayer.isPlaying) {
+                                    exoPlayer.play()
+                                }
+                                if (!isVideoReady && exoPlayer.playbackState == Player.STATE_READY && exoPlayer.videoSize.width > 0) {
+                                    isVideoReady = true
+                                }
+                            } else {
+                                reacquireEpoch += 1
+                            }
+                        }
+
+                        override fun onSurfaceTextureSizeChanged(
+                            surface: android.graphics.SurfaceTexture,
+                            width: Int,
+                            height: Int,
+                        ) {
+                            applyCenteredCoverMatrix()
+                        }
+
+                        override fun onSurfaceTextureDestroyed(
+                            surface: android.graphics.SurfaceTexture,
+                        ): Boolean = true
+
+                        override fun onSurfaceTextureUpdated(
+                            surface: android.graphics.SurfaceTexture,
+                        ) {
+                            if (!isVideoReady) {
+                                isVideoReady = true
+                            }
+                        }
+                    }
                 }
                 textureViewRef = textureView
+                this.textureView = textureView
                 addView(textureView)
-                CanvasVideoEngine.attachView(currentUrl, textureView, surfaceTag)
+                applyCenteredCoverMatrix()
+                if (textureView.isAvailable) {
+                    CanvasVideoEngine.attachView(currentUrl, textureView, surfaceTag)
+                }
                 val shouldPlay = isPlaying && isAppForeground
                 exoPlayer.playWhenReady = shouldPlay
                 if (shouldPlay && exoPlayer.playbackState == Player.STATE_READY && !exoPlayer.isPlaying) {
@@ -459,6 +691,8 @@ fun CanvasArtworkPlayer(
         },
         update = { view ->
             view.setAspectRatio(videoAspectRatio)
+            view.fadeBottomFraction = fadeBottomFraction
+            view.fadeRightFraction = fadeRightFraction
         },
         modifier = modifier.graphicsLayer { this.alpha = alpha },
     )

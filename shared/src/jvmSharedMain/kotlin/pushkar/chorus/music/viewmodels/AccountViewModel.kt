@@ -43,6 +43,7 @@ open class AccountViewModel(
                 .filterYoutubeShorts(hideYoutubeShorts)
         }.onFailure {
             reportException(it)
+            if (playlists.value == null) playlists.value = emptyList()
         }
     }
 
@@ -53,6 +54,7 @@ open class AccountViewModel(
                 albums.value = it.items.filterIsInstance<AlbumItem>()
             }.onFailure {
                 reportException(it)
+                albums.value = emptyList()
             }
             YouTube.library("FEmusic_library_corpus_artists").completed().onSuccess {
                 artists.value = it.items.filterIsInstance<ArtistItem>().map { artist ->
@@ -62,6 +64,7 @@ open class AccountViewModel(
                 }
             }.onFailure {
                 reportException(it)
+                artists.value = emptyList()
             }
         }
 

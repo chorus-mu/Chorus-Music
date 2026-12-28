@@ -161,7 +161,7 @@ fun BlendStoryViewer(
         {
             val names = blend.members.joinToString(" + ") { it.displayName }
             val sig = blend.story.signatureSharedTrack?.track?.let { " · Song: ${it.title}" }.orEmpty()
-            val text = "Our Chorus Blend ($names) is a ${blend.story.matchScore}% match$sig! Join: ${blend.inviteLink}"
+            val text = "Our Chorus Blend ($names) is a ${blend.story.matchScore}% match$sig! Join with code: ${blend.inviteCode}"
             val intent = Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
                 putExtra(Intent.EXTRA_TEXT, text)

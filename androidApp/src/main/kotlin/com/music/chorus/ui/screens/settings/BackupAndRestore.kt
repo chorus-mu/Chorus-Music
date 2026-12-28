@@ -55,6 +55,7 @@ import pushkar.chorus.music.viewmodels.CsvImportState
 import pushkar.chorus.music.utils.rememberPreference
 import android.app.backup.BackupManager
 import android.content.Intent
+import android.net.Uri
 import android.provider.Settings
 import android.widget.Toast
 import kotlinx.coroutines.Dispatchers
@@ -114,6 +115,58 @@ fun BackupAndRestore(
         }
     var isRestoring by rememberSaveable { mutableStateOf(false) }
     val pendingPortBackup by viewModel.pendingPortBackup.collectAsState()
+    val activeChorusAccount by remember(context) {
+        com.music.chorus.auth.ChorusAccountManager.observeActiveAccount(context)
+    }.collectAsState(initial = null)
+    var pendingPlaylistMerge by remember { mutableStateOf<Pair<String, Uri>?>(null) }
+
+    val startCsvImport: (Uri) -> Unit = { uri ->
+        pendingCsvUri = uri
+        coroutineScope.launch {
+            val previewState = viewModel.previewCsvFile(context, uri)
+            csvImportState = previewState
+            showCsvColumnMapping = true
+        }
+    }
+    val startM3uImport: (Uri) -> Unit = { uri ->
+        coroutineScope.launch {
+            val result = viewModel.loadM3UOnline(context, uri)
+            importedSongs.clear()
+            importedSongs.addAll(result)
+            if (importedSongs.isNotEmpty()) {
+                showChoosePlaylistDialogOnline = true
+            }
+        }
+    }
+
+    pendingPlaylistMerge?.let { (kind, uri) ->
+        val username = activeChorusAccount?.username.orEmpty()
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { pendingPlaylistMerge = null },
+            title = { Text("Merge $kind playlist into @$username?") },
+            text = {
+                Text(
+                    "This $kind playlist file is not tied to any Chorus account. " +
+                        "Merge it into your @$username library?"
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        pendingPlaylistMerge = null
+                        if (kind == "CSV") startCsvImport(uri) else startM3uImport(uri)
+                    },
+                ) {
+                    Text("Merge")
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { pendingPlaylistMerge = null }) {
+                    Text(stringResource(android.R.string.cancel))
+                }
+            },
+        )
+    }
     val restoreLauncher =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) {
@@ -162,23 +215,18 @@ fun BackupAndRestore(
     val importPlaylistFromCsv =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri == null) return@rememberLauncherForActivityResult
-            pendingCsvUri = uri
-            coroutineScope.launch {
-                val previewState = viewModel.previewCsvFile(context, uri)
-                csvImportState = previewState
-                showCsvColumnMapping = true
+            if (!activeChorusAccount?.username.isNullOrBlank()) {
+                pendingPlaylistMerge = "CSV" to uri
+            } else {
+                startCsvImport(uri)
             }
         }
     val importM3uLauncherOnline = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        coroutineScope.launch {
-            val result = viewModel.loadM3UOnline(context, uri)
-            importedSongs.clear()
-            importedSongs.addAll(result)
-
-            if (importedSongs.isNotEmpty()) {
-                showChoosePlaylistDialogOnline = true
-            }
+        if (!activeChorusAccount?.username.isNullOrBlank()) {
+            pendingPlaylistMerge = "M3U" to uri
+        } else {
+            startM3uImport(uri)
         }
     }
 
@@ -232,8 +280,8 @@ fun BackupAndRestore(
                                 onClick = { currentScreen = BackupSubScreen.IMPORT }
                             ),
                             Material3SettingsItem(
-                                title = { Text("Import from Spotify") },
-                                icon = painterResource(R.drawable.ic_spotify),
+                                title = { Text("Import from other apps") },
+                                icon = painterResource(R.drawable.ic_import_apps),
                                 onClick = { navController.navigate("settings/spotify_import") }
                             )
                         )

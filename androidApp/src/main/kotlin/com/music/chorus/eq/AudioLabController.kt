@@ -12,11 +12,8 @@ import pushkar.chorus.music.eq.audio.Spatial360Telemetry
 import pushkar.chorus.music.eq.audio.SpatialReverbAudioProcessor
 import pushkar.chorus.music.eq.audio.StereoWidenerAudioProcessor
 
-/**
- * Shared process-scoped bridge connecting Android's `AudioLabScreen` to the live
- * ExoPlayer `SpatialReverbAudioProcessor` & `StereoWidenerAudioProcessor` inside `MusicService`.
- * Also persists Desktop-compatible custom effect presets (`Original`, `Slowed`, `Nightcore`, etc.).
- */
+import java.util.concurrent.CopyOnWriteArrayList
+
 @UnstableApi
 object AudioLabController {
     private const val PREFS_NAME = "chorus_audio_lab_prefs"
@@ -25,9 +22,13 @@ object AudioLabController {
 
     private val json = Json { ignoreUnknownKeys = true }
 
-    private var reverbProcessor: SpatialReverbAudioProcessor? = null
-    private var widenerProcessor: StereoWidenerAudioProcessor? = null
-    private var spatial360Processor: Spatial360AudioProcessor? = null
+    private data class ProcessorSet(
+        val reverb: SpatialReverbAudioProcessor,
+        val widener: StereoWidenerAudioProcessor,
+        val spatial360: Spatial360AudioProcessor?,
+    )
+
+    private val processorSets = CopyOnWriteArrayList<ProcessorSet>()
 
     private val _settings = MutableStateFlow(AudioEffectSettings())
     val settings: StateFlow<AudioEffectSettings> = _settings.asStateFlow()
@@ -40,9 +41,12 @@ object AudioLabController {
         widener: StereoWidenerAudioProcessor,
         spatial360: Spatial360AudioProcessor? = null,
     ) {
-        reverbProcessor = reverb
-        widenerProcessor = widener
-        spatial360Processor = spatial360
+        val exists = processorSets.any {
+            it.reverb === reverb && it.widener === widener && it.spatial360 === spatial360
+        }
+        if (!exists) {
+            processorSets.add(ProcessorSet(reverb, widener, spatial360))
+        }
         pushToProcessors(_settings.value)
     }
 
@@ -51,7 +55,7 @@ object AudioLabController {
         prefs.getString(KEY_SETTINGS, null)?.let { raw ->
             runCatching { json.decodeFromString<AudioEffectSettings>(raw) }
                 .getOrNull()
-                ?.let { _settings.value = it }
+                ?.let { _settings.value = isolateSpatialModes(previous = AudioEffectSettings(), next = it) }
         }
         prefs.getString(KEY_CUSTOM_PRESETS, null)?.let { raw ->
             runCatching { json.decodeFromString<List<SavedEffectPreset>>(raw) }
@@ -62,10 +66,11 @@ object AudioLabController {
     }
 
     fun update(context: Context, next: AudioEffectSettings) {
-        _settings.value = next
-        pushToProcessors(next)
+        val isolated = isolateSpatialModes(previous = _settings.value, next = next)
+        _settings.value = isolated
+        pushToProcessors(isolated)
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit().putString(KEY_SETTINGS, json.encodeToString(next)).apply()
+        prefs.edit().putString(KEY_SETTINGS, json.encodeToString(isolated)).apply()
     }
 
     fun saveCustomPreset(context: Context, name: String) {
@@ -88,17 +93,46 @@ object AudioLabController {
 
     fun reset(context: Context) = update(context, AudioEffectSettings())
 
-    fun getSpatial360Telemetry(): Spatial360Telemetry =
-        spatial360Processor?.getTelemetry() ?: Spatial360Telemetry()
+    fun getSpatial360Telemetry(): Spatial360Telemetry {
+        val active = processorSets.asReversed().firstOrNull { it.spatial360?.getTelemetry()?.active == true }
+            ?: processorSets.lastOrNull()
+        return active?.spatial360?.getTelemetry() ?: Spatial360Telemetry()
+    }
+
+    /**
+     * Enforces strict mutual exclusion between Stereo Widener, 8D Orbit, and Spatial 360
+     * so only one spatial mode ever processes the audio stream at a time.
+     */
+    private fun isolateSpatialModes(
+        previous: AudioEffectSettings,
+        next: AudioEffectSettings,
+    ): AudioEffectSettings = when {
+        next.spatial360.enabled && !previous.spatial360.enabled ->
+            next.copy(stereoWidener = false, spatial8dEnabled = false)
+        next.spatial8dEnabled && !previous.spatial8dEnabled ->
+            next.copy(stereoWidener = false, spatial360 = next.spatial360.copy(enabled = false))
+        next.stereoWidener && !previous.stereoWidener ->
+            next.copy(spatial8dEnabled = false, spatial360 = next.spatial360.copy(enabled = false))
+        // Fallback for loaded/imported presets with multiple flags enabled (priority: 360 > 8D > Widener).
+        next.spatial360.enabled ->
+            next.copy(stereoWidener = false, spatial8dEnabled = false)
+        next.spatial8dEnabled ->
+            next.copy(stereoWidener = false)
+        else -> next
+    }
 
     private fun pushToProcessors(s: AudioEffectSettings) {
-        reverbProcessor?.updateSettings(s.reverb)
-        widenerProcessor?.let { w ->
-            w.widenerEnabled = s.stereoWidener
-            w.spatial8dEnabled = s.spatial8dEnabled
-            w.spatial8dSpeedHz = s.spatial8dSpeed
-            w.spatial8dDepth = s.spatial8dDepth
+        val use360 = s.spatial360.enabled
+        val use8d = !use360 && s.spatial8dEnabled
+        val useWidener = !use360 && !use8d && s.stereoWidener
+        for (set in processorSets) {
+            set.reverb.updateSettings(s.reverb)
+            set.widener.widenerEnabled = useWidener
+            set.widener.widenAmount = s.stereoWidth.coerceIn(1f, 1.8f)
+            set.widener.spatial8dEnabled = use8d
+            set.widener.spatial8dSpeedHz = s.spatial8dSpeed
+            set.widener.spatial8dDepth = s.spatial8dDepth
+            set.spatial360?.updateSettings(if (use360) s.spatial360 else s.spatial360.copy(enabled = false))
         }
-        spatial360Processor?.updateSettings(s.spatial360)
     }
 }

@@ -14,6 +14,13 @@
 
     <style name="Theme.chorusmusic" parent="Base.Theme.chorusmusic" />
 
+    <style name="Theme.Chorus.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">#FFFFFF</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_transparent</item>
+        <item name="windowSplashScreenIconBackgroundColor">@android:color/transparent</item>
+        <item name="postSplashScreenTheme">@style/Theme.chorusmusic</item>
+    </style>
+
     <!-- Lockscreen Player Theme -->
     <style name="Theme.Chorus.Lockscreen" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowContentOverlay">@null</item>

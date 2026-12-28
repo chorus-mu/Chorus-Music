@@ -238,6 +238,8 @@ object CanvasArtworkPlaybackCache {
         val limit = maxSize
         if (limit <= 0) return
         if (mediaId.isBlank()) return
+        // Always overwrite cleanly so updated provider/canvas URLs replace stale entries immediately.
+        map.remove(mediaId)
         map[mediaId] = artwork
         while (map.size > limit) {
             val it = map.entries.iterator()
@@ -295,11 +297,15 @@ fun rememberTrackCanvasArtwork(
             artwork = null
             return@LaunchedEffect
         }
-        CanvasArtworkPlaybackCache.get(cacheKey)?.let { cached ->
-            artwork = cached
+        val cached = CanvasArtworkPlaybackCache.get(cacheKey)
+        if (cached != null) {
+            if (artwork != cached) {
+                artwork = cached
+            }
             return@LaunchedEffect
         }
-        artwork = CanvasArtworkResolver.resolveTrackCanvas(
+        artwork = null
+        val resolved = CanvasArtworkResolver.resolveTrackCanvas(
             mediaId = mediaId,
             songTitle = songTitle,
             artistName = artistName,
@@ -308,6 +314,7 @@ fun rememberTrackCanvasArtwork(
             canvasSource = canvasSource,
             storefront = storefront,
         )
+        artwork = resolved
     }
     return artwork
 }
@@ -326,11 +333,13 @@ fun Thumbnail(
     artScale: Float = 1f,
     horizontalPadding: Dp = PlayerHorizontalPadding,
     suppressCanvas: Boolean = false,
+    canvasArtworkOverride: CanvasArtwork? = null,
     swipeEnabled: Boolean = true,
     collapseCornerRadiusDp: (() -> Float)? = null,
     artworkMorphEnabled: Boolean = false,
     crossfadeMillis: Int = 450,
     artworkMetadataOverride: pushkar.chorus.music.models.MediaMetadata? = null,
+    onMorphActiveChange: (Boolean) -> Unit = {},
 ) {
     val playerConnection = LocalPlayerConnection.current ?: return
     val context = LocalContext.current
@@ -338,6 +347,8 @@ fun Thumbnail(
     val liveMediaMetadata by playerConnection.mediaMetadata.collectAsState()
     val mediaMetadata = artworkMetadataOverride ?: liveMediaMetadata
     val error by playerConnection.error.collectAsState()
+    val isPlaying by playerConnection.isPlaying.collectAsState()
+    val showPlaybackError = error != null && !isPlaying
     val queueTitle by playerConnection.queueTitle.collectAsState()
     val canSkipPrevious by playerConnection.canSkipPrevious.collectAsState()
     val canSkipNext by playerConnection.canSkipNext.collectAsState()
@@ -394,12 +405,17 @@ fun Thumbnail(
         }
     }
 
-    LaunchedEffect(mediaMetadata, canSkipPrevious, canSkipNext) {
+    LaunchedEffect(mediaMetadata, canSkipPrevious, canSkipNext, artworkMorphEnabled) {
         val index = maxOf(0, currentMediaIndex)
         if (index >= 0 && index < mediaItems.size) {
             isSyncingPosition = true
             try {
-                thumbnailLazyGridState.animateScrollToItem(index)
+                if (artworkMorphEnabled) {
+                    // When morphing is on, snap silently behind the melt instead of sliding the card.
+                    thumbnailLazyGridState.scrollToItem(index)
+                } else {
+                    thumbnailLazyGridState.animateScrollToItem(index)
+                }
             } catch (e: Exception) {
                 thumbnailLazyGridState.scrollToItem(index)
             } finally {
@@ -429,7 +445,7 @@ fun Thumbnail(
     ) {
 
         AnimatedVisibility(
-            visible = error != null,
+            visible = showPlaybackError,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier
@@ -445,7 +461,7 @@ fun Thumbnail(
         }
 
         AnimatedVisibility(
-            visible = error == null,
+            visible = !showPlaybackError,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.fillMaxSize(),
@@ -478,8 +494,8 @@ fun Thumbnail(
                         )
                     }
 
-                    val isScrollEnabled by remember(swipeThumbnail, swipeEnabled) {
-                        derivedStateOf { swipeEnabled && swipeThumbnail && isPlayerExpanded() }
+                    val isScrollEnabled by remember(swipeThumbnail, swipeEnabled, artworkMorphEnabled) {
+                        derivedStateOf { swipeEnabled && swipeThumbnail && !artworkMorphEnabled && isPlayerExpanded() }
                     }
 
                     val renderTier by RenderQualityController.tier.collectAsState()
@@ -519,7 +535,7 @@ fun Thumbnail(
                         flingBehavior = rememberSnapFlingBehavior(thumbnailSnapLayoutInfoProvider),
                         userScrollEnabled = isScrollEnabled,
                         modifier = if (isLandscape) {
-                            Modifier.size(dimensions.thumbnailSize + (PlayerHorizontalPadding * 2))
+                            Modifier.size(dimensions.thumbnailSize + (horizontalPadding * 2))
                         } else {
                             Modifier.fillMaxSize()
                         }
@@ -544,7 +560,9 @@ fun Thumbnail(
                                 enableMusicVideoSurface = enableMusicVideoSurface,
                                 onToggleVideoFullscreen = onToggleVideoFullscreen,
                                 onOpenVideoQuality = onOpenVideoQuality,
+                                horizontalPadding = horizontalPadding,
                                 suppressCanvas = suppressCanvas,
+                                canvasArtworkOverride = canvasArtworkOverride,
                                 collapseCornerRadiusDp = collapseCornerRadiusDp,
                                 artworkMorphEnabled = false,
                                 crossfadeMillis = resolvedMorphMillis,
@@ -554,10 +572,15 @@ fun Thumbnail(
 
                     if (morphEnabledHere) {
                         val morphShapeCache = remember { HashMap<Int, RoundedCornerShape>() }
+                        val morphCardSize = if (isNothingTheme) {
+                            (dimensions.thumbnailSize - 12.dp).coerceAtLeast(120.dp)
+                        } else {
+                            dimensions.thumbnailSize
+                        }
                         Box(
                             modifier = Modifier
                                 .align(Alignment.Center)
-                                .size(dimensions.thumbnailSize)
+                                .size(morphCardSize)
                                 .graphicsLayer {
                                     if (collapseCornerRadiusDp != null && (activeArtworkStyle == PlayerArtworkStyle.CARD || activeArtworkStyle == PlayerArtworkStyle.VINYL_SLEEVE)) {
                                         val r = collapseCornerRadiusDp().coerceAtLeast(0f)
@@ -583,6 +606,7 @@ fun Thumbnail(
                                 preloadUrls = preloadUrls,
                                 isUserDragging = { thumbnailLazyGridState.isScrollInProgress && !isSyncingPosition },
                                 aberration = if (isNothingTheme) 0f else 0.35f,
+                                onMorphActiveChange = onMorphActiveChange,
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }
@@ -677,6 +701,7 @@ private fun ThumbnailItem(
     artScale: Float = 1f,
     horizontalPadding: Dp = PlayerHorizontalPadding,
     suppressCanvas: Boolean = false,
+    canvasArtworkOverride: CanvasArtwork? = null,
     swipeEnabled: Boolean = true,
     collapseCornerRadiusDp: (() -> Float)? = null,
     artworkMorphEnabled: Boolean = false,
@@ -718,14 +743,14 @@ private fun ThumbnailItem(
         modifier = modifier
             .then(
                 if (isLandscape) {
-                    Modifier.size(dimensions.thumbnailSize + (PlayerHorizontalPadding * 2))
+                    Modifier.size(dimensions.thumbnailSize + (horizontalPadding * 2))
                 } else {
                     Modifier
                         .width(dimensions.itemWidth)
                         .aspectRatio(1f)
                 }
             )
-            .padding(horizontal = PlayerHorizontalPadding)
+            .padding(horizontal = horizontalPadding)
             .graphicsLayer {
                 val layoutInfo = lazyGridState.layoutInfo
                 val itemKey = item.mediaId.ifEmpty { "unknown_${item.hashCode()}" }
@@ -853,11 +878,49 @@ private fun ThumbnailItem(
                     rotationZ = if (videoActive || coverStyle.artSpinsWithShape || !shapeSpins || !coverStyle.spins) 0f else -rotation.value
                 }
         ) {
+            val canvasEligible = !suppressCanvas &&
+                !dataSaverEnabled &&
+                canvasThumbnailAnimation &&
+                item.mediaId == currentMediaId &&
+                (artworkStyle == PlayerArtworkStyle.CARD || artworkStyle == PlayerArtworkStyle.FULL_BLEED) &&
+                !videoActive
+            val cardCanvasArtwork = if (canvasEligible) {
+                val resolvedOverride = canvasArtworkOverride
+                    ?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() }
+                val albumArtist = item.metadata?.album?.id?.let {
+                    pushkar.chorus.music.ui.utils.MediaMetadataResolver.getCachedAlbumPage(it)
+                        ?.album?.artists?.firstOrNull()?.name
+                }
+                val resolvedArtist = item.metadata?.artists
+                    ?.joinToString(", ") { it.name }
+                    ?.takeIf { it.isNotBlank() }
+                    ?: item.mediaMetadata.artist?.toString()
+                resolvedOverride ?: rememberTrackCanvasArtwork(
+                    mediaId = item.mediaId,
+                    songTitle = (item.metadata?.title ?: item.mediaMetadata.title)?.toString(),
+                    artistName = resolvedArtist,
+                    albumName = (item.metadata?.album?.title ?: item.mediaMetadata.albumTitle)?.toString(),
+                    canvasSource = canvasSource,
+                    enabled = true,
+                    albumArtistName = albumArtist,
+                )
+            } else {
+                null
+            }
+            var isCardCanvasReady by remember(item.mediaId, cardCanvasArtwork?.animated, cardCanvasArtwork?.videoUrl) {
+                mutableStateOf(false)
+            }
+            val cardStaticArtAlpha by animateFloatAsState(
+                targetValue = if (cardCanvasArtwork != null && isCardCanvasReady) 0f else 1f,
+                animationSpec = tween(durationMillis = 180),
+                label = "cardStaticArtAlpha",
+            )
+
             if (videoAlpha < 0.99f) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .graphicsLayer { alpha = 1f - videoAlpha }
+                        .graphicsLayer { alpha = (1f - videoAlpha) * cardStaticArtAlpha }
                 ) {
                     ThumbnailImage(
                         artworkUri = artworkUriToUse?.resize(1200, 1200),
@@ -893,31 +956,16 @@ private fun ThumbnailItem(
                 }
             }
 
-            if (!suppressCanvas && !dataSaverEnabled && canvasThumbnailAnimation && item.mediaId == currentMediaId && !coverStyle.spins && !videoActive) {
-                val albumArtist = item.metadata?.album?.id?.let {
-                    pushkar.chorus.music.ui.utils.MediaMetadataResolver.getCachedAlbumPage(it)
-                        ?.album?.artists?.firstOrNull()?.name
-                }
-                val canvasArtwork = rememberTrackCanvasArtwork(
-                    mediaId = item.mediaId,
-                    songTitle = item.mediaMetadata.title?.toString(),
-                    artistName = item.mediaMetadata.artist?.toString(),
-                    albumName = (item.metadata?.album?.title ?: item.mediaMetadata.albumTitle)?.toString(),
-                    canvasSource = canvasSource,
-                    enabled = true,
-                    albumArtistName = albumArtist,
+            cardCanvasArtwork?.let { artwork ->
+                CanvasArtworkPlayer(
+                    primaryUrl = artwork.animated,
+                    fallbackUrl = artwork.videoUrl,
+                    isPlaying = isPlaying,
+                    surfaceTag = "player_card",
+                    onReadyChanged = { isCardCanvasReady = it },
+                    modifier = Modifier.fillMaxSize(),
+                    onFrameSampled = onFrameSampled,
                 )
-
-                canvasArtwork?.let { artwork ->
-                    CanvasArtworkPlayer(
-                        primaryUrl = artwork.animated,
-                        fallbackUrl = artwork.videoUrl,
-                        isPlaying = isPlaying,
-                        surfaceTag = "player",
-                        modifier = Modifier.fillMaxSize(),
-                        onFrameSampled = onFrameSampled,
-                    )
-                }
             }
             }
         }

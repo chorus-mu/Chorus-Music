@@ -322,8 +322,8 @@
     <string name="audio_normalization">Audio normalization</string>
     <string name="auto_skip_next_on_error">Auto skip to next song when error occurs</string>
     <string name="auto_skip_next_on_error_desc">Ensure your continuous playback experience</string>
-    <string name="stop_music_on_task_clear">Stop music on task clear</string>
-    <string name="stop_music_on_task_clear_desc">Stop playback and remove notification when the app is swiped away from recent apps</string>
+    <string name="stop_music_on_task_clear">Keep playing after closing app</string>
+    <string name="stop_music_on_task_clear_desc">Continue playback even when Chorus is swiped away from recent apps. When off, music stops if the app is removed from recents.</string>
     <string name="equalizer">Equalizer</string>
 
     <string name="storage">Storage</string>
@@ -393,7 +393,7 @@
     <string name="bluetooth_headphones">Bluetooth headphones</string>
     <string name="license">GNU General Public License v3.0</string>
     <string name="standard_lyrics_blur">Standard lyrics blur</string>
-    <string name="spotify_import_title">Import Playlists</string>
+    <string name="spotify_import_title">Import from other apps</string>
     <string name="spotify_import_desc">Connect Spotify, choose playlists, and mirror them into local Chorus Music playlists.</string>
     <string name="spotify_connect">Connect Spotify</string>
     <string name="spotify_refresh">Refresh Spotify library</string>

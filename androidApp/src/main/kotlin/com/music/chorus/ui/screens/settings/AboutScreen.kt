@@ -72,7 +72,7 @@ highlightKey: String? = null) {
     val hazeState = remember { dev.chrisbanes.haze.HazeState() }
     val statusBarTop = WindowInsets.systemBars.only(WindowInsetsSides.Top).asPaddingValues().calculateTopPadding()
 
-    Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Box(modifier = Modifier.fillMaxSize().background(pushkar.chorus.music.ui.theme.pageContainerColor())) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()

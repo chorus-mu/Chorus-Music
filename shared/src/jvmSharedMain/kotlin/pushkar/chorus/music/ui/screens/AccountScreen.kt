@@ -3,17 +3,23 @@ package pushkar.chorus.music.ui.screens
 import androidx.compose.runtime.remember
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextAlign
 import pushkar.chorus.music.ui.component.TopBarBackButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -96,6 +102,22 @@ fun AccountScreen(
                             GridItemPlaceHolder(fillMaxWidth = true, gridItemSize = gridItemSize)
                         }
                     }
+                } else if (playlists.isNullOrEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 48.dp, horizontal = 24.dp),
+                        ) {
+                            Text(
+                                text = "No playlists found",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
                 }
             }
 
@@ -125,6 +147,22 @@ fun AccountScreen(
                     items(8) {
                         ShimmerHost {
                             GridItemPlaceHolder(fillMaxWidth = true, gridItemSize = gridItemSize)
+                        }
+                    }
+                } else if (albums.isNullOrEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 48.dp, horizontal = 24.dp),
+                        ) {
+                            Text(
+                                text = "No albums found",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                            )
                         }
                     }
                 }
@@ -158,6 +196,22 @@ fun AccountScreen(
                             GridItemPlaceHolder(fillMaxWidth = true, gridItemSize = gridItemSize)
                         }
                     }
+                } else if (artists.isNullOrEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 48.dp, horizontal = 24.dp),
+                        ) {
+                            Text(
+                                text = "No artists found",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -165,10 +219,10 @@ fun AccountScreen(
 
     pushkar.chorus.music.ui.component.TopBarHazeOverlay(hazeState = hazeState)
 
-    CenterAlignedTopAppBar(
+    TopAppBar(
         title = {
             pushkar.chorus.music.ui.component.AppTopBarTitle(
-                text = appString(Res.string.account),
+                text = "YouTube Music Profile",
             )
         },
         navigationIcon = {

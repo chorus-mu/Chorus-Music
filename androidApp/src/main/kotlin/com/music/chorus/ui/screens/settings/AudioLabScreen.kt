@@ -124,6 +124,7 @@ fun AudioLabScreen(
     val osSpatializer = rememberSystemSpatializerState(context)
 
     var showSaveDialog by remember { mutableStateOf(false) }
+    var activeDspChip by remember { mutableStateOf<String?>(null) }
     val coroutineScope = rememberCoroutineScope()
     var stemModelDownloaded by remember { mutableStateOf(StemSeparatorEngine.isModelDownloaded(context.filesDir)) }
     var stemDownloading by remember { mutableStateOf(false) }
@@ -156,7 +157,7 @@ fun AudioLabScreen(
     val hazeState = remember { HazeState() }
     val statusBarTop = WindowInsets.systemBars.only(WindowInsetsSides.Top).asPaddingValues().calculateTopPadding()
 
-    Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Box(modifier = Modifier.fillMaxSize().background(pushkar.chorus.music.ui.theme.pageContainerColor())) {
         LazyColumn(
             modifier = Modifier.fillMaxSize().hazeSource(hazeState),
             contentPadding = PaddingValues(
@@ -193,7 +194,10 @@ fun AudioLabScreen(
                                 val isMatch = settings.speed == preset.speed &&
                                     settings.semitones == preset.semitones &&
                                     settings.reverb.enabled == preset.reverb.enabled &&
-                                    (!preset.reverb.enabled || settings.reverb.preset == preset.reverb.preset)
+                                    (!preset.reverb.enabled || (
+                                        settings.reverb.preset == preset.reverb.preset &&
+                                            settings.reverb.wet == preset.reverb.wet
+                                    ))
                                 FilterChip(
                                     selected = isMatch,
                                     onClick = { applySettings(preset.copy(
@@ -201,21 +205,31 @@ fun AudioLabScreen(
                                         spatial8dSpeed = settings.spatial8dSpeed,
                                         spatial8dDepth = settings.spatial8dDepth,
                                         stereoWidener = settings.stereoWidener,
+                                        stereoWidth = settings.stereoWidth,
+                                        spatial360 = settings.spatial360,
                                     )) },
                                     label = { Text(EffectPresets.labelFor(id)) },
                                 )
                             }
                             val flatPreset = DspPresets.FLAT
-                            val isDspFlat = !settings.stereoWidener && !settings.reverb.enabled
+                            val isDspFlat = !settings.stereoWidener &&
+                                !settings.reverb.enabled &&
+                                !settings.spatial8dEnabled &&
+                                !settings.spatial360.enabled &&
+                                activeDspChip != "bass_boost"
                             FilterChip(
                                 selected = isDspFlat,
                                 onClick = {
+                                    activeDspChip = "flat"
                                     eqViewModel.applyDspConfig(flatPreset)
                                     applySettings(
                                         settings.copy(
-                                            stereoWidener = flatPreset.stereoWidth > 1.0f,
+                                            stereoWidener = false,
+                                            stereoWidth = 1.35f,
+                                            spatial8dEnabled = false,
+                                            spatial360 = settings.spatial360.copy(enabled = false),
                                             reverb = settings.reverb.copy(
-                                                enabled = flatPreset.reverbWetMix > 0f,
+                                                enabled = false,
                                                 wet = (flatPreset.reverbWetMix * 100f).roundToInt(),
                                             ),
                                         ),
@@ -224,19 +238,12 @@ fun AudioLabScreen(
                                 label = { Text("DSP Flat") },
                             )
                             val bassBoostPreset = DspPresets.BASS_BOOST
+                            val isBassBoost = activeDspChip == "bass_boost"
                             FilterChip(
-                                selected = false,
+                                selected = isBassBoost,
                                 onClick = {
+                                    activeDspChip = "bass_boost"
                                     eqViewModel.applyDspConfig(bassBoostPreset)
-                                    applySettings(
-                                        settings.copy(
-                                            stereoWidener = bassBoostPreset.stereoWidth > 1.0f,
-                                            reverb = settings.reverb.copy(
-                                                enabled = bassBoostPreset.reverbWetMix > 0f,
-                                                wet = (bassBoostPreset.reverbWetMix * 100f).roundToInt(),
-                                            ),
-                                        ),
-                                    )
                                 },
                                 label = { Text("Bass Boost") },
                             )
@@ -248,9 +255,11 @@ fun AudioLabScreen(
                             FilterChip(
                                 selected = isSpatialWide,
                                 onClick = {
+                                    activeDspChip = "spatial_wide"
                                     applySettings(
                                         settings.copy(
                                             stereoWidener = spatialWidePreset.stereoWidth > 1.0f,
+                                            stereoWidth = spatialWidePreset.stereoWidth,
                                             reverb = EffectPresets.withRoom(settings.reverb, 3).copy(
                                                 enabled = spatialWidePreset.reverbWetMix > 0f,
                                                 wet = spatialWideWet,
@@ -258,7 +267,35 @@ fun AudioLabScreen(
                                         ),
                                     )
                                 },
-                                label = { Text("Spatial Wide") },
+                                label = { Text("Wide + Reverb") },
+                            )
+                            FilterChip(
+                                selected = settings.stereoWidener,
+                                onClick = {
+                                    if (activeDspChip == "flat") activeDspChip = null
+                                    applySettings(settings.copy(stereoWidener = !settings.stereoWidener))
+                                },
+                                label = { Text("Stereo Widener") },
+                            )
+                            FilterChip(
+                                selected = settings.spatial8dEnabled,
+                                onClick = {
+                                    if (activeDspChip == "flat") activeDspChip = null
+                                    applySettings(settings.copy(spatial8dEnabled = !settings.spatial8dEnabled))
+                                },
+                                label = { Text("8D Orbit") },
+                            )
+                            FilterChip(
+                                selected = settings.spatial360.enabled,
+                                onClick = {
+                                    if (activeDspChip == "flat") activeDspChip = null
+                                    applySettings(
+                                        settings.copy(
+                                            spatial360 = settings.spatial360.copy(enabled = !settings.spatial360.enabled),
+                                        ),
+                                    )
+                                },
+                                label = { Text("Spatial 360") },
                             )
                             customPresets.forEach { saved ->
                                 FilterChip(
@@ -482,7 +519,12 @@ fun AudioLabScreen(
                                 )
                                 Text(
                                     text = if (s360.enabled) {
-                                        "${EffectPresets.spatial360Label(s360.mode)} · ${EffectPresets.earProfileLabel(s360.earProfile)} ear fit"
+                                        val modeTag = if (AudioLabController.getSpatial360Telemetry().objectModeActive) {
+                                            "HRTF + 4-Stem Objects"
+                                        } else {
+                                            "HRTF Real-Time"
+                                        }
+                                        "${EffectPresets.spatial360Label(s360.mode)} · $modeTag · ${EffectPresets.earProfileLabel(s360.earProfile)} ear fit"
                                     } else {
                                         "Spherical headphone soundstage (off)"
                                     },

@@ -26,9 +26,38 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.rounded.BrightnessAuto
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
+import pushkar.chorus.music.constants.CustomSecondaryColorKey
+import pushkar.chorus.music.constants.CustomTertiaryColorKey
+import pushkar.chorus.music.constants.DynamicColorModeKey
+import pushkar.chorus.music.constants.DynamicSingleColorKey
+import pushkar.chorus.music.constants.GradientWashEnabledKey
+import pushkar.chorus.music.constants.MultiColorBlendIntensityKey
+import pushkar.chorus.music.constants.MultiColorPresetIdKey
+import pushkar.chorus.music.constants.MultiColorThemeEnabledKey
+import pushkar.chorus.music.ui.theme.DEFAULT_MULTI_COLOR_INTENSITY
+import pushkar.chorus.music.ui.theme.DEFAULT_MULTI_COLOR_PRESET_ID
+import pushkar.chorus.music.ui.theme.LocalMultiColorTheme
+import pushkar.chorus.music.ui.theme.MultiColorPresets
+import pushkar.chorus.music.ui.theme.MultiColorThemePreset
+import pushkar.chorus.music.ui.theme.backdropBrush
+import pushkar.chorus.music.ui.theme.buildCustomColorPreset
+import pushkar.chorus.music.ui.theme.findMultiColorPreset
+import pushkar.chorus.music.ui.theme.pageContainerColor
+import pushkar.chorus.music.ui.theme.seedToGradientPreset
+import pushkar.chorus.music.ui.theme.swatchBrush
+import kotlin.math.roundToInt
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -137,30 +166,60 @@ highlightKey: String? = null) {
         DefaultThemeColor.toArgb()
     )
     val (dynamicTheme, onDynamicThemeChange) = rememberPreference(DynamicThemeKey, defaultValue = true)
+    val (multiColorEnabled, onMultiColorEnabledChange) = rememberPreference(MultiColorThemeEnabledKey, defaultValue = false)
+    val (multiColorPresetId, onMultiColorPresetIdChange) = rememberPreference(MultiColorPresetIdKey, defaultValue = DEFAULT_MULTI_COLOR_PRESET_ID)
+    val (multiColorIntensity, onMultiColorIntensityChange) = rememberPreference(MultiColorBlendIntensityKey, defaultValue = DEFAULT_MULTI_COLOR_INTENSITY)
+    val (gradientWashEnabled, onGradientWashEnabledChange) = rememberPreference(GradientWashEnabledKey, defaultValue = false)
+    val (customSecondaryColorInt, onCustomSecondaryColorChange) = rememberPreference(CustomSecondaryColorKey, defaultValue = 0)
+    val (customTertiaryColorInt, onCustomTertiaryColorChange) = rememberPreference(CustomTertiaryColorKey, defaultValue = 0)
+    val (dynamicColorMode, onDynamicColorModeChange) = rememberPreference(DynamicColorModeKey, defaultValue = "SINGLE")
+    val customSecondaryColor = if (customSecondaryColorInt != 0) Color(customSecondaryColorInt) else null
+    val customTertiaryColor = if (customTertiaryColorInt != 0) Color(customTertiaryColorInt) else null
+    var activeSlot by remember { mutableIntStateOf(0) } // 0=Primary, 1=Secondary, 2=Tertiary
+    val activeMultiColorPreset = remember(multiColorPresetId) { findMultiColorPreset(multiColorPresetId) }
+    val activeThemeMultiColor = LocalMultiColorTheme.current
+    val isDark = isSystemInDarkTheme().let { sys ->
+        when (darkMode) {
+            DarkMode.ON -> true
+            DarkMode.OFF -> false
+            DarkMode.AUTO -> sys
+        }
+    }
 
     val selectedThemeColor = Color(selectedThemeColorInt)
 
     val handleColorSelection: (Color) -> Unit = { color ->
         onMonochromeModeChange(false)
         onNothingThemeChange(false)
-        onSelectedThemeColorChange(color.toArgb())
-        onDynamicThemeChange(color == DefaultThemeColor)
+        onMultiColorEnabledChange(false)
+        onDynamicThemeChange(false)
+        when (activeSlot) {
+            0 -> onSelectedThemeColorChange(color.toArgb())
+            1 -> onCustomSecondaryColorChange(color.toArgb())
+            2 -> onCustomTertiaryColorChange(color.toArgb())
+        }
     }
     val hazeState = remember { dev.chrisbanes.haze.HazeState() }
     val statusBarTop = WindowInsets.systemBars.only(WindowInsetsSides.Top).asPaddingValues().calculateTopPadding()
 
-    Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Box(modifier = Modifier.fillMaxSize().background(pageContainerColor())) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .hazeSource(state = hazeState)
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.1f),
-                            MaterialTheme.colorScheme.surface
+                .then(
+                    if (gradientWashEnabled) {
+                        Modifier
+                    } else {
+                        Modifier.background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.08f),
+                                    MaterialTheme.colorScheme.surface
+                                )
+                            )
                         )
-                    )
+                    }
                 ),
             contentPadding = PaddingValues(
                 start = 16.dp,
@@ -326,6 +385,7 @@ highlightKey: String? = null) {
                                         val next = !dynamicTheme
                                         onDynamicThemeChange(next)
                                         if (next) {
+                                            onMultiColorEnabledChange(false)
                                             onSelectedThemeColorChange(DefaultThemeColor.toArgb())
                                         }
                                     }
@@ -336,6 +396,7 @@ highlightKey: String? = null) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                    modifier = Modifier.weight(1f).padding(end = 12.dp),
                                 ) {
                                     Box(
                                         modifier = Modifier
@@ -351,45 +412,282 @@ highlightKey: String? = null) {
                                             modifier = Modifier.size(24.dp),
                                         )
                                     }
-                                    Text(
-                                        text = stringResource(R.string.palette_dynamic),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Medium,
-                                    )
+                                    Column {
+                                        Text(
+                                            text = stringResource(R.string.palette_dynamic),
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Medium,
+                                        )
+                                        Text(
+                                            text = "Multi-color expressive palette from the current song's cover art",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
                                 }
                                 androidx.compose.material3.Switch(
                                     checked = dynamicTheme,
                                     onCheckedChange = { next ->
                                         onDynamicThemeChange(next)
                                         if (next) {
+                                            onMultiColorEnabledChange(false)
                                             onSelectedThemeColorChange(DefaultThemeColor.toArgb())
                                         }
                                     },
                                 )
                             }
 
+                            if (dynamicTheme) {
+                                HorizontalDivider(
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f),
+                                )
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        text = "Dynamic Color Mode",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        listOf(
+                                            "SINGLE" to "Single",
+                                            "DUAL" to "Dual",
+                                            "MULTI" to "Multi",
+                                        ).forEach { (mode, label) ->
+                                            val isSelected = dynamicColorMode == mode
+                                            Surface(
+                                                shape = RoundedCornerShape(50),
+                                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainer,
+                                                border = BorderStroke(
+                                                    1.dp,
+                                                    if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                                                ),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .clip(RoundedCornerShape(50))
+                                                    .clickable { onDynamicColorModeChange(mode) },
+                                            ) {
+                                                Box(
+                                                    contentAlignment = Alignment.Center,
+                                                    modifier = Modifier.padding(vertical = 8.dp),
+                                                ) {
+                                                    Text(
+                                                        text = label,
+                                                        style = MaterialTheme.typography.labelLarge,
+                                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                        color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
                             if (!dynamicTheme) {
+                                val slotCount = 1 + (if (customSecondaryColor != null) 1 else 0) + (if (customTertiaryColor != null) 1 else 0)
+                                val activeSlotColor = when (activeSlot) {
+                                    1 -> customSecondaryColor
+                                    2 -> customTertiaryColor
+                                    else -> selectedThemeColor
+                                }
                                 HorizontalDivider(
                                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
                                 )
-                                FlowRow(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
-                                    verticalArrangement = Arrangement.spacedBy(20.dp)
-                                ) {
-                                    PaletteColors
-                                        .filter { it.seedColor != Color.Transparent }
-                                        .forEach { palette ->
-                                            PaletteItem(
-                                                palette = palette,
-                                                isSelected = selectedThemeColor == palette.seedColor,
-                                                onClick = { handleColorSelection(palette.seedColor) },
-                                            )
+                                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = "Color Mixer",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                        Text(
+                                            text = if (slotCount == 1) "Single-Color (TonalSpot)" else "Custom $slotCount-Color Blend",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
+
+                                    // 3 Interactive Color Slots: Primary · Secondary (optional) · Tertiary (optional)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        listOf(
+                                            Triple(0, "Primary", selectedThemeColor),
+                                            Triple(1, "Secondary", customSecondaryColor),
+                                            Triple(2, "Tertiary", customTertiaryColor),
+                                        ).forEach { (slotIndex, label, slotColor) ->
+                                            val isSlotSelected = activeSlot == slotIndex
+                                            Surface(
+                                                shape = RoundedCornerShape(12.dp),
+                                                color = if (isSlotSelected) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.surfaceContainer,
+                                                border = BorderStroke(
+                                                    width = if (isSlotSelected) 2.dp else 1.dp,
+                                                    color = if (isSlotSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                                                ),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .clickable { activeSlot = slotIndex },
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(18.dp)
+                                                            .clip(CircleShape)
+                                                            .background(slotColor ?: Color.Transparent)
+                                                            .border(
+                                                                1.dp,
+                                                                MaterialTheme.colorScheme.outlineVariant,
+                                                                CircleShape,
+                                                            ),
+                                                    )
+                                                    Text(
+                                                        text = if (slotColor == null && slotIndex > 0) "$label\nOff" else label,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = if (isSlotSelected) FontWeight.Bold else FontWeight.Medium,
+                                                        maxLines = 2,
+                                                    )
+                                                }
+                                            }
                                         }
+                                    }
+
+                                    // Clear button when editing optional Secondary or Tertiary slot
+                                    if (activeSlot > 0 && activeSlotColor != null) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.End,
+                                        ) {
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                                modifier = Modifier
+                                                    .clip(CircleShape)
+                                                    .clickable {
+                                                        if (activeSlot == 1) onCustomSecondaryColorChange(0)
+                                                        if (activeSlot == 2) onCustomTertiaryColorChange(0)
+                                                    },
+                                            ) {
+                                                Text(
+                                                    text = "Clear ${if (activeSlot == 1) "Secondary" else "Tertiary"}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    FlowRow(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
+                                        verticalArrangement = Arrangement.spacedBy(20.dp)
+                                    ) {
+                                        PaletteColors
+                                            .filter { it.seedColor != Color.Transparent }
+                                            .forEach { palette ->
+                                                PaletteItem(
+                                                    palette = palette,
+                                                    isSelected = activeSlotColor == palette.seedColor,
+                                                    onClick = { handleColorSelection(palette.seedColor) },
+                                                )
+                                            }
+                                    }
+
+                                    HorizontalDivider(
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f),
+                                        modifier = Modifier.padding(top = 4.dp),
+                                    )
+                                    Text(
+                                        text = "Quick Templates (tap to load & tweak)",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        MultiColorPresets.chunked(2).forEach { rowPresets ->
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                rowPresets.forEach { preset ->
+                                                    val matches = selectedThemeColor == preset.primary &&
+                                                        customSecondaryColor == preset.secondary &&
+                                                        customTertiaryColor == preset.tertiary
+                                                    MultiColorPresetCard(
+                                                        preset = preset,
+                                                        isSelected = matches,
+                                                        onClick = {
+                                                            onMonochromeModeChange(false)
+                                                            onNothingThemeChange(false)
+                                                            onDynamicThemeChange(false)
+                                                            onMultiColorEnabledChange(false)
+                                                            onSelectedThemeColorChange(preset.primary.toArgb())
+                                                            onCustomSecondaryColorChange(preset.secondary.toArgb())
+                                                            onCustomTertiaryColorChange(preset.tertiary.toArgb())
+                                                            onMultiColorPresetIdChange(preset.id)
+                                                        },
+                                                        modifier = Modifier.weight(1f),
+                                                    )
+                                                }
+                                                if (rowPresets.size == 1) {
+                                                    Spacer(modifier = Modifier.weight(1f))
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
+                }
+            }
+
+            if (!nothingTheme) {
+                item {
+                    val customBlendPreview = remember(selectedThemeColor, customSecondaryColor, customTertiaryColor) {
+                        buildCustomColorPreset(selectedThemeColor, customSecondaryColor, customTertiaryColor)
+                    }
+                    val washPreviewPreset = remember(
+                        monochromeMode,
+                        dynamicTheme,
+                        customBlendPreview,
+                        activeThemeMultiColor,
+                        selectedThemeColor,
+                        activeMultiColorPreset,
+                        isDark,
+                    ) {
+                        when {
+                            monochromeMode -> pushkar.chorus.music.ui.theme.IdleGrayGradientPreset
+                            dynamicTheme && activeThemeMultiColor != null -> activeThemeMultiColor
+                            customBlendPreview != null -> customBlendPreview
+                            selectedThemeColor != DefaultThemeColor -> seedToGradientPreset(selectedThemeColor, isDark)
+                            else -> pushkar.chorus.music.ui.theme.IdleGrayGradientPreset
+                        }
+                    }
+                    AmbientGradientWashSection(
+                        enabled = gradientWashEnabled,
+                        previewPreset = washPreviewPreset,
+                        intensity = multiColorIntensity,
+                        isDark = isDark,
+                        onToggle = onGradientWashEnabledChange,
+                        onIntensityChange = onMultiColorIntensityChange,
+                    )
                 }
             }
         }
@@ -600,6 +898,310 @@ fun PaletteItem(
                     contentDescription = null,
                     tint = if (palette.seedColor == Color.Transparent) MaterialTheme.colorScheme.onSurfaceVariant else colorScheme.onPrimary,
                     modifier = Modifier.size(24.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MultiColorThemeSection(
+    enabled: Boolean,
+    activePreset: MultiColorThemePreset,
+    isDark: Boolean,
+    onToggle: (Boolean) -> Unit,
+    onSelectPreset: (MultiColorThemePreset) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(
+            text = "Multi-Color Presets",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.primary,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(start = 4.dp),
+        )
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.72f),
+            ),
+            elevation = CardDefaults.cardElevation(0.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onToggle(!enabled) }
+                        .padding(vertical = 4.dp, horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text(
+                            text = "Fixed Multi-Color Accents",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = "Optional fixed 3-color accents (overrides song colors)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = enabled,
+                        onCheckedChange = onToggle,
+                    )
+                }
+
+                // 2-Column Preset Grid
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    MultiColorPresets.chunked(2).forEach { rowPresets ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            rowPresets.forEach { preset ->
+                                MultiColorPresetCard(
+                                    preset = preset,
+                                    isSelected = enabled && activePreset.id == preset.id,
+                                    onClick = { onSelectPreset(preset) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            if (rowPresets.size == 1) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AmbientGradientWashSection(
+    enabled: Boolean,
+    previewPreset: MultiColorThemePreset,
+    intensity: Float,
+    isDark: Boolean,
+    onToggle: (Boolean) -> Unit,
+    onIntensityChange: (Float) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(
+            text = "Ambient Gradient Wash",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.primary,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(start = 4.dp),
+        )
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.72f),
+            ),
+            elevation = CardDefaults.cardElevation(0.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onToggle(!enabled) }
+                        .padding(vertical = 4.dp, horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text(
+                            text = "Enable Gradient Wash",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = "Subtle ambient gradient behind the app (works with Dynamic, Presets, and Single-Color)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = enabled,
+                        onCheckedChange = onToggle,
+                    )
+                }
+
+                // Live Preview Card
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (isDark) Color(0xFF0E0E13) else Color(0xFFFBF9FF))
+                        .then(
+                            if (enabled) {
+                                Modifier.background(previewPreset.backdropBrush(isDark, intensity))
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .border(
+                            width = 1.dp,
+                            brush = previewPreset.swatchBrush(),
+                            shape = RoundedCornerShape(14.dp),
+                        )
+                        .padding(14.dp),
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = previewPreset.name,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isDark) Color.White else Color(0xFF121218),
+                            )
+                            Text(
+                                text = if (enabled) "Active" else "Off",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isDark) Color.White.copy(alpha = 0.72f) else Color(0xFF121218).copy(alpha = 0.72f),
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(
+                                "Primary" to previewPreset.primary,
+                                "Secondary" to previewPreset.secondary,
+                                "Tertiary" to previewPreset.tertiary,
+                            ).forEach { (label, color) ->
+                                Surface(
+                                    shape = CircleShape,
+                                    color = color,
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (androidx.core.graphics.ColorUtils.calculateContrast(
+                                                Color.White.toArgb(),
+                                                color.toArgb(),
+                                            ) >= androidx.core.graphics.ColorUtils.calculateContrast(
+                                                Color.Black.toArgb(),
+                                                color.toArgb(),
+                                            )
+                                        ) Color.White else Color.Black,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Blend Intensity Slider
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Blend Intensity",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        Text(
+                            text = "${(intensity.coerceIn(0.08f, 0.38f) * 100).roundToInt()}%",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    @Suppress("DEPRECATION")
+                    Slider(
+                        value = intensity.coerceIn(0.08f, 0.38f),
+                        onValueChange = onIntensityChange,
+                        valueRange = 0.08f..0.38f,
+                        enabled = enabled,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MultiColorPresetCard(
+    preset: MultiColorThemePreset,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val borderWidth by animateDpAsState(
+        targetValue = if (isSelected) 2.5.dp else 1.dp,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        label = "presetBorderWidth",
+    )
+    Box(
+        modifier = modifier
+            .height(62.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(preset.swatchBrush())
+            .border(
+                width = borderWidth,
+                color = if (isSelected) MaterialTheme.colorScheme.onSurface else Color.White.copy(alpha = 0.22f),
+                shape = RoundedCornerShape(14.dp),
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .clip(RoundedCornerShape(8.dp))
+                .background(Color.Black.copy(alpha = 0.42f))
+                .padding(horizontal = 6.dp, vertical = 2.dp),
+        ) {
+            Text(
+                text = preset.name,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White,
+                maxLines = 1,
+            )
+        }
+        if (isSelected) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .size(20.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.55f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = "Selected",
+                    tint = Color.White,
+                    modifier = Modifier.size(14.dp),
                 )
             }
         }

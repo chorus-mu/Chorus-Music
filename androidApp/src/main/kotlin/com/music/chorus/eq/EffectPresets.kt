@@ -38,6 +38,7 @@ data class AudioEffectSettings(
     val spatial8dSpeed: Float = 0.14f,
     val spatial8dDepth: Float = 0.75f,
     val stereoWidener: Boolean = false,
+    val stereoWidth: Float = 1.35f,
     val spatial360: Spatial360Settings = Spatial360Settings(),
 )
 

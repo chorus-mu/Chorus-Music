@@ -745,7 +745,7 @@ fun LockscreenSettings(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .background(pushkar.chorus.music.ui.theme.pageContainerColor()),
     ) {
         val baseSheetFraction = if (focusMode == CustomiserFocusMode.CLOCK) 0.56f else 0.58f
         val canvasHeightFraction by animateFloatAsState(

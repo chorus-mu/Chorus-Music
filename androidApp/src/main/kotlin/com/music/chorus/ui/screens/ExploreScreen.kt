@@ -312,6 +312,18 @@ internal fun ExploreTabContent(
                                     )
                                 }
                         ) {
+                            val moodScheme = MaterialTheme.colorScheme
+                            val moodHash = kotlin.math.abs(item.title.hashCode())
+                            val moodAccent = when (moodHash % 3) {
+                                0 -> moodScheme.primary
+                                1 -> moodScheme.secondary
+                                else -> moodScheme.tertiary
+                            }
+                            val moodSecondary = when ((moodHash + 1) % 3) {
+                                0 -> moodScheme.primary
+                                1 -> moodScheme.secondary
+                                else -> moodScheme.tertiary
+                            }
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -326,8 +338,8 @@ internal fun ExploreTabContent(
                                         } else {
                                             Brush.linearGradient(
                                                 colors = listOf(
-                                                    MaterialTheme.colorScheme.surfaceContainerHigh,
-                                                    MaterialTheme.colorScheme.surfaceContainerLow,
+                                                    androidx.compose.ui.graphics.lerp(moodScheme.surfaceContainerHigh, moodAccent, 0.44f),
+                                                    androidx.compose.ui.graphics.lerp(moodScheme.surfaceContainerLow, moodSecondary, 0.26f),
                                                 )
                                             )
                                         }
@@ -340,7 +352,7 @@ internal fun ExploreTabContent(
                                             .background(
                                                 Brush.radialGradient(
                                                     colors = listOf(
-                                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f),
+                                                        moodAccent.copy(alpha = 0.24f),
                                                         Color.Transparent,
                                                     )
                                                 )
@@ -363,7 +375,7 @@ internal fun ExploreTabContent(
                                             .padding(14.dp)
                                             .size(6.dp)
                                             .clip(CircleShape)
-                                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.8f))
+                                            .background(moodAccent.copy(alpha = 0.88f))
                                     )
                                 }
                                 Text(

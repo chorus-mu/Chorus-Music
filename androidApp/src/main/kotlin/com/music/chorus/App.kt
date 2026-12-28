@@ -111,6 +111,10 @@ class App : Application(), SingletonImageLoader.Factory {
 
         applicationScope.launch(Dispatchers.IO) {
             cachedCoilCacheSize = dataStore.data.map { it[MaxImageCacheSizeKey] ?: 256 }.first()
+            getSharedPreferences(SESSION_PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putInt(KEY_COIL_CACHE_SIZE_MB, cachedCoilCacheSize ?: 256)
+                .apply()
             cacheDir.listFiles()?.forEach { file ->
                 val n = file.name
                 if (file.isFile && (n.startsWith("export_source_") || n.startsWith("export_cover_") || n.startsWith("export_result_"))) {
@@ -314,29 +318,30 @@ class App : Application(), SingletonImageLoader.Factory {
 
     private val coilHttpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            .dispatcher(Dispatcher().apply { maxRequestsPerHost = 16 })
-            .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(20, TimeUnit.SECONDS)
+            .dispatcher(Dispatcher().apply { maxRequestsPerHost = 24 })
+            .connectionPool(ConnectionPool(24, 5, TimeUnit.MINUTES))
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(12, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
             .build()
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader {
-        val cacheSize = cachedCoilCacheSize ?: runBlocking {
-            dataStore.data.map { it[MaxImageCacheSizeKey] ?: 256 }.first()
-        }
+        val cacheSize = cachedCoilCacheSize
+            ?: getSharedPreferences(SESSION_PREFS, Context.MODE_PRIVATE)
+                .getInt(KEY_COIL_CACHE_SIZE_MB, 256)
+                .also { cachedCoilCacheSize = it }
         return ImageLoader.Builder(this).apply {
             components {
                 add(pushkar.chorus.music.utils.ArtworkQualityInterceptor())
                 add(OkHttpNetworkFetcherFactory(callFactory = { coilHttpClient }))
             }
-            crossfade(200)
+            crossfade(80)
             allowHardware(Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
 
             memoryCache {
                 MemoryCache.Builder()
-                    .maxSizePercent(context, 0.12)
+                    .maxSizePercent(context, 0.25)
                     .build()
             }
             if (cacheSize == 0) {
@@ -355,6 +360,7 @@ class App : Application(), SingletonImageLoader.Factory {
     companion object {
         private const val SESSION_PREFS = "chorus_session_hygiene"
         private const val KEY_VISITOR_DATA_FETCHED_AT = "visitor_data_fetched_at_ms"
+        private const val KEY_COIL_CACHE_SIZE_MB = "coil_cache_size_mb"
         private const val VISITOR_DATA_TTL_MS = 24L * 60 * 60 * 1000L
 
         val sessionReady = CompletableDeferred<Unit>()

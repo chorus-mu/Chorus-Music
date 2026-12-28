@@ -91,7 +91,7 @@ fun AccountStatsScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(pushkar.chorus.music.ui.theme.pageContainerColor())
             .windowInsetsPadding(LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Horizontal)),
     ) {
         CenterAlignedTopAppBar(

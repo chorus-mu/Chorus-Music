@@ -36,11 +36,84 @@ fun chorusmusicTheme(
     isNothingTheme: Boolean = false,
     themeColor: Color = DefaultThemeColor,
     coverPalette: CoverPalette? = null,
+    multiColorEnabled: Boolean = false,
+    multiColorPresetId: String? = null,
+    multiColorIntensity: Float = DEFAULT_MULTI_COLOR_INTENSITY,
+    gradientWashEnabled: Boolean = false,
+    customSecondaryColor: Color? = null,
+    customTertiaryColor: Color? = null,
+    dynamicSingleColor: Boolean = true,
+    dynamicColorMode: String = if (dynamicSingleColor) "SINGLE" else "MULTI",
     content: @Composable () -> Unit,
 ) {
-    val (effectiveSeed, style) = remember(coverPalette, themeColor, darkTheme, isMonochrome) {
+    val activeMultiColorPreset = remember(
+        multiColorEnabled,
+        multiColorPresetId,
+        coverPalette,
+        themeColor,
+        customSecondaryColor,
+        customTertiaryColor,
+        dynamicColorMode,
+        darkTheme,
+        isNothingTheme,
+        isMonochrome,
+    ) {
+        when {
+            isNothingTheme || isMonochrome -> null
+            customSecondaryColor != null || customTertiaryColor != null ->
+                buildCustomColorPreset(themeColor, customSecondaryColor, customTertiaryColor)
+            multiColorEnabled -> findMultiColorPreset(multiColorPresetId)
+            coverPalette != null -> when (dynamicColorMode) {
+                "DUAL" -> coverPalette.toDualColorPreset(darkTheme)
+                "MULTI" -> coverPalette.toMultiColorPreset(darkTheme)
+                else -> null
+            }
+            else -> null
+        }
+    }
+
+    val activeGradientPreset = remember(
+        gradientWashEnabled,
+        isNothingTheme,
+        isMonochrome,
+        activeMultiColorPreset,
+        coverPalette,
+        dynamicColorMode,
+        themeColor,
+        darkTheme,
+    ) {
+        when {
+            !gradientWashEnabled || isNothingTheme -> null
+            isMonochrome -> IdleGrayGradientPreset
+            activeMultiColorPreset != null -> activeMultiColorPreset
+            coverPalette != null -> when (dynamicColorMode) {
+                "SINGLE" -> coverPalette.toSingleColorPreset(darkTheme) ?: IdleGrayGradientPreset
+                "DUAL" -> coverPalette.toDualColorPreset(darkTheme) ?: IdleGrayGradientPreset
+                else -> coverPalette.toMultiColorPreset(darkTheme) ?: IdleGrayGradientPreset
+            }
+            themeColor != DefaultThemeColor -> {
+                val hsl = FloatArray(3)
+                ColorUtils.colorToHSL(themeColor.toArgb(), hsl)
+                val h = ((hsl[0] % 360f) + 360f) % 360f
+                val s = hsl[1].coerceIn(0.45f, 0.82f)
+                val l = if (darkTheme) 0.52f else 0.46f
+                MultiColorThemePreset(
+                    id = "single_seed_tonal_wash",
+                    name = "Selected Color",
+                    primary = Color.hsl(h, s, l),
+                    secondary = Color.hsl(h, (s * 0.88f).coerceIn(0.38f, 0.78f), (l + 0.06f).coerceIn(0.28f, 0.68f)),
+                    tertiary = Color.hsl(h, (s * 0.76f).coerceIn(0.30f, 0.70f), (l - 0.10f).coerceIn(0.20f, 0.58f)),
+                )
+            }
+            else -> IdleGrayGradientPreset
+        }
+    }
+
+    val (effectiveSeed, style) = remember(coverPalette, themeColor, darkTheme, isMonochrome, activeMultiColorPreset) {
         if (isMonochrome) {
             Color(0xFF808080) to PaletteStyle.Monochrome
+        } else if (activeMultiColorPreset != null) {
+            activeMultiColorPreset.primary to PaletteStyle.Expressive
         } else if (coverPalette != null) {
             val extractedSeed = coverPalette.toThemeSeedColor(darkTheme)
             if (extractedSeed == null) {
@@ -79,8 +152,12 @@ fun chorusmusicTheme(
             specVersion = ColorSpec.SpecVersion.SPEC_2025,
             style = style,
         )
-        remember(dynamicScheme, isMonochrome) {
-            if (isMonochrome) dynamicScheme.toGrayscaleColorScheme() else dynamicScheme
+        remember(dynamicScheme, isMonochrome, activeMultiColorPreset, darkTheme) {
+            when {
+                isMonochrome -> dynamicScheme.toGrayscaleColorScheme()
+                activeMultiColorPreset != null -> dynamicScheme.withMultiColorAccents(activeMultiColorPreset, darkTheme)
+                else -> dynamicScheme
+            }
         }
     }
 
@@ -104,6 +181,9 @@ fun chorusmusicTheme(
         LocalIsNothingTheme provides isNothingTheme,
         LocalNothingTokens provides nothingTokens,
         LocalNothingBorderSpec provides nothingBorderSpec,
+        LocalMultiColorTheme provides activeMultiColorPreset,
+        LocalGradientWashPreset provides activeGradientPreset,
+        LocalMultiColorIntensity provides multiColorIntensity,
     ) {
         MaterialTheme(
             colorScheme = targetColorScheme,

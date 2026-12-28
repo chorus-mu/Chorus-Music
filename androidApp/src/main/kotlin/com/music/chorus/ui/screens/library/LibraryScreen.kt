@@ -11,7 +11,11 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
+import pushkar.chorus.music.ui.component.TopFadeBlur
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.LaunchedEffect
@@ -154,6 +158,7 @@ fun LibraryScreen(
     val isRefreshing by viewModel.isRefreshing.collectAsState()
     val pullRefreshState = rememberPullToRefreshState()
     BindTopRefreshOverlay(pullRefreshState = pullRefreshState, isRefreshing = isRefreshing)
+    val libraryHazeState = remember { HazeState() }
 
     Box(modifier = Modifier.fillMaxSize()) {
         CompositionLocalProvider(LocalPlayerAwareWindowInsets provides contentInsets) {
@@ -162,7 +167,9 @@ fun LibraryScreen(
                 isRefreshing = isRefreshing,
                 onRefresh = viewModel::refresh,
                 indicator = {},
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .hazeSource(state = libraryHazeState),
             ) {
                 HorizontalPager(
                     state = pagerState,
@@ -212,6 +219,15 @@ fun LibraryScreen(
                 }
             }
         }
+
+        TopFadeBlur(
+            hazeState = libraryHazeState,
+            pageColor = MaterialTheme.colorScheme.background,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .height(topHeaderInset + headerHeightDp + 16.dp),
+        )
 
         Box(
             modifier = Modifier

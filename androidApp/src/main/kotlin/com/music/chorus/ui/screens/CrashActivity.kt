@@ -11,10 +11,14 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FloatingActionButtonDefaults
@@ -25,8 +29,16 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
+import kotlinx.coroutines.delay
+import pushkar.chorus.music.ui.component.TopBarHazeOverlay
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -169,88 +181,31 @@ fun CrashScreen(
     onShare: () -> Unit,
     onCopy: () -> Unit
 ) {
-    val context = LocalContext.current
     val isNothing = MaterialTheme.isNothingTheme
     val nothingTokens = LocalNothingTokens.current
+    val bgColor = if (isNothing) nothingTokens.canvas else MaterialTheme.colorScheme.surface
+    val hazeState = remember { HazeState() }
+    var hazeReady by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(260L)
+        hazeReady = true
+    }
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
-    Scaffold(
-        topBar = {
-            Column {
-                CenterAlignedTopAppBar(
-                    title = {
-                        Text(
-                            text = if (isNothing) stringResource(R.string.crash_title).uppercase() else stringResource(R.string.crash_title),
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    actions = {
-                        TopBarActionGroup {
-                            TopBarActionGroupItem(onClick = onRestart) {
-                                Icon(
-                                    painter = painterResource(R.drawable.refresh),
-                                    contentDescription = stringResource(R.string.restart),
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            TopBarActionGroupItem(onClick = onCopy) {
-                                Icon(
-                                    painter = painterResource(R.drawable.content_copy),
-                                    contentDescription = stringResource(R.string.copy_logs),
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            TopBarActionGroupItem(onClick = onClose) {
-                                Icon(
-                                    painter = painterResource(R.drawable.close),
-                                    contentDescription = stringResource(R.string.crash_close),
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = Color.Transparent,
-                        scrolledContainerColor = Color.Transparent
-                    )
-                )
-                if (isNothing) {
-                    NothingDottedDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                }
-            }
-        },
-        floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = onShare,
-                icon = {
-                    Icon(
-                        painter = painterResource(R.drawable.share),
-                        contentDescription = null
-                    )
-                },
-                text = {
-                    Text(
-                        if (isNothing) stringResource(R.string.crash_share_logs).uppercase()
-                        else stringResource(R.string.crash_share_logs)
-                    )
-                },
-                shape = if (isNothing) CircleShape else FloatingActionButtonDefaults.extendedFabShape,
-                containerColor = if (isNothing) nothingTokens.textPrimary else MaterialTheme.colorScheme.primaryContainer,
-                contentColor = if (isNothing) nothingTokens.canvas else MaterialTheme.colorScheme.onPrimaryContainer,
-                elevation = if (isNothing) FloatingActionButtonDefaults.elevation(0.dp, 0.dp) else FloatingActionButtonDefaults.elevation(),
-            )
-        },
-        containerColor = if (isNothing) nothingTokens.canvas else MaterialTheme.colorScheme.surface
-    ) { paddingValues ->
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(bgColor),
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(paddingValues)
-                .padding(horizontal = 16.dp)
+                .then(if (!isNothing) Modifier.hazeSource(state = hazeState) else Modifier)
                 .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp)
+                .padding(top = statusBarTop + 64.dp + if (isNothing) 12.dp else 8.dp)
+                .navigationBarsPadding(),
         ) {
-            Spacer(modifier = Modifier.height(if (isNothing) 12.dp else 0.dp))
             Text(
                 text = stringResource(R.string.crash_description),
                 style = MaterialTheme.typography.bodyLarge,
@@ -285,7 +240,80 @@ fun CrashScreen(
                 )
             }
 
-            Spacer(modifier = Modifier.height(88.dp))
+            Spacer(modifier = Modifier.height(96.dp))
         }
+
+        if (hazeReady && !isNothing) {
+            TopBarHazeOverlay(hazeState = hazeState)
+        }
+
+        Column(modifier = Modifier.align(Alignment.TopCenter)) {
+            TopAppBar(
+                title = {
+                    Text(
+                        text = if (isNothing) stringResource(R.string.crash_title).uppercase() else stringResource(R.string.crash_title),
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                actions = {
+                    TopBarActionGroup {
+                        TopBarActionGroupItem(onClick = onRestart) {
+                            Icon(
+                                painter = painterResource(R.drawable.refresh),
+                                contentDescription = stringResource(R.string.restart),
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        TopBarActionGroupItem(onClick = onCopy) {
+                            Icon(
+                                painter = painterResource(R.drawable.content_copy),
+                                contentDescription = stringResource(R.string.copy_logs),
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        TopBarActionGroupItem(onClick = onClose) {
+                            Icon(
+                                painter = painterResource(R.drawable.close),
+                                contentDescription = stringResource(R.string.crash_close),
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = Color.Transparent,
+                    scrolledContainerColor = Color.Transparent
+                )
+            )
+            if (isNothing) {
+                NothingDottedDivider(modifier = Modifier.padding(horizontal = 16.dp))
+            }
+        }
+
+        ExtendedFloatingActionButton(
+            onClick = onShare,
+            icon = {
+                Icon(
+                    painter = painterResource(R.drawable.share),
+                    contentDescription = null
+                )
+            },
+            text = {
+                Text(
+                    if (isNothing) stringResource(R.string.crash_share_logs).uppercase()
+                    else stringResource(R.string.crash_share_logs)
+                )
+            },
+            shape = if (isNothing) CircleShape else FloatingActionButtonDefaults.extendedFabShape,
+            containerColor = if (isNothing) nothingTokens.textPrimary else MaterialTheme.colorScheme.primaryContainer,
+            contentColor = if (isNothing) nothingTokens.canvas else MaterialTheme.colorScheme.onPrimaryContainer,
+            elevation = if (isNothing) FloatingActionButtonDefaults.elevation(0.dp, 0.dp) else FloatingActionButtonDefaults.elevation(),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .navigationBarsPadding()
+                .padding(16.dp),
+        )
     }
 }

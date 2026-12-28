@@ -132,7 +132,6 @@ import pushkar.chorus.music.constants.FullScreenLyricsKey
 import pushkar.chorus.music.constants.LyricsClickKey
 import pushkar.chorus.music.constants.LyricsConvertedSyllableKey
 import pushkar.chorus.music.constants.LyricsConvertedSyncedKey
-import pushkar.chorus.music.constants.LyricsGlowEffectKey
 import pushkar.chorus.music.constants.LyricsRomanizeAsMainKey
 import pushkar.chorus.music.constants.LyricsRomanizeBelarusianKey
 import pushkar.chorus.music.constants.LyricsRomanizeBulgarianKey
@@ -261,12 +260,13 @@ private fun Modifier.alphaLayerWithOutset(alpha: () -> Float, outset: Dp): Modif
     }
 }
 
-private const val SCROLL_LEAD_MIN_MS = 380L
-private const val SCROLL_LEAD_MAX_MS = 560L
-private val LYRIC_EASING = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
-private const val LYRIC_SETTLE_MS = 440
-private const val STAGGER_STEPS = 3
-private const val STAGGER_FRACTION = 0.05f
+private const val SCROLL_LEAD_MIN_MS = 160L
+private const val SCROLL_LEAD_MAX_MS = 220L
+private val LYRIC_EASING = CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
+private val LYRIC_LONG_JUMP_EASING = CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
+private const val LYRIC_SETTLE_MS = 760
+private const val STAGGER_STEPS = 5
+private const val STAGGER_FRACTION = 0.06f
 private const val SAME_CLOCK_NANOS = 250_000_000L
 private val CONTROLS_SCROLL_SLOP = 20.dp
 private val SUB_LYRIC_FONT_SIZE = 20.sp
@@ -275,8 +275,8 @@ private val SUB_BACKING_FONT_SIZE = 16.sp
 private val SUB_BACKING_LINE_HEIGHT = 21.sp
 private const val SUB_LYRIC_ALPHA = 0.85f
 private val SUB_LYRIC_TUCK = 6.dp
-private const val SUB_LYRIC_OPEN_MS = 460
-private const val SUB_LYRIC_CLOSE_MS = 260
+private const val SUB_LYRIC_OPEN_MS = 560
+private const val SUB_LYRIC_CLOSE_MS = 420
 private const val TRANSLATION_MOTION_MS = 540
 private const val PARTICLES_PER_VOICE = 18
 
@@ -460,7 +460,9 @@ fun SyncedLyricsView(
     val currentSong by playerConnection.currentSong.collectAsState(initial = null)
     val sponsorSegments by playerConnection.sponsorSegments.collectAsState()
     val lyricsBlur by rememberPreference(LyricsStandardBlurKey, true)
-    val lyricsGlow = lyricsBlur
+    // Vocal-pressure-driven glow is always ON by default (no toggle), scaling smoothly
+    // with live vocal energy so quiet lines stay crisp and only pressured notes glow.
+    var liveVocalPressure by remember { mutableFloatStateOf(0f) }
     val clickToSeek = true
     val autoScroll = true
     val convertedSyllable by rememberPreference(LyricsConvertedSyllableKey, false)
@@ -661,7 +663,7 @@ fun SyncedLyricsView(
     val subRevealProgress = remember(lines) { Animatable(if (targetSubMode != 0) 1f else 0f) }
     LaunchedEffect(targetSubMode, lines) {
         if (shownSubMode.intValue != 0 && shownSubMode.intValue != targetSubMode && subRevealProgress.value > 0f) {
-            subRevealProgress.animateTo(0f, tween(SUB_LYRIC_CLOSE_MS, easing = FastOutSlowInEasing))
+            subRevealProgress.animateTo(0f, tween(SUB_LYRIC_CLOSE_MS, easing = LYRIC_EASING))
         }
         if (targetSubMode != 0) {
             shownSubMode.intValue = targetSubMode
@@ -731,10 +733,10 @@ fun SyncedLyricsView(
     ) {
         VocalEnergyMonitor.resetTrackState()
         val songId = currentSong?.song?.id
-        val shouldAlign = (isPlainSource && (convertedSyllable || convertedSynced)) ||
-            (!isPlainSource && convertedSyllable && lines.any { it.isWordSynced })
+        // Never overwrite native synced/TTML provider lyrics with forced alignment or stale caches.
+        val shouldAlign = isPlainSource && (convertedSyllable || convertedSynced)
 
-        if (convertedSyllable && !songId.isNullOrBlank()) {
+        if (isPlainSource && convertedSyllable && !songId.isNullOrBlank()) {
             val cached = withContext(Dispatchers.IO) {
                 LrcToTtmlConverter.loadCachedTtml(
                     cacheDir = context.cacheDir,
@@ -862,7 +864,7 @@ fun SyncedLyricsView(
             val finalized = aligned.withInstrumentalGaps()
             lines = finalized
             alignedFromAudio = true
-            if ((convertedSyllable || convertedSynced) && finalized.any { !it.isGap && it.timeMs > 0L }) {
+            if (isPlainSource && (convertedSyllable || convertedSynced) && finalized.any { !it.isGap && it.timeMs > 0L }) {
                 withContext(Dispatchers.IO) {
                     LrcToTtmlConverter.saveCachedTtml(
                         cacheDir = context.cacheDir,
@@ -879,9 +881,9 @@ fun SyncedLyricsView(
         }
     }
 
-    DisposableEffect(currentSong?.song?.id, rawLyrics, convertedSyllable, convertedSynced) {
+    DisposableEffect(currentSong?.song?.id, rawLyrics, convertedSyllable, convertedSynced, isPlainSource) {
         onDispose {
-            if ((convertedSyllable || convertedSynced) && alignedFromAudio && lines.any { !it.isGap && it.timeMs > 0L }) {
+            if (isPlainSource && (convertedSyllable || convertedSynced) && alignedFromAudio && lines.any { !it.isGap && it.timeMs > 0L }) {
                 LrcToTtmlConverter.saveCachedTtml(
                     cacheDir = context.cacheDir,
                     songId = currentSong?.song?.id,
@@ -910,6 +912,13 @@ fun SyncedLyricsView(
         lastSampledAt = 0.0
         while (isActive) {
             withFrameNanos { frameNanos ->
+                val rawVocal = if (VocalEnergyMonitor.isLive(frameNanos)) {
+                    VocalEnergyMonitor.vocalEnergy.coerceIn(0f, 1f)
+                } else {
+                    0f
+                }
+                val vocalRate = if (rawVocal > liveVocalPressure) 0.22f else 0.08f
+                liveVocalPressure += (rawVocal - liveVocalPressure) * vocalRate
                 val providedPos = latestPositionProvider()
                 val directPos = playerConnection.player.currentPosition
                 val basePos = if (abs(directPos - providedPos) < 2_000L) directPos else providedPos
@@ -1042,12 +1051,23 @@ fun SyncedLyricsView(
         derivedStateOf {
             if (!isSynced) -1 else {
                 val now = clock.longValue
-                // Track the full [firstActiveLine..lastActiveLine] vocal window beforehand;
-                // hold scroll until the last unfinished vocal finishes.
-                if (activeWindowEndMs > now && firstActiveLine >= 0) {
-                    firstActiveLine
+                // Adaptive tthaharaav: hold the current line briefly when there is a real pause
+                // before the next vocal, but advance immediately on fast back-to-back lines/rap.
+                val upcoming = lines.indexOfFirst { it.timeMs > now }
+                val nextGapMs = if (upcoming >= 0 && activeWindowEndMs > 0L) {
+                    lines[upcoming].timeMs - activeWindowEndMs
                 } else {
-                    activeLyricRows(lines, now + scrollLead(lines, now)).firstOrNull() ?: -1
+                    Long.MAX_VALUE
+                }
+                val holdMs = if (nextGapMs >= 260L) 120L else 0L
+                if (activeWindowEndMs > now - holdMs && firstActiveLine >= 0) {
+                    firstActiveLine
+                } else if (upcoming >= 0 && upcoming == firstActiveLine + 1 &&
+                    lines[upcoming].timeMs - now <= SCROLL_LEAD_MAX_MS
+                ) {
+                    upcoming
+                } else {
+                    firstActiveLine
                 }
             }
         }
@@ -1057,7 +1077,7 @@ fun SyncedLyricsView(
     var run by remember { mutableStateOf(ScrollRun(0, 0f, LYRIC_SETTLE_MS)) }
     val since = remember { mutableFloatStateOf(0f) }
 
-    var placed by remember(lines) { mutableStateOf(false) }
+    var placed by remember { mutableStateOf(false) }
     val userScrollConnection = remember {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
@@ -1078,6 +1098,15 @@ fun SyncedLyricsView(
 
     val density = LocalDensity.current
     val focusTopOffsetPx = 0
+    LaunchedEffect(run.id) {
+        if (run.id <= 0) return@LaunchedEffect
+        since.floatValue = 0f
+        animate(
+            initialValue = 0f,
+            targetValue = run.spanMs,
+            animationSpec = tween(run.spanMs.toInt(), easing = LinearEasing),
+        ) { value, _ -> since.floatValue = value }
+    }
     LaunchedEffect(focusLine, browsing, showLyrics) {
         if (!showLyrics || browsing || focusLine !in lines.indices) return@LaunchedEffect
         val visible = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == focusLine }
@@ -1085,28 +1114,20 @@ fun SyncedLyricsView(
             listState.scrollToItem(focusLine, scrollOffset = -focusTopOffsetPx)
             placed = true
         } else if (visible != null) {
-            val span = scrollLead(lines, clock.longValue).toInt().coerceIn(LYRIC_SETTLE_MS, SCROLL_LEAD_MAX_MS.toInt())
+            val span = maxOf(scrollLead(lines, clock.longValue).toInt(), LYRIC_SETTLE_MS)
             val distance = (visible.offset - focusTopOffsetPx).toFloat()
             if (abs(distance) > 4f) {
                 val isLongJump = abs(distance) > with(density) { 220.dp.toPx() }
-                val effectiveSpan = if (isLongJump) span.coerceAtMost(500) else span
-                val effectiveEasing = if (isLongJump) FastOutSlowInEasing else LYRIC_EASING
-                val nextRun = ScrollRun(run.id + 1, distance, effectiveSpan, effectiveEasing)
-                since.floatValue = 0f
-                run = nextRun
-                kotlinx.coroutines.coroutineScope {
-                    launch {
-                        animate(
-                            initialValue = 0f,
-                            targetValue = nextRun.spanMs,
-                            animationSpec = tween(nextRun.spanMs.toInt(), easing = LinearEasing),
-                        ) { value, _ -> since.floatValue = value }
-                    }
-                    listState.animateScrollBy(
-                        distance,
-                        tween(durationMillis = effectiveSpan, easing = effectiveEasing),
-                    )
+                val effectiveSpan = if (isLongJump) span.coerceAtMost(680) else span
+                val effectiveEasing = if (isLongJump) LYRIC_LONG_JUMP_EASING else LYRIC_EASING
+                val runInProgress = run.id > 0 && since.floatValue > 0f && since.floatValue < run.spanMs * 0.9f
+                if (!runInProgress) {
+                    run = ScrollRun(run.id + 1, distance, effectiveSpan, effectiveEasing)
                 }
+                listState.animateScrollBy(
+                    distance,
+                    tween(durationMillis = effectiveSpan, easing = effectiveEasing),
+                )
             }
         } else {
             listState.animateScrollToItem(focusLine, scrollOffset = -focusTopOffsetPx)
@@ -1132,7 +1153,7 @@ fun SyncedLyricsView(
     LazyColumn(
         state = listState,
         contentPadding = PaddingValues(
-            top = 28.dp - GLOW_ROOM,
+            top = 32.dp,
             bottom = bottomContentPadding,
             start = 24.dp - GLOW_ROOM,
             end = 24.dp - GLOW_ROOM,
@@ -1177,7 +1198,7 @@ fun SyncedLyricsView(
             }
             val blur by animateDpAsState(
                 targetValue = targetBlur,
-                animationSpec = tween(LYRIC_SETTLE_MS, easing = LYRIC_EASING),
+                animationSpec = tween(LYRIC_SETTLE_MS, easing = FastOutSlowInEasing),
                 label = "syncedLyricBlur"
             )
             val lineAlpha by animateFloatAsState(
@@ -1187,7 +1208,7 @@ fun SyncedLyricsView(
                     browsing -> BROWSING_ALPHA
                     else -> falloffAlpha
                 },
-                animationSpec = tween(LYRIC_SETTLE_MS, easing = LYRIC_EASING),
+                animationSpec = tween(LYRIC_SETTLE_MS, easing = FastOutSlowInEasing),
                 label = "syncedLyricAlpha"
             )
 
@@ -1205,7 +1226,7 @@ fun SyncedLyricsView(
                         contentAlignment = Alignment.TopStart,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(GAP_ROW_HEIGHT + GAP_ROW_SPACING)
+                            .height((GAP_ROW_HEIGHT + GAP_ROW_SPACING) * swell)
                             .graphicsLayer {
                                 compositingStrategy = CompositingStrategy.ModulateAlpha
                                 alpha = lineAlpha * swell
@@ -1257,13 +1278,20 @@ fun SyncedLyricsView(
                     isActive -> 1f
                     else -> INACTIVE_SCALE
                 },
-                animationSpec = tween(if (pressed) 120 else LYRIC_SETTLE_MS, easing = LYRIC_EASING),
+                animationSpec = tween(if (pressed) 120 else LYRIC_SETTLE_MS, easing = FastOutSlowInEasing),
                 label = "syncedLyricScale"
             )
-            val glowTarget = if (isActive && lyricsGlow && renderEffectSupported && !isNothing) GLOW_ALPHA else 0f
+            // Scale glow strictly by real vocal pressure: quiet/spoken lines (<= 0.28) stay crisp (0f),
+            // belted/sustained vocal peaks ramp smoothly up to GLOW_ALPHA.
+            val vocalGlowFraction = ((liveVocalPressure - 0.28f) / 0.42f).coerceIn(0f, 1f)
+            val glowTarget = if (isActive && renderEffectSupported && !isNothing) {
+                GLOW_ALPHA * vocalGlowFraction
+            } else {
+                0f
+            }
             val glow by animateFloatAsState(
                 targetValue = glowTarget,
-                animationSpec = tween(260, easing = FastOutSlowInEasing),
+                animationSpec = tween(220, easing = FastOutSlowInEasing),
                 label = "syncedLyricGlow"
             )
             val alignEnd = duet && line.alignment == LyricAlignment.End
@@ -1282,13 +1310,15 @@ fun SyncedLyricsView(
                     )
                     .graphicsLayer {
                         val elapsed = since.floatValue
-                        if (run.id > 0 && elapsed < run.spanMs) {
+                        if (run.id > 0 && elapsed < run.spanMs && abs(run.delta) > 0.5f) {
                             val d = run.durationMs.toFloat().coerceAtLeast(1f)
                             val e = run.easing
                             translationY = run.delta * (
                                 e.transform((elapsed / d).coerceIn(0f, 1f)) -
                                     e.transform(((elapsed - staggerDelay) / d).coerceIn(0f, 1f))
                                 )
+                        } else {
+                            translationY = 0f
                         }
                         alpha = lineAlpha
                         scaleX = scale
@@ -1361,7 +1391,7 @@ fun SyncedLyricsView(
                             if (activeRomanized != null) {
                                 val litAlpha by animateFloatAsState(
                                     targetValue = if (!isSynced || isActive) 1f else UNSUNG_ALPHA,
-                                    animationSpec = tween(LYRIC_SETTLE_MS, easing = LYRIC_EASING),
+                                    animationSpec = tween(LYRIC_SETTLE_MS, easing = FastOutSlowInEasing),
                                     label = "lineLitAlpha"
                                 )
                                 Text(
@@ -1403,7 +1433,7 @@ fun SyncedLyricsView(
                             } else {
                                 val litAlpha by animateFloatAsState(
                                     targetValue = if (!isSynced || isActive) 1f else UNSUNG_ALPHA,
-                                    animationSpec = tween(LYRIC_SETTLE_MS, easing = LYRIC_EASING),
+                                    animationSpec = tween(LYRIC_SETTLE_MS, easing = FastOutSlowInEasing),
                                     label = "lineLitAlpha"
                                 )
                                 Text(
@@ -1520,7 +1550,7 @@ fun SyncedLyricsView(
                     val open by animateFloatAsState(
                         targetValue = if (wanted) 1f else 0f,
                         animationSpec = if (wanted) {
-                            tween(BACKING_OPEN_MS, easing = LYRIC_EASING)
+                            tween(BACKING_OPEN_MS, easing = FastOutSlowInEasing)
                         } else {
                             tween(
                                 BACKING_CLOSE_MS,
@@ -1803,11 +1833,14 @@ private fun Modifier.revealBelow(progress: State<Float>): Modifier = this
     .layout { measurable, constraints ->
         val placeable = measurable.measure(constraints)
         val open = progress.value
-        val height = (placeable.height * open).roundToInt()
+        val clamped = open.coerceIn(0f, 1f)
+        val height = (placeable.height * open.coerceAtLeast(0f)).roundToInt()
         layout(placeable.width, height) {
             placeable.placeWithLayer(0, 0) {
-                translationY = -placeable.height * (1f - open) * 0.6f
-                alpha = open * open
+                translationY = -placeable.height * (1f - open) * 0.65f
+                scaleY = (0.92f + 0.08f * open).coerceAtLeast(0.01f)
+                transformOrigin = TransformOrigin(0.5f, 0f)
+                alpha = clamped * clamped
             }
         }
     }

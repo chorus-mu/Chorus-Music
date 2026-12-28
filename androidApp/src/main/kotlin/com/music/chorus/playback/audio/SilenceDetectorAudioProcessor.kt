@@ -26,6 +26,22 @@ object VocalEnergyMonitor {
         internal set
 
     @Volatile
+    var midEnergy: Float = 0f
+        internal set
+
+    @Volatile
+    var highEnergy: Float = 0f
+        internal set
+
+    @Volatile
+    var beatStrength: Float = 0f
+        internal set
+
+    @Volatile
+    var beatSequence: Int = 0
+        internal set
+
+    @Volatile
     var isVocalActive: Boolean = false
         internal set
 
@@ -58,6 +74,9 @@ object VocalEnergyMonitor {
             vocalEnergy = 1f
             fullEnergy = 0f
             bassEnergy = 0f
+            midEnergy = 0f
+            highEnergy = 0f
+            beatStrength = 0f
             isVocalActive = false
             isSingingActive = false
             vocalBrightness = 0f
@@ -70,6 +89,9 @@ object VocalEnergyMonitor {
         vocalEnergy = 0f
         fullEnergy = 0f
         bassEnergy = 0f
+        midEnergy = 0f
+        highEnergy = 0f
+        beatStrength = 0f
         isVocalActive = false
         NeuralVocalAligner.resetLiveStream()
         isSingingActive = false
@@ -119,12 +141,19 @@ class SilenceDetectorAudioProcessor(
     private var upperLpOut = 0f
     private var lowLpOut = 0f
     private var bassLpOut = 0f
+    private var trebleHpPrevIn = 0f
+    private var trebleHpPrevOut = 0f
     private var smoothedVocalRms = 0f
     private var smoothedFullRms = 0f
     private var smoothedFormantRms = 0f
     private var smoothedUpperRms = 0f
     private var smoothedLowRms = 0f
     private var smoothedBassRms = 0f
+    private var smoothedHighRms = 0f
+    private var prevBassNorm = 0f
+    private var prevFullNorm = 0f
+    private var avgBeatFlux = 0.04f
+    private var beatCooldownMs = 0f
     private var singingHoldMs = 0f
     private var fastVocalEnv = 0f
     private var slowVocalEnv = 0f
@@ -166,7 +195,12 @@ class SilenceDetectorAudioProcessor(
         }
 
         if (VocalEnergyMonitor.isObserved() && sampleRate > 0 && channelCount > 0) {
-            sampleVocalBandEnergy(inputBuffer)
+            val savedPos = inputBuffer.position()
+            try {
+                sampleVocalBandEnergy(inputBuffer)
+            } catch (_: Throwable) {
+                inputBuffer.position(savedPos)
+            }
         }
 
         val out = replaceOutputBuffer(inputBuffer.remaining())
@@ -238,12 +272,15 @@ class SilenceDetectorAudioProcessor(
         val lowLpAlpha = dt / (lowLpRc + dt)
         val bassLpRc = 1f / (2f * Math.PI.toFloat() * 250f)
         val bassLpAlpha = dt / (bassLpRc + dt)
+        val trebleHpRc = 1f / (2f * Math.PI.toFloat() * 4000f)
+        val trebleHpAlpha = trebleHpRc / (trebleHpRc + dt)
 
         var sumVocalSq = 0.0
         var sumFormantSq = 0.0
         var sumUpperSq = 0.0
         var sumLowSq = 0.0
         var sumBassSq = 0.0
+        var sumHighSq = 0.0
         var sumFullSq = 0.0
         var count = 0
         val step = (frameCount / 64).coerceAtLeast(1)
@@ -274,12 +311,16 @@ class SilenceDetectorAudioProcessor(
             upperLpOut += lpAlpha * (uHp - upperLpOut)
             lowLpOut += lowLpAlpha * (hp - lowLpOut)
             bassLpOut += bassLpAlpha * (mono - bassLpOut)
+            val tHp = trebleHpAlpha * (trebleHpPrevOut + mono - trebleHpPrevIn)
+            trebleHpPrevIn = mono
+            trebleHpPrevOut = tHp
 
             sumVocalSq += (lpOut * lpOut).toDouble()
             sumFormantSq += (formantLpOut * formantLpOut).toDouble()
             sumUpperSq += (upperLpOut * upperLpOut).toDouble()
             sumLowSq += (lowLpOut * lowLpOut).toDouble()
             sumBassSq += (bassLpOut * bassLpOut).toDouble()
+            sumHighSq += (tHp * tHp).toDouble()
             sumFullSq += (mono * mono).toDouble()
             count++
             frameIndex += step
@@ -291,6 +332,7 @@ class SilenceDetectorAudioProcessor(
             val upperNorm = (sqrt(sumUpperSq / count).toFloat() * 5.5f).coerceIn(0f, 1f)
             val lowNorm = (sqrt(sumLowSq / count).toFloat() * 4.5f).coerceIn(0f, 1f)
             val bassNorm = (sqrt(sumBassSq / count).toFloat() * 3.8f).coerceIn(0f, 1f)
+            val highNorm = (sqrt(sumHighSq / count).toFloat() * 6.5f).coerceIn(0f, 1f)
             val fullNorm = (sqrt(sumFullSq / count).toFloat() * 3.0f).coerceIn(0f, 1f)
 
             smoothedVocalRms = smoothedVocalRms * 0.65f + vocalNorm * 0.35f
@@ -298,7 +340,19 @@ class SilenceDetectorAudioProcessor(
             smoothedUpperRms = smoothedUpperRms * 0.65f + upperNorm * 0.35f
             smoothedLowRms = smoothedLowRms * 0.65f + lowNorm * 0.35f
             smoothedBassRms = smoothedBassRms * 0.72f + bassNorm * 0.28f
+            smoothedHighRms = smoothedHighRms * 0.58f + highNorm * 0.42f
             smoothedFullRms = smoothedFullRms * 0.70f + fullNorm * 0.30f
+
+            val rawFlux = maxOf(0f, bassNorm - prevBassNorm) * 0.70f + maxOf(0f, fullNorm - prevFullNorm) * 0.30f
+            prevBassNorm = bassNorm
+            prevFullNorm = fullNorm
+            avgBeatFlux = avgBeatFlux * 0.92f + rawFlux * 0.08f
+            beatCooldownMs = (beatCooldownMs - bufferMs).coerceAtLeast(0f)
+            if (rawFlux > maxOf(0.08f, avgBeatFlux * 1.65f) && beatCooldownMs <= 0f && fullNorm >= 0.10f) {
+                beatCooldownMs = 160f
+                VocalEnergyMonitor.beatStrength = (rawFlux * 2.8f).coerceIn(0.35f, 1f)
+                VocalEnergyMonitor.beatSequence++
+            }
 
             // Slowly adapt ambient instrumental floor upward/downward when vocal energy is low
             if (smoothedFormantRms < baselineNoiseFloor * 1.4f) {
@@ -375,6 +429,8 @@ class SilenceDetectorAudioProcessor(
             VocalEnergyMonitor.vocalEnergy = smoothedVocalRms
             VocalEnergyMonitor.fullEnergy = smoothedFullRms
             VocalEnergyMonitor.bassEnergy = smoothedBassRms
+            VocalEnergyMonitor.midEnergy = smoothedLowRms
+            VocalEnergyMonitor.highEnergy = smoothedHighRms
             VocalEnergyMonitor.vocalBrightness = relativeBrightness
             VocalEnergyMonitor.isSustainedNote = sustainMs >= 320f
             VocalEnergyMonitor.lastUpdatedNanos = nowNanos

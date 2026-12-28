@@ -215,7 +215,7 @@ fun AlbumScreen(
             url = url,
             isPrimary = primary != null && url == primary,
             isFallback = fallback != null && url == fallback,
-            surfaceTag = "player",
+            surfaceTag = "player_hero",
         )
     }
     LaunchedEffect(albumWithSongs?.album?.id, albumCanvasEnabled, albumCanvasSource) {
@@ -223,7 +223,7 @@ fun AlbumScreen(
         if (!albumCanvasEnabled) return@LaunchedEffect
         val albumTitle = albumData.album.title
         val albumArtist = albumData.artists.firstOrNull()?.name
-        albumData.songs.take(6).forEach { song ->
+        albumData.songs.take(2).forEach { song ->
             val resolved = pushkar.chorus.music.ui.player.CanvasArtworkResolver.resolveTrackCanvas(
                 mediaId = song.id,
                 songTitle = song.song.title,
@@ -241,7 +241,7 @@ fun AlbumScreen(
                     url = url,
                     isPrimary = primary != null && url == primary,
                     isFallback = fallback != null && url == fallback,
-                    surfaceTag = "player",
+                    surfaceTag = "player_hero",
                 )
             }
         }

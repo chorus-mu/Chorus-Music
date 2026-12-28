@@ -21,6 +21,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,23 +31,58 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.media3.common.C
 import kotlinx.coroutines.delay
+import pushkar.chorus.music.playback.BestPartDetector
+import pushkar.chorus.music.playback.ReplayHeatmap
 import pushkar.chorus.music.ui.theme.isNothingTheme
 import pushkar.chorus.music.ui.theme.nothing
 
 private const val BEST_PART_AHEAD_SLACK_MS = 400L
 private const val BEST_PART_HEARD_WINDOW_MS = 20_000L
+private const val BEST_PART_RESET_MARGIN_MS = 1_500L
 private const val BEST_PART_AUTO_HIDE_MS = 8_000L
 private const val BEST_PART_FADE_MS = 280
 
 /**
+ * Shared state helper for Best Part detection across portrait (Player.kt)
+ * and landscape (PlayerControls.kt) full-player layouts.
+ */
+@Composable
+fun rememberBestPartStartMs(
+    songId: String,
+    durationMs: Long,
+    lyricsRaw: String?,
+    enabled: Boolean,
+): Long? {
+    val context = LocalContext.current
+    var heatmap by remember(songId) { mutableStateOf<ReplayHeatmap?>(null) }
+    LaunchedEffect(songId, enabled) {
+        if (enabled && songId.isNotBlank()) {
+            heatmap = BestPartDetector.fetchHeatmap(context, songId)
+        }
+    }
+    return remember(songId, heatmap, lyricsRaw, durationMs, enabled) {
+        if (!enabled || songId.isBlank() || durationMs < BestPartDetector.MIN_SONG_MS || durationMs == C.TIME_UNSET) {
+            null
+        } else {
+            val parsedLines = BestPartDetector.parseLrcLines(lyricsRaw)
+            BestPartDetector.pick(heatmap, parsedLines, durationMs).startMs
+        }
+    }
+}
+
+/**
  * Compact, non-persistent full-player pill for the Best Part jump control.
- * Appears while playback is ahead of the detected peak/chorus and not crossmixing;
- * vanishes smoothly on tap, when reaching the best part, or after [BEST_PART_AUTO_HIDE_MS].
+ * Appears for [BEST_PART_AUTO_HIDE_MS] whenever [isActive] is true and playback is
+ * ahead of the detected peak/chorus and not crossmixing; vanishes smoothly on tap,
+ * when reaching the best part, or after [BEST_PART_AUTO_HIDE_MS].
  */
 @Composable
 fun BestPartPill(
@@ -58,32 +94,45 @@ fun BestPartPill(
     onSeek: (Long) -> Unit,
     modifier: Modifier = Modifier,
     isMixing: Boolean = false,
+    isActive: Boolean = true,
 ) {
     if (!enabled || songId.isBlank() || bestPartMs == null) return
 
     val haptics = LocalHapticFeedback.current
     val isNothing = MaterialTheme.isNothingTheme
     val tokens = MaterialTheme.nothing
+    val isLightContent = contentColor.luminance() > 0.5f
     val fg = if (isNothing) tokens.textPrimary else contentColor
     val border = if (isNothing) tokens.border else contentColor.copy(alpha = 0.28f)
-    val bg = if (isNothing) tokens.surface1 else contentColor.copy(alpha = 0.12f)
+    val bg = when {
+        isNothing -> tokens.surface1
+        isLightContent -> Color.Black.copy(alpha = 0.34f)
+        else -> Color.White.copy(alpha = 0.72f)
+    }
     val currentPositionProvider by rememberUpdatedState(positionProvider)
 
     var heard by remember(songId) { mutableStateOf(false) }
     var expired by remember(songId) { mutableStateOf(false) }
-    val isAhead by remember(bestPartMs) {
+    val isAhead by remember(songId, bestPartMs) {
         derivedStateOf { currentPositionProvider() < bestPartMs - BEST_PART_AHEAD_SLACK_MS }
     }
-    val reaching by remember(bestPartMs) {
+    val reaching by remember(songId, bestPartMs) {
         derivedStateOf {
             currentPositionProvider() in (bestPartMs - BEST_PART_AHEAD_SLACK_MS)..(bestPartMs + BEST_PART_HEARD_WINDOW_MS)
         }
     }
-    LaunchedEffect(reaching) {
-        if (reaching) heard = true
+    val soughtBackBeforePeak by remember(songId, bestPartMs) {
+        derivedStateOf { currentPositionProvider() < bestPartMs - BEST_PART_RESET_MARGIN_MS }
+    }
+    LaunchedEffect(songId, reaching, soughtBackBeforePeak) {
+        if (reaching) {
+            heard = true
+        } else if (soughtBackBeforePeak) {
+            heard = false
+        }
     }
 
-    val isVisible = isAhead && !heard && !expired && !isMixing
+    val isVisible = isActive && isAhead && !heard && !expired && !isMixing
     LaunchedEffect(songId, isVisible) {
         if (isVisible) {
             delay(BEST_PART_AUTO_HIDE_MS)

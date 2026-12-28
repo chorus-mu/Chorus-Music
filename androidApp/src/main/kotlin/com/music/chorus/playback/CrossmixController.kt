@@ -376,8 +376,19 @@ class CrossmixController(
             setHeadroomGain(frame.headroomTrim)
         }
 
-        // Role swap at equal-power midpoint (50%): session, artwork & UI flip cleanly onto incoming deck.
-        if (!handedOff && progress >= 0.5f) {
+        // Abort immediately if the standby deck hit a playback error before handoff,
+        // keeping the active deck alive and letting normal playback advance cleanly.
+        if (!handedOff && incoming.playerError != null) {
+            abortDualDeckBlend()
+            if (outgoing.hasNextMediaItem()) {
+                outgoing.seekToNext()
+            }
+            return
+        }
+
+        // Role swap at equal-power midpoint (50%) ONLY once the incoming deck is truly ready.
+        val incomingReady = incoming.playbackState == Player.STATE_READY || incoming.isPlaying
+        if (!handedOff && progress >= 0.5f && incomingReady) {
             handedOff = true
             blendIncomingItem?.let { item ->
                 MixDisplay.show(item) { incoming.currentPosition }
@@ -386,7 +397,16 @@ class CrossmixController(
         }
 
         if (progress >= 1f) {
-            finishDualDeckBlend()
+            if (handedOff) {
+                finishDualDeckBlend()
+            } else {
+                // Incoming deck never reached STATE_READY in time: abort safely without swapping
+                // to a dead deck and fall back to normal seekToNext().
+                abortDualDeckBlend()
+                if (outgoing.hasNextMediaItem()) {
+                    outgoing.seekToNext()
+                }
+            }
         }
     }
 

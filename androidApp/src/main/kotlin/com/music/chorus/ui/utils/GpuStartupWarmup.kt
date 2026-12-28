@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 
 private const val WARMUP_AGSL = """
 uniform float2 uSize;
@@ -39,6 +40,7 @@ fun GpuStartupWarmup() {
     val tier = RenderQualityController.tier.value
     if (tier == RenderQualityTier.THERMAL_SAFE) return
 
+    var ready by remember { mutableStateOf(false) }
     var done by remember { mutableStateOf(false) }
     if (done) return
 
@@ -47,13 +49,30 @@ fun GpuStartupWarmup() {
     val bmpShader = remember(tinyBmp) {
         BitmapShader(tinyBmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
     }
+    val runtimeShader = remember(tier) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && tier == RenderQualityTier.FULL) {
+            runCatching {
+                RuntimeShader(WARMUP_AGSL).apply {
+                    setFloatUniform("uSize", 1f, 1f)
+                }
+            }.getOrNull()
+        } else {
+            null
+        }
+    }
 
     LaunchedEffect(Unit) {
-        // Let the first visible frame present, then draw one microscopic warm-up frame and retire.
+        // Yield until after the initial visible frames settle before warming shaders.
+        withFrameNanos { }
+        withFrameNanos { }
+        delay(120L)
+        ready = true
         withFrameNanos { }
         withFrameNanos { }
         done = true
     }
+
+    if (!ready) return
 
     Canvas(
         modifier = Modifier
@@ -76,15 +95,11 @@ fun GpuStartupWarmup() {
         drawIntoCanvas { canvas ->
             canvas.nativeCanvas.drawRect(0f, 0f, size.width, size.height, paint)
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && tier == RenderQualityTier.FULL) {
-            runCatching {
-                val rs = RuntimeShader(WARMUP_AGSL)
-                rs.setFloatUniform("uSize", 1f, 1f)
-                paint.shader = rs
-                drawIntoCanvas { canvas ->
-                    canvas.nativeCanvas.drawRect(0f, 0f, size.width, size.height, paint)
-                }
-            }.let { }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && runtimeShader != null) {
+            paint.shader = runtimeShader
+            drawIntoCanvas { canvas ->
+                canvas.nativeCanvas.drawRect(0f, 0f, size.width, size.height, paint)
+            }
         }
     }
 }

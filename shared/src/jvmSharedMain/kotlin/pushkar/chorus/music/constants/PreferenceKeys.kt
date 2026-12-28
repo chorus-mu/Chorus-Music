@@ -30,6 +30,14 @@ val DarkModeKey = stringPreferencesKey("darkMode")
 val PureBlackKey = booleanPreferencesKey("pureBlack")
 val MonochromeModeKey = booleanPreferencesKey("monochromeMode")
 val NothingThemeKey = booleanPreferencesKey("nothingTheme")
+val MultiColorThemeEnabledKey = booleanPreferencesKey("multiColorThemeEnabled")
+val MultiColorPresetIdKey = stringPreferencesKey("multiColorPresetId")
+val MultiColorBlendIntensityKey = floatPreferencesKey("multiColorBlendIntensity")
+val GradientWashEnabledKey = booleanPreferencesKey("gradientWashEnabled")
+val CustomSecondaryColorKey = intPreferencesKey("customSecondaryColor")
+val CustomTertiaryColorKey = intPreferencesKey("customTertiaryColor")
+val DynamicSingleColorKey = booleanPreferencesKey("dynamicSingleColor")
+val DynamicColorModeKey = stringPreferencesKey("dynamicColorMode")
 val CollapseNavBarOnScrollKey = booleanPreferencesKey("collapseNavBarOnScroll")
 val LastPlayerScreenKey = stringPreferencesKey("lastPlayerScreen")
 val ListenTogetherInTopBarKey = booleanPreferencesKey("listenTogetherInTopBar")
@@ -463,6 +471,21 @@ enum class SurfaceBackdropTheme {
 val LockscreenPlayerThemeKey = stringPreferencesKey("lockscreenPlayerTheme")
 val AmbientPlayerThemeKey = stringPreferencesKey("ambientPlayerTheme")
 
+enum class AmbientLayoutStyle {
+    CARD,
+    IMMERSIVE,
+}
+
+val AmbientLayoutStyleKey = stringPreferencesKey("ambientLayoutStyle")
+
+enum class AmbientOrientationMode {
+    LANDSCAPE,
+    AUTO_ROTATE,
+    PORTRAIT,
+}
+
+val AmbientOrientationModeKey = stringPreferencesKey("ambientOrientationMode")
+
 enum class PlayerButtonsStyle {
     DEFAULT,
     PRIMARY,
@@ -549,7 +572,6 @@ val AutoTranslateKey = booleanPreferencesKey("autoTranslate")
 val AiRecommendationsKey = booleanPreferencesKey("aiRecommendations")
 val DeeplApiKey = stringPreferencesKey("deeplApiKey")
 val DeeplFormalityKey = stringPreferencesKey("deeplFormality")
-val LyricsGlowEffectKey = booleanPreferencesKey("lyricsGlowEffect")
 val AppleMusicLyricsBlurKey = booleanPreferencesKey("appleMusicLyricsBlur")
 val LyricsStandardBlurKey = booleanPreferencesKey("lyricsStandardBlur")
 val HideStatusBarOnFullscreenKey = booleanPreferencesKey("hideStatusBarOnFullscreen")

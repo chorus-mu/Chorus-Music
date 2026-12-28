@@ -1826,8 +1826,8 @@ fun MyPlaylistHeader(
         val staticDescription = remember(songCount, playlistLength, playlist.playlist.id, playlist.playlist.name) {
             val name = playlist.playlist.name
             val trackCountText = context.resources.getQuantityString(R.plurals.n_song, songCount, songCount)
-            if (playlist.playlist.id == "soundprint_mix") {
-                "$name is built from your listening history and refreshed on-device, featuring $trackCountText.${
+            if (playlist.playlist.id.startsWith("soundprint_mix")) {
+                "$name is built from your listening history and saved on-device, featuring $trackCountText.${
                     if (playlistLength > 0) " Combined duration is ${makeTimeString(playlistLength * 1000L)}." else ""
                 }"
             } else {

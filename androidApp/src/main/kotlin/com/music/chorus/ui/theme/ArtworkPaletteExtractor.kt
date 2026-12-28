@@ -77,6 +77,74 @@ data class CoverPalette(
     }
 
     /**
+     * Derives a harmonious 3-hue [MultiColorThemePreset] from this cover palette:
+     * - [primary]: dominant circular-mean cover hue
+     * - [secondary]: runner-up cover hue when distinct (>=45° gap), else +48° analogous shift
+     * - [tertiary]: +125° split-complementary / triadic rotation (nudged +30° if too close to secondary)
+     * Returns null for neutral / B&W covers so callers fall back cleanly to Monochrome.
+     */
+    fun toMultiColorPreset(darkTheme: Boolean): MultiColorThemePreset? {
+        val p = primary ?: return null
+        val accentL = if (darkTheme) 0.52f else 0.46f
+
+        val secondaryHue = secondary?.h ?: ((p.h + 48f / 360f) % 1f)
+        val secondarySat = (secondary?.s ?: p.s).coerceIn(0.52f, 0.80f)
+
+        var tertiaryHue = (p.h + 125f / 360f) % 1f
+        val distToSec = min(
+            abs(tertiaryHue - secondaryHue),
+            1f - abs(tertiaryHue - secondaryHue),
+        )
+        if (distToSec < 35f / 360f) {
+            tertiaryHue = (tertiaryHue + 30f / 360f) % 1f
+        }
+
+        return MultiColorThemePreset(
+            id = "dynamic_cover",
+            name = "Current Song",
+            primary = Hsla(p.h, p.s.coerceIn(0.58f, 0.84f), accentL, 1f).toComposeColor(),
+            secondary = Hsla(secondaryHue, secondarySat, accentL, 1f).toComposeColor(),
+            tertiary = Hsla(tertiaryHue, p.s.coerceIn(0.56f, 0.82f), accentL, 1f).toComposeColor(),
+        )
+    }
+
+    /**
+     * Derives a pure single-hue tonal [MultiColorThemePreset] (no hue rotation).
+     * Used when Dynamic Color Mode is SINGLE so gradients stay strictly monochromatic to the song hue.
+     */
+    fun toSingleColorPreset(darkTheme: Boolean): MultiColorThemePreset? {
+        val p = primary ?: return null
+        val sat = p.s.coerceIn(0.55f, 0.84f)
+        val baseL = if (darkTheme) 0.52f else 0.46f
+        return MultiColorThemePreset(
+            id = "dynamic_cover_single",
+            name = "Current Song (Single)",
+            primary = Hsla(p.h, sat, baseL, 1f).toComposeColor(),
+            secondary = Hsla(p.h, (sat * 0.88f).coerceIn(0.42f, 0.78f), (baseL + 0.06f).coerceIn(0.28f, 0.68f), 1f).toComposeColor(),
+            tertiary = Hsla(p.h, (sat * 0.76f).coerceIn(0.32f, 0.70f), (baseL - 0.10f).coerceIn(0.20f, 0.58f), 1f).toComposeColor(),
+        )
+    }
+
+    /**
+     * Derives a 2-hue [MultiColorThemePreset] (dominant + runner-up or +48° analogous shift).
+     * Tertiary mirrors secondary so the UI stays strictly dual-tone.
+     */
+    fun toDualColorPreset(darkTheme: Boolean): MultiColorThemePreset? {
+        val p = primary ?: return null
+        val accentL = if (darkTheme) 0.52f else 0.46f
+        val secondaryHue = secondary?.h ?: ((p.h + 48f / 360f) % 1f)
+        val secondarySat = (secondary?.s ?: p.s).coerceIn(0.52f, 0.80f)
+        val secondaryColor = Hsla(secondaryHue, secondarySat, accentL, 1f).toComposeColor()
+        return MultiColorThemePreset(
+            id = "dynamic_cover_dual",
+            name = "Current Song (Dual)",
+            primary = Hsla(p.h, p.s.coerceIn(0.58f, 0.84f), accentL, 1f).toComposeColor(),
+            secondary = secondaryColor,
+            tertiary = secondaryColor,
+        )
+    }
+
+    /**
      * Derives a 5-color ambient/glow palette from [primary] and [secondary].
      */
     fun toAmbientColors(fallbackColor: Color): List<Color> {

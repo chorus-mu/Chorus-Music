@@ -91,7 +91,7 @@
             android:exported="true"
             android:launchMode="singleTask"
             android:alwaysRetainTaskState="true"
-            android:theme="@style/Theme.chorusmusic"
+            android:theme="@style/Theme.Chorus.Starting"
             android:windowSoftInputMode="adjustResize"
             android:configChanges="keyboard|keyboardHidden|orientation|screenSize|smallestScreenSize|screenLayout|uiMode|assetsPaths|fontScale">
             <intent-filter>
@@ -293,6 +293,7 @@
         <service
             android:name=".playback.MusicService"
             android:exported="true"
+            android:stopWithTask="false"
             android:foregroundServiceType="mediaPlayback"
             tools:ignore="ExportedService">
             <intent-filter>

@@ -36,7 +36,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
 import pushkar.chorus.music.LocalDatabase
-import pushkar.chorus.music.generate.SoundprintEngine
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
@@ -221,21 +220,48 @@ fun AutoPlaylistButton(
 
     val monoStart = MaterialTheme.colorScheme.surfaceContainerHigh
     val monoEnd = MaterialTheme.colorScheme.surfaceContainer
-    val backgroundBrush = remember(resolvedStyle, isMono, monoStart, monoEnd) {
+    val scheme = MaterialTheme.colorScheme
+    val isDarkCard = androidx.core.graphics.ColorUtils.calculateLuminance(
+        scheme.surface.let { androidx.compose.ui.graphics.Color(it.red, it.green, it.blue, 1f) }
+            .let { android.graphics.Color.rgb((it.red * 255).toInt(), (it.green * 255).toInt(), (it.blue * 255).toInt()) },
+    ) < 0.5
+    val (dynamicStart, dynamicEnd) = remember(resolvedStyle, isMono, scheme.primary, scheme.secondary, scheme.tertiary, scheme.surfaceContainerHigh, isDarkCard) {
         if (isMono) {
-            Brush.linearGradient(colors = listOf(monoStart, monoEnd))
+            monoStart to monoEnd
         } else {
-            Brush.linearGradient(colors = listOf(resolvedStyle.gradientStart, resolvedStyle.gradientEnd))
+            val base = scheme.surfaceContainerHigh
+            val tintAlphaStart = if (isDarkCard) 0.62f else 0.28f
+            val tintAlphaEnd = if (isDarkCard) 0.38f else 0.16f
+            fun blend(accent: Color, alpha: Float): Color =
+                androidx.compose.ui.graphics.lerp(base, accent, alpha)
+            when (resolvedStyle) {
+                LibraryCardStyle.LIKED -> blend(scheme.primary, tintAlphaStart) to blend(scheme.tertiary, tintAlphaEnd)
+                LibraryCardStyle.DOWNLOADED -> blend(scheme.secondary, tintAlphaStart) to blend(scheme.primary, tintAlphaEnd)
+                LibraryCardStyle.EXPORTED -> blend(scheme.tertiary, tintAlphaStart) to blend(scheme.secondary, tintAlphaEnd)
+                LibraryCardStyle.IMPORT -> blend(scheme.primary, tintAlphaStart) to blend(scheme.secondary, tintAlphaEnd)
+                LibraryCardStyle.CACHED -> blend(scheme.tertiary, tintAlphaStart) to blend(scheme.primary, tintAlphaEnd)
+                LibraryCardStyle.TOP -> blend(scheme.secondary, tintAlphaStart) to blend(scheme.tertiary, tintAlphaEnd)
+                LibraryCardStyle.LOCAL -> blend(scheme.primary, tintAlphaStart * 0.85f) to blend(scheme.tertiary, tintAlphaEnd * 0.85f)
+                LibraryCardStyle.FOLLOWED_ARTISTS -> blend(scheme.secondary, tintAlphaStart * 0.90f) to blend(scheme.primary, tintAlphaEnd * 0.90f)
+            }
         }
     }
-    val resolvedTextColor = if (isMono) MaterialTheme.colorScheme.onSurface else Color.White
-    val resolvedIconTint = if (isMono) MaterialTheme.colorScheme.onSurface else iconTint
-    val borderBrush = remember(isMono) {
+    val accentDot = when (resolvedStyle) {
+        LibraryCardStyle.LIKED, LibraryCardStyle.IMPORT, LibraryCardStyle.LOCAL -> scheme.primary
+        LibraryCardStyle.DOWNLOADED, LibraryCardStyle.TOP, LibraryCardStyle.FOLLOWED_ARTISTS -> scheme.secondary
+        LibraryCardStyle.EXPORTED, LibraryCardStyle.CACHED -> scheme.tertiary
+    }
+    val backgroundBrush = remember(dynamicStart, dynamicEnd) {
+        Brush.linearGradient(colors = listOf(dynamicStart, dynamicEnd))
+    }
+    val resolvedTextColor = MaterialTheme.colorScheme.onSurface
+    val resolvedIconTint = if (isMono) MaterialTheme.colorScheme.onSurface else accentDot
+    val borderBrush = remember(isMono, accentDot, scheme.outlineVariant) {
         Brush.linearGradient(
             colors = if (isMono) {
                 listOf(Color.White.copy(alpha = 0.16f), Color.White.copy(alpha = 0.04f))
             } else {
-                listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.06f))
+                listOf(accentDot.copy(alpha = 0.36f), scheme.outlineVariant.copy(alpha = 0.18f))
             },
         )
     }
@@ -243,7 +269,7 @@ fun AutoPlaylistButton(
     Surface(
         shape = cardShape,
         color = Color.Transparent,
-        shadowElevation = 4.dp,
+        shadowElevation = 0.dp,
         border = BorderStroke(1.dp, borderBrush),
         modifier = modifier
             .height(76.dp)
@@ -254,7 +280,7 @@ fun AutoPlaylistButton(
             .clip(cardShape)
             .clickable(
                 interactionSource = interactionSource,
-                indication = androidx.compose.material3.ripple(color = Color.White),
+                indication = androidx.compose.material3.ripple(color = resolvedIconTint),
                 onClick = onClick,
             ),
     ) {
@@ -278,7 +304,7 @@ fun AutoPlaylistButton(
                     modifier = Modifier
                         .size(38.dp)
                         .clip(RoundedCornerShape(11.dp))
-                        .background(Color.White.copy(alpha = 0.20f)),
+                        .background(resolvedIconTint.copy(alpha = if (isMono) 0.14f else 0.18f)),
                 ) {
                     Icon(
                         painter = painterResource(id = icon),
@@ -535,55 +561,14 @@ fun LibraryQuickCardsGrid(
                 modifier = itemModifier,
             )
         }
-        val database = LocalDatabase.current
-        val scope = rememberCoroutineScope()
-        val context = androidx.compose.ui.platform.LocalContext.current
-        var generatingSoundprint by remember { mutableStateOf(false) }
-
         AutoPlaylistButton(
             title = "Soundprint Mix",
-            subtitle = "Built from your listening",
+            subtitle = "Build & browse smart mixes",
             icon = R.drawable.sparks,
             style = LibraryCardStyle.IMPORT,
-            onClick = {
-                if (generatingSoundprint) return@AutoPlaylistButton
-                scope.launch {
-                    generatingSoundprint = true
-                    SoundprintEngine.generate(database)
-                        .onSuccess { playlistId ->
-                            generatingSoundprint = false
-                            navController.navigate("my_playlist/$playlistId")
-                        }
-                        .onFailure { err ->
-                            generatingSoundprint = false
-                            android.widget.Toast.makeText(
-                                context,
-                                err.message ?: "Could not generate Soundprint Mix",
-                                android.widget.Toast.LENGTH_SHORT,
-                            ).show()
-                        }
-                }
-            },
+            onClick = { navController.navigate("soundprint") },
             modifier = itemModifier,
         )
-
-        if (generatingSoundprint) {
-            androidx.compose.ui.window.Dialog(onDismissRequest = {}) {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        modifier = Modifier.padding(20.dp),
-                    ) {
-                        androidx.compose.material3.CircularProgressIndicator(modifier = Modifier.size(22.dp))
-                        Text("Building your Soundprint Mix...", style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-            }
-        }
         if (showCached) {
             AutoPlaylistButton(
                 title = stringResource(R.string.cached_playlist),
@@ -659,24 +644,50 @@ fun LibraryPlaylistHeroCard(
         return
     }
     val cardShape = RoundedCornerShape(14.dp)
-    val backgroundBrush = remember(style) {
-        Brush.linearGradient(
-            colors = listOf(style.gradientStart, style.gradientEnd),
-        )
+    val isMono by rememberPreference(MonochromeModeKey, defaultValue = false)
+    val scheme = MaterialTheme.colorScheme
+    val isDarkHero = androidx.core.graphics.ColorUtils.calculateLuminance(
+        scheme.surface.let {
+            android.graphics.Color.rgb((it.red * 255).toInt(), (it.green * 255).toInt(), (it.blue * 255).toInt())
+        },
+    ) < 0.5
+    val (heroStart, heroEnd, heroAccent) = remember(style, isMono, scheme.primary, scheme.secondary, scheme.tertiary, scheme.surfaceContainerHigh, isDarkHero) {
+        if (isMono) {
+            Triple(scheme.surfaceContainerHigh, scheme.surfaceContainer, scheme.onSurface)
+        } else {
+            val base = scheme.surfaceContainerHigh
+            val sA = if (isDarkHero) 0.68f else 0.34f
+            val eA = if (isDarkHero) 0.42f else 0.18f
+            fun blend(c: Color, a: Float) = androidx.compose.ui.graphics.lerp(base, c, a)
+            when (style) {
+                LibraryCardStyle.LIKED -> Triple(blend(scheme.primary, sA), blend(scheme.tertiary, eA), scheme.primary)
+                LibraryCardStyle.DOWNLOADED -> Triple(blend(scheme.secondary, sA), blend(scheme.primary, eA), scheme.secondary)
+                LibraryCardStyle.EXPORTED -> Triple(blend(scheme.tertiary, sA), blend(scheme.secondary, eA), scheme.tertiary)
+                LibraryCardStyle.IMPORT -> Triple(blend(scheme.primary, sA), blend(scheme.secondary, eA), scheme.primary)
+                LibraryCardStyle.CACHED -> Triple(blend(scheme.tertiary, sA), blend(scheme.primary, eA), scheme.tertiary)
+                LibraryCardStyle.TOP -> Triple(blend(scheme.secondary, sA), blend(scheme.tertiary, eA), scheme.secondary)
+                LibraryCardStyle.LOCAL -> Triple(blend(scheme.primary, sA * 0.85f), blend(scheme.tertiary, eA * 0.85f), scheme.primary)
+                LibraryCardStyle.FOLLOWED_ARTISTS -> Triple(blend(scheme.secondary, sA * 0.9f), blend(scheme.primary, eA * 0.9f), scheme.secondary)
+            }
+        }
     }
-    val borderBrush = remember {
+    val backgroundBrush = remember(heroStart, heroEnd) {
+        Brush.linearGradient(colors = listOf(heroStart, heroEnd))
+    }
+    val borderBrush = remember(isMono, heroAccent, scheme.outlineVariant) {
         Brush.linearGradient(
-            colors = listOf(
-                Color.White.copy(alpha = 0.34f),
-                Color.White.copy(alpha = 0.08f),
-            ),
+            colors = if (isMono) {
+                listOf(Color.White.copy(alpha = 0.20f), Color.White.copy(alpha = 0.05f))
+            } else {
+                listOf(heroAccent.copy(alpha = 0.42f), scheme.outlineVariant.copy(alpha = 0.18f))
+            },
         )
     }
 
     Surface(
         shape = cardShape,
         color = Color.Transparent,
-        shadowElevation = 14.dp,
+        shadowElevation = 8.dp,
         border = BorderStroke(1.5.dp, borderBrush),
         modifier = modifier.clip(cardShape),
     ) {
@@ -695,17 +706,17 @@ fun LibraryPlaylistHeroCard(
                 modifier = Modifier
                     .size(88.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(Color.White.copy(alpha = 0.24f))
+                    .background(heroAccent.copy(alpha = if (isMono) 0.16f else 0.22f))
                     .border(
                         width = 1.dp,
-                        color = Color.White.copy(alpha = 0.35f),
+                        color = heroAccent.copy(alpha = if (isMono) 0.24f else 0.40f),
                         shape = RoundedCornerShape(14.dp),
                     ),
             ) {
                 Icon(
                     painter = painterResource(id = icon),
                     contentDescription = null,
-                    tint = Color.White,
+                    tint = if (isMono) scheme.onSurface else heroAccent,
                     modifier = Modifier.size(44.dp),
                 )
             }
@@ -722,18 +733,36 @@ fun LibraryCardBlurBackground(
         Box(modifier = modifier.background(MaterialTheme.colorScheme.background))
         return
     }
-    val bgColor = MaterialTheme.colorScheme.background
+    val isMono by rememberPreference(MonochromeModeKey, defaultValue = false)
+    val scheme = MaterialTheme.colorScheme
+    val (blurStart, blurEnd) = remember(style, isMono, scheme.primary, scheme.secondary, scheme.tertiary, scheme.surfaceContainerHigh) {
+        if (isMono) {
+            scheme.surfaceContainerHigh to scheme.surfaceContainer
+        } else {
+            when (style) {
+                LibraryCardStyle.LIKED -> scheme.primary to scheme.tertiary
+                LibraryCardStyle.DOWNLOADED -> scheme.secondary to scheme.primary
+                LibraryCardStyle.EXPORTED -> scheme.tertiary to scheme.secondary
+                LibraryCardStyle.IMPORT -> scheme.primary to scheme.secondary
+                LibraryCardStyle.CACHED -> scheme.tertiary to scheme.primary
+                LibraryCardStyle.TOP -> scheme.secondary to scheme.tertiary
+                LibraryCardStyle.LOCAL -> scheme.primary to scheme.tertiary
+                LibraryCardStyle.FOLLOWED_ARTISTS -> scheme.secondary to scheme.primary
+            }
+        }
+    }
+    val bgColor = pushkar.chorus.music.ui.theme.pageContainerColor()
     Box(modifier = modifier) {
+        // Pure multi-stop vertical gradient (no .blur(64.dp) RenderNode stall / ghosting flash during nav transitions)
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .blur(64.dp, BlurredEdgeTreatment.Unbounded)
                 .background(
                     Brush.verticalGradient(
-                        0.0f to style.gradientStart.copy(alpha = 0.72f),
-                        0.38f to style.gradientEnd.copy(alpha = 0.48f),
-                        0.76f to style.gradientStart.copy(alpha = 0.16f),
-                        1.0f to Color.Transparent,
+                        0.00f to blurStart.copy(alpha = if (isMono) 0.24f else 0.34f),
+                        0.32f to blurEnd.copy(alpha = if (isMono) 0.14f else 0.20f),
+                        0.68f to blurStart.copy(alpha = 0.06f),
+                        1.00f to Color.Transparent,
                     ),
                 ),
         )

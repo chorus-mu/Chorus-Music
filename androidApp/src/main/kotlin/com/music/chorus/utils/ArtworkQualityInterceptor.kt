@@ -27,7 +27,9 @@ class ArtworkQualityInterceptor : Interceptor {
         val targetW = (chain.size.width as? Dimension.Pixels)?.px ?: 0
         val targetH = (chain.size.height as? Dimension.Pixels)?.px ?: 0
         val maxTargetPx = maxOf(targetW, targetH)
-        val isCardOrRow = maxTargetPx in 1..CARD_OR_ROW_MAX_PX
+        // Treat small cards (<=600px) and unmeasured/undefined sizes (0px) as fast card fetches
+        // so fresh installs don't block on giant 1200px downloads or maxresdefault 404 round-trips.
+        val isCardOrRow = maxTargetPx <= CARD_OR_ROW_MAX_PX
 
         val desiredUrl = if (isCardOrRow) {
             capForCard(data)

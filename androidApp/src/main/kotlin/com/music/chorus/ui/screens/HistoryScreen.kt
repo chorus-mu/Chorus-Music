@@ -202,7 +202,7 @@ fun HistoryScreen(
         hazeReady = true
     }
 
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Box(Modifier.fillMaxSize().background(pushkar.chorus.music.ui.theme.pageContainerColor())) {
         LazyColumn(
             state = lazyListState,
             contentPadding = LocalPlayerAwareWindowInsets.current.asPaddingValues(),

@@ -18,6 +18,7 @@ import pushkar.chorus.music.ui.resources.AndroidAppDrawables
 import pushkar.chorus.music.ui.resources.AndroidAppStrings
 import pushkar.chorus.music.ui.resources.LocalAppDrawables
 import pushkar.chorus.music.ui.resources.LocalAppStrings
+import pushkar.chorus.music.ui.theme.backdropBrush
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 
@@ -335,9 +336,16 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        val serviceIntent = Intent(this, MusicService::class.java)
+        try {
+            startService(serviceIntent)
+        } catch (e: Exception) {
+            Timber.tag("ChorusLifecycle").w(e, "Failed to start MusicService in MainActivity.onStart")
+        }
+
         if (!isServiceBound) {
             isServiceBound = bindService(
-                Intent(this, MusicService::class.java),
+                serviceIntent,
                 serviceConnection,
                 BIND_AUTO_CREATE
             )
@@ -716,6 +724,36 @@ class MainActivity : ComponentActivity() {
         }
 
         val (enableHaptics) = rememberPreference(pushkar.chorus.music.constants.EnableHapticsKey, defaultValue = false)
+        val (multiColorEnabled) = rememberPreference(
+            pushkar.chorus.music.constants.MultiColorThemeEnabledKey,
+            defaultValue = false,
+        )
+        val (multiColorPresetId) = rememberPreference(
+            pushkar.chorus.music.constants.MultiColorPresetIdKey,
+            defaultValue = pushkar.chorus.music.ui.theme.DEFAULT_MULTI_COLOR_PRESET_ID,
+        )
+        val (multiColorIntensity) = rememberPreference(
+            pushkar.chorus.music.constants.MultiColorBlendIntensityKey,
+            defaultValue = pushkar.chorus.music.ui.theme.DEFAULT_MULTI_COLOR_INTENSITY,
+        )
+        val (gradientWashEnabled) = rememberPreference(
+            pushkar.chorus.music.constants.GradientWashEnabledKey,
+            defaultValue = false,
+        )
+        val (customSecondaryColorInt) = rememberPreference(
+            pushkar.chorus.music.constants.CustomSecondaryColorKey,
+            defaultValue = 0,
+        )
+        val (customTertiaryColorInt) = rememberPreference(
+            pushkar.chorus.music.constants.CustomTertiaryColorKey,
+            defaultValue = 0,
+        )
+        val (dynamicColorMode) = rememberPreference(
+            pushkar.chorus.music.constants.DynamicColorModeKey,
+            defaultValue = "SINGLE",
+        )
+        val customSecondaryColor = if (!enableDynamicTheme && customSecondaryColorInt != 0) Color(customSecondaryColorInt) else null
+        val customTertiaryColor = if (!enableDynamicTheme && customTertiaryColorInt != 0) Color(customTertiaryColorInt) else null
         val view = LocalView.current
         var lastScrollHapticTime by remember { mutableStateOf(0L) }
 
@@ -725,12 +763,31 @@ class MainActivity : ComponentActivity() {
             isMonochrome = monochromeMode,
             isNothingTheme = nothingTheme,
             themeColor = selectedThemeColor,
-            coverPalette = if (enableDynamicTheme && !monochromeMode && !nothingTheme) coverPalette else null,
+            coverPalette = if (enableDynamicTheme && !monochromeMode && !nothingTheme && !multiColorEnabled) coverPalette else null,
+            multiColorEnabled = multiColorEnabled,
+            multiColorPresetId = multiColorPresetId,
+            multiColorIntensity = multiColorIntensity,
+            gradientWashEnabled = gradientWashEnabled,
+            customSecondaryColor = customSecondaryColor,
+            customTertiaryColor = customTertiaryColor,
+            dynamicSingleColor = dynamicColorMode == "SINGLE",
+            dynamicColorMode = dynamicColorMode,
         ) {
+            val activeGradientWash = pushkar.chorus.music.ui.theme.LocalGradientWashPreset.current
+            val activeMultiColorIntensity = pushkar.chorus.music.ui.theme.LocalMultiColorIntensity.current
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(if (pureBlack) Color.Black else MaterialTheme.colorScheme.surface)
+                    .then(
+                        if (activeGradientWash != null) {
+                            Modifier.background(
+                                activeGradientWash.backdropBrush(useDarkTheme, activeMultiColorIntensity)
+                            )
+                        } else {
+                            Modifier
+                        }
+                    )
                     .then(
                         if (enableHaptics) {
                             Modifier.pointerInput(Unit) {
@@ -989,6 +1046,15 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                LaunchedEffect(playerConnection, playerBottomSheetState) {
+                    val connection = playerConnection ?: return@LaunchedEffect
+                    connection.mediaMetadata.collect { meta ->
+                        if (meta != null && playerBottomSheetState.isDismissed) {
+                            playerBottomSheetState.collapseSoft()
+                        }
+                    }
+                }
+
                 DisposableEffect(playerConnection, playerBottomSheetState) {
                     val player = playerConnection?.player ?: return@DisposableEffect onDispose { }
                     val listener = object : Player.Listener {
@@ -996,10 +1062,7 @@ class MainActivity : ComponentActivity() {
                             mediaItem: MediaItem?,
                             reason: Int,
                         ) {
-                            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED &&
-                                mediaItem != null &&
-                                playerBottomSheetState.isDismissed
-                            ) {
+                            if (mediaItem != null && playerBottomSheetState.isDismissed) {
                                 playerBottomSheetState.collapseSoft()
                             }
                         }
@@ -1248,6 +1311,7 @@ class MainActivity : ComponentActivity() {
                     val topBarHazeState = remember { HazeState() }
 
                     Scaffold(
+                        containerColor = Color.Transparent,
                         snackbarHost = {
                             SnackbarHost(
                                 hostState = snackbarHostState,
@@ -1288,7 +1352,7 @@ class MainActivity : ComponentActivity() {
                                     hazeState = topBarHazeState,
                                     onHistoryClick = { navController.navigate("history") },
                                     onStatsClick = { navController.navigate("stats") },
-                                    onSettingsClick = { navController.navigate("settings") },
+                                    onSettingsClick = { showSettingDialoge = true },
                                     onCreatePlaylistClick = { showCreatePlaylistDialog = true },
                                     onCreateBlendClick = { navController.navigate("create_blend") },
                                     onJammingClick = { navController.navigate("listen_together") },
@@ -1341,7 +1405,15 @@ class MainActivity : ComponentActivity() {
                         Row(
                             Modifier
                                 .fillMaxSize()
-                                .background(if (pureBlack) Color.Black else MaterialTheme.colorScheme.background)
+                                .background(
+                                    if (activeGradientWash != null) {
+                                        Color.Transparent
+                                    } else if (pureBlack) {
+                                        Color.Black
+                                    } else {
+                                        MaterialTheme.colorScheme.background
+                                    }
+                                )
                                 .hazeSource(state = topBarHazeState)
                         ) {
                             val onRailItemClick: (Screens, Boolean) -> Unit = remember(navController, coroutineScope, topAppBarScrollBehavior, playerBottomSheetState) {
@@ -1411,6 +1483,18 @@ class MainActivity : ComponentActivity() {
                         Screens.Library.route,
                     )
 
+                    val sharedChorusAccount by remember(context) {
+                        com.music.chorus.auth.ChorusAccountManager.observeActiveAccount(context)
+                    }.collectAsState(initial = null)
+                    val sharedChorusAvatar = remember(sharedChorusAccount?.avatarUrl) {
+                        com.music.chorus.sync.AvatarSync.resolveAvatarUrl(sharedChorusAccount?.avatarUrl)
+                    }
+                    val sharedEffectiveAvatar = when {
+                        isOffline -> null
+                        !sharedChorusAvatar.isNullOrBlank() -> sharedChorusAvatar
+                        else -> accountImageUrl
+                    }
+                    val showSharedAccountRoute = isMainTabRoute || currentRoute == "settings"
                     Box(
                         contentAlignment = Alignment.CenterEnd,
                         modifier = Modifier
@@ -1420,7 +1504,7 @@ class MainActivity : ComponentActivity() {
                             .padding(end = 12.dp)
                             .height(AppBarHeight)
                             .graphicsLayer {
-                                val collapseFactor = if (isMainTabRoute) {
+                                val collapseFactor = if (showSharedAccountRoute) {
                                     (1f - playerBottomSheetState.progress * 3f).coerceIn(0f, 1f)
                                 } else {
                                     0f
@@ -1431,24 +1515,19 @@ class MainActivity : ComponentActivity() {
                                 scaleY = s
                             }
                     ) {
-                        val showAccountBtn by remember(isMainTabRoute, playerBottomSheetState) {
-                            derivedStateOf { isMainTabRoute && playerBottomSheetState.progress < 0.35f }
+                        val showAccountBtn by remember(showSharedAccountRoute, playerBottomSheetState) {
+                            derivedStateOf { showSharedAccountRoute && playerBottomSheetState.progress < 0.35f }
                         }
                         if (showAccountBtn) {
-                            val chorusAccount by remember(context) {
-                                com.music.chorus.auth.ChorusAccountManager.observeActiveAccount(context)
-                            }.collectAsState(initial = null)
-                            val chorusAvatar = remember(chorusAccount?.avatarUrl) {
-                                com.music.chorus.sync.AvatarSync.resolveAvatarUrl(chorusAccount?.avatarUrl)
-                            }
-                            val effectiveAvatar = when {
-                                isOffline -> null
-                                chorusAccount != null -> chorusAvatar
-                                else -> accountImageUrl
-                            }
                             pushkar.chorus.music.ui.component.TopBarAccountButton(
-                                accountImageUrl = effectiveAvatar,
-                                onClick = { navController.navigate("settings") },
+                                accountImageUrl = sharedEffectiveAvatar,
+                                onClick = {
+                                    if (currentRoute == "settings") {
+                                        navController.navigate("settings/account")
+                                    } else {
+                                        showSettingDialoge = true
+                                    }
+                                },
                                 modifier = Modifier.clip(CircleShape),
                             )
                         }
@@ -1457,9 +1536,14 @@ class MainActivity : ComponentActivity() {
                     com.music.chorus.auth.SecurityChallengeMonitor()
                     pushkar.chorus.music.ui.utils.GpuStartupWarmup()
 
+                    val isPlayerCollapsedForRefresh by remember(playerBottomSheetState) {
+                        derivedStateOf {
+                            !playerBottomSheetState.isExpanded && playerBottomSheetState.progress < 0.05f
+                        }
+                    }
                     topRefreshOverlayState.pullRefreshState?.let { refreshState ->
                         val isPullingOrRefreshing = refreshState.distanceFraction > 0.01f || topRefreshOverlayState.isRefreshing
-                        if (isPullingOrRefreshing && !playerBottomSheetState.isExpanded && playerBottomSheetState.progress < 0.05f) {
+                        if (isPullingOrRefreshing && isPlayerCollapsedForRefresh) {
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.TopCenter)
@@ -1540,7 +1624,9 @@ class MainActivity : ComponentActivity() {
                             onDismissRequest = { showSettingDialoge = false },
                             onNavigate = { route ->
                                 showSettingDialoge = false
-                                navController.navigate(route)
+                                navController.navigate(route) {
+                                    launchSingleTop = true
+                                }
                             },
                             homeViewModel = homeViewModel
                         )

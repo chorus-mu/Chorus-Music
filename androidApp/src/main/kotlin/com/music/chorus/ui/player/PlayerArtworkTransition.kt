@@ -51,7 +51,9 @@ import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import pushkar.chorus.music.R
 import pushkar.chorus.music.constants.PlayerArtworkStyle
+import pushkar.chorus.music.constants.VinylTonearmKey
 import pushkar.chorus.music.utils.rememberEmbeddedAudioArtwork
+import pushkar.chorus.music.utils.rememberPreference
 import kotlin.math.roundToInt
 
 private const val MAX_VALID_MINI_COORD_PX = 10_000f
@@ -294,10 +296,12 @@ internal fun PlayerArtworkDockOverlay(
     )
     val contentScale = if (cropArtwork) ContentScale.Crop else ContentScale.Fit
     val isVinyl = artworkStyle == PlayerArtworkStyle.VINYL && !dock.fullBleedTarget && !isVideo
+    val isVinylSleeve = artworkStyle == PlayerArtworkStyle.VINYL_SLEEVE && !dock.fullBleedTarget && !isVideo
     val isClover = artworkStyle == PlayerArtworkStyle.CLOVER && !dock.fullBleedTarget && !isVideo
+    val vinylTonearm by rememberPreference(VinylTonearmKey, defaultValue = true)
     val vinylAccentColor = rememberVinylAccentColor(
         artworkUri = artworkUrl,
-        enabled = isVinyl,
+        enabled = isVinyl || isVinylSleeve,
         fallback = MaterialTheme.colorScheme.primary,
     )
     val cloverMorph = remember {
@@ -311,6 +315,31 @@ internal fun PlayerArtworkDockOverlay(
 
     Layout(
         content = {
+            if (isVinylSleeve) {
+                PeekingVinylDisc(
+                    rotation = 0f,
+                    accentColor = vinylAccentColor,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val pose = dock.currentPose()
+                            if (pose == null || size.width <= 0f || size.height <= 0f) {
+                                alpha = 0f
+                                return@graphicsLayer
+                            }
+                            val peekProgress = dockSmoothstep(0.20f, 1.0f, pose.fraction)
+                            alpha = peekProgress
+                            val discScale = ((pose.bounds.height * 0.88f) / size.height).coerceAtLeast(0.01f)
+                            val scaledDiscW = size.width * discScale
+                            val scaledDiscH = size.height * discScale
+                            transformOrigin = TransformOrigin(0f, 0f)
+                            translationX = pose.bounds.left + pose.bounds.width * lerp(0.05f, 0.35f, peekProgress)
+                            translationY = pose.bounds.top + (pose.bounds.height - scaledDiscH) * 0.5f
+                            scaleX = discScale
+                            scaleY = discScale
+                        },
+                )
+            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -323,15 +352,19 @@ internal fun PlayerArtworkDockOverlay(
                         alpha = 1f
                         val sx = (pose.bounds.width / size.width).coerceAtLeast(0.01f)
                         val sy = (pose.bounds.height / size.height).coerceAtLeast(0.01f)
+                        // Keep uniform aspect-ratio scaling (no squishing/compression on drag).
+                        val uniformScale = if (dock.fullBleedTarget) maxOf(sx, sy) else minOf(sx, sy)
+                        val scaledW = size.width * uniformScale
+                        val scaledH = size.height * uniformScale
                         transformOrigin = TransformOrigin(0f, 0f)
-                        translationX = pose.bounds.left
-                        translationY = pose.bounds.top
-                        scaleX = sx
-                        scaleY = sy
+                        translationX = pose.bounds.left + (pose.bounds.width - scaledW) * 0.5f
+                        translationY = pose.bounds.top + (pose.bounds.height - scaledH) * 0.5f
+                        scaleX = uniformScale
+                        scaleY = uniformScale
                         shape = if (isClover) {
                             CloverMorphShape(cloverMorph, pose.fraction)
                         } else {
-                            val unscaledRadiusPx = dock.cornerRadiusPx(pose) / minOf(sx, sy)
+                            val unscaledRadiusPx = dock.cornerRadiusPx(pose) / uniformScale.coerceAtLeast(0.01f)
                             val radiusDp = with(density) { unscaledRadiusPx.toDp() }
                             val bucket = radiusDp.value.roundToInt().coerceAtLeast(0)
                             cachedShapes.getOrPut(bucket) { RoundedCornerShape(bucket.dp) }
@@ -391,6 +424,17 @@ internal fun PlayerArtworkDockOverlay(
                             },
                         accentColor = vinylAccentColor,
                     )
+                    VinylCoverStyle.OverlayDecoration(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                val fraction = dock.currentPose()?.fraction ?: 0f
+                                alpha = dockSmoothstep(0.45f, 0.95f, fraction)
+                            },
+                        accentColor = vinylAccentColor,
+                        showTonearm = vinylTonearm,
+                        isPlaying = isPlaying,
+                    )
                 }
             }
         },
@@ -401,11 +445,9 @@ internal fun PlayerArtworkDockOverlay(
         val height = constraints.maxHeight.takeUnless { it == Constraints.Infinity }
             ?: constraints.minHeight
         val baseSize = minOf(width, height).coerceIn(1, 768)
-        val placeable = measurables.single().measure(
-            Constraints.fixed(baseSize, baseSize),
-        )
+        val placeables = measurables.map { it.measure(Constraints.fixed(baseSize, baseSize)) }
         layout(width, height) {
-            placeable.place(0, 0)
+            placeables.forEach { it.place(0, 0) }
         }
     }
 }

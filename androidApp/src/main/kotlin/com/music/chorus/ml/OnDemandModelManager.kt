@@ -95,6 +95,27 @@ object OnDemandModelManager {
         readTimeoutMs = 150_000,
     )
 
+    // Strictly on-demand inside Soundprint (intentionally omitted from ALL_MODELS / Settings UI).
+    val MINILM_L6_V2 = OnDemandModelSpec(
+        id = "soundprint_minilm_l6_v2",
+        relativeDir = "models/soundprint_namer",
+        fileName = "model_quantized.onnx",
+        downloadUrl = "https://huggingface.co/Xenova/all-MiniLM-L6-v2/resolve/main/onnx/model_quantized.onnx",
+        minExpectedBytes = 20_000_000L,
+        expectedSha256 = null,
+        readTimeoutMs = 150_000,
+    )
+
+    val MINILM_VOCAB = OnDemandModelSpec(
+        id = "soundprint_minilm_vocab",
+        relativeDir = "models/soundprint_namer",
+        fileName = "vocab.txt",
+        downloadUrl = "https://huggingface.co/Xenova/all-MiniLM-L6-v2/resolve/main/vocab.txt",
+        minExpectedBytes = 200_000L,
+        expectedSha256 = null,
+        readTimeoutMs = 45_000,
+    )
+
     val ALL_MODELS: List<OnDemandModelSpec> = listOf(
         SILERO_VAD,
         VOCALS_UMXHQ,

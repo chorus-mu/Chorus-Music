@@ -170,22 +170,39 @@ fun MoodAndGenresButton(
     }
 
     val shape = RoundedCornerShape(16.dp)
+    val scheme = MaterialTheme.colorScheme
+    val accent = when (kotlin.math.abs(title.hashCode()) % 3) {
+        0 -> scheme.primary
+        1 -> scheme.secondary
+        else -> scheme.tertiary
+    }
+    val secondaryAccent = when (kotlin.math.abs(title.hashCode() + 1) % 3) {
+        0 -> scheme.primary
+        1 -> scheme.secondary
+        else -> scheme.tertiary
+    }
+    val cardBrush = androidx.compose.ui.graphics.Brush.linearGradient(
+        colors = listOf(
+            androidx.compose.ui.graphics.lerp(scheme.surfaceContainerHigh, accent, 0.38f),
+            androidx.compose.ui.graphics.lerp(scheme.surfaceContainer, secondaryAccent, 0.22f),
+        ),
+    )
 
     Box(
         modifier = modifier
             .height(MoodAndGenresButtonHeight)
             .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), shape)
+            .background(cardBrush)
+            .border(1.dp, accent.copy(alpha = 0.30f), shape)
             .clickable(onClick = onClick),
     ) {
         Box(
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .padding(10.dp)
-                .size(5.dp)
+                .size(6.dp)
                 .clip(androidx.compose.foundation.shape.CircleShape)
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.8f)),
+                .background(accent.copy(alpha = 0.85f)),
         )
         Text(
             text = title,

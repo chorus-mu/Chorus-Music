@@ -220,7 +220,7 @@ fun CreateBlendScreen(
 
             Text(
                 text = if (isChorusSignedIn) {
-                    "Note: Once a friend joins, the Blend playlist appears automatically in everyone's Library. Share the same link with more friends to update it dynamically. Blends are auto-generated — you can save songs out to your own playlists anytime."
+                    "Note: Once a friend joins, the Blend playlist appears automatically in everyone's Library. Share the same code with more friends to update it dynamically. Blends are auto-generated — you can save songs out to your own playlists anytime."
                 } else {
                     "A Chorus account is required to create or join a Blend. Sign in or create an account to continue."
                 },
@@ -248,7 +248,7 @@ fun CreateBlendScreen(
                             if (!link.isNullOrBlank()) {
                                 val send = Intent(Intent.ACTION_SEND).apply {
                                     type = "text/plain"
-                                    putExtra(Intent.EXTRA_TEXT, "$accountDisplayName invited you to join their Chorus Blend: $link")
+                                    putExtra(Intent.EXTRA_TEXT, "$accountDisplayName invited you to join their Chorus Blend! Use code: $link")
                                 }
                                 context.startActivity(Intent.createChooser(send, "Invite to Chorus Blend"))
                             }
@@ -283,7 +283,7 @@ fun CreateBlendScreen(
             Spacer(Modifier.height(18.dp))
 
             Text(
-                text = "Have an invite link? Join a Blend",
+                text = "Have an invite code? Join a Blend",
                 style = MaterialTheme.typography.labelLarge,
                 color = if (isNothing) mutedColor else colors.primary,
                 modifier = Modifier
@@ -320,7 +320,7 @@ fun CreateBlendScreen(
                     if (!link.isNullOrBlank()) {
                         val send = Intent(Intent.ACTION_SEND).apply {
                             type = "text/plain"
-                            putExtra(Intent.EXTRA_TEXT, "$enteredName invited you to join their Chorus Blend: $link")
+                            putExtra(Intent.EXTRA_TEXT, "$enteredName invited you to join their Chorus Blend! Use code: $link")
                         }
                         context.startActivity(Intent.createChooser(send, "Invite to Chorus Blend"))
                     }
@@ -338,7 +338,7 @@ fun CreateBlendScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Paste an invite link shared by a friend.",
+                        text = "Enter or paste the invite code shared by a friend.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -349,8 +349,8 @@ fun CreateBlendScreen(
                             joinError = null
                         },
                         singleLine = true,
-                        label = { Text("Invite link") },
-                        placeholder = { Text("Paste invite link") },
+                        label = { Text("Invite code") },
+                        placeholder = { Text("Enter invite code") },
                         leadingIcon = {
                             Icon(
                                 painter = painterResource(R.drawable.link),

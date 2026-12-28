@@ -290,15 +290,15 @@ fun ChorusBlendCard(
                 BlendStore.getOrCreateUserId(context)
                 scope.launch {
                     sharing = true
-                    val link = try {
-                        onCreateAndShare?.invoke(enteredName) ?: blend?.inviteLink
+                    val code = try {
+                        onCreateAndShare?.invoke(enteredName) ?: blend?.inviteCode
                     } finally {
                         sharing = false
                     }
-                    if (!link.isNullOrBlank()) {
+                    if (!code.isNullOrBlank()) {
                         val send = Intent(Intent.ACTION_SEND).apply {
                             type = "text/plain"
-                            putExtra(Intent.EXTRA_TEXT, "$enteredName invited you to join their Chorus Blend: $link")
+                            putExtra(Intent.EXTRA_TEXT, "$enteredName invited you to join their Chorus Blend! Use code: $code")
                         }
                         context.startActivity(Intent.createChooser(send, "Invite to Chorus Blend"))
                     }

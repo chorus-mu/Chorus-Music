@@ -10,8 +10,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -19,6 +24,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -57,10 +63,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -189,9 +197,11 @@ import pushkar.chorus.music.utils.rememberPreference
 fun LockscreenPlayer(
     onUnlock: () -> Unit,
     modifier: Modifier = Modifier,
+    isExiting: Boolean = false,
     onAodStateChanged: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
     val playerConnection = LocalPlayerConnection.current ?: return
 
     val osConfig = remember { PhoneOsAdapter.getStyleConfig() }
@@ -418,7 +428,13 @@ fun LockscreenPlayer(
         }
     }
 
-    Box(modifier = modifier.fillMaxSize()) {
+    val exitAlpha by animateFloatAsState(
+        targetValue = if (isExiting) 0f else 1f,
+        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        label = "lockscreenExitAlpha",
+    )
+
+    Box(modifier = modifier.fillMaxSize().graphicsLayer { alpha = exitAlpha }) {
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
@@ -469,6 +485,23 @@ fun LockscreenPlayer(
         var liveCanvasColor by remember(mediaMetadata?.id) {
             mutableStateOf<Color?>(null)
         }
+        var liveCanvasFrame by remember(mediaMetadata?.id) {
+            mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
+        }
+        val isLockscreenLivingMesh = !MaterialTheme.isNothingTheme && (
+            effectiveLockscreenTheme == DefaultPlayerTheme.LIVING_MESH ||
+                effectiveLockscreenTheme == DefaultPlayerTheme.MESH
+            ) && !isAodActive
+        val lockscreenFrameSampler: ((android.graphics.Bitmap) -> Unit)? = if (isLockscreenLivingMesh) {
+            { bmp ->
+                val img = bmp.asImageBitmap()
+                val pixel = bmp.getPixel(bmp.width / 2, bmp.height / 2)
+                liveCanvasColor = Color(pixel)
+                liveCanvasFrame = img
+            }
+        } else {
+            null
+        }
         val animatedLiveCanvasColor by androidx.compose.animation.animateColorAsState(
             targetValue = liveCanvasColor ?: Color.Transparent,
             animationSpec = tween(durationMillis = 900, easing = androidx.compose.animation.core.FastOutSlowInEasing),
@@ -500,20 +533,10 @@ fun LockscreenPlayer(
                     fadeDurationMs = defaultBackdropCrossfadeMs,
                     reduceMotion = isDimmedWallpaperAod,
                     trackKey = mediaMetadata?.id,
+                    canvasActive = enableCanvasPref && !isAodActive,
                     precomputedMesh = lockscreenMesh,
+                    liveFrame = if (isLockscreenLivingMesh) liveCanvasFrame else null,
                     modifier = bgAlphaModifier,
-                )
-            }
-            if (!MaterialTheme.isNothingTheme && effectiveLockscreenTheme == DefaultPlayerTheme.LIVING_MESH && !isAodActive && liveCanvasColor != null) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer { alpha = 0.22f * dimmedBgAlpha }
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(Color.Transparent, animatedLiveCanvasColor),
-                            )
-                        )
                 )
             }
 
@@ -532,35 +555,52 @@ fun LockscreenPlayer(
                     enabled = enableCanvasPref,
                     albumArtistName = cachedAlbumArtist,
                 )
+                var isHeroCanvasReady by remember(mediaMetadata?.id, heroCanvas?.animated, heroCanvas?.videoUrl) {
+                    mutableStateOf(false)
+                }
+                val heroStaticArtAlpha by animateFloatAsState(
+                    targetValue = if (heroCanvas != null && enableCanvasPref && isHeroCanvasReady) 0f else 1f,
+                    animationSpec = tween(durationMillis = 180),
+                    label = "lockscreenHeroStaticArtAlpha",
+                )
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(heroHeightDp)
                         .graphicsLayer { alpha = dimmedBgAlpha }
-                        .artworkBottomFade { HERO_FADE_FRACTION }
+                        .then(
+                            if (heroCanvas != null && enableCanvasPref) {
+                                Modifier.clipToBounds()
+                            } else {
+                                Modifier.artworkBottomFade { HERO_FADE_FRACTION }
+                            }
+                        )
                 ) {
                     AsyncImage(
                         model = mediaMetadata?.thumbnailUrl,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         colorFilter = if (isDimmedWallpaperAod) dimmedSaturationFilter else null,
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer { alpha = heroStaticArtAlpha }
+                            .then(
+                                if (heroCanvas != null && enableCanvasPref) {
+                                    Modifier.artworkBottomFade { 0.52f }
+                                } else {
+                                    Modifier
+                                }
+                            )
                     )
                     if (heroCanvas != null && enableCanvasPref) {
                         CanvasArtworkPlayer(
                             primaryUrl = heroCanvas.animated,
                             fallbackUrl = heroCanvas.videoUrl,
                             isPlaying = isPlaying && !pauseCanvasForAmoled,
-                            surfaceTag = "lockscreen",
-                            onFrameSampled = if (!MaterialTheme.isNothingTheme && effectiveLockscreenTheme == DefaultPlayerTheme.LIVING_MESH && !isAodActive) {
-                                { bmp ->
-                                    val pixel = bmp.getPixel(bmp.width / 2, bmp.height / 2)
-                                    bmp.recycle()
-                                    liveCanvasColor = Color(pixel)
-                                }
-                            } else {
-                                null
-                            },
+                            surfaceTag = "lockscreen_hero",
+                            fadeBottomFraction = 0.52f,
+                            onReadyChanged = { isHeroCanvasReady = it },
+                            onFrameSampled = lockscreenFrameSampler,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -717,6 +757,7 @@ fun LockscreenPlayer(
                             },
                             isDimmedAod = isDimmedWallpaperAod,
                             aodImageAlpha = dimmedBgAlpha,
+                            onFrameSampled = lockscreenFrameSampler,
                             dimmedColorFilter = if (isDimmedWallpaperAod) dimmedSaturationFilter else null,
                             artSize = stretchedArtSize,
                         )
@@ -762,7 +803,7 @@ fun LockscreenPlayer(
 
             Spacer(Modifier.height(if (isCompactHeight) 8.dp else 10.dp))
 
-            // Bottom Area: Unlock Control
+            // Bottom Area: Unlock Control (unified tap + swipe-up so gestures never swallow each other)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -771,26 +812,42 @@ fun LockscreenPlayer(
             ) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
+                        .heightIn(min = 56.dp)
+                        .widthIn(min = 120.dp)
                         .clip(RoundedCornerShape(16.dp))
                         .pointerInput(Unit) {
-                            detectVerticalDragGestures(
-                                onDragStart = { verticalDragOffset = 0f },
-                                onDragEnd = {
-                                    if (verticalDragOffset < -30f) {
-                                        onUnlock()
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                val startY = down.position.y
+                                var triggered = false
+                                var maxUpwardDelta = 0f
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (!change.pressed) {
+                                        if (!triggered) {
+                                            triggered = true
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onUnlock()
+                                        }
+                                        break
                                     }
-                                    verticalDragOffset = 0f
-                                },
-                                onDragCancel = { verticalDragOffset = 0f },
-                                onVerticalDrag = { _, dragAmount ->
-                                    verticalDragOffset += dragAmount
+                                    val dy = startY - change.position.y
+                                    if (dy > maxUpwardDelta) maxUpwardDelta = dy
+                                    if (!triggered && maxUpwardDelta > 72f) {
+                                        triggered = true
+                                        change.consume()
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onUnlock()
+                                        break
+                                    }
                                 }
-                            )
+                            }
                         }
-                        .clickable { onUnlock() }
-                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                        .padding(horizontal = 20.dp, vertical = 8.dp)
                 ) {
                     val unlockTint = if (isDimmedWallpaperAod) {
                         MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
@@ -895,6 +952,7 @@ internal fun LockscreenStyledArtwork(
     aodImageAlpha: Float,
     dimmedColorFilter: ColorFilter?,
     artSize: androidx.compose.ui.unit.Dp,
+    onFrameSampled: ((android.graphics.Bitmap) -> Unit)? = null,
 ) {
     val coverStyle = artworkStyle.coverStyle()
     val rotation = rememberCoverRotation(coverStyle, isPlaying)
@@ -958,19 +1016,31 @@ internal fun LockscreenStyledArtwork(
                         rotationZ = if (coverStyle.artSpinsWithShape || !shapeSpins || !coverStyle.spins) 0f else -rotation.value
                     },
             ) {
+                var isCardCanvasReady by remember(artworkUrl, canvasArtwork?.animated, canvasArtwork?.videoUrl) {
+                    mutableStateOf(false)
+                }
+                val cardStaticArtAlpha by animateFloatAsState(
+                    targetValue = if (canvasArtwork != null && isCardCanvasReady) 0f else 1f,
+                    animationSpec = tween(durationMillis = 180),
+                    label = "lockscreenCardStaticArtAlpha",
+                )
                 AsyncImage(
                     model = artworkUrl,
                     contentDescription = null,
                     contentScale = if (cropAlbumArt) ContentScale.Crop else ContentScale.Fit,
                     colorFilter = dimmedColorFilter,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = cardStaticArtAlpha },
                 )
                 if (canvasArtwork != null) {
                     CanvasArtworkPlayer(
                         primaryUrl = canvasArtwork.animated,
                         fallbackUrl = canvasArtwork.videoUrl,
                         isPlaying = isPlaying,
-                        surfaceTag = "lockscreen",
+                        surfaceTag = "lockscreen_card",
+                        onReadyChanged = { isCardCanvasReady = it },
+                        onFrameSampled = onFrameSampled,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }

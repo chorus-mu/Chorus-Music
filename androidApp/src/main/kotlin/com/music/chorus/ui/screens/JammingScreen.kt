@@ -228,7 +228,7 @@ fun JammingScreen(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Box(modifier = Modifier.fillMaxSize().background(pushkar.chorus.music.ui.theme.pageContainerColor())) {
         LazyColumn(
             state = listState,
             modifier = Modifier

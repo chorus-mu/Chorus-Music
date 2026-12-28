@@ -92,6 +92,7 @@ fun cachedArtworkMesh(
 fun rememberArtworkMesh(
     artworkUrl: String?,
     vibranceMultiplier: Float = 1.0f,
+    liveFrame: ImageBitmap? = null,
 ): ImageBitmap? {
     val context = LocalContext.current
     val vibrance = (MESH_DEFAULT_VIBRANCE * vibranceMultiplier).coerceIn(0.5f, 1.8f)
@@ -157,6 +158,17 @@ fun rememberArtworkMesh(
         }
     }
 
+    LaunchedEffect(liveFrame, vibrance) {
+        val frame = liveFrame ?: return@LaunchedEffect
+        val liveMesh = withContext(Dispatchers.Default) {
+            val bmp = runCatching { frame.asAndroidBitmap() }.getOrNull() ?: return@withContext null
+            meshOf(bmp, artworkUrl.hashCode(), vibrance)
+        }
+        if (liveMesh != null) {
+            stillMesh = liveMesh
+        }
+    }
+
     return stillMesh
 }
 
@@ -207,7 +219,7 @@ fun ArtworkMeshBackdrop(
     var shown by remember { mutableStateOf<ImageBitmap?>(mesh) }
     var incoming by remember { mutableStateOf<ImageBitmap?>(null) }
     val fade = remember { Animatable(0f) }
-    val effectiveFadeMs = if (live) MESH_LIVE_FADE_MS else fadeDurationMs.coerceIn(240, 1400)
+    val effectiveFadeMs = if (live) MESH_LIVE_FADE_MS else fadeDurationMs.coerceIn(240, 8_000)
     val following by rememberUpdatedState(live)
 
     LaunchedEffect(mesh, reduceMotion, effectiveFadeMs) {
@@ -234,7 +246,7 @@ fun ArtworkMeshBackdrop(
             animationSpec = if (interrupted || following) {
                 tween(durationMillis = MESH_LIVE_FADE_MS, easing = androidx.compose.animation.core.LinearEasing)
             } else {
-                tween(durationMillis = effectiveFadeMs, easing = FastOutSlowInEasing)
+                tween(durationMillis = effectiveFadeMs, easing = ArtworkMorphEasing)
             },
         )
         shown = next
@@ -418,6 +430,30 @@ fun Modifier.artworkBottomFade(fraction: () -> Float): Modifier =
                         colorStops = stops,
                         startY = startY,
                         endY = endY,
+                    ),
+                    blendMode = BlendMode.DstIn,
+                )
+            }
+        }
+
+fun Modifier.artworkRightFade(fraction: () -> Float): Modifier =
+    this
+        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+        .drawWithContent {
+            drawContent()
+            val f = fraction().coerceIn(0f, 1f)
+            if (f > 0f && size.width > 0f) {
+                val startX = size.width * (1f - f)
+                val endX = size.width
+                val stops = Array(FADE_CURVE_STOPS + 1) { i ->
+                    val t = i / FADE_CURVE_STOPS.toFloat()
+                    t to Color.Black.copy(alpha = 1f - smootherStep(t))
+                }
+                drawRect(
+                    brush = Brush.horizontalGradient(
+                        colorStops = stops,
+                        startX = startX,
+                        endX = endX,
                     ),
                     blendMode = BlendMode.DstIn,
                 )

@@ -232,7 +232,7 @@ object BlendApi {
         if (account == null || account.username.isBlank()) {
             return Result.failure(IllegalStateException("A Chorus account is required to create a Blend."))
         }
-        return postBlend(context, "$baseUrl/blend/create?viewerId=${snapshot.userId}", snapshot, token = null)
+        return postBlend(context, "$baseUrl/blend/create?viewerId=${snapshot.userId}", snapshot, token = null, useSessionAuth = true)
     }
 
     suspend fun joinBlend(context: Context, inviteCodeOrToken: String, snapshot: TasteSnapshot): Result<BlendResult> {
@@ -240,7 +240,7 @@ object BlendApi {
         if (account == null || account.username.isBlank()) {
             return Result.failure(IllegalStateException("A Chorus account is required to join a Blend."))
         }
-        return postBlend(context, "$baseUrl/blend/${inviteCodeOrToken.trim().lowercase()}/join?viewerId=${snapshot.userId}", snapshot, token = null)
+        return postBlend(context, "$baseUrl/blend/${inviteCodeOrToken.trim().lowercase()}/join?viewerId=${snapshot.userId}", snapshot, token = null, useSessionAuth = true)
     }
 
     suspend fun syncBlend(context: Context, token: String, snapshot: TasteSnapshot, force: Boolean = false): Result<BlendResult> {
@@ -344,10 +344,10 @@ object BlendApi {
     private fun friendlyHttpError(code: Int, body: String): String {
         val errCode = runCatching { JSONObject(body).optString("error") }.getOrDefault("")
         return when {
-            code == 410 || errCode == "invite_expired" -> "This Blend invite link has expired. Ask a member for a fresh link."
+            code == 410 || errCode == "invite_expired" -> "This Blend invite code has expired. Ask a member for a fresh code."
             code == 409 || errCode == "blend_full" -> "This Blend is full (10/10 members)."
             code == 401 || errCode == "unauthorized" -> "Unable to verify Blend membership. Please rejoin."
-            code == 404 || errCode == "not_found" -> "This Blend link is invalid or was removed."
+            code == 404 || errCode == "not_found" -> "This Blend code is invalid or was removed."
             else -> "Could not connect to Blend (HTTP $code)."
         }
     }
@@ -396,14 +396,21 @@ object BlendApi {
         url: String,
         snapshot: TasteSnapshot,
         token: String?,
+        useSessionAuth: Boolean = false,
     ): Result<BlendResult> = withContext(Dispatchers.IO) {
         runCatching {
             val payload = JSONObject().put("snapshot", snapshotToJson(snapshot)).toString()
-            val req = Request.Builder()
+            val builder = Request.Builder()
                 .url(url)
-                .withMemberAuth(context, token)
                 .post(payload.toRequestBody(jsonMediaType))
-                .build()
+            if (useSessionAuth) {
+                val sessionToken = com.music.chorus.auth.ChorusAccountManager.getSessionToken(context)
+                    ?: error("Please sign in to your Chorus account to continue.")
+                builder.header("Authorization", "Bearer $sessionToken")
+            } else {
+                builder.withMemberAuth(context, token)
+            }
+            val req = builder.build()
             client.newCall(req).execute().use { resp ->
                 val body = resp.body.string()
                 if (!resp.isSuccessful) error(friendlyHttpError(resp.code, body))

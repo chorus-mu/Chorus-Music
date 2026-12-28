@@ -202,7 +202,9 @@ object BestPartDetector {
         chorusMs(lines, durationMs)?.let { chorus ->
             return BestPartStart(snapToLineStart(chorus, starts), BestPartStart.Source.LYRICS)
         }
-        return BestPartStart(fallbackMs(durationMs), BestPartStart.Source.FALLBACK)
+        val fallback = fallbackMs(durationMs)
+        val snappedFallback = if (starts.isNotEmpty()) snapToLineStart(fallback, starts) else fallback
+        return BestPartStart(snappedFallback, BestPartStart.Source.FALLBACK)
     }
 
     fun parseLrcLines(raw: String?): List<BestPartLyricLine> {

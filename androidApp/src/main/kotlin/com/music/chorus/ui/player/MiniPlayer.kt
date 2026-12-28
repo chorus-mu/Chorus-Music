@@ -18,6 +18,7 @@ import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
@@ -93,7 +94,10 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -108,6 +112,7 @@ import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
 import pushkar.chorus.music.ui.theme.AlbumThemeRepository
 import pushkar.chorus.music.ui.theme.NothingRed
+import pushkar.chorus.music.ui.theme.chromeWashBrush
 import pushkar.chorus.music.ui.theme.isNothingTheme
 import pushkar.chorus.music.ui.theme.nothing
 import coil3.compose.AsyncImage
@@ -116,7 +121,13 @@ import coil3.request.allowHardware
 import pushkar.chorus.music.LocalDatabase
 import pushkar.chorus.music.LocalPlayerConnection
 import pushkar.chorus.music.R
+import pushkar.chorus.music.constants.ArtworkMorphEnabledKey
+import pushkar.chorus.music.constants.CanvasSource
+import pushkar.chorus.music.constants.CanvasSourceKey
+import pushkar.chorus.music.constants.CanvasThumbnailAnimationKey
 import pushkar.chorus.music.constants.CropAlbumArtKey
+import pushkar.chorus.music.ui.utils.RenderQualityController
+import pushkar.chorus.music.ui.utils.resize
 import pushkar.chorus.music.constants.DarkModeKey
 import pushkar.chorus.music.constants.DataSaverEnabledKey
 import pushkar.chorus.music.constants.EnableMusicVideoKey
@@ -342,77 +353,6 @@ private fun NewMiniPlayer(
             .height(MiniPlayerHeight)
             .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Horizontal))
             .padding(horizontal = FloatingToolbarHorizontalPadding)
-            .let { baseModifier ->
-                if (swipeThumbnail) {
-                    baseModifier.pointerInput(canSkipPrevious, canSkipNext, swipeSensitivity, layoutDirection) {
-                        awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false)
-                            isTrayPressed = true
-                            dragStartTime = System.currentTimeMillis()
-                            totalDragDistance = 0f
-                            var initialDelta = 0f
-                            val slop = awaitHorizontalTouchSlopOrCancellation(down.id) { change, over ->
-                                change.consume()
-                                initialDelta = over
-                            }
-                            if (slop == null) {
-                                isTrayPressed = false
-                                return@awaitEachGesture
-                            }
-
-                            fun applyDrag(rawDelta: Float) {
-                                val adjustedDragAmount =
-                                    if (layoutDirection == LayoutDirection.Rtl) -rawDelta else rawDelta
-                                val tryingToSwipeRight = adjustedDragAmount > 0
-                                val tryingToSwipeLeft = adjustedDragAmount < 0
-                                val allowLeft = tryingToSwipeLeft && canSkipNext
-                                val allowRight = tryingToSwipeRight && canSkipPrevious
-                                val canReturnToCenter =
-                                    (tryingToSwipeRight && !canSkipPrevious && offsetXAnimatable.value < 0) ||
-                                        (tryingToSwipeLeft && !canSkipNext && offsetXAnimatable.value > 0)
-                                val factor = if (allowLeft || allowRight || canReturnToCenter) 1f else 0.25f
-                                val delta = adjustedDragAmount * factor
-                                totalDragDistance += kotlin.math.abs(delta)
-                                coroutineScope.launch {
-                                    offsetXAnimatable.snapTo(offsetXAnimatable.value + delta)
-                                }
-                            }
-
-                            if (initialDelta != 0f) applyDrag(initialDelta)
-
-                            val completed = horizontalDrag(slop.id) { change ->
-                                val delta = change.positionChange().x
-                                change.consume()
-                                if (delta != 0f) applyDrag(delta)
-                            }
-                            isTrayPressed = false
-
-                            if (completed) {
-                                val dragDuration = System.currentTimeMillis() - dragStartTime
-                                val velocity = if (dragDuration > 0) totalDragDistance / dragDuration else 0f
-                                val currentOffset = offsetXAnimatable.value
-                                val minDistanceThreshold = 50f
-                                val velocityThreshold = (swipeSensitivity * -8.25f) + 8.5f
-
-                                val shouldChangeSong =
-                                    (kotlin.math.abs(currentOffset) > minDistanceThreshold && velocity > velocityThreshold) ||
-                                        (kotlin.math.abs(currentOffset) > autoSwipeThreshold)
-
-                                if (shouldChangeSong) {
-                                    if (currentOffset > 0 && canSkipPrevious) {
-                                        playerConnection.seekToPrevious()
-                                    } else if (currentOffset < 0 && canSkipNext) {
-                                        playerConnection.seekToNext()
-                                    }
-                                }
-                            }
-                            coroutineScope.launch {
-                                offsetXAnimatable.animateTo(0f, animationSpec)
-                            }
-                        }
-                    }
-                } else baseModifier
-            }
     ) {
         val miniPlayerShape = CircleShape
         val containerFillColor = if (isNothing) {
@@ -434,6 +374,9 @@ private fun NewMiniPlayer(
             (MiniPlayerHeight + 8.dp).toPx() * clampedCollapse
         }
 
+        DisposableEffect(Unit) {
+            onDispose { pushkar.chorus.music.ui.component.MiniPlayerHitBounds.rect = null }
+        }
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
@@ -455,6 +398,87 @@ private fun NewMiniPlayer(
                 modifier = Modifier
                     .weight(1f)
                     .height(MiniPlayerHeight)
+                    .onGloballyPositioned { coords ->
+                        pushkar.chorus.music.ui.component.MiniPlayerHitBounds.rect = coords.boundsInRoot()
+                    }
+                    .let { pillMod ->
+                        if (swipeThumbnail) {
+                            pillMod.pointerInput(canSkipPrevious, canSkipNext, swipeSensitivity, layoutDirection) {
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    isTrayPressed = true
+                                    dragStartTime = System.currentTimeMillis()
+                                    totalDragDistance = 0f
+                                    var initialDelta = 0f
+                                    var horizIntent = false
+                                    val slop = awaitHorizontalTouchSlopOrCancellation(down.id) { change, over ->
+                                        val moved = change.position - down.position
+                                        // Only claim horizontal swipe on clear sideways intent so slow vertical
+                                        // drags never get stolen by slight horizontal thumb drift.
+                                        if (kotlin.math.abs(moved.x) > kotlin.math.abs(moved.y) * 1.15f) {
+                                            change.consume()
+                                            initialDelta = over
+                                            horizIntent = true
+                                        }
+                                    }
+                                    if (slop == null || !horizIntent) {
+                                        isTrayPressed = false
+                                        return@awaitEachGesture
+                                    }
+
+                                    fun applyDrag(rawDelta: Float) {
+                                        val adjustedDragAmount =
+                                            if (layoutDirection == LayoutDirection.Rtl) -rawDelta else rawDelta
+                                        val tryingToSwipeRight = adjustedDragAmount > 0
+                                        val tryingToSwipeLeft = adjustedDragAmount < 0
+                                        val allowLeft = tryingToSwipeLeft && canSkipNext
+                                        val allowRight = tryingToSwipeRight && canSkipPrevious
+                                        val canReturnToCenter =
+                                            (tryingToSwipeRight && !canSkipPrevious && offsetXAnimatable.value < 0) ||
+                                                (tryingToSwipeLeft && !canSkipNext && offsetXAnimatable.value > 0)
+                                        val factor = if (allowLeft || allowRight || canReturnToCenter) 1f else 0.25f
+                                        val delta = adjustedDragAmount * factor
+                                        totalDragDistance += kotlin.math.abs(delta)
+                                        coroutineScope.launch {
+                                            offsetXAnimatable.snapTo(offsetXAnimatable.value + delta)
+                                        }
+                                    }
+
+                                    if (initialDelta != 0f) applyDrag(initialDelta)
+
+                                    val completed = horizontalDrag(slop.id) { change ->
+                                        val delta = change.positionChange().x
+                                        change.consume()
+                                        if (delta != 0f) applyDrag(delta)
+                                    }
+                                    isTrayPressed = false
+
+                                    if (completed) {
+                                        val dragDuration = System.currentTimeMillis() - dragStartTime
+                                        val velocity = if (dragDuration > 0) totalDragDistance / dragDuration else 0f
+                                        val currentOffset = offsetXAnimatable.value
+                                        val minDistanceThreshold = 50f
+                                        val velocityThreshold = (swipeSensitivity * -8.25f) + 8.5f
+
+                                        val shouldChangeSong =
+                                            (kotlin.math.abs(currentOffset) > minDistanceThreshold && velocity > velocityThreshold) ||
+                                                (kotlin.math.abs(currentOffset) > autoSwipeThreshold)
+
+                                        if (shouldChangeSong) {
+                                            if (currentOffset > 0 && canSkipPrevious) {
+                                                playerConnection.seekToPrevious()
+                                            } else if (currentOffset < 0 && canSkipNext) {
+                                                playerConnection.seekToNext()
+                                            }
+                                        }
+                                    }
+                                    coroutineScope.launch {
+                                        offsetXAnimatable.animateTo(0f, animationSpec)
+                                    }
+                                }
+                            }
+                        } else pillMod
+                    }
                     .graphicsLayer {
                         translationX = offsetXAnimatable.value
                         scaleX = pressScale
@@ -462,10 +486,34 @@ private fun NewMiniPlayer(
                         compositingStrategy = CompositingStrategy.Auto
                     }
                     .clip(miniPlayerShape)
-                    .background(color = containerFillColor)
+                    .then(
+                        run {
+                            val activeWash = pushkar.chorus.music.ui.theme.LocalGradientWashPreset.current
+                            val washIntensity = pushkar.chorus.music.ui.theme.LocalMultiColorIntensity.current
+                            val isDarkMini = androidx.core.graphics.ColorUtils.calculateLuminance(
+                                MaterialTheme.colorScheme.surface.let {
+                                    android.graphics.Color.rgb((it.red * 255).toInt(), (it.green * 255).toInt(), (it.blue * 255).toInt())
+                                },
+                            ) < 0.5
+                            val miniBaseColor = if (isDarkMini) Color.Black else containerFillColor
+                            if (activeWash != null && !isDynamicBackground) {
+                                Modifier.background(
+                                    brush = activeWash.chromeWashBrush(
+                                        baseColor = miniBaseColor,
+                                        isDark = isDarkMini,
+                                        intensity = washIntensity,
+                                    ),
+                                )
+                            } else {
+                                Modifier.background(color = containerFillColor)
+                            }
+                        }
+                    )
                     .border(
                         width = containerBorderWidth,
-                        color = containerBorderColor,
+                        color = pushkar.chorus.music.ui.theme.LocalGradientWashPreset.current
+                            ?.primary?.copy(alpha = (pushkar.chorus.music.ui.theme.LocalMultiColorIntensity.current * 1.3f).coerceIn(0.18f, 0.44f))
+                            ?: containerBorderColor,
                         shape = miniPlayerShape,
                     )
             ) {
@@ -566,6 +614,10 @@ private fun NewMiniPlayerThumbnail(
     val isDefaultStyle = playerStyle == PlayerStyle.DEFAULT
     val enableMusicVideo by rememberPreference(EnableMusicVideoKey, false)
     val dataSaver by rememberPreference(DataSaverEnabledKey, false)
+    val enableCanvasPref by rememberPreference(CanvasThumbnailAnimationKey, false)
+    val canvasSource by rememberEnumPreference(CanvasSourceKey, defaultValue = CanvasSource.AUTO)
+    val artworkMorphEnabled by rememberPreference(ArtworkMorphEnabledKey, defaultValue = false)
+    val miniRenderTier by RenderQualityController.tier.collectAsState()
     val manualVideoIds by MusicVideoEngine.manualVideoIds.collectAsState()
     val manualAudioIds by MusicVideoEngine.manualAudioIds.collectAsState()
     val mediaId = mediaMetadata?.id
@@ -687,6 +739,31 @@ private fun NewMiniPlayerThumbnail(
                             .networkCachePolicy(coil3.request.CachePolicy.ENABLED)
                             .build()
                     }
+                    val miniCanvas = if (!dataSaver && enableCanvasPref && !videoMode) {
+                        val miniAlbumArtist = mediaMetadata.album?.id?.let {
+                            pushkar.chorus.music.ui.utils.MediaMetadataResolver.getCachedAlbumPage(it)
+                                ?.album?.artists?.firstOrNull()?.name
+                        }
+                        rememberTrackCanvasArtwork(
+                            mediaId = mediaMetadata.id,
+                            songTitle = mediaMetadata.title,
+                            artistName = mediaMetadata.artists.joinToString(", ") { it.name },
+                            albumName = mediaMetadata.album?.title,
+                            canvasSource = canvasSource,
+                            enabled = true,
+                            albumArtistName = miniAlbumArtist,
+                        )
+                    } else {
+                        null
+                    }
+                    var isMiniCanvasReady by remember(mediaMetadata.id, miniCanvas?.animated, miniCanvas?.videoUrl) {
+                        mutableStateOf(false)
+                    }
+                    val miniStaticArtAlpha by animateFloatAsState(
+                        targetValue = if (miniCanvas != null && isMiniCanvasReady) 0f else 1f,
+                        animationSpec = tween(durationMillis = 180),
+                        label = "miniStaticArtAlpha",
+                    )
                     AsyncImage(
                         model = artRequest,
                         contentDescription = null,
@@ -695,8 +772,35 @@ private fun NewMiniPlayerThumbnail(
                         onError = { loadFailed = true },
                         modifier = Modifier
                             .fillMaxSize()
+                            .graphicsLayer { alpha = miniStaticArtAlpha }
                             .clip(artShape)
                     )
+                    if (miniCanvas != null) {
+                        val miniIsPlaying = LocalPlayerConnection.current?.isPlaying?.collectAsState()?.value ?: true
+                        CanvasArtworkPlayer(
+                            primaryUrl = miniCanvas.animated,
+                            fallbackUrl = miniCanvas.videoUrl,
+                            isPlaying = miniIsPlaying,
+                            surfaceTag = "miniplayer",
+                            onReadyChanged = { isMiniCanvasReady = it },
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(artShape),
+                        )
+                    }
+                    if (artworkMorphEnabled && !videoMode) {
+                        ArtworkMorphHost(
+                            contentKey = mediaMetadata.id,
+                            artworkUrl = mediaMetadata.thumbnailUrl.resize(512, 512),
+                            enabled = true,
+                            tier = miniRenderTier,
+                            crossfadeMillis = 450,
+                            aberration = if (MaterialTheme.isNothingTheme) 0f else 0.25f,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(artShape),
+                        )
+                    }
                 } else if (embeddedArtwork != null) {
                     Image(
                         bitmap = embeddedArtwork,

@@ -48,6 +48,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.util.addPointerInputChange
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Density
@@ -60,6 +63,15 @@ import kotlinx.coroutines.launch
 import kotlin.math.pow
 
 private const val SHEET_FADE_LEAD = 0.15f
+
+/**
+ * Shared screen-space bounds of the visible floating Mini Player pill so
+ * [BottomSheet] ignores taps/drags in empty transparent space around it.
+ */
+object MiniPlayerHitBounds {
+    @Volatile
+    var rect: Rect? = null
+}
 
 val PlayerSheetMotionSpec: AnimationSpec<Dp> = spring(
     dampingRatio = Spring.DampingRatioNoBouncy,
@@ -114,12 +126,27 @@ fun BottomSheet(
                 translationY = y
                 compositingStrategy = CompositingStrategy.Auto
             }
-            .sheetVerticalDrag(
-                state = state,
-                isExpandable = isExpandable,
-                bottomSystemGesturePx = bottomSystemGesturePx,
-                onDismiss = onDismiss,
-            )
+            .let { mod ->
+                var originInRoot by remember { androidx.compose.runtime.mutableStateOf(Offset.Zero) }
+                // Skip duplicate main-sheet drag while collapsed with pinnedCollapsedContent so two
+                // handlers never compete against slow vertical drags on the Mini Player pill.
+                val attachMainDrag = pinnedCollapsedContent == null || !state.isCollapsed
+                mod
+                    .onGloballyPositioned { coords -> originInRoot = coords.positionInRoot() }
+                    .let { m ->
+                        if (attachMainDrag) {
+                            m.sheetVerticalDrag(
+                                state = state,
+                                isExpandable = isExpandable,
+                                bottomSystemGesturePx = bottomSystemGesturePx,
+                                onDismiss = onDismiss,
+                                rootOriginProvider = { originInRoot },
+                            )
+                        } else {
+                            m
+                        }
+                    }
+            }
     ) {
         if (!state.isCollapsed && !state.isDismissed) {
             BackHandler(onBack = state::collapseSoft)
@@ -222,10 +249,12 @@ fun BottomSheet(
                         compositingStrategy = CompositingStrategy.ModulateAlpha
                     },
             ) {
+                var pinnedOrigin by remember { androidx.compose.runtime.mutableStateOf(Offset.Zero) }
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .wrapContentHeight(Alignment.Top)
+                        .onGloballyPositioned { coords -> pinnedOrigin = coords.positionInRoot() }
                         .then(
                             if (isPinnedMiniInteractive) {
                                 Modifier
@@ -234,12 +263,37 @@ fun BottomSheet(
                                         isExpandable = isExpandable,
                                         bottomSystemGesturePx = bottomSystemGesturePx,
                                         onDismiss = onDismiss,
+                                        rootOriginProvider = { pinnedOrigin },
                                     )
-                                    .clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = null,
-                                        onClick = { if (isExpandable) state.expandSoft() },
-                                    )
+                                    .pointerInput(isExpandable, state) {
+                                        if (!isExpandable) return@pointerInput
+                                        while (true) {
+                                            awaitPointerEventScope {
+                                                val down = awaitFirstDown(requireUnconsumed = false)
+                                                val hitRect = MiniPlayerHitBounds.rect
+                                                val downInRoot = pinnedOrigin + down.position
+                                                if (hitRect != null && !hitRect.contains(downInRoot)) {
+                                                    return@awaitPointerEventScope
+                                                }
+                                                val slop = viewConfiguration.touchSlop
+                                                var moved = false
+                                                while (true) {
+                                                    val event = awaitPointerEvent()
+                                                    val ch = event.changes.firstOrNull { it.id == down.id } ?: break
+                                                    if ((ch.position - down.position).getDistance() > slop) {
+                                                        moved = true
+                                                    }
+                                                    if (!ch.pressed) {
+                                                        if (!moved && !ch.isConsumed) {
+                                                            ch.consume()
+                                                            state.expandSoft()
+                                                        }
+                                                        break
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
                             } else {
                                 Modifier
                             }
@@ -260,6 +314,7 @@ private fun Modifier.sheetVerticalDrag(
     isExpandable: Boolean,
     bottomSystemGesturePx: Float,
     onDismiss: (() -> Unit)?,
+    rootOriginProvider: () -> Offset = { Offset.Zero },
 ): Modifier = pointerInput(state, isExpandable, bottomSystemGesturePx, onDismiss) {
     if (!isExpandable) return@pointerInput
     val velocityTracker = VelocityTracker()
@@ -267,7 +322,13 @@ private fun Modifier.sheetVerticalDrag(
     while (true) {
         awaitPointerEventScope {
             val down = awaitFirstDown(requireUnconsumed = false)
-            if (!state.isCollapsed && down.position.y >= size.height - bottomSystemGesturePx) {
+            if (state.isCollapsed) {
+                val hitRect = MiniPlayerHitBounds.rect
+                val downInRoot = rootOriginProvider() + down.position
+                if (hitRect != null && !hitRect.contains(downInRoot)) {
+                    return@awaitPointerEventScope
+                }
+            } else if (down.position.y >= size.height - bottomSystemGesturePx) {
                 return@awaitPointerEventScope
             }
 

@@ -535,9 +535,34 @@ class MusicService :
         }
     }
 
+    private fun buildPlaceholderNotification(): Notification {
+        val nm = getSystemService(NotificationManager::class.java)
+        nm?.createNotificationChannel(
+            NotificationChannel(
+                CHANNEL_ID,
+                getString(R.string.music_player),
+                NotificationManager.IMPORTANCE_LOW
+            )
+        )
+        val pending = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE
+        )
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setContentTitle(getString(R.string.music_player))
+            .setContentText("")
+            .setSmallIcon(R.drawable.ic_launcher_nobg)
+            .setContentIntent(pending)
+            .setOngoing(true)
+            .build()
+    }
+
     override fun onCreate() {
         super.onCreate()
         isRunning = true
+        Timber.tag("ChorusLifecycle").d("MusicService.onCreate()")
         SmartTrackBuffer.init(this)
         setListener(object : Listener {
             override fun onForegroundServiceStartNotAllowedException() {
@@ -572,28 +597,7 @@ class MusicService :
         }
 
         try {
-            val nm = getSystemService(NotificationManager::class.java)
-            nm?.createNotificationChannel(
-                NotificationChannel(
-                    CHANNEL_ID,
-                    getString(R.string.music_player),
-                    NotificationManager.IMPORTANCE_LOW
-                )
-            )
-            val pending = PendingIntent.getActivity(
-                this,
-                0,
-                Intent(this, MainActivity::class.java),
-                PendingIntent.FLAG_IMMUTABLE
-            )
-            val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
-                .setContentTitle(getString(R.string.music_player))
-                .setContentText("")
-                .setSmallIcon(R.drawable.ic_launcher_nobg)
-                .setContentIntent(pending)
-                .setOngoing(true)
-                .build()
-            tryPromoteToForeground(notification)
+            tryPromoteToForeground(buildPlaceholderNotification())
         } catch (e: Exception) {
             Timber.tag(TAG).e(e, "Failed to build foreground notification")
             reportException(e)
@@ -649,6 +653,9 @@ class MusicService :
                     ),
                 ).setBitmapLoader(CoilBitmapLoader(this, scope))
                 .build()
+        runCatching { addSession(mediaSession) }
+            .onFailure { Timber.tag("ChorusLifecycle").w(it, "Failed to explicitly add mediaSession") }
+        updateNotification()
         player.repeatMode = dataStore.get(RepeatModeKey, REPEAT_MODE_OFF)
 
         if (dataStore.get(RememberShuffleAndRepeatKey, true)) {
@@ -1132,11 +1139,11 @@ class MusicService :
         if (isLowRamDevice) return null
         standbyPlayer?.let { return it }
         val eqProc = CustomEqualizerAudioProcessor()
+        equalizerService.addAudioProcessor(eqProc)
         val revProc = SpatialReverbAudioProcessor()
         val wideProc = StereoWidenerAudioProcessor()
-        val s360Proc = Spatial360AudioProcessor().apply {
-            updateSettings(AudioLabController.settings.value.spatial360)
-        }
+        val s360Proc = Spatial360AudioProcessor()
+        AudioLabController.attachProcessors(revProc, wideProc, s360Proc)
         val silProc = SilenceDetectorAudioProcessor {}
         val filter = standbyTransitionFilter
         return ExoPlayer.Builder(this)
@@ -1247,7 +1254,8 @@ class MusicService :
 
             AudioManager.AUDIOFOCUS_LOSS -> {
                 hasAudioFocus = false
-                wasPlayingBeforeAudioFocusLoss = player.isPlaying
+                wasPlayingBeforeAudioFocusLoss = player.isPlaying ||
+                    (player.playWhenReady && player.playbackState == Player.STATE_BUFFERING)
                 if (player.isPlaying) {
                     player.pause()
                 }
@@ -1257,7 +1265,8 @@ class MusicService :
 
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
                 hasAudioFocus = false
-                wasPlayingBeforeAudioFocusLoss = player.isPlaying
+                wasPlayingBeforeAudioFocusLoss = player.isPlaying ||
+                    (player.playWhenReady && player.playbackState == Player.STATE_BUFFERING)
                 if (player.isPlaying) {
                     player.pause()
                 }
@@ -1265,6 +1274,8 @@ class MusicService :
             }
 
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                resumeRampJob?.cancel()
+                resumeRampJob = null
                 if (player.isPlaying) {
                     player.volume = if (isMuted.value) 0f else (playerVolume.value * 0.2f)
                 }
@@ -1918,6 +1929,7 @@ class MusicService :
 
     fun clearAutomix() {
         automixItems.value = emptyList()
+        crossmixController?.onTrackTransition(isAuto = false)
     }
 
     fun playNext(items: List<MediaItem>) {
@@ -2381,6 +2393,7 @@ class MusicService :
         }
 
         if (playWhenReady) {
+            ensureServiceStarted()
             setupLoudnessEnhancer()
             resumeRampJob?.cancel()
             if (!isMuted.value) {
@@ -2434,6 +2447,9 @@ class MusicService :
             lockscreenPlayerManager?.onPlaybackStateChanged(player.isPlaying)
             if (player.isPlaying) {
                 ensureServiceStarted()
+                if (::mediaSession.isInitialized && !isMediaSessionReleased) {
+                    onUpdateNotification(mediaSession, true)
+                }
                 startWidgetUpdates()
                 acquireWifiLock()
             } else {
@@ -3590,9 +3606,9 @@ class MusicService :
 
                         arrayOf(
                             eqProcessor,
-                            reverbProcessor,
                             widenerProcessor,
                             spatial360Processor,
+                            reverbProcessor,
                             bassSwapProcessor,
                             transitionFilter,
                             silenceProcessor,
@@ -3743,6 +3759,7 @@ class MusicService :
     }
 
     override fun onDestroy() {
+        Timber.tag("ChorusLifecycle").d("MusicService.onDestroy(isCurrentlyForeground=$isCurrentlyForeground)")
         isRunning = false
         isCurrentlyForeground = false
         crossmixController?.release()
@@ -3891,11 +3908,13 @@ class MusicService :
             val intent = Intent(this, MusicService::class.java)
             if (isCurrentlyForeground) {
                 startService(intent)
+            } else if (tryPromoteToForeground(buildPlaceholderNotification())) {
+                startService(intent)
             } else {
-                startForegroundService(intent)
+                androidx.core.content.ContextCompat.startForegroundService(this, intent)
             }
         } catch (e: Exception) {
-            Timber.tag(TAG).w(e, "ensureServiceStarted suppressed")
+            Timber.tag("ChorusLifecycle").w(e, "ensureServiceStarted suppressed (isCurrentlyForeground=$isCurrentlyForeground)")
         }
     }
 
@@ -3923,6 +3942,7 @@ class MusicService :
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
+        Timber.tag("ChorusLifecycle").d("MusicService.onTrimMemory(level=$level, isCurrentlyForeground=$isCurrentlyForeground)")
         if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
             trimSongUrlCache(clearAll = false)
         }
@@ -3944,7 +3964,7 @@ class MusicService :
             return
         }
         val stopOnTaskClear = dataStore.get(StopMusicOnTaskClearKey, false)
-        Timber.tag(TAG).d("onTaskRemoved triggered: stopOnTaskClear=$stopOnTaskClear")
+        Timber.tag("ChorusLifecycle").d("MusicService.onTaskRemoved(stopOnTaskClear=$stopOnTaskClear)")
         if (stopOnTaskClear) {
             try {
                 sendBroadcast(Intent(LockscreenActivity.ACTION_DISMISS).setPackage(packageName))
@@ -3963,15 +3983,15 @@ class MusicService :
     override fun onUpdateNotification(session: MediaSession, startInForegroundRequired: Boolean) {
         try {
             super.onUpdateNotification(session, startInForegroundRequired)
-            if (startInForegroundRequired) {
-                isCurrentlyForeground = true
+            if (!startInForegroundRequired) {
+                isCurrentlyForeground = false
             }
         } catch (e: Exception) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
                 e is android.app.ForegroundServiceStartNotAllowedException
             ) {
                 isCurrentlyForeground = false
-                Timber.tag(TAG).w(e, "Suppressed ForegroundServiceStartNotAllowedException in onUpdateNotification")
+                Timber.tag("ChorusLifecycle").w(e, "Suppressed ForegroundServiceStartNotAllowedException in onUpdateNotification")
                 if (startInForegroundRequired) {
                     val _ = runCatching { super.onUpdateNotification(session, false) }
                 }
@@ -3982,6 +4002,15 @@ class MusicService :
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Always satisfy Context.startForegroundService() synchronously to prevent ANR on Android 12–16.
+        tryPromoteToForeground(buildPlaceholderNotification())
+        if (::mediaSession.isInitialized && !isMediaSessionReleased) {
+            try {
+                onUpdateNotification(mediaSession, true)
+            } catch (e: Exception) {
+                Timber.tag("ChorusLifecycle").e(e, "Failed to update media notification in onStartCommand")
+            }
+        }
         when (intent?.action) {
             MusicWidgetReceiver.ACTION_PLAY_PAUSE -> {
                 if (::player.isInitialized) {
@@ -4072,7 +4101,8 @@ class MusicService :
             }
         }
 
-        return super.onStartCommand(intent, flags, startId)
+        super.onStartCommand(intent, flags, startId)
+        return START_STICKY
     }
 
     private fun updateWidgetUI(isPlaying: Boolean) {

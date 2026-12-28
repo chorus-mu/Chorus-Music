@@ -1,5 +1,6 @@
 package pushkar.chorus.music.generate
 
+import android.content.Context
 import com.music.innertube.YouTube
 import com.music.innertube.models.SongItem
 import com.music.innertube.models.WatchEndpoint
@@ -14,19 +15,29 @@ import pushkar.chorus.music.db.entities.SongArtistMap
 import pushkar.chorus.music.db.entities.SongEntity
 import java.time.LocalDateTime
 import java.time.LocalTime
+import java.util.Locale
 import kotlin.math.ln
 
+const val SOUNDPRINT_PLAYLIST_PREFIX = "soundprint_mix"
 private const val SOUNDPRINT_PLAYLIST_ID = "soundprint_mix"
 private const val MAX_TRACKS = 25
 private const val SEED_COUNT = 5
 private const val PER_SEED_DISCOVERY_CAP = 3
 private const val FAMILIAR_RATIO = 0.6f
 
+data class SoundprintResult(
+    val playlistId: String,
+    val title: String,
+    val trackCount: Int,
+)
+
 /**
  * On-device Taste Engine (`Soundprint Mix`):
- * Builds a balanced mix of your real played/liked favorites (~60%) interleaved with
- * capped per-seed discovery picks from `YouTube.next()` (~40%), saving full artist links
- * into Room and naming the playlist by time of day.
+ * - Uses one persistent playlist (`soundprint_mix`) that refreshes in place when rebuilt.
+ * - Balances real played/liked favorites (~60%) with capped per-seed discovery from
+ *   both `YouTube.next()` and `YouTube.related()` (~40%).
+ * - Names the playlist with the clock timing word followed by a randomized, song-driven
+ *   evocative word (never generic words like "Mix", "Vocals", or "Soundprint").
  */
 object SoundprintEngine {
     private data class MixTrack(
@@ -37,13 +48,19 @@ object SoundprintEngine {
         val artists: List<Pair<String?, String>> = emptyList(),
     )
 
-    suspend fun generate(database: MusicDatabase, count: Int = MAX_TRACKS): Result<String> =
+    suspend fun generate(
+        context: Context,
+        database: MusicDatabase,
+        count: Int = MAX_TRACKS,
+        onProgress: (String) -> Unit = {},
+    ): Result<SoundprintResult> =
         withContext(Dispatchers.IO) {
             runCatching {
                 val hour = LocalTime.now().hour
                 val isNight = hour >= 22 || hour < 6
                 val isMorning = hour in 6..11
 
+                onProgress("Reading your listening taste...")
                 val liked = database.likedSongsByRowIdAsc().firstOrNull().orEmpty()
                 val all = database.allSongs().firstOrNull().orEmpty()
                 val likedIds = liked.mapTo(HashSet()) { it.id }
@@ -68,13 +85,14 @@ object SoundprintEngine {
                 val targetDiscovery = (count - targetFamiliar).coerceAtLeast(0)
                 val seeds = scored.take(SEED_COUNT)
 
-                // Pick top familiar tracks first (with light top-pool variety so repeat refreshes feel fresh).
+                // Pick top familiar tracks first (with light top-pool variety so repeat builds feel fresh).
                 val familiarTop = scored.take((targetFamiliar * 2).coerceAtLeast(targetFamiliar))
                     .shuffled()
                     .take(targetFamiliar)
                 val familiarIds = familiarTop.mapTo(HashSet()) { it.id }
 
-                // Cap discovery picks per seed so seed #1 never hijacks the entire playlist.
+                // Expand each seed using both YouTube.next() and YouTube.related(), capped per seed.
+                onProgress("Discovering related tracks...")
                 val discoveryItems = mutableListOf<SongItem>()
                 val seenIds = HashSet<String>(familiarIds)
                 if (targetDiscovery > 0) {
@@ -83,8 +101,15 @@ object SoundprintEngine {
                         val nextResult = runCatching {
                             YouTube.next(WatchEndpoint(videoId = seed.id)).getOrNull()
                         }.getOrNull()
+                        val candidates = mutableListOf<SongItem>()
+                        nextResult?.items?.let { candidates.addAll(it) }
+                        nextResult?.relatedEndpoint?.let { endpoint ->
+                            runCatching {
+                                YouTube.related(endpoint).getOrNull()?.songs
+                            }.getOrNull()?.let { candidates.addAll(it) }
+                        }
                         var addedForSeed = 0
-                        nextResult?.items?.forEach { item ->
+                        candidates.forEach { item ->
                             if (
                                 addedForSeed < PER_SEED_DISCOVERY_CAP &&
                                 discoveryItems.size < targetDiscovery &&
@@ -147,12 +172,24 @@ object SoundprintEngine {
                     }
                 }
 
-                val mixTitle = when {
-                    isMorning -> "Morning Soundprint"
-                    hour in 12..17 -> "Afternoon Soundprint"
-                    hour in 18..21 -> "Evening Soundprint"
-                    else -> "Late Night Soundprint"
+                val existingTitle = database.playlistsByCreateDateAsc()
+                    .firstOrNull()
+                    ?.firstOrNull { it.playlist.id == SOUNDPRINT_PLAYLIST_ID }
+                    ?.playlist
+                    ?.name
+                val trackSummaries = interleaved.map { track ->
+                    val artistText = track.artists.joinToString(", ") { it.second.trim() }.trim()
+                    if (artistText.isNotEmpty()) "${track.title} by $artistText" else track.title
                 }
+                val titlesLower = interleaved.joinToString(" ") { it.title.lowercase(Locale.ROOT) }
+                val mixTitle = SoundprintNamer.namePlaylist(
+                    context = context,
+                    trackSummaries = trackSummaries,
+                    trackTitlesLower = titlesLower,
+                    hour = hour,
+                    previousTitle = existingTitle,
+                    onProgress = onProgress,
+                )
 
                 database.transaction {
                     val existing = getPlaylistByIdBlocking(SOUNDPRINT_PLAYLIST_ID)
@@ -209,7 +246,11 @@ object SoundprintEngine {
                         )
                     }
                 }
-                SOUNDPRINT_PLAYLIST_ID
+                SoundprintResult(
+                    playlistId = SOUNDPRINT_PLAYLIST_ID,
+                    title = mixTitle,
+                    trackCount = interleaved.size,
+                )
             }
         }
 }

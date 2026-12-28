@@ -26,6 +26,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material3.Button
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.CircularProgressIndicator
@@ -215,9 +217,10 @@ fun AccountSettingsScreen(
             val actionFg = if (isNothing) NothingRed else MaterialTheme.colorScheme.primary
             val actionBorder = if (isNothing) BorderStroke(nothingTokens.borderWidth, NothingRed.copy(alpha = 0.5f)) else null
 
-            Material3SettingsGroup(
-                scrollState = scrollState,
-                items = listOf(
+            Box(modifier = Modifier.fillMaxWidth()) {
+                Material3SettingsGroup(
+                    scrollState = scrollState,
+                    items = listOf(
                     Material3SettingsItem(
                         customIcon = if (isUploadingAvatar || (isChorusSignedIn && !chorusAvatarUrl.isNullOrBlank())) {
                             {
@@ -227,7 +230,7 @@ fun AccountSettingsScreen(
                                         .clip(RoundedCornerShape(12.dp))
                                         .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.1f))
                                         .clickable(enabled = isChorusSignedIn) {
-                                            navController.navigate("chorus_profile")
+                                        navController.navigate("chorus_profile") { launchSingleTop = true }
                                         },
                                     contentAlignment = Alignment.Center,
                                 ) {
@@ -311,7 +314,7 @@ fun AccountSettingsScreen(
                             }
                         },
                         onClick = if (isChorusSignedIn) {
-                            { navController.navigate("chorus_profile") }
+                            { navController.navigate("chorus_profile") { launchSingleTop = true } }
                         } else {
                             { showChorusAuthSheet = true }
                         },
@@ -395,13 +398,36 @@ fun AccountSettingsScreen(
                             }
                         },
                         onClick = if (isYtmLoggedIn) {
-                            { navController.navigate("account") }
+                            { navController.navigate("account") { launchSingleTop = true } }
                         } else {
                             { navController.navigate("login") }
                         },
                     ),
                 ),
             )
+                if (isChorusSignedIn && isYtmLoggedIn && ytmLinkedToChorus) {
+                    Surface(
+                        shape = CircleShape,
+                        color = if (isNothing) nothingTokens.surface1 else MaterialTheme.colorScheme.surfaceContainerHigh,
+                        border = BorderStroke(
+                            width = if (isNothing) nothingTokens.borderWidth else 1.dp,
+                            color = if (isNothing) nothingTokens.border else MaterialTheme.colorScheme.outlineVariant,
+                        ),
+                        modifier = Modifier
+                            .size(26.dp)
+                            .align(Alignment.Center),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Link,
+                                contentDescription = "Linked accounts",
+                                tint = actionFg,
+                                modifier = Modifier.size(15.dp),
+                            )
+                        }
+                    }
+                }
+            }
 
             Spacer(modifier = Modifier.height(16.dp))
 
@@ -563,8 +589,8 @@ fun AccountSettingsScreen(
                 title = stringResource(R.string.integrations),
                 items = listOf(
                     Material3SettingsItem(
-                        icon = painterResource(R.drawable.ic_spotify),
-                        title = { Text("Import from Spotify") },
+                        icon = painterResource(R.drawable.ic_import_apps),
+                        title = { Text("Import from other apps") },
                         description = { Text("Connect Spotify and bring your playlists & saved tracks") },
                         onClick = { navController.navigate("settings/spotify_import") },
                     ),

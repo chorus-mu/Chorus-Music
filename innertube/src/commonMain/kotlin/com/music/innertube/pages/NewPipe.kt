@@ -120,7 +120,7 @@ class NewPipeUtils(
                 url,
             )
         } catch (e: Exception) {
-
+            println("[PLAYBACK_DEBUG] NewPipeUtils.getStreamUrl failed for $videoId: ${e::class.simpleName}: ${e.message}")
             null
         }
 }

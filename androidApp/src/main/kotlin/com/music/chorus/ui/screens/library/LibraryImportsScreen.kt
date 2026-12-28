@@ -142,7 +142,7 @@ fun LibraryImportsScreen(
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
-                                    painter = painterResource(R.drawable.library_add),
+                                    painter = painterResource(R.drawable.ic_import_apps),
                                     contentDescription = null,
                                     tint = if (isNothing) tokens.accentRed else colors.onPrimaryContainer,
                                     modifier = Modifier.size(28.dp),
@@ -172,7 +172,7 @@ fun LibraryImportsScreen(
                             ),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text("Go to Import Page")
+                            Text("Import from other apps")
                         }
                     }
                 }

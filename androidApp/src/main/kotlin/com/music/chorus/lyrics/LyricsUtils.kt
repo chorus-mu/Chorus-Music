@@ -282,7 +282,43 @@ object LyricsUtils {
     fun isInstrumentalTrackTitle(title: String): Boolean =
         INSTRUMENTAL_TITLE_REGEX.containsMatchIn(title)
 
-    fun isValidLyrics(lyrics: String, expectedTitle: String): Boolean {
+    private val VALIDATION_STOP_WORDS = setOf(
+        "the", "and", "for", "you", "your", "with", "from", "feat", "featuring",
+        "mix", "remix", "version", "edit", "live", "official", "audio", "video",
+        "lyric", "lyrics", "music", "song", "full", "remaster", "remastered",
+    )
+    private val LRC_TIME_SCAN_REGEX = Regex("\\[(\\d{1,2}):(\\d{2})(?:[.:](\\d{1,3}))?]")
+    private val TTML_END_SCAN_REGEX = Regex("(?:end|begin)=\"(?:(\\d{1,2}):)?(\\d{1,2}):(\\d{2}(?:\\.\\d{1,3})?)\"")
+
+    private fun extractLastTimestampMs(lyrics: String): Pair<Int, Long> {
+        var count = 0
+        var maxMs = 0L
+        LRC_TIME_SCAN_REGEX.findAll(lyrics).forEach { m ->
+            val mins = m.groupValues[1].toLongOrNull() ?: return@forEach
+            val secs = m.groupValues[2].toLongOrNull() ?: return@forEach
+            val ms = mins * 60_000L + secs * 1_000L
+            if (ms > maxMs) maxMs = ms
+            count++
+        }
+        if (count == 0 && lyrics.contains("<tt", ignoreCase = true)) {
+            TTML_END_SCAN_REGEX.findAll(lyrics).forEach { m ->
+                val hrs = m.groupValues[1].toLongOrNull() ?: 0L
+                val mins = m.groupValues[2].toLongOrNull() ?: return@forEach
+                val secs = m.groupValues[3].toDoubleOrNull() ?: return@forEach
+                val ms = hrs * 3_600_000L + mins * 60_000L + (secs * 1_000.0).toLong()
+                if (ms > maxMs) maxMs = ms
+                count++
+            }
+        }
+        return count to maxMs
+    }
+
+    fun isValidLyrics(
+        lyrics: String,
+        expectedTitle: String,
+        expectedArtist: String = "",
+        expectedDurationSec: Int = 0,
+    ): Boolean {
         val lower = lyrics.lowercase()
         if (lower.contains("lyrics not available") ||
             lower.contains("instrumental") ||
@@ -292,14 +328,41 @@ object LyricsUtils {
             return false
         }
 
-        val tiRegex = "\\[ti:(.+?)\\]".toRegex(RegexOption.IGNORE_CASE)
-        val match = tiRegex.find(lyrics)
-        if (match != null) {
-            val tiTitle = match.groupValues[1].lowercase().replace(Regex("[^a-z0-9]"), " ")
-            val requestedTitle = expectedTitle.lowercase().replace(Regex("[^a-z0-9]"), " ")
-            val words = tiTitle.split("\\s+".toRegex()).filter { it.length >= 3 }
-            if (words.isNotEmpty() && words.none { requestedTitle.contains(it) }) {
+        val tiRegex = "\\[ti:(.+?)]".toRegex(RegexOption.IGNORE_CASE)
+        val tiMatch = tiRegex.find(lyrics)
+        if (tiMatch != null && expectedTitle.isNotBlank()) {
+            val tiWords = tiMatch.groupValues[1]
+                .lowercase()
+                .replace(Regex("[^a-z0-9]"), " ")
+                .split("\\s+".toRegex())
+                .filter { it.length >= 3 && it !in VALIDATION_STOP_WORDS }
+            val reqTitle = expectedTitle.lowercase().replace(Regex("[^a-z0-9]"), " ")
+            if (tiWords.isNotEmpty() && tiWords.none { reqTitle.contains(it) }) {
                 return false
+            }
+        }
+
+        val arRegex = "\\[ar:(.+?)]".toRegex(RegexOption.IGNORE_CASE)
+        val arMatch = arRegex.find(lyrics)
+        if (arMatch != null && expectedArtist.isNotBlank()) {
+            val arWords = arMatch.groupValues[1]
+                .lowercase()
+                .replace(Regex("[^a-z0-9]"), " ")
+                .split("\\s+".toRegex())
+                .filter { it.length >= 3 && it !in VALIDATION_STOP_WORDS }
+            val reqArtist = expectedArtist.lowercase().replace(Regex("[^a-z0-9]"), " ")
+            if (arWords.isNotEmpty() && arWords.none { reqArtist.contains(it) }) {
+                return false
+            }
+        }
+
+        // Cross-check last lyric timestamp against actual track duration (LRC & TTML).
+        if (expectedDurationSec > 30) {
+            val (tsCount, maxMs) = extractLastTimestampMs(lyrics)
+            if (tsCount >= 4 && maxMs > 0L) {
+                val expectedMs = expectedDurationSec * 1_000L
+                if (maxMs > expectedMs + 20_000L) return false
+                if (maxMs < (expectedMs * 0.35f).toLong()) return false
             }
         }
         return true

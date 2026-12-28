@@ -2179,18 +2179,37 @@ fun HomeScreen(
                                                     }
                                                 }
                                             } else {
+                                                val moodScheme = MaterialTheme.colorScheme
+                                                val moodHash = kotlin.math.abs(mood.title.hashCode())
+                                                val moodAccent = when (moodHash % 3) {
+                                                    0 -> moodScheme.primary
+                                                    1 -> moodScheme.secondary
+                                                    else -> moodScheme.tertiary
+                                                }
+                                                val moodSecondary = when ((moodHash + 1) % 3) {
+                                                    0 -> moodScheme.primary
+                                                    1 -> moodScheme.secondary
+                                                    else -> moodScheme.tertiary
+                                                }
+                                                val moodBrush = Brush.linearGradient(
+                                                    colors = listOf(
+                                                        androidx.compose.ui.graphics.lerp(moodScheme.surfaceContainerHigh, moodAccent, 0.40f),
+                                                        androidx.compose.ui.graphics.lerp(moodScheme.surfaceContainer, moodSecondary, 0.24f),
+                                                    ),
+                                                )
                                                 Surface(
                                                     shape = RoundedCornerShape(16.dp),
-                                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                    color = Color.Transparent,
                                                     border = BorderStroke(
                                                         1.dp,
-                                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                                                        moodAccent.copy(alpha = 0.30f),
                                                     ),
                                                     modifier = Modifier
                                                         .padding(6.dp)
                                                         .width(180.dp)
                                                         .height(MoodAndGenresButtonHeight)
                                                         .clip(RoundedCornerShape(16.dp))
+                                                        .background(moodBrush)
                                                         .clickable {
                                                             navController.navigate("youtube_browse/${mood.endpoint.browseId}?params=${mood.endpoint.params}")
                                                         },
@@ -2200,9 +2219,9 @@ fun HomeScreen(
                                                             modifier = Modifier
                                                                 .align(Alignment.TopEnd)
                                                                 .padding(10.dp)
-                                                                .size(5.dp)
+                                                                .size(6.dp)
                                                                 .clip(CircleShape)
-                                                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.8f)),
+                                                                .background(moodAccent.copy(alpha = 0.85f)),
                                                         )
                                                         Text(
                                                             text = mood.title,

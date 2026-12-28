@@ -98,6 +98,9 @@ import pushkar.chorus.music.constants.PlayerButtonsStyleKey
 import pushkar.chorus.music.constants.PlayerArtworkStyle
 import pushkar.chorus.music.constants.PlayerArtworkStyleKey
 import pushkar.chorus.music.constants.VinylTonearmKey
+import pushkar.chorus.music.constants.AmbientLayoutStyle
+import pushkar.chorus.music.constants.AmbientLayoutStyleKey
+import pushkar.chorus.music.constants.SurfaceBackdropTheme
 import pushkar.chorus.music.constants.CanvasSource
 import pushkar.chorus.music.constants.CanvasSourceKey
 import pushkar.chorus.music.constants.RotatingThumbnailKey
@@ -145,7 +148,6 @@ import kotlin.math.roundToInt
 import timber.log.Timber
 import pushkar.chorus.music.constants.LyricsClickKey
 import pushkar.chorus.music.constants.AppleMusicLyricsBlurKey
-import pushkar.chorus.music.constants.LyricsGlowEffectKey
 import pushkar.chorus.music.constants.LyricsLineSpacingKey
 import pushkar.chorus.music.constants.LyricsScrollKey
 import pushkar.chorus.music.constants.HideStatusBarOnFullscreenKey
@@ -489,6 +491,32 @@ fun AppearanceSettings(
         mutableStateOf(false)
     }
 
+    val (ambientLayoutStyle, onAmbientLayoutStyleChange) = rememberEnumPreference(
+        AmbientLayoutStyleKey,
+        defaultValue = AmbientLayoutStyle.CARD,
+    )
+    var showAmbientLayoutDialog by rememberSaveable {
+        mutableStateOf(false)
+    }
+    if (showAmbientLayoutDialog && !MaterialTheme.isNothingTheme) {
+        EnumDialog(
+            onDismiss = { showAmbientLayoutDialog = false },
+            onSelect = {
+                onAmbientLayoutStyleChange(it)
+                showAmbientLayoutDialog = false
+            },
+            title = "Ambient mode layout",
+            current = ambientLayoutStyle,
+            values = AmbientLayoutStyle.entries,
+            valueText = {
+                when (it) {
+                    AmbientLayoutStyle.CARD -> "Card"
+                    AmbientLayoutStyle.IMMERSIVE -> "Ambient (Immersive + Lyrics)"
+                }
+            },
+        )
+    }
+
     val (liveCanvasEnabled, onLiveCanvasEnabledChange) = rememberPreference(
         CanvasThumbnailAnimationKey,
         defaultValue = false,
@@ -764,6 +792,31 @@ fun AppearanceSettings(
                 } else null,
             )
         )
+
+        if (!MaterialTheme.isNothingTheme) {
+            Spacer(modifier = Modifier.height(27.dp))
+
+            Material3SettingsGroup(
+                scrollState = scrollState,
+                title = "Ambient Mode",
+                items = listOf(
+                    Material3SettingsItem(
+                        isHighlighted = (highlightKey == "Ambient mode layout"),
+                        icon = painterResource(R.drawable.fullscreen),
+                        title = { Text("Layout") },
+                        description = {
+                            Text(
+                                when (ambientLayoutStyle) {
+                                    AmbientLayoutStyle.CARD -> "Card"
+                                    AmbientLayoutStyle.IMMERSIVE -> "Ambient (Immersive + Lyrics)"
+                                }
+                            )
+                        },
+                        onClick = { showAmbientLayoutDialog = true },
+                    ),
+                )
+            )
+        }
 
         Spacer(modifier = Modifier.height(27.dp))
 

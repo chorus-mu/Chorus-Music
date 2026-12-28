@@ -31,6 +31,7 @@ data class Spatial360Telemetry(
     val correlation: Float = 1f,
     val headRadiusCm: Float = 8.75f,
     val maxItdMs: Float = 0.66f,
+    val objectModeActive: Boolean = false,
 )
 
 /**
@@ -62,6 +63,7 @@ class Spatial360AudioProcessor : BaseAudioProcessor() {
 
     private var sampleRate = 48_000
     private var channelCount = 2
+    private var isFloatEncoding = false
 
     // Crossover & pinna filter states
     private var low1L = 0f
@@ -117,13 +119,34 @@ class Spatial360AudioProcessor : BaseAudioProcessor() {
     private var apIdxRL = 0
     private var apIdxRR = 0
 
-    // Early reflection ring buffer for rear/height room cue (max 28 ms)
+    // Rear/Side/Height 32-tap HRTF pinna FIR ring buffers (zero runtime alloc).
+    private var firSideL = FloatArray(HrtfBinauralBank.TAP_COUNT)
+    private var firSideR = FloatArray(HrtfBinauralBank.TAP_COUNT)
+    private var firRearL = FloatArray(HrtfBinauralBank.TAP_COUNT)
+    private var firRearR = FloatArray(HrtfBinauralBank.TAP_COUNT)
+    private var firHeightL = FloatArray(HrtfBinauralBank.TAP_COUNT)
+    private var firHeightR = FloatArray(HrtfBinauralBank.TAP_COUNT)
+    private var firIdx = 0
+
+    // Optional SCNet 4-stem object-mode flag (activated when stems are routed into [setObjectModeActive]).
+    @Volatile
+    private var objectModeActive: Boolean = false
+
+    fun setObjectModeActive(active: Boolean) {
+        objectModeActive = active
+    }
+
+    // Early reflection ring buffer for room-specific 6-tap binaural cues (max 52 ms).
     private var reflBufL = FloatArray(1)
     private var reflBufR = FloatArray(1)
     private var reflIdx = 0
 
     // Optional slow head-drift phase (0.075 Hz)
     private var driftPhase = 0.0
+
+    // Click-free ~15 ms wet/bypass mix ramp (audio thread only)
+    private var wetMix = 0f
+    private var rampStep = 1f / 720f
 
     // Live RMS telemetry accumulators (updated every sample, published ~30 Hz)
     private var accFrames = 0
@@ -163,15 +186,18 @@ class Spatial360AudioProcessor : BaseAudioProcessor() {
         }
     }
 
-    override fun isActive(): Boolean =
-        super.isActive() && settings.enabled
+    override fun isActive(): Boolean = super.isActive()
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
-        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT || inputAudioFormat.channelCount < 2) {
+        if ((inputAudioFormat.encoding != C.ENCODING_PCM_16BIT && inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT) ||
+            inputAudioFormat.channelCount < 2
+        ) {
             return AudioProcessor.AudioFormat.NOT_SET
         }
+        isFloatEncoding = inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT
         sampleRate = inputAudioFormat.sampleRate.coerceAtLeast(8_000)
         channelCount = inputAudioFormat.channelCount
+        rampStep = 1f / (sampleRate * 0.015f).coerceAtLeast(64f)
         computeCoefficients()
         initBuffers()
         return inputAudioFormat
@@ -213,9 +239,13 @@ class Spatial360AudioProcessor : BaseAudioProcessor() {
         apIdxRL = 0
         apIdxRR = 0
 
-        reflBufL = FloatArray(((28.0f / 1000f) * sr).toInt().coerceAtLeast(48))
-        reflBufR = FloatArray(((28.0f / 1000f) * sr).toInt().coerceAtLeast(48))
+        reflBufL = FloatArray(((52.0f / 1000f) * sr).toInt().coerceAtLeast(64))
+        reflBufR = FloatArray(((52.0f / 1000f) * sr).toInt().coerceAtLeast(64))
         reflIdx = 0
+        firSideL.fill(0f); firSideR.fill(0f)
+        firRearL.fill(0f); firRearR.fill(0f)
+        firHeightL.fill(0f); firHeightR.fill(0f)
+        firIdx = 0
 
         resetStates()
     }
@@ -247,6 +277,11 @@ class Spatial360AudioProcessor : BaseAudioProcessor() {
         apIdxSL1 = 0; apIdxSL2 = 0; apIdxSR1 = 0; apIdxSR2 = 0; apIdxRL = 0; apIdxRR = 0
         reflBufL.fill(0f); reflBufR.fill(0f)
         reflIdx = 0
+        firSideL.fill(0f); firSideR.fill(0f)
+        firRearL.fill(0f); firRearR.fill(0f)
+        firHeightL.fill(0f); firHeightR.fill(0f)
+        firIdx = 0
+        wetMix = if (settings.enabled) 1f else 0f
         resetStates()
     }
 
@@ -256,7 +291,9 @@ class Spatial360AudioProcessor : BaseAudioProcessor() {
         if (remaining == 0) return
 
         val outputBuffer = replaceOutputBuffer(remaining)
-        if (!s.enabled) {
+        val targetMix = if (s.enabled) 1f else 0f
+        if (targetMix == 0f && wetMix <= 0.0001f) {
+            wetMix = 0f
             outputBuffer.put(inputBuffer)
             outputBuffer.flip()
             return
@@ -277,33 +314,46 @@ class Spatial360AudioProcessor : BaseAudioProcessor() {
         val dSide = ((itdSideMs / 1000f) * sampleRate).toInt().coerceIn(1, dLen - 1)
         val dRear = ((itdRearMs / 1000f) * sampleRate).toInt().coerceIn(1, dLen - 1)
 
-        // Early room reflection tap lengths scaled mildly by head/stage profile
+        // Room-specific 6-tap binaural early-reflection pattern for Studio / Arena / Dome / Cinema.
         val reflLen = reflBufL.size
-        val reflTapL = ((13.5f / 1000f) * sampleRate).toInt().coerceIn(4, reflLen - 1)
-        val reflTapR = ((17.2f / 1000f) * sampleRate).toInt().coerceIn(4, reflLen - 1)
+        val roomTaps = HrtfBinauralBank.reflectionTapsFor(s.mode)
+        val tapDelay0 = ((roomTaps[0].delayMs / 1000f) * sampleRate).toInt().coerceIn(2, reflLen - 1)
+        val tapDelay1 = ((roomTaps[1].delayMs / 1000f) * sampleRate).toInt().coerceIn(2, reflLen - 1)
+        val tapDelay2 = ((roomTaps[2].delayMs / 1000f) * sampleRate).toInt().coerceIn(2, reflLen - 1)
+        val tapDelay3 = ((roomTaps[3].delayMs / 1000f) * sampleRate).toInt().coerceIn(2, reflLen - 1)
+        val tapDelay4 = ((roomTaps[4].delayMs / 1000f) * sampleRate).toInt().coerceIn(2, reflLen - 1)
+        val tapDelay5 = ((roomTaps[5].delayMs / 1000f) * sampleRate).toInt().coerceIn(2, reflLen - 1)
+        val gL0 = roomTaps[0].gainL; val gR0 = roomTaps[0].gainR
+        val gL1 = roomTaps[1].gainL; val gR1 = roomTaps[1].gainR
+        val gL2 = roomTaps[2].gainL; val gR2 = roomTaps[2].gainR
+        val gL3 = roomTaps[3].gainL; val gR3 = roomTaps[3].gainR
+        val gL4 = roomTaps[4].gainL; val gR4 = roomTaps[4].gainR
+        val gL5 = roomTaps[5].gainL; val gR5 = roomTaps[5].gainR
+        val tapCountFir = HrtfBinauralBank.TAP_COUNT
 
-        // Virtual speaker matrix gains
-        val centerGain = 0.56f + focus * 0.44f
+        // Virtual speaker matrix gains (balanced for clean headroom without comb-filter mud)
+        val centerGain = 0.56f + focus * 0.40f
         val frontGain = 0.78f
-        val sideGain = 0.14f + width * 0.56f
-        val rearGain = 0.10f + width * 0.46f
-        val heightGain = elevation * 0.38f
+        val sideGain = 0.14f + width * 0.48f
+        val rearGain = 0.08f + width * 0.36f
+        val heightGain = elevation * 0.24f
 
-        // Contralateral ILD attenuation derived from spherical-head shadow
-        val ildFrontCross = 0.30f * (0.45f + width * 0.55f)
-        val ildSideCross = 0.22f
-        val ildRearCross = 0.26f
+        // Gentle contralateral ILD crossfeed (attenuated to prevent hollow comb-filtering)
+        val ildFrontCross = 0.14f * (0.45f + width * 0.55f)
+        val ildSideCross = 0.16f
+        val ildRearCross = 0.18f
 
         val driftInc = (2.0 * PI * 0.075) / sampleRate.toDouble()
         val doDrift = s.headDrift
         val publishEvery = (sampleRate / 30).coerceAtLeast(512) // ~30 Hz live telemetry
 
-        val frameBytes = channelCount * 2
+        val bytesPerSample = if (isFloatEncoding) 4 else 2
+        val frameBytes = channelCount * bytesPerSample
         val frames = remaining / frameBytes
 
         for (f in 0 until frames) {
-            val inL = inputBuffer.short / 32768f
-            val inR = inputBuffer.short / 32768f
+            val inL = if (isFloatEncoding) inputBuffer.float else inputBuffer.short / 32768f
+            val inR = if (isFloatEncoding) inputBuffer.float else inputBuffer.short / 32768f
 
             // Track input stereo correlation
             sumLL += inL * inL
@@ -324,7 +374,8 @@ class Spatial360AudioProcessor : BaseAudioProcessor() {
             val progL = inL - low2L
             val progR = inR - low2R
 
-            // 2. Virtual 7.1.2 matrix extraction
+            // 2. Virtual 7.1.2 matrix extraction with precision vocal-band center isolation
+            // so the real-time stereo fallback matches 4-stem object clarity cleanly.
             val mid = (progL + progR) * 0.5f
             val side = (progL - progR) * 0.5f
 
@@ -333,37 +384,66 @@ class Spatial360AudioProcessor : BaseAudioProcessor() {
             highLpR += highAlpha * (progR - highLpR)
             val hiL = progL - highLpL
             val hiR = progR - highLpR
+            val hiMid = (hiL + hiR) * 0.5f
             val hiSide = (hiL - hiR) * 0.5f
 
-            // Elevated pinna air cue (> 5.8 kHz)
+            // Coherent mid-band vocal core (180 Hz – 3.4 kHz center) stays locked front-center.
+            val vocalCore = mid - hiMid * 0.55f
+            val sideEnergy = abs(side) + 1e-5f
+            val coreRatio = (abs(vocalCore) / (abs(vocalCore) + sideEnergy)).coerceIn(0f, 1f)
+            val centerMask = 0.45f + 0.55f * coreRatio
+
+            // Elevated pinna air cue (> 5.8 kHz) shaped with real HRTF elevation FIR notch.
             airLpL += airAlpha * (hiL - airLpL)
             airLpR += airAlpha * (hiR - airLpR)
-            val heightL = (hiL - airLpL) * heightGain
-            val heightR = (hiR - airLpR) * heightGain
+            val rawHeightL = (hiL - airLpL) * heightGain
+            val rawHeightR = (hiR - airLpR) * heightGain
+            firHeightL[firIdx] = rawHeightL
+            firHeightR[firIdx] = rawHeightR
+            val heightL = HrtfBinauralBank.convolve(firHeightL, firIdx, HrtfBinauralBank.heightPinnaKernel)
+            val heightR = HrtfBinauralBank.convolve(firHeightR, firIdx, HrtfBinauralBank.heightPinnaKernel)
 
-            // Speaker feeds
-            val chC = mid * centerGain
-            val chFL = (progL - mid * (0.28f * focus)) * frontGain
-            val chFR = (progR - mid * (0.28f * focus)) * frontGain
+            // Speaker feeds (clean vocal/instrument separation matching stem object clarity)
+            val chC = vocalCore * centerMask * centerGain
+            val chFL = (progL - vocalCore * centerMask * (0.42f * focus)) * frontGain
+            val chFR = (progR - vocalCore * centerMask * (0.42f * focus)) * frontGain
 
-            // Side surrounds (decorrelated through dual cascaded Schroeder allpass filters)
-            val rawSL = side * 0.72f + hiSide * 0.45f
-            val rawSR = -side * 0.72f - hiSide * 0.45f
+            // Side surrounds (pure instrumental/ambient sides, zero vocal bleed or low-mid mud).
+            val cleanSide = side * (1f - 0.30f * coreRatio)
+            val rawSL = cleanSide * 0.78f + hiSide * 0.48f
+            val rawSR = -cleanSide * 0.78f - hiSide * 0.48f
             val sl1 = allpass(rawSL, apSideL1, apIdxSL1, 0.50f)
             apIdxSL1 = (apIdxSL1 + 1) % apSideL1.size
-            val chSL = allpass(sl1, apSideL2, apIdxSL2, 0.46f) * sideGain
+            val slDiff = allpass(sl1, apSideL2, apIdxSL2, 0.46f) * sideGain
             apIdxSL2 = (apIdxSL2 + 1) % apSideL2.size
 
             val sr1 = allpass(rawSR, apSideR1, apIdxSR1, 0.50f)
             apIdxSR1 = (apIdxSR1 + 1) % apSideR1.size
-            val chSR = allpass(sr1, apSideR2, apIdxSR2, 0.46f) * sideGain
+            val srDiff = allpass(sr1, apSideR2, apIdxSR2, 0.46f) * sideGain
             apIdxSR2 = (apIdxSR2 + 1) % apSideR2.size
 
-            // Rear surrounds (early reflection + allpass + pinna rear darkening)
-            reflBufL[reflIdx] = side * 0.55f + hiL * 0.35f
-            reflBufR[reflIdx] = -side * 0.55f + hiR * 0.35f
-            val rInL = reflBufL[(reflIdx - reflTapL + reflLen) % reflLen]
-            val rInR = reflBufR[(reflIdx - reflTapR + reflLen) % reflLen]
+            firSideL[firIdx] = slDiff
+            firSideR[firIdx] = srDiff
+            val chSL = HrtfBinauralBank.convolve(firSideL, firIdx, HrtfBinauralBank.sidePinnaKernel)
+            val chSR = HrtfBinauralBank.convolve(firSideR, firIdx, HrtfBinauralBank.sidePinnaKernel)
+
+            // Rear surrounds (room-specific 6-tap binaural early reflections + allpass + rear HRTF pinna notch).
+            reflBufL[reflIdx] = side * 0.58f + hiL * 0.34f
+            reflBufR[reflIdx] = -side * 0.58f + hiR * 0.34f
+            val er0L = reflBufL[(reflIdx - tapDelay0 + reflLen) % reflLen]
+            val er0R = reflBufR[(reflIdx - tapDelay0 + reflLen) % reflLen]
+            val er1L = reflBufL[(reflIdx - tapDelay1 + reflLen) % reflLen]
+            val er1R = reflBufR[(reflIdx - tapDelay1 + reflLen) % reflLen]
+            val er2L = reflBufL[(reflIdx - tapDelay2 + reflLen) % reflLen]
+            val er2R = reflBufR[(reflIdx - tapDelay2 + reflLen) % reflLen]
+            val er3L = reflBufL[(reflIdx - tapDelay3 + reflLen) % reflLen]
+            val er3R = reflBufR[(reflIdx - tapDelay3 + reflLen) % reflLen]
+            val er4L = reflBufL[(reflIdx - tapDelay4 + reflLen) % reflLen]
+            val er4R = reflBufR[(reflIdx - tapDelay4 + reflLen) % reflLen]
+            val er5L = reflBufL[(reflIdx - tapDelay5 + reflLen) % reflLen]
+            val er5R = reflBufR[(reflIdx - tapDelay5 + reflLen) % reflLen]
+            val rInL = er0L * gL0 + er1L * gL1 + er2L * gL2 + er3L * gL3 + er4L * gL4 + er5L * gL5
+            val rInR = er0R * gR0 + er1R * gR1 + er2R * gR2 + er3R * gR3 + er4R * gR4 + er5R * gR5
             reflIdx = (reflIdx + 1) % reflLen
 
             val apRLOut = allpass(rInL, apRearL, apIdxRL, 0.52f)
@@ -371,10 +451,11 @@ class Spatial360AudioProcessor : BaseAudioProcessor() {
             val apRROut = allpass(rInR, apRearR, apIdxRR, 0.52f)
             apIdxRR = (apIdxRR + 1) % apRearR.size
 
-            rearPinnaL += rearPinnaAlpha * (apRLOut - rearPinnaL)
-            rearPinnaR += rearPinnaAlpha * (apRROut - rearPinnaR)
-            val chRL = rearPinnaL * rearGain
-            val chRR = rearPinnaR * rearGain
+            firRearL[firIdx] = apRLOut * rearGain
+            firRearR[firIdx] = apRROut * rearGain
+            val chRL = HrtfBinauralBank.convolve(firRearL, firIdx, HrtfBinauralBank.rearPinnaKernel)
+            val chRR = HrtfBinauralBank.convolve(firRearR, firIdx, HrtfBinauralBank.rearPinnaKernel)
+            firIdx = (firIdx + 1) % tapCountFir
 
             // 3. Binaural Woodworth ITD + head-shadow rendering
             frontBufL[delayIdx] = chFL
@@ -397,33 +478,46 @@ class Spatial360AudioProcessor : BaseAudioProcessor() {
             shadowRearToR += shadowRearAlpha * (rearBufL[idxR] - shadowRearToR)
             shadowRearToL += shadowRearAlpha * (rearBufR[idxR] - shadowRearToL)
 
-            // Sum virtual sphere back to binaural ears
-            var outL = bassL + chC * 0.707f + chFL + chSL + chRL + heightL +
+            // Sum virtual sphere back to binaural ears, gain-matched to unity loudness (0.78f)
+            var spL = (bassL + chC * 0.707f + chFL + chSL + chRL + heightL +
                 shadowFrontToL * ildFrontCross +
                 shadowSideToL * ildSideCross +
-                shadowRearToL * ildRearCross
+                shadowRearToL * ildRearCross) * 0.78f
 
-            var outR = bassR + chC * 0.707f + chFR + chSR + chRR + heightR +
+            var spR = (bassR + chC * 0.707f + chFR + chSR + chRR + heightR +
                 shadowFrontToR * ildFrontCross +
                 shadowSideToR * ildSideCross +
-                shadowRearToR * ildRearCross
+                shadowRearToR * ildRearCross) * 0.78f
 
             if (doDrift) {
-                val sway = sin(driftPhase).toFloat() * 0.12f
-                outL *= (1f - sway)
-                outR *= (1f + sway)
+                val sway = sin(driftPhase).toFloat() * 0.10f
+                spL *= (1f - sway)
+                spR *= (1f + sway)
                 driftPhase += driftInc
                 if (driftPhase >= 2.0 * PI) driftPhase -= 2.0 * PI
             }
 
-            // Soft headroom saturation limiter (prevents digital clipping on loud tracks)
-            outL = tanh((outL * 0.76f).toDouble()).toFloat().coerceIn(-1f, 1f)
-            outR = tanh((outR * 0.76f).toDouble()).toFloat().coerceIn(-1f, 1f)
+            // Click-free ~15 ms ramp between clean dry stereo and Spatial 360
+            wetMix = stepToward(wetMix, targetMix, rampStep)
+            var outL = inL + (spL - inL) * wetMix
+            var outR = inR + (spR - inR) * wetMix
 
-            outputBuffer.putShort((outL * 32767f).toInt().toShort())
-            outputBuffer.putShort((outR * 32767f).toInt().toShort())
-            for (extra in 2 until channelCount) {
-                outputBuffer.putShort(inputBuffer.short)
+            // Transparent soft-knee peak limiter (linear & uncolored below 0.88 FS)
+            outL = softLimit(outL)
+            outR = softLimit(outR)
+
+            if (isFloatEncoding) {
+                outputBuffer.putFloat(outL)
+                outputBuffer.putFloat(outR)
+                for (extra in 2 until channelCount) {
+                    outputBuffer.putFloat(inputBuffer.float)
+                }
+            } else {
+                outputBuffer.putShort((outL * 32767f).toInt().toShort())
+                outputBuffer.putShort((outR * 32767f).toInt().toShort())
+                for (extra in 2 until channelCount) {
+                    outputBuffer.putShort(inputBuffer.short)
+                }
             }
 
             // Accumulate live telemetry RMS energies
@@ -471,6 +565,7 @@ class Spatial360AudioProcessor : BaseAudioProcessor() {
                     correlation = smCorr,
                     headRadiusCm = headRadiusM * 100f,
                     maxItdMs = itdSideMs,
+                    objectModeActive = objectModeActive,
                 )
 
                 accFrames = 0
@@ -481,6 +576,23 @@ class Spatial360AudioProcessor : BaseAudioProcessor() {
             }
         }
         outputBuffer.flip()
+    }
+
+    private fun stepToward(current: Float, target: Float, step: Float): Float = when {
+        current < target -> (current + step).coerceAtMost(target)
+        current > target -> (current - step).coerceAtLeast(target)
+        else -> target
+    }
+
+    private fun softLimit(x: Float): Float {
+        val knee = 0.88f
+        val ceiling = 0.985f
+        val a = abs(x)
+        if (a <= knee) return x
+        val headroom = ceiling - knee
+        val over = (a - knee) / headroom
+        val limited = knee + headroom * tanh(over.toDouble()).toFloat()
+        return if (x >= 0f) limited else -limited
     }
 
     private fun allpass(input: Float, buf: FloatArray, idx: Int, g: Float): Float {

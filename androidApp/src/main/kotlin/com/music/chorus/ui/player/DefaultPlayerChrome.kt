@@ -283,10 +283,18 @@ fun DefaultPlayerBackdrop(
             )
         }
         if (artworkMeshBackdrop) {
-            val mesh = precomputedMesh ?: rememberArtworkMesh(
-                artworkUrl = artworkUrl,
-                vibranceMultiplier = vibranceMultiplier,
-            )
+            val mesh = if (liveFrame != null) {
+                rememberArtworkMesh(
+                    artworkUrl = artworkUrl,
+                    vibranceMultiplier = vibranceMultiplier,
+                    liveFrame = liveFrame,
+                )
+            } else {
+                precomputedMesh ?: rememberArtworkMesh(
+                    artworkUrl = artworkUrl,
+                    vibranceMultiplier = vibranceMultiplier,
+                )
+            }
             ArtworkMeshBackdrop(
                 mesh = mesh,
                 seamY = seamY,
@@ -298,6 +306,7 @@ fun DefaultPlayerBackdrop(
                 },
                 modifier = Modifier
                     .fillMaxSize()
+                    .clipToBounds()
                     .graphicsLayer {
                         compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Auto
                     },
@@ -314,11 +323,10 @@ fun DefaultPlayerBackdrop(
                 fadeDurationMs = fadeDurationMs,
                 reduceMotion = reduceMotion,
                 live = canvasActive,
-                alpha = {
-                    if (fullArtworkBackdropAlpha >= 1f) 0f else 1f
-                },
+                alpha = { 1f },
                 modifier = Modifier
                     .fillMaxSize()
+                    .clipToBounds()
                     .graphicsLayer {
                         compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Auto
                     },
@@ -328,7 +336,9 @@ fun DefaultPlayerBackdrop(
             FullArtworkBlurBackdrop(
                 blurredCover = blurredCover,
                 reduceMotion = reduceMotion,
-                alpha = { fullArtworkBackdropAlpha },
+                alpha = {
+                    if (livingMeshBackdrop) fullArtworkBackdropAlpha * 0.35f else fullArtworkBackdropAlpha
+                },
                 modifier = Modifier.fillMaxSize(),
             )
         }

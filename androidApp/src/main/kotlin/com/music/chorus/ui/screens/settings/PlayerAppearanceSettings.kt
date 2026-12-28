@@ -535,7 +535,7 @@ fun PlayerAppearanceSettings(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .background(pushkar.chorus.music.ui.theme.pageContainerColor()),
     ) {
         Column(
             modifier = Modifier
@@ -691,7 +691,7 @@ fun PlayerAppearanceSettings(
                         },
                         onClick = { showArtworkStyleDialog = true },
                     ),
-                    if (!isNothing && playerStyle == PlayerStyle.CLASSIC && displayArtworkStyle == PlayerArtworkStyle.VINYL) {
+                    if (!isNothing && displayArtworkStyle == PlayerArtworkStyle.VINYL) {
                         Material3SettingsItem(
                             isHighlighted = (highlightKey == stringResource(R.string.vinyl_tonearm)),
                             icon = painterResource(R.drawable.album),

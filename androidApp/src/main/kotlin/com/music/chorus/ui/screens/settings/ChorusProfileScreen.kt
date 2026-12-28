@@ -1034,7 +1034,13 @@ fun ChorusProfileScreen(
                     pushkar.chorus.music.constants.InnerTubeCookieKey,
                     defaultValue = "",
                 )
-                val hasYtmSession = innerTubeCookie.contains("SAPISID")
+                val cookieMap = remember(innerTubeCookie) {
+                    com.music.innertube.utils.parseCookieString(innerTubeCookie)
+                }
+                val hasYtmSession =
+                    "SAPISID" in cookieMap ||
+                        "__Secure-3PAPISID" in cookieMap ||
+                        "__Secure-1PAPISID" in cookieMap
                 val isYtmReady = ytmLinked && hasYtmSession
                 var showYtmLinkDialog by remember { mutableStateOf(false) }
 
@@ -1068,12 +1074,38 @@ fun ChorusProfileScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        Text(
-                            text = if (isYtmReady) "Linked" else "Link",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (isYtmReady) accent else MaterialTheme.colorScheme.primary,
-                        )
+                        if (isYtmReady) {
+                            Surface(
+                                shape = CircleShape,
+                                color = accent.copy(alpha = 0.16f),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(accent),
+                                    )
+                                    Text(
+                                        text = "Linked",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = accent,
+                                    )
+                                }
+                            }
+                        } else {
+                            Text(
+                                text = "Link",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
                     }
                 }
 
@@ -1105,13 +1137,16 @@ fun ChorusProfileScreen(
                                 onClick = {
                                     showYtmLinkDialog = false
                                     when {
-                                        isYtmReady -> onYtmLinkedChange(false)
+                                        isYtmReady -> {
+                                            com.music.innertube.YouTube.useLoginForBrowse = false
+                                            onYtmLinkedChange(false)
+                                        }
                                         hasYtmSession -> {
                                             com.music.innertube.YouTube.useLoginForBrowse = true
+                                            pushkar.chorus.music.utils.YTPlayerUtils.onSessionChanged()
                                             onYtmLinkedChange(true)
                                         }
                                         else -> {
-                                            onYtmLinkedChange(true)
                                             navController.navigate("login")
                                         }
                                     }

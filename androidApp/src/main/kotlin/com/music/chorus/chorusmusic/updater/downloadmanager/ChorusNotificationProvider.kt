@@ -59,22 +59,9 @@ class ChorusNotificationProvider(
             notification.flags = notification.flags and Notification.FLAG_ONGOING_EVENT.inv()
         }
 
-        // Lockscreen player visibility:
-        // When custom lockscreen player is enabled, set to VISIBILITY_SECRET so Android SystemUI
-        // does NOT display a duplicate system media player notification on the lock screen ("double player").
-        // When disabled, set to VISIBILITY_PUBLIC so the native system lock screen media card displays normally.
-        val lockscreenEnabled = isLockscreenPlayerEnabled()
-        val hasOverlay = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
-            android.provider.Settings.canDrawOverlays(context)
-        } else true
-        val hasFullScreenIntent = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            context.getSystemService(android.app.NotificationManager::class.java)?.canUseFullScreenIntent() == true
-        } else true
-        notification.visibility = if (lockscreenEnabled && (hasOverlay || hasFullScreenIntent)) {
-            Notification.VISIBILITY_SECRET
-        } else {
-            Notification.VISIBILITY_PUBLIC
-        }
+        // Keep the media notification visible in the shade/lockscreen even when
+        // the custom Lockscreen Player is enabled so playback controls stay accessible.
+        notification.visibility = Notification.VISIBILITY_PUBLIC
 
         return MediaNotification(mediaNotification.notificationId, notification)
     }

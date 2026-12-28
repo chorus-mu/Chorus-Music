@@ -7,10 +7,6 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-/**
- * Lightweight stereo/mono 16-bit PCM low-shelf / bass-cut processor for DJ transitions.
- * Allows smoothly cutting sub-bass (< 120 Hz) during track overlaps so two kick drums never clash.
- */
 class BassSwapAudioProcessor : BaseAudioProcessor() {
 
     @Volatile
@@ -19,22 +15,25 @@ class BassSwapAudioProcessor : BaseAudioProcessor() {
     private var prevIn = FloatArray(2)
     private var prevLow = FloatArray(2)
     private var alpha = 0.02f
+    private var isFloatEncoding = false
 
     fun setBassGain(gain: Float) {
         bassGain = gain.coerceIn(0f, 1f)
     }
 
-    override fun isActive(): Boolean =
-        super.isActive() && bassGain < 0.99f
+    override fun isActive(): Boolean = super.isActive()
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
-        if (inputAudioFormat.encoding != androidx.media3.common.C.ENCODING_PCM_16BIT) {
+        if (inputAudioFormat.encoding != androidx.media3.common.C.ENCODING_PCM_16BIT &&
+            inputAudioFormat.encoding != androidx.media3.common.C.ENCODING_PCM_FLOAT
+        ) {
             return AudioProcessor.AudioFormat.NOT_SET
         }
+        isFloatEncoding = inputAudioFormat.encoding == androidx.media3.common.C.ENCODING_PCM_FLOAT
         val channels = inputAudioFormat.channelCount.coerceIn(1, 2)
         prevIn = FloatArray(channels)
         prevLow = FloatArray(channels)
-        // First-order RC low-pass cutoff at ~120 Hz
+
         val dt = 1.0 / inputAudioFormat.sampleRate.coerceAtLeast(8_000)
         val rc = 1.0 / (2.0 * PI * 120.0)
         alpha = (dt / (rc + dt)).toFloat().coerceIn(0.001f, 0.2f)
@@ -55,14 +54,25 @@ class BassSwapAudioProcessor : BaseAudioProcessor() {
 
         val channels = inputAudioFormat.channelCount.coerceIn(1, 2)
         var ch = 0
-        while (inputBuffer.remaining() >= 2) {
-            val sample = inputBuffer.short.toFloat()
-            val low = prevLow[ch] + alpha * (sample - prevLow[ch])
-            prevLow[ch] = low
-            val high = sample - low
-            val mixed = (high + low * gain).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
-            output.putShort(mixed.toShort())
-            ch = (ch + 1) % channels
+        if (isFloatEncoding) {
+            while (inputBuffer.remaining() >= 4) {
+                val sample = inputBuffer.float
+                val low = prevLow[ch] + alpha * (sample - prevLow[ch])
+                prevLow[ch] = low
+                val high = sample - low
+                output.putFloat((high + low * gain).coerceIn(-1f, 1f))
+                ch = (ch + 1) % channels
+            }
+        } else {
+            while (inputBuffer.remaining() >= 2) {
+                val sample = inputBuffer.short.toFloat()
+                val low = prevLow[ch] + alpha * (sample - prevLow[ch])
+                prevLow[ch] = low
+                val high = sample - low
+                val mixed = (high + low * gain).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                output.putShort(mixed.toShort())
+                ch = (ch + 1) % channels
+            }
         }
         output.flip()
     }

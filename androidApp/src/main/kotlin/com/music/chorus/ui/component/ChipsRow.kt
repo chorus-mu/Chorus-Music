@@ -58,7 +58,11 @@ import androidx.compose.ui.unit.dp
 import pushkar.chorus.music.R
 import pushkar.chorus.music.ui.screens.OptionStats
 import pushkar.chorus.music.ui.theme.NothingTextStyles
+import androidx.compose.foundation.background
+import pushkar.chorus.music.ui.theme.LocalGradientWashPreset
+import pushkar.chorus.music.ui.theme.LocalMultiColorIntensity
 import pushkar.chorus.music.ui.theme.isNothingTheme
+import pushkar.chorus.music.ui.theme.pillWashBrush
 import pushkar.chorus.music.ui.theme.nothing
 
 @Composable
@@ -124,8 +128,10 @@ fun <E> ChipsRow(
                         selectedLeadingIconColor = Color.White,
                     )
                 } else {
+                    val chipWash = LocalGradientWashPreset.current
                     FilterChipDefaults.filterChipColors(
                         containerColor = containerColor,
+                        selectedContainerColor = if (chipWash != null) Color.Transparent else MaterialTheme.colorScheme.secondaryContainer,
                     )
                 },
                 onClick = { onValueUpdate(value) },
@@ -150,6 +156,31 @@ fun <E> ChipsRow(
                     null
                 },
                 modifier = Modifier
+                    .then(
+                        if (!isNothing && isSelected) {
+                            val chipWash = LocalGradientWashPreset.current
+                            val chipIntensity = LocalMultiColorIntensity.current
+                            val isDarkChip = androidx.core.graphics.ColorUtils.calculateLuminance(
+                                MaterialTheme.colorScheme.surface.let {
+                                    android.graphics.Color.rgb((it.red * 255).toInt(), (it.green * 255).toInt(), (it.blue * 255).toInt())
+                                },
+                            ) < 0.5
+                            if (chipWash != null) {
+                                Modifier.background(
+                                    brush = chipWash.pillWashBrush(
+                                        baseColor = MaterialTheme.colorScheme.secondaryContainer,
+                                        isDark = isDarkChip,
+                                        intensity = chipIntensity,
+                                    ),
+                                    shape = chipShape,
+                                )
+                            } else {
+                                Modifier
+                            }
+                        } else {
+                            Modifier
+                        }
+                    )
                     .animateContentSize(
                         animationSpec = spring(
                             dampingRatio = Spring.DampingRatioMediumBouncy,

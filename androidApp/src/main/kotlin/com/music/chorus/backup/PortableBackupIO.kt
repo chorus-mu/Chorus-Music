@@ -58,6 +58,14 @@ object PortableBackupIO {
                 tracks = songs,
             )
         }
+        val history = database.events().first().map { e ->
+            PortableHistoryEntry(
+                videoId = e.song.id,
+                title = e.song.title,
+                playedAt = e.event.timestamp.toEpochSecond(java.time.ZoneOffset.UTC),
+                duration = e.event.playTime,
+            )
+        }
         val backup = PortableBackup(
             format = PortableBackupCodec.FORMAT,
             version = PortableBackupCodec.VERSION,
@@ -71,7 +79,7 @@ object PortableBackupIO {
             likedSongs = liked,
             speedDial = speedDial,
             playlists = playlists,
-            history = emptyList(),
+            history = history,
         )
         return PortableBackupCodec.json.encodeToString(backup)
     }
@@ -86,11 +94,13 @@ object PortableBackupIO {
             var likedAdded = 0
             var playlistsAdded = 0
             var tracksAdded = 0
+            var historyAdded = 0
             var speedDialAdded = 0
             val nowMs = System.currentTimeMillis()
 
             val db = database.openHelper.writableDatabase
-            val nowTs = pushkar.chorus.music.db.Converters().dateToTimestamp(java.time.LocalDateTime.now()) ?: nowMs
+            val converters = pushkar.chorus.music.db.Converters()
+            val nowTs = converters.dateToTimestamp(java.time.LocalDateTime.now()) ?: nowMs
             db.beginTransaction()
             try {
                 fun upsertArtistLinks(songId: String, artistNames: List<String>) {
@@ -154,6 +164,29 @@ object PortableBackupIO {
                     }
                 }
 
+                backup.history.forEach { h ->
+                    val songId = h.videoId.trim()
+                    if (songId.isEmpty() || h.playedAt <= 0L) return@forEach
+                    val title = h.title.ifBlank { songId }
+                    val playedLdt = java.time.LocalDateTime.ofEpochSecond(h.playedAt, 0, java.time.ZoneOffset.UTC)
+                    val playedTs = converters.dateToTimestamp(playedLdt) ?: return@forEach
+                    db.execSQL(
+                        "INSERT OR IGNORE INTO song (id, title, duration, inLibrary) VALUES (?, ?, ?, NULL)",
+                        arrayOf<Any?>(songId, title, (h.duration / 1000L).toInt().coerceAtLeast(0)),
+                    )
+                    val exists = db.query(
+                        "SELECT 1 FROM event WHERE songId = ? AND timestamp = ? LIMIT 1",
+                        arrayOf<Any>(songId, playedTs),
+                    ).use { cursor -> cursor.moveToFirst() }
+                    if (!exists) {
+                        db.execSQL(
+                            "INSERT INTO event (songId, timestamp, playTime) VALUES (?, ?, ?)",
+                            arrayOf<Any?>(songId, playedTs, h.duration.coerceAtLeast(0L)),
+                        )
+                        historyAdded++
+                    }
+                }
+
                 db.setTransactionSuccessful()
             } finally {
                 db.endTransaction()
@@ -178,6 +211,7 @@ object PortableBackupIO {
                 likedSongsAdded = likedAdded,
                 playlistsAdded = playlistsAdded,
                 tracksAdded = tracksAdded,
+                historyAdded = historyAdded,
                 speedDialAdded = speedDialAdded,
             )
         }

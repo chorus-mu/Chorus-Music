@@ -932,9 +932,12 @@ internal fun DefaultLyricPreviewStrip(
     val isSynced = remember(parsedLines) { parsedLines.any { it.timeMs > 0L } }
     val offsetMs = (currentSong?.song?.lyricsOffset ?: 0).toLong()
 
-    val clock = remember { mutableLongStateOf(positionProvider()) }
-    val lyricClock = remember { LyricClock(positionProvider()) }
-    var lastPos by remember { mutableLongStateOf(positionProvider()) }
+    val initialLivePos = remember {
+        (playerConnection.player.currentPosition.takeIf { it > 0L } ?: positionProvider()) + offsetMs
+    }
+    val clock = remember { mutableLongStateOf(initialLivePos) }
+    val lyricClock = remember { LyricClock(initialLivePos) }
+    var lastPos by remember { mutableLongStateOf(initialLivePos) }
     var lastSampledAt by remember { mutableStateOf(0.0) }
     var discontinuity by remember { mutableLongStateOf(0L) }
     val latestPositionProvider by rememberUpdatedState(positionProvider)
@@ -985,8 +988,16 @@ internal fun DefaultLyricPreviewStrip(
         }
     }
     val songId = currentSong?.song?.id
+    var lastSongId by remember { mutableStateOf(songId) }
     LaunchedEffect(songId) {
-        clock.longValue = 0L
+        if (lastSongId != songId) {
+            lastSongId = songId
+            val livePos = (playerConnection.player.currentPosition.takeIf { it > 0L } ?: latestPositionProvider()) + offsetMs
+            clock.longValue = if (livePos < 250L) 0L else livePos
+            lastPos = clock.longValue
+            lastSampledAt = 0.0
+            discontinuity++
+        }
     }
     val introLines = androidx.compose.ui.res.stringArrayResource(R.array.lyrics_intro_lines)
     val loadingLines = androidx.compose.ui.res.stringArrayResource(R.array.lyrics_loading_lines)

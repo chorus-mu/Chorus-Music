@@ -180,7 +180,12 @@ constructor(
                     result.getOrNull()?.takeIf {
                         it.isNotBlank() && it != LYRICS_NOT_FOUND &&
                                 provider.isEnabled(context) &&
-                                pushkar.chorus.music.lyrics.LyricsUtils.isValidLyrics(it, cleanTitle)
+                                pushkar.chorus.music.lyrics.LyricsUtils.isValidLyrics(
+                                    lyrics = it,
+                                    expectedTitle = cleanTitle,
+                                    expectedArtist = artistName,
+                                    expectedDurationSec = mediaMetadata.duration,
+                                )
                     }?.let { validLyrics ->
                         policy.consider(provider.name, index, validLyrics)
                     }?.let { upgraded ->
@@ -263,8 +268,10 @@ constructor(
                         withTimeoutOrNull(10_000) {
                             provider.getAllLyrics(mediaId, cleanTitle, cleanArtist, duration, album) { lyrics ->
                                 if (lyrics != LYRICS_NOT_FOUND && lyrics.isNotBlank() && pushkar.chorus.music.lyrics.LyricsUtils.isValidLyrics(
-                                        lyrics,
-                                        cleanTitle
+                                        lyrics = lyrics,
+                                        expectedTitle = cleanTitle,
+                                        expectedArtist = cleanArtist,
+                                        expectedDurationSec = duration,
                                     )
                                 ) {
                                     val result = LyricsResult(provider.name, lyrics)

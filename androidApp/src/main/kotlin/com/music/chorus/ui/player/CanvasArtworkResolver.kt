@@ -21,6 +21,8 @@ import java.util.concurrent.ConcurrentHashMap
  */
 object CanvasArtworkResolver {
     private val inFlight = ConcurrentHashMap<String, CompletableDeferred<CanvasArtwork?>>()
+    private val missCache = ConcurrentHashMap<String, Long>()
+    private const val MISS_CACHE_TTL_MS = 5L * 60L * 1_000L
 
     fun defaultStorefront(): String {
         val country = Locale.getDefault().country
@@ -35,10 +37,19 @@ object CanvasArtworkResolver {
         albumArtistName: String? = null,
         canvasSource: CanvasSource = CanvasSource.AUTO,
         storefront: String = defaultStorefront(),
+        forceRefresh: Boolean = false,
     ): CanvasArtwork? {
         if (mediaId.isNullOrBlank()) return null
         val cacheKey = "$mediaId:${canvasSource.name}"
-        CanvasArtworkPlaybackCache.get(cacheKey)?.let { return it }
+        if (!forceRefresh) {
+            CanvasArtworkPlaybackCache.get(cacheKey)?.let { return it }
+            missCache[cacheKey]?.let { failedAt ->
+                if (System.currentTimeMillis() - failedAt < MISS_CACHE_TTL_MS) return null
+                missCache.remove(cacheKey, failedAt)
+            }
+        } else {
+            missCache.remove(cacheKey)
+        }
 
         inFlight[cacheKey]?.let { existing ->
             return existing.await()
@@ -71,6 +82,19 @@ object CanvasArtworkResolver {
                 rawArtist.takeIf { it.isNotBlank() },
             ).distinct()
 
+            // Reuse any already-cached album canvas hit from AlbumScreen so Full Player
+            // plays the exact same motion canvas instantly with zero extra network call.
+            if (!forceRefresh && !albumName.isNullOrBlank()) {
+                val cachedAlbum = albumArtistCandidates.firstNotNullOfOrNull { art ->
+                    CanvasArtworkPlaybackCache.get("album|$albumName|$art")
+                }
+                if (cachedAlbum != null && !cachedAlbum.preferredAnimationUrl.isNullOrBlank()) {
+                    CanvasArtworkPlaybackCache.put(cacheKey, cachedAlbum)
+                    deferred.complete(cachedAlbum)
+                    return cachedAlbum
+                }
+            }
+
             val fetched = withContext(Dispatchers.IO) {
                 // 1. Try album-level lookup first when albumName is known (e.g. soundtracks like Spider-Verse)
                 var result: CanvasArtwork? = null
@@ -98,32 +122,53 @@ object CanvasArtworkResolver {
                     }
                 }
 
-                // 2. Fallback to track-level lookup across providers (isolated per-provider so one error never aborts fallbacks)
-                if (result == null) {
-                    result = trackCandidates.firstNotNullOfOrNull { (s, a) ->
-                        when (canvasSource) {
-                            CanvasSource.APPLE_MUSIC ->
-                                runCatching { AppleMusicCanvasProvider.getBySongArtist(song = s, artist = a, album = albumName, storefront = storefront) }.getOrNull()
-                                    ?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() }
-                                    ?: runCatching { BoiduCanvasProvider.getAppleFallback(song = s, artist = a, album = albumName) }.getOrNull()
+                // 2. Parallel track-level lookup across providers so Spotify Live Canvas isn't stuck
+                // waiting behind Apple Music / Tidal timeouts on every song.
+                if (result == null && trackCandidates.isNotEmpty()) {
+                    val (s, a) = trackCandidates.first()
+                    result = coroutineScope {
+                        val jobs = when (canvasSource) {
+                            CanvasSource.APPLE_MUSIC -> listOf(
+                                async { runCatching { AppleMusicCanvasProvider.getBySongArtist(song = s, artist = a, album = albumName, storefront = storefront) }.getOrNull()?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() } },
+                                async { runCatching { BoiduCanvasProvider.getAppleFallback(song = s, artist = a, album = albumName) }.getOrNull()?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() } },
+                            )
+                            CanvasSource.TIDAL -> listOf(
+                                async { runCatching { TidalCanvasProvider.getBySongArtist(song = s, artist = a, album = albumName) }.getOrNull()?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() } },
+                            )
+                            CanvasSource.SPOTIFY -> listOf(
+                                async { runCatching { BoiduCanvasProvider.getSpotifyCanvas(song = s, artist = a, album = albumName) }.getOrNull()?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() } },
+                            )
+                            else -> listOf(
+                                async { runCatching { BoiduCanvasProvider.getSpotifyCanvas(song = s, artist = a, album = albumName) }.getOrNull()?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() } },
+                                async { runCatching { AppleMusicCanvasProvider.getBySongArtist(song = s, artist = a, album = albumName, storefront = storefront) }.getOrNull()?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() } },
+                                async { runCatching { TidalCanvasProvider.getBySongArtist(song = s, artist = a, album = albumName) }.getOrNull()?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() } },
+                                async { runCatching { BoiduCanvasProvider.getAppleFallback(song = s, artist = a, album = albumName) }.getOrNull()?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() } },
+                                async { runCatching { chorusmusicCanvasProvider.getBySongArtist(song = s, artist = a) }.getOrNull()?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() } },
+                            )
+                        }
+                        jobs.awaitAll().firstOrNull { it != null }
+                    }
+                    // Fallback to alternate title/artist variants only if the primary parallel pass missed.
+                    if (result == null && trackCandidates.size > 1) {
+                        result = trackCandidates.drop(1).firstNotNullOfOrNull { (altS, altA) ->
+                            when (canvasSource) {
+                                CanvasSource.APPLE_MUSIC ->
+                                    runCatching { AppleMusicCanvasProvider.getBySongArtist(song = altS, artist = altA, album = albumName, storefront = storefront) }.getOrNull()
                                         ?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() }
-                            CanvasSource.TIDAL ->
-                                runCatching { TidalCanvasProvider.getBySongArtist(song = s, artist = a, album = albumName) }.getOrNull()
-                                    ?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() }
-                            CanvasSource.SPOTIFY ->
-                                runCatching { BoiduCanvasProvider.getSpotifyCanvas(song = s, artist = a, album = albumName) }.getOrNull()
-                                    ?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() }
-                            else ->
-                                runCatching { AppleMusicCanvasProvider.getBySongArtist(song = s, artist = a, album = albumName, storefront = storefront) }.getOrNull()
-                                    ?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() }
-                                    ?: runCatching { TidalCanvasProvider.getBySongArtist(song = s, artist = a, album = albumName) }.getOrNull()
+                                CanvasSource.TIDAL ->
+                                    runCatching { TidalCanvasProvider.getBySongArtist(song = altS, artist = altA, album = albumName) }.getOrNull()
                                         ?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() }
-                                    ?: runCatching { BoiduCanvasProvider.getSpotifyCanvas(song = s, artist = a, album = albumName) }.getOrNull()
+                                CanvasSource.SPOTIFY ->
+                                    runCatching { BoiduCanvasProvider.getSpotifyCanvas(song = altS, artist = altA, album = albumName) }.getOrNull()
                                         ?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() }
-                                    ?: runCatching { BoiduCanvasProvider.getAppleFallback(song = s, artist = a, album = albumName) }.getOrNull()
+                                else ->
+                                    runCatching { BoiduCanvasProvider.getSpotifyCanvas(song = altS, artist = altA, album = albumName) }.getOrNull()
                                         ?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() }
-                                    ?: runCatching { chorusmusicCanvasProvider.getBySongArtist(song = s, artist = a) }.getOrNull()
-                                        ?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() }
+                                        ?: runCatching { AppleMusicCanvasProvider.getBySongArtist(song = altS, artist = altA, album = albumName, storefront = storefront) }.getOrNull()
+                                            ?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() }
+                                        ?: runCatching { TidalCanvasProvider.getBySongArtist(song = altS, artist = altA, album = albumName) }.getOrNull()
+                                            ?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() }
+                            }
                         }
                     }
                 }
@@ -137,7 +182,11 @@ object CanvasArtworkResolver {
                 requestedAlbumArtist = rawAlbumArtist,
                 requestedAlbum = albumName.orEmpty(),
             )?.also { valid ->
+                missCache.remove(cacheKey)
                 CanvasArtworkPlaybackCache.put(cacheKey, valid)
+            } ?: run {
+                missCache[cacheKey] = System.currentTimeMillis()
+                null
             }
         } catch (_: Throwable) {
             null
@@ -242,11 +291,14 @@ object CanvasArtworkResolver {
         val canvasAlbumName = artwork.albumName
         val canvasSongName = artwork.name
         val titleMatches = when {
+            canvasSongName != null && requestedTitle.isNotBlank() && matchesTitle(canvasSongName, requestedTitle) ->
+                true
             canvasAlbumName != null && requestedAlbum.isNotBlank() ->
                 matchesTitle(canvasAlbumName, requestedAlbum)
+            canvasSongName != null && requestedAlbum.isNotBlank() && matchesTitle(canvasSongName, requestedAlbum) ->
+                true
             canvasSongName != null && requestedTitle.isNotBlank() ->
-                matchesTitle(canvasSongName, requestedTitle) ||
-                    (requestedAlbum.isNotBlank() && matchesTitle(canvasSongName, requestedAlbum))
+                false
             else -> true
         }
         return if (artistMatches && titleMatches) artwork else null

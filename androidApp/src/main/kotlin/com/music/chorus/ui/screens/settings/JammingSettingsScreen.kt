@@ -42,6 +42,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import pushkar.chorus.music.utils.rememberPreference
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -268,6 +270,262 @@ fun JammingSettingsScreen(
                                 }
                             }
                         },
+                    ),
+                ),
+            )
+
+            Spacer(Modifier.height(16.dp))
+
+            val (roomSoundsEnabled, onRoomSoundsChange) = pushkar.chorus.music.utils.rememberPreference(
+                pushkar.chorus.music.constants.JammingRoomSoundsKey,
+                defaultValue = true,
+            )
+            val (notifMode, onNotifModeChange) = pushkar.chorus.music.utils.rememberEnumPreference(
+                pushkar.chorus.music.constants.JammingNotificationModeKey,
+                defaultValue = pushkar.chorus.music.constants.JammingNotificationMode.ALL,
+            )
+            val (floatingBubbleEnabled, onFloatingBubbleChange) = pushkar.chorus.music.utils.rememberPreference(
+                pushkar.chorus.music.constants.JammingFloatingBubbleEnabledKey,
+                defaultValue = false,
+            )
+            var showNotifModeDialog by rememberSaveable { mutableStateOf(false) }
+
+            if (showNotifModeDialog) {
+                pushkar.chorus.music.ui.component.EnumDialog(
+                    onDismiss = { showNotifModeDialog = false },
+                    onSelect = {
+                        onNotifModeChange(it)
+                        showNotifModeDialog = false
+                    },
+                    title = "Background Notifications",
+                    current = notifMode,
+                    values = pushkar.chorus.music.constants.JammingNotificationMode.entries,
+                    valueText = {
+                        when (it) {
+                            pushkar.chorus.music.constants.JammingNotificationMode.ALL -> "All messages"
+                            pushkar.chorus.music.constants.JammingNotificationMode.MENTIONS -> "@Mentions only"
+                            pushkar.chorus.music.constants.JammingNotificationMode.OFF -> "Off"
+                        }
+                    },
+                )
+            }
+
+            Material3SettingsGroup(
+                title = "Jamming Experience",
+                items = listOf(
+                    Material3SettingsItem(
+                        icon = painterResource(R.drawable.volume_up),
+                        title = { Text("Room join / leave sounds") },
+                        description = { Text("Airy Glass chimes when entering, leaving, or joining") },
+                        trailingContent = {
+                            Switch(
+                                checked = roomSoundsEnabled,
+                                onCheckedChange = onRoomSoundsChange,
+                                thumbContent = {
+                                    Icon(
+                                        painter = painterResource(
+                                            if (roomSoundsEnabled) R.drawable.check else R.drawable.close
+                                        ),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(SwitchDefaults.IconSize),
+                                    )
+                                },
+                            )
+                        },
+                        onClick = { onRoomSoundsChange(!roomSoundsEnabled) },
+                    ),
+                    Material3SettingsItem(
+                        icon = painterResource(R.drawable.group),
+                        title = { Text("Background notifications") },
+                        description = {
+                            Text(
+                                when (notifMode) {
+                                    pushkar.chorus.music.constants.JammingNotificationMode.ALL -> "All messages (only when app is minimized)"
+                                    pushkar.chorus.music.constants.JammingNotificationMode.MENTIONS -> "@Mentions only (only when app is minimized)"
+                                    pushkar.chorus.music.constants.JammingNotificationMode.OFF -> "Off"
+                                },
+                            )
+                        },
+                        onClick = { showNotifModeDialog = true },
+                    ),
+                    Material3SettingsItem(
+                        icon = painterResource(R.drawable.lyrics),
+                        title = { Text("Floating bubble (minimized)") },
+                        description = { Text("Show middle-edge chat bubble when app is minimized") },
+                        trailingContent = {
+                            Switch(
+                                checked = floatingBubbleEnabled,
+                                onCheckedChange = { enabled ->
+                                    if (enabled && !android.provider.Settings.canDrawOverlays(context)) {
+                                        val intent = android.content.Intent(
+                                            android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                            android.net.Uri.parse("package:${context.packageName}"),
+                                        )
+                                        context.startActivity(intent)
+                                    }
+                                    onFloatingBubbleChange(enabled)
+                                },
+                                thumbContent = {
+                                    Icon(
+                                        painter = painterResource(
+                                            if (floatingBubbleEnabled) R.drawable.check else R.drawable.close
+                                        ),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(SwitchDefaults.IconSize),
+                                    )
+                                },
+                            )
+                        },
+                        onClick = {
+                            val next = !floatingBubbleEnabled
+                            if (next && !android.provider.Settings.canDrawOverlays(context)) {
+                                val intent = android.content.Intent(
+                                    android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                    android.net.Uri.parse("package:${context.packageName}"),
+                                )
+                                context.startActivity(intent)
+                            }
+                            onFloatingBubbleChange(next)
+                        },
+                    ),
+                ),
+            )
+
+            Spacer(Modifier.height(16.dp))
+
+            val (voiceNoiseCancel, onVoiceNoiseCancelChange) = rememberPreference(
+                pushkar.chorus.music.constants.JammingVoiceNoiseCancelKey,
+                defaultValue = true,
+            )
+            val (voiceDuckMusic, onVoiceDuckMusicChange) = rememberPreference(
+                pushkar.chorus.music.constants.JammingVoiceDuckMusicKey,
+                defaultValue = true,
+            )
+            val (voiceStartMuted, onVoiceStartMutedChange) = rememberPreference(
+                pushkar.chorus.music.constants.JammingVoiceStartMutedKey,
+                defaultValue = true,
+            )
+            val (voiceAllowMembersSpeak, onVoiceAllowMembersSpeakChange) = rememberPreference(
+                pushkar.chorus.music.constants.JammingVoiceAllowMembersSpeakKey,
+                defaultValue = true,
+            )
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+            ) {
+                Text(
+                    text = "Voice Chat",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                pushkar.chorus.music.ui.components.JammingBetaBadge()
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "Your Voice Settings (All members)",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+            )
+            Material3SettingsGroup(
+                items = listOf(
+                    Material3SettingsItem(
+                        icon = painterResource(R.drawable.mic),
+                        title = { Text("Noise cancellation") },
+                        description = { Text("Free hardware suppressor for fan and background noise") },
+                        trailingContent = {
+                            Switch(
+                                checked = voiceNoiseCancel,
+                                onCheckedChange = onVoiceNoiseCancelChange,
+                                thumbContent = {
+                                    Icon(
+                                        painter = painterResource(
+                                            if (voiceNoiseCancel) R.drawable.check else R.drawable.close
+                                        ),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(SwitchDefaults.IconSize),
+                                    )
+                                },
+                            )
+                        },
+                        onClick = { onVoiceNoiseCancelChange(!voiceNoiseCancel) },
+                    ),
+                    Material3SettingsItem(
+                        icon = painterResource(R.drawable.volume_down),
+                        title = { Text("Auto-duck music when speaking") },
+                        description = { Text("Smoothly lower song volume to 40% while friends talk") },
+                        trailingContent = {
+                            Switch(
+                                checked = voiceDuckMusic,
+                                onCheckedChange = onVoiceDuckMusicChange,
+                                thumbContent = {
+                                    Icon(
+                                        painter = painterResource(
+                                            if (voiceDuckMusic) R.drawable.check else R.drawable.close
+                                        ),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(SwitchDefaults.IconSize),
+                                    )
+                                },
+                            )
+                        },
+                        onClick = { onVoiceDuckMusicChange(!voiceDuckMusic) },
+                    ),
+                    Material3SettingsItem(
+                        icon = painterResource(R.drawable.volume_mute),
+                        title = { Text("Start muted on join") },
+                        description = { Text("Enter voice chat with your microphone muted") },
+                        trailingContent = {
+                            Switch(
+                                checked = voiceStartMuted,
+                                onCheckedChange = onVoiceStartMutedChange,
+                                thumbContent = {
+                                    Icon(
+                                        painter = painterResource(
+                                            if (voiceStartMuted) R.drawable.check else R.drawable.close
+                                        ),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(SwitchDefaults.IconSize),
+                                    )
+                                },
+                            )
+                        },
+                        onClick = { onVoiceStartMutedChange(!voiceStartMuted) },
+                    ),
+                ),
+            )
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = "Host Permissions (Rooms you host)",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+            )
+            Material3SettingsGroup(
+                items = listOf(
+                    Material3SettingsItem(
+                        icon = painterResource(R.drawable.lock),
+                        title = { Text("Allow members to speak") },
+                        description = { Text("Off = listen-only room. Long-tap any member to mute or deafen.") },
+                        trailingContent = {
+                            Switch(
+                                checked = voiceAllowMembersSpeak,
+                                onCheckedChange = onVoiceAllowMembersSpeakChange,
+                                thumbContent = {
+                                    Icon(
+                                        painter = painterResource(
+                                            if (voiceAllowMembersSpeak) R.drawable.check else R.drawable.close
+                                        ),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(SwitchDefaults.IconSize),
+                                    )
+                                },
+                            )
+                        },
+                        onClick = { onVoiceAllowMembersSpeakChange(!voiceAllowMembersSpeak) },
                     ),
                 ),
             )

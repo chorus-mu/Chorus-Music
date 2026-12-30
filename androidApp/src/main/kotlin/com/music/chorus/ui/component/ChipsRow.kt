@@ -284,7 +284,9 @@ fun <Int> ChoiceChipsRow(
                         expandIconDegree += 180
                     },
                     shape = RoundedCornerShape(16.dp),
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    tonalElevation = 0.dp,
+                    shadowElevation = 0.dp,
                 ) {
                     options.forEach { option ->
                         DropdownMenuItem(

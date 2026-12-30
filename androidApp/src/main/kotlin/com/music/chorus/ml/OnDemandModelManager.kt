@@ -95,6 +95,18 @@ object OnDemandModelManager {
         readTimeoutMs = 150_000,
     )
 
+    // Strictly optional standalone multilingual CTC forced aligner (~230 MB q4 ONNX).
+    // Intentionally omitted from ALL_MODELS / Core ML Suite so users only download it if they toggle it ON.
+    val MMS_FA_Q4 = OnDemandModelSpec(
+        id = "mms_fa_q4",
+        relativeDir = "models/mms_fa",
+        fileName = "model_q4.onnx",
+        downloadUrl = "https://huggingface.co/onnx-community/mms-300m-1130-forced-aligner-ONNX/resolve/main/onnx/model_q4.onnx",
+        minExpectedBytes = 200_000_000L,
+        expectedSha256 = null,
+        readTimeoutMs = 300_000,
+    )
+
     // Strictly on-demand inside Soundprint (intentionally omitted from ALL_MODELS / Settings UI).
     val MINILM_L6_V2 = OnDemandModelSpec(
         id = "soundprint_minilm_l6_v2",

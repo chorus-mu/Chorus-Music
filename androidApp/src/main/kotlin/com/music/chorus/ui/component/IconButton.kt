@@ -41,8 +41,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import pushkar.chorus.music.R
+import pushkar.chorus.music.ui.theme.LocalGradientWashPreset
 import pushkar.chorus.music.ui.theme.isNothingTheme
 import pushkar.chorus.music.ui.theme.nothing
+import pushkar.chorus.music.ui.theme.subtleButtonWash
 import pushkar.chorus.music.ui.utils.backToMain
 
 @Composable
@@ -189,6 +191,7 @@ fun TopBarActionGroup(
 ) {
     val isNothing = MaterialTheme.isNothingTheme
     val nothingTokens = MaterialTheme.nothing
+    val hasWash = LocalGradientWashPreset.current != null && !isNothing
     val defaultColors = colors ?: IconButtonDefaults.filledTonalIconButtonColors(
         containerColor = if (isNothing) nothingTokens.surface1 else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
         contentColor = if (isNothing) nothingTokens.textPrimary else MaterialTheme.colorScheme.onSurface,
@@ -198,7 +201,17 @@ fun TopBarActionGroup(
         modifier = modifier
             .height(48.dp)
             .clip(CircleShape)
-            .background(color = defaultColors.containerColor)
+            .then(
+                if (hasWash) {
+                    Modifier.subtleButtonWash(
+                        baseColor = defaultColors.containerColor,
+                        shape = CircleShape,
+                        isPrimary = false,
+                    )
+                } else {
+                    Modifier.background(color = defaultColors.containerColor)
+                },
+            )
             .border(
                 width = if (isNothing) nothingTokens.borderWidth else 0.5.dp,
                 color = if (isNothing) nothingTokens.border else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),

@@ -39,6 +39,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import pushkar.chorus.music.ui.theme.LocalGradientWashPreset
+import pushkar.chorus.music.ui.theme.isNothingTheme
+import pushkar.chorus.music.ui.theme.subtleButtonWash
 import pushkar.chorus.music.R
 import pushkar.chorus.music.artistvideo.ArtistVideo
 import pushkar.chorus.music.ui.utils.resize
@@ -79,36 +82,43 @@ fun ArtistHero(
                 .fillMaxWidth()
                 .height(artSizeDp)
         ) {
+            val hasWashHero = LocalGradientWashPreset.current != null && !MaterialTheme.isNothingTheme
             if (backgroundVideoUrl != null && showArtistBackgroundVideo) {
-                ArtistVideo(
-                    videoUrl = backgroundVideoUrl,
-                    modifier = Modifier.fillMaxSize(),
-                    onClick = { }
-                )
+                Box(modifier = Modifier.fillMaxSize().then(if (hasWashHero) Modifier.fadingEdge(top = 0.dp, bottom = 180.dp) else Modifier)) {
+                    ArtistVideo(
+                        videoUrl = backgroundVideoUrl,
+                        modifier = Modifier.fillMaxSize(),
+                        onClick = { }
+                    )
+                }
             } else if (thumbnail != null) {
                 AsyncImage(
                     model = thumbnail.resize(1200, 1200),
                     contentDescription = artistName,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(if (hasWashHero) Modifier.fadingEdge(top = 0.dp, bottom = 180.dp) else Modifier),
                     contentScale = ContentScale.Crop,
                     alignment = Alignment.Center
                 )
             }
 
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(170.dp)
-                    .align(Alignment.BottomCenter)
-                    .background(
-                        brush = Brush.verticalGradient(
-                            0f to Color.Transparent,
-                            0.38f to bgColor.copy(alpha = 0.35f),
-                            0.72f to bgColor.copy(alpha = 0.85f),
-                            1f to bgColor,
+            if (!hasWashHero) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(170.dp)
+                        .align(Alignment.BottomCenter)
+                        .background(
+                            brush = Brush.verticalGradient(
+                                0f to Color.Transparent,
+                                0.38f to bgColor.copy(alpha = 0.35f),
+                                0.72f to bgColor.copy(alpha = 0.85f),
+                                1f to bgColor,
+                            )
                         )
-                    )
-            )
+                )
+            }
 
             Column(
                 modifier = Modifier
@@ -173,31 +183,29 @@ fun ArtistHero(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val hasWash = LocalGradientWashPreset.current != null && !MaterialTheme.isNothingTheme
                 androidx.compose.material3.Surface(
                     onClick = onToggleFollow,
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                    modifier = Modifier.size(48.dp)
+                    color = if (hasWash) Color.Transparent else MaterialTheme.colorScheme.secondaryContainer,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .subtleButtonWash(
+                            baseColor = MaterialTheme.colorScheme.secondaryContainer,
+                            shape = CircleShape,
+                            isPrimary = false,
+                        )
                 ) {
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier.fillMaxSize()
                     ) {
-                        Icon(
-                            painter = painterResource(
-                                if (isFollowed) R.drawable.favorite else R.drawable.favorite_border
-                            ),
-                            contentDescription = if (isFollowed) {
-                                stringResource(R.string.subscribed)
-                            } else {
-                                stringResource(R.string.subscribe)
-                            },
-                            modifier = Modifier.size(22.dp),
-                            tint = if (isFollowed) {
-                                MaterialTheme.colorScheme.error
-                            } else {
-                                MaterialTheme.colorScheme.onSecondaryContainer
-                            }
+                        pushkar.chorus.music.ui.component.ChorusBurstLikeIcon(
+                            liked = isFollowed,
+                            iconType = pushkar.chorus.music.ui.component.BurstLikeIcon.HEART,
+                            iconSize = 22.dp,
+                            likedTint = if (MaterialTheme.isNothingTheme) pushkar.chorus.music.ui.theme.NothingRed else null,
+                            unlikedTint = MaterialTheme.colorScheme.onSecondaryContainer,
                         )
                     }
                 }
@@ -206,8 +214,14 @@ fun ArtistHero(
                     androidx.compose.material3.Surface(
                         onClick = onStartRadio,
                         shape = CircleShape,
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        modifier = Modifier.size(48.dp)
+                        color = if (hasWash) Color.Transparent else MaterialTheme.colorScheme.secondaryContainer,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .subtleButtonWash(
+                                baseColor = MaterialTheme.colorScheme.secondaryContainer,
+                                shape = CircleShape,
+                                isPrimary = false,
+                            )
                     ) {
                         Box(
                             contentAlignment = Alignment.Center,
@@ -229,7 +243,7 @@ fun ArtistHero(
                     onClick = onPlayClick,
                     shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
+                        containerColor = if (hasWash) Color.Transparent else MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary
                     ),
                     contentPadding = PaddingValues(
@@ -239,6 +253,11 @@ fun ArtistHero(
                     modifier = Modifier
                         .height(48.dp)
                         .weight(1.5f)
+                        .subtleButtonWash(
+                            baseColor = MaterialTheme.colorScheme.primary,
+                            shape = CircleShape,
+                            isPrimary = true,
+                        )
                 ) {
                     Row(
                         horizontalArrangement = Arrangement.Center,
@@ -271,8 +290,14 @@ fun ArtistHero(
                     onClick = onShuffle,
                     enabled = canShuffle,
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                    modifier = Modifier.size(48.dp)
+                    color = if (hasWash) Color.Transparent else MaterialTheme.colorScheme.secondaryContainer,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .subtleButtonWash(
+                            baseColor = MaterialTheme.colorScheme.secondaryContainer,
+                            shape = CircleShape,
+                            isPrimary = false,
+                        )
                 ) {
                     Box(
                         contentAlignment = Alignment.Center,

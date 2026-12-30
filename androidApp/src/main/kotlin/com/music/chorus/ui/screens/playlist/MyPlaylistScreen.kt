@@ -1126,6 +1126,8 @@ fun MyPlaylistHeader(
     modifier: Modifier,
 ) {
     val playerConnection = LocalPlayerConnection.current ?: return
+    val isPlaying by playerConnection.isEffectivelyPlaying.collectAsState()
+    val mediaMetadata by playerConnection.mediaMetadata.collectAsState()
     val context = LocalContext.current
     val database = LocalDatabase.current
     val menuState = LocalMenuState.current
@@ -1569,14 +1571,22 @@ fun MyPlaylistHeader(
             verticalAlignment = Alignment.CenterVertically
         ) {
 
+            val isCurrentPlaylistLoaded = mediaMetadata?.let { meta ->
+                meta.album?.id == playlist.playlist.id || songs.any { it.song.id == meta.id }
+            } == true
+            val isCurrentPlaylistPlaying = isPlaying && isCurrentPlaylistLoaded
             TextButton(
                 onClick = {
-                    playerConnection.playQueue(
-                        ListQueue(
-                            title = playlist.playlist.name,
-                            items = songs.map { it.song.toMediaItem() },
+                    if (isCurrentPlaylistLoaded) {
+                        playerConnection.togglePlayPause()
+                    } else {
+                        playerConnection.playQueue(
+                            ListQueue(
+                                title = playlist.playlist.name,
+                                items = songs.map { it.song.toMediaItem() },
+                            )
                         )
-                    )
+                    }
                 },
                 modifier = Modifier
                     .weight(1f)
@@ -1588,13 +1598,13 @@ fun MyPlaylistHeader(
                 )
             ) {
                 Icon(
-                    painter = painterResource(R.drawable.play),
+                    painter = painterResource(if (isCurrentPlaylistPlaying) R.drawable.pause else R.drawable.play),
                     contentDescription = null,
                     modifier = Modifier.size(20.dp)
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = stringResource(R.string.play),
+                    text = stringResource(if (isCurrentPlaylistPlaying) R.string.pause else R.string.play),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold
                 )

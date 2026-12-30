@@ -111,20 +111,22 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
 import pushkar.chorus.music.ui.theme.AlbumThemeRepository
+import pushkar.chorus.music.ui.theme.ChorusMotion
 import pushkar.chorus.music.ui.theme.NothingRed
 import pushkar.chorus.music.ui.theme.chromeWashBrush
 import pushkar.chorus.music.ui.theme.isNothingTheme
 import pushkar.chorus.music.ui.theme.nothing
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
+import coil3.request.crossfade
 import coil3.request.allowHardware
 import pushkar.chorus.music.LocalDatabase
 import pushkar.chorus.music.LocalPlayerConnection
 import pushkar.chorus.music.R
 import pushkar.chorus.music.constants.ArtworkMorphEnabledKey
-import pushkar.chorus.music.constants.CanvasSource
-import pushkar.chorus.music.constants.CanvasSourceKey
-import pushkar.chorus.music.constants.CanvasThumbnailAnimationKey
+import pushkar.chorus.music.constants.MotionArtSource
+import pushkar.chorus.music.constants.MotionArtSourceKey
+import pushkar.chorus.music.constants.MotionArtEnabledKey
 import pushkar.chorus.music.constants.CropAlbumArtKey
 import pushkar.chorus.music.ui.utils.RenderQualityController
 import pushkar.chorus.music.ui.utils.resize
@@ -263,6 +265,7 @@ private fun NewMiniPlayer(
 
     val playbackState by playerConnection.playbackState.collectAsState()
     val mediaMetadata by playerConnection.mediaMetadata.collectAsState()
+    if (mediaMetadata == null) return
     val canSkipNext by playerConnection.canSkipNext.collectAsState()
     val canSkipPrevious by playerConnection.canSkipPrevious.collectAsState()
 
@@ -614,8 +617,8 @@ private fun NewMiniPlayerThumbnail(
     val isDefaultStyle = playerStyle == PlayerStyle.DEFAULT
     val enableMusicVideo by rememberPreference(EnableMusicVideoKey, false)
     val dataSaver by rememberPreference(DataSaverEnabledKey, false)
-    val enableCanvasPref by rememberPreference(CanvasThumbnailAnimationKey, false)
-    val canvasSource by rememberEnumPreference(CanvasSourceKey, defaultValue = CanvasSource.AUTO)
+    val enableCanvasPref by rememberPreference(MotionArtEnabledKey, false)
+    val canvasSource by rememberEnumPreference(MotionArtSourceKey, defaultValue = MotionArtSource.AUTO)
     val artworkMorphEnabled by rememberPreference(ArtworkMorphEnabledKey, defaultValue = false)
     val miniRenderTier by RenderQualityController.tier.collectAsState()
     val manualVideoIds by MusicVideoEngine.manualVideoIds.collectAsState()
@@ -720,15 +723,45 @@ private fun NewMiniPlayerThumbnail(
                 )
                 if (!mediaMetadata.thumbnailUrl.isNullOrBlank() && !loadFailed) {
                     val artContext = LocalContext.current
+                    // Pre-warm Full Player artwork (720px hero + 1200px album art) into RAM cache
+                    // every time a NEW track appears in the MiniPlayer so the very first drag/expand is butter-smooth.
+                    LaunchedEffect(mediaMetadata.thumbnailUrl) {
+                        val rawUrl = mediaMetadata.thumbnailUrl.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+                        // Defer Full Player 720px/1200px pre-warm until after the MiniPlayer slide-in
+                        // animation settles so JPEG decoding never competes for CPU/RAM during appear.
+                        kotlinx.coroutines.delay(500L)
+                        val loader = coil3.SingletonImageLoader.get(artContext)
+                        loader.enqueue(
+                            ImageRequest.Builder(artContext)
+                                .data(rawUrl)
+                                .size(720)
+                                .crossfade(false)
+                                .memoryCachePolicy(coil3.request.CachePolicy.ENABLED)
+                                .diskCachePolicy(coil3.request.CachePolicy.ENABLED)
+                                .build(),
+                        )
+                        loader.enqueue(
+                            ImageRequest.Builder(artContext)
+                                .data(rawUrl)
+                                .size(1200)
+                                .memoryCacheKeyExtra("chorus_player_art_px", "1200")
+                                .crossfade(false)
+                                .memoryCachePolicy(coil3.request.CachePolicy.ENABLED)
+                                .diskCachePolicy(coil3.request.CachePolicy.ENABLED)
+                                .build(),
+                        )
+                    }
                     val artRequest = remember(mediaMetadata.thumbnailUrl, artContext) {
                         val rawUrl = mediaMetadata.thumbnailUrl
+                        val sizedUrl = rawUrl.resize(256, 256)
                         val memoryCache = coil3.SingletonImageLoader.get(artContext).memoryCache
                         val placeholderKey = memoryCache?.keys?.firstOrNull {
-                            it.key == rawUrl || (rawUrl.isNotBlank() && it.key.startsWith(rawUrl))
+                            it.key == sizedUrl || it.key == rawUrl || (rawUrl.isNotBlank() && it.key.startsWith(rawUrl.substringBefore("=")))
                         }
                         ImageRequest.Builder(artContext)
-                            .data(rawUrl)
-                            .size(160, 160)
+                            .data(sizedUrl)
+                            .size(256, 256)
+                            .crossfade(false)
                             .apply {
                                 if (placeholderKey != null) {
                                     placeholderMemoryCacheKey(placeholderKey)
@@ -744,7 +777,7 @@ private fun NewMiniPlayerThumbnail(
                             pushkar.chorus.music.ui.utils.MediaMetadataResolver.getCachedAlbumPage(it)
                                 ?.album?.artists?.firstOrNull()?.name
                         }
-                        rememberTrackCanvasArtwork(
+                        rememberTrackMotionArt(
                             mediaId = mediaMetadata.id,
                             songTitle = mediaMetadata.title,
                             artistName = mediaMetadata.artists.joinToString(", ") { it.name },
@@ -761,7 +794,10 @@ private fun NewMiniPlayerThumbnail(
                     }
                     val miniStaticArtAlpha by animateFloatAsState(
                         targetValue = if (miniCanvas != null && isMiniCanvasReady) 0f else 1f,
-                        animationSpec = tween(durationMillis = 180),
+                        animationSpec = tween(
+                            durationMillis = if (ChorusMotion.isThermalSafe) 120 else 220,
+                            easing = ChorusMotion.EaseGlide,
+                        ),
                         label = "miniStaticArtAlpha",
                     )
                     AsyncImage(
@@ -775,9 +811,20 @@ private fun NewMiniPlayerThumbnail(
                             .graphicsLayer { alpha = miniStaticArtAlpha }
                             .clip(artShape)
                     )
-                    if (miniCanvas != null) {
-                        val miniIsPlaying = LocalPlayerConnection.current?.isPlaying?.collectAsState()?.value ?: true
-                        CanvasArtworkPlayer(
+                    var allowMiniCanvasMount by remember(mediaMetadata.id) { mutableStateOf(false) }
+                    val miniIsPlaying = LocalPlayerConnection.current?.isPlaying?.collectAsState()?.value ?: false
+                    LaunchedEffect(mediaMetadata.id, miniCanvas != null, miniIsPlaying) {
+                        if (miniCanvas != null && miniIsPlaying) {
+                            // Wait until MiniPlayer slide/settle finishes before allocating a MediaCodec decoder,
+                            // avoiding churn and dead-thread errors during rapid Play/Dismiss or track skipping.
+                            kotlinx.coroutines.delay(650L)
+                            allowMiniCanvasMount = true
+                        } else if (miniCanvas == null) {
+                            allowMiniCanvasMount = false
+                        }
+                    }
+                    if (miniCanvas != null && allowMiniCanvasMount) {
+                        MotionArtPlayer(
                             primaryUrl = miniCanvas.animated,
                             fallbackUrl = miniCanvas.videoUrl,
                             isPlaying = miniIsPlaying,
@@ -788,7 +835,7 @@ private fun NewMiniPlayerThumbnail(
                                 .clip(artShape),
                         )
                     }
-                    if (artworkMorphEnabled && !videoMode) {
+                    if (artworkMorphEnabled && !videoMode && miniCanvas == null) {
                         ArtworkMorphHost(
                             contentKey = mediaMetadata.id,
                             artworkUrl = mediaMetadata.thumbnailUrl.resize(512, 512),
@@ -798,6 +845,7 @@ private fun NewMiniPlayerThumbnail(
                             aberration = if (MaterialTheme.isNothingTheme) 0f else 0.25f,
                             modifier = Modifier
                                 .fillMaxSize()
+                                .graphicsLayer { alpha = miniStaticArtAlpha }
                                 .clip(artShape),
                         )
                     }
@@ -833,33 +881,20 @@ private fun NewMiniPlayerSongInfo(
     val error by playerConnection?.error?.collectAsState() ?: remember { mutableStateOf(null) }
 
     Column(
-        modifier = modifier
-            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-            .drawWithContent {
-                drawContent()
-                val rightFadePx = 14.dp.toPx().coerceAtMost(size.width * 0.25f)
-                if (rightFadePx > 0f && size.width > rightFadePx) {
-                    drawRect(
-                        brush = Brush.horizontalGradient(
-                            colorStops = arrayOf(
-                                0f to Color.Black,
-                                ((size.width - rightFadePx) / size.width) to Color.Black,
-                                1f to Color.Transparent,
-                            ),
-                        ),
-                        blendMode = BlendMode.DstIn,
-                    )
-                }
-            },
+        modifier = modifier,
         verticalArrangement = Arrangement.Center
     ) {
         mediaMetadata?.let { metadata ->
             val currentSong by playerConnection?.currentSong?.collectAsState(initial = null)
                 ?: remember { mutableStateOf(null) }
-            val artistDisplay = remember(metadata.artists, currentSong?.artists) {
+            val exoArtistFallback = playerConnection?.player?.currentMediaItem?.mediaMetadata?.artist?.toString().orEmpty()
+            val artistDisplay = remember(metadata.artists, currentSong?.artists, exoArtistFallback) {
                 val fromMeta = metadata.artists.filter { it.name.isNotBlank() }.joinToString { it.name }
-                if (fromMeta.isNotBlank()) fromMeta
-                else currentSong?.artists.orEmpty().filter { it.name.isNotBlank() }.joinToString { it.name }
+                when {
+                    fromMeta.isNotBlank() -> fromMeta
+                    exoArtistFallback.isNotBlank() -> exoArtistFallback
+                    else -> currentSong?.artists.orEmpty().filter { it.name.isNotBlank() }.joinToString { it.name }
+                }
             }
             Text(
                 text = metadata.title,
@@ -933,13 +968,16 @@ private fun FavoriteButton(
                 color = if (isLiked) errorColor.copy(alpha = 0.1f) else Color.Transparent,
                 shape = CircleShape
             )
-            .clickable { playerConnection.service.toggleLike() }
+            .clickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null,
+            ) { playerConnection.service.toggleLike() }
     ) {
-        Icon(
-            painter = painterResource(if (isLiked) R.drawable.favorite else R.drawable.favorite_border),
-            contentDescription = null,
-            tint = if (isLiked) errorColor else onSurfaceColor.copy(alpha = 0.7f),
-            modifier = Modifier.size(20.dp)
+        pushkar.chorus.music.ui.component.ChorusBurstLikeIcon(
+            liked = isLiked,
+            iconType = pushkar.chorus.music.ui.component.BurstLikeIcon.HEART,
+            iconSize = 20.dp,
+            unlikedTint = onSurfaceColor.copy(alpha = 0.7f),
         )
     }
 }

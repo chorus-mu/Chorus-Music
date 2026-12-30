@@ -322,7 +322,7 @@
     <string name="audio_normalization">Audio normalization</string>
     <string name="auto_skip_next_on_error">Auto skip to next song when error occurs</string>
     <string name="auto_skip_next_on_error_desc">Ensure your continuous playback experience</string>
-    <string name="stop_music_on_task_clear">Keep playing after closing app</string>
+    <string name="stop_music_on_task_clear">Keep playing when cleared from recents</string>
     <string name="stop_music_on_task_clear_desc">Continue playback even when Chorus is swiped away from recent apps. When off, music stops if the app is removed from recents.</string>
     <string name="equalizer">Equalizer</string>
 
@@ -426,7 +426,7 @@
     <string name="service_uptime">Service Uptime</string>
     <string name="service_uptime_desc">Check the status of music providers</string>
     <string name="music_providers">Music Providers</string>
-    <string name="canvas_providers">Canvas Providers</string>
+    <string name="canvas_providers">Motion Art Providers</string>
     <string name="lyrics_providers">Lyrics Providers</string>
     <string name="other_services">Other Services</string>
     <string name="status_online">Online</string>
@@ -478,7 +478,7 @@
     <string name="vinyl_tonearm">Turntable Tonearm</string>
     <string name="vinyl_tonearm_desc">Show a stylized tonearm over the vinyl record</string>
     <string name="player_artwork_style_clover">Clover</string>
-    <string name="canvas_source">Animated Canvas Source</string>
+    <string name="canvas_source">Motion Art Source</string>
     <string name="canvas_source_auto">Auto</string>
     <string name="canvas_source_apple">Apple Music</string>
     <string name="canvas_source_chorus">Chorus Music</string>

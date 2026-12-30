@@ -200,14 +200,23 @@ fun AudioLabScreen(
                                     ))
                                 FilterChip(
                                     selected = isMatch,
-                                    onClick = { applySettings(preset.copy(
-                                        spatial8dEnabled = settings.spatial8dEnabled,
-                                        spatial8dSpeed = settings.spatial8dSpeed,
-                                        spatial8dDepth = settings.spatial8dDepth,
-                                        stereoWidener = settings.stereoWidener,
-                                        stereoWidth = settings.stereoWidth,
-                                        spatial360 = settings.spatial360,
-                                    )) },
+                                    onClick = {
+                                        if (id == "original") {
+                                            applySettings(AudioEffectSettings())
+                                            eqViewModel.applyDspConfig(DspPresets.FLAT)
+                                        } else {
+                                            applySettings(
+                                                preset.copy(
+                                                    spatial8dEnabled = settings.spatial8dEnabled,
+                                                    spatial8dSpeed = settings.spatial8dSpeed,
+                                                    spatial8dDepth = settings.spatial8dDepth,
+                                                    stereoWidener = settings.stereoWidener,
+                                                    stereoWidth = settings.stereoWidth,
+                                                    spatial360 = settings.spatial360,
+                                                ),
+                                            )
+                                        }
+                                    },
                                     label = { Text(EffectPresets.labelFor(id)) },
                                 )
                             }
@@ -779,6 +788,19 @@ fun AudioLabScreen(
                     },
                 )
             }
+            item(key = "reset_default_footer") {
+                OutlinedButton(
+                    onClick = {
+                        applySettings(AudioEffectSettings())
+                        eqViewModel.applyDspConfig(DspPresets.FLAT)
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp),
+                ) {
+                    Text("Reset to Default")
+                }
+            }
         }
 
         TopBarHazeOverlay(hazeState = hazeState, pageColor = MaterialTheme.colorScheme.background)
@@ -795,7 +817,10 @@ fun AudioLabScreen(
             },
             actions = {
                 if (anyActive) {
-                    TextButton(onClick = { applySettings(AudioEffectSettings()) }) {
+                    TextButton(onClick = {
+                        applySettings(AudioEffectSettings())
+                        eqViewModel.applyDspConfig(DspPresets.FLAT)
+                    }) {
                         Text("Reset")
                     }
                 }

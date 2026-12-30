@@ -86,6 +86,8 @@ import pushkar.chorus.music.ui.menu.YouTubeArtistMenu
 import pushkar.chorus.music.ui.menu.YouTubePlaylistMenu
 import pushkar.chorus.music.ui.menu.YouTubeSongMenu
 import pushkar.chorus.music.ui.theme.isNothingTheme
+import pushkar.chorus.music.ui.theme.nothing
+import pushkar.chorus.music.ui.theme.subtleButtonWash
 import pushkar.chorus.music.viewmodels.OnlineSearchSuggestionViewModel
 import pushkar.chorus.music.viewmodels.HiltOnlineSearchSuggestionViewModel
 import kotlinx.coroutines.FlowPreview
@@ -176,6 +178,7 @@ fun OnlineSearchScreen(
         .asPaddingValues()
         .calculateBottomPadding()
 
+    val hasGradientWash = pushkar.chorus.music.ui.theme.LocalGradientWashPreset.current != null
     LazyColumn(
         state = lazyListState,
         contentPadding = androidx.compose.foundation.layout.PaddingValues(
@@ -184,7 +187,7 @@ fun OnlineSearchScreen(
         ),
         modifier = Modifier
             .fillMaxSize()
-            .background(if (pureBlack) Color.Black else MaterialTheme.colorScheme.background)
+            .background(if (hasGradientWash) Color.Transparent else if (pureBlack) Color.Black else MaterialTheme.colorScheme.background)
     ) {
         if (playedHistory.isNotEmpty()) {
             item(key = "played_history_header") {
@@ -590,6 +593,13 @@ fun SuggestionItem(
     onFillTextField: () -> Unit,
     pureBlack: Boolean
 ) {
+    val isNothing = MaterialTheme.isNothingTheme
+    val hasWash = !isNothing && pushkar.chorus.music.ui.theme.LocalGradientWashPreset.current != null
+    val baseColor = when {
+        isNothing -> MaterialTheme.nothing.surface1
+        pureBlack -> Color(0xFF141414)
+        else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+    }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
@@ -597,7 +607,17 @@ fun SuggestionItem(
             .fillMaxWidth()
             .height(SuggestionItemHeight)
             .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .then(
+                if (hasWash) {
+                    Modifier.subtleButtonWash(
+                        baseColor = baseColor,
+                        shape = shape,
+                        isPrimary = false,
+                    )
+                } else {
+                    Modifier.background(baseColor)
+                }
+            )
             .clickable(onClick = onClick)
             .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Horizontal)),
     ) {
@@ -657,14 +677,29 @@ private fun RecentSearchEntityItem(
         else -> ""
     }
 
+    val isNothing = MaterialTheme.isNothingTheme
+    val hasWash = !isNothing && pushkar.chorus.music.ui.theme.LocalGradientWashPreset.current != null
+    val baseColor = when {
+        isNothing -> MaterialTheme.nothing.surface1
+        pureBlack -> Color(0xFF141414)
+        else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+    }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 2.dp)
             .clip(shape)
-            .background(
-                if (pureBlack) Color(0xFF141414) else MaterialTheme.colorScheme.surfaceContainerLow
+            .then(
+                if (hasWash) {
+                    Modifier.subtleButtonWash(
+                        baseColor = baseColor,
+                        shape = shape,
+                        isPrimary = false,
+                    )
+                } else {
+                    Modifier.background(baseColor)
+                }
             )
             .combinedClickable(
                 onClick = onClick,

@@ -174,6 +174,12 @@ class LockscreenPlayerManager(
     fun tryLaunchLockscreenPlayer(fromScreenOff: Boolean = false) {
         if (!isEnabled) return
         if (!MusicService.isRunning) return
+        // For Jamming guests (background room listeners), use the normal OS lockscreen player instead of the custom one.
+        // Hosts play from their own mini/full player, so they keep the custom lockscreen player & AOD if enabled.
+        if (com.music.chorus.sync.ChorusSyncManager.lt.state.value.role == pushkar.chorus.music.sync.LtRole.GUEST) {
+            dismissLockscreenPlayer()
+            return
+        }
         if (!fromScreenOff && keyguardManager?.isKeyguardLocked != true) return
 
         val now = android.os.SystemClock.elapsedRealtime()

@@ -37,6 +37,8 @@ import androidx.compose.ui.unit.dp
 import pushkar.chorus.music.ui.theme.isNothingTheme
 import pushkar.chorus.music.ui.theme.nothing
 import pushkar.chorus.music.ui.utils.scrollToOnHighlight
+import pushkar.chorus.music.ui.theme.LocalGradientWashPreset
+import pushkar.chorus.music.ui.theme.subtleButtonWash
 import androidx.compose.foundation.ScrollState
 
 @Composable
@@ -96,10 +98,25 @@ fun Material3SettingsGroup(
                     MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
                 }
 
+                val hasCardWash = !isNothing && LocalGradientWashPreset.current != null
                 Card(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(
+                            if (hasCardWash) {
+                                Modifier.subtleButtonWash(
+                                    baseColor = cardContainerColor,
+                                    shape = shape,
+                                    isPrimary = false,
+                                )
+                            } else {
+                                Modifier
+                            },
+                        ),
                     shape = shape,
-                    colors = CardDefaults.cardColors(containerColor = cardContainerColor),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (hasCardWash) Color.Transparent else cardContainerColor,
+                    ),
                     border = if (isNothing) BorderStroke(tokens.borderWidth, tokens.border) else null,
                     elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
                 ) {

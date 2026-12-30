@@ -22,6 +22,8 @@ export interface User {
 
 export interface RoomState {
   room_code: string;
+  room_name?: string | null;
+  room_avatar?: string | null;
   host_id: string;
   users: User[];
   current_track: Track | null;
@@ -111,7 +113,7 @@ function makeRoomState(roomCode = ""): RoomState {
     last_update_ms: 0,
     volume: 1.0,
     queue: [],
-    require_approval: true,
+    require_approval: false,
   };
 }
 
@@ -265,10 +267,32 @@ export class RoomDO implements DurableObject {
   }
 
   async fetch(request: Request): Promise<Response> {
+    const url = new URL(request.url);
+    if (request.method === "GET" && url.pathname === "/info") {
+      const r = await this.ensureLoaded();
+      if (!r || r.mode !== "lt") {
+        return Response.json({ active: false });
+      }
+      const connected = r.state.users.filter((u) => u.is_connected);
+      if (connected.length === 0) {
+        return Response.json({ active: false });
+      }
+      return Response.json({
+        active: true,
+        room_code: r.state.room_code,
+        room_name: r.state.room_name ?? null,
+        room_avatar: r.state.room_avatar ?? null,
+        member_count: connected.length,
+        members: connected.slice(0, 6).map((u) => ({
+          username: u.username,
+          avatar: u.avatar ?? null,
+          is_host: u.is_host,
+        })),
+      });
+    }
     if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
       return new Response("expected websocket", { status: 426 });
     }
-    const url = new URL(request.url);
     const roomCodeHint = url.searchParams.get("room") ?? "";
 
     const pair = new WebSocketPair();
@@ -358,10 +382,16 @@ export class RoomDO implements DurableObject {
       const token = `${code}.${randomSecret(24)}`;
       const username = sanitizeName(msg.username, "Host");
       const avatar = sanitizeAvatar(msg.avatar);
-      const requireApproval = typeof msg.require_approval === "boolean" ? msg.require_approval : true;
+      const roomName = typeof msg.room_name === "string" && msg.room_name.trim().length > 0
+        ? msg.room_name.trim().slice(0, 32)
+        : null;
+      const roomAvatar = sanitizeAvatar(msg.room_avatar);
+      const requireApproval = typeof msg.require_approval === "boolean" ? msg.require_approval : false;
 
       const roomState = makeRoomState(code);
       roomState.host_id = userId;
+      roomState.room_name = roomName;
+      roomState.room_avatar = roomAvatar;
       roomState.require_approval = requireApproval;
       roomState.users = [{ user_id: userId, username, is_host: true, is_connected: true, avatar }];
 
@@ -673,7 +703,11 @@ export class RoomDO implements DurableObject {
       }
 
       if (type === "chat") {
-        const text = typeof msg.text === "string" ? msg.text.trim().slice(0, 500) : "";
+        const rawText = typeof msg.text === "string" ? msg.text.trim() : "";
+        const isRtcSignal = rawText.startsWith("__RTC__:");
+        // WebRTC SDP offers/answers are ~1.5-3 KB, so allow larger payloads only for __RTC__: signals.
+        const maxLen = isRtcSignal ? 8192 : 500;
+        const text = rawText.slice(0, maxLen);
         if (!text) return;
         const sender = r.state.users.find((u) => u.user_id === senderId);
         const replyTo =

@@ -73,11 +73,7 @@ object MiniPlayerHitBounds {
     var rect: Rect? = null
 }
 
-val PlayerSheetMotionSpec: AnimationSpec<Dp> = spring(
-    dampingRatio = Spring.DampingRatioNoBouncy,
-    stiffness = 130f,
-    visibilityThreshold = 0.5.dp,
-)
+val PlayerSheetMotionSpec: AnimationSpec<Dp> = pushkar.chorus.music.ui.theme.ChorusMotion.SheetSpring
 
 @Composable
 fun BottomSheet(
@@ -116,6 +112,7 @@ fun BottomSheet(
     val isPinnedMiniInteractive by remember(state) {
         derivedStateOf { !state.isExpanded && state.progress < 0.45f }
     }
+    var isDraggingPinned by remember { androidx.compose.runtime.mutableStateOf(false) }
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -220,7 +217,7 @@ fun BottomSheet(
                     .fillMaxWidth()
                     .height(state.collapsedBound)
                     .offset {
-                        if (isPinnedMiniInteractive) IntOffset.Zero else IntOffset(0, 100_000)
+                        if (isPinnedMiniInteractive || isDraggingPinned) IntOffset.Zero else IntOffset(0, 100_000)
                     }
                     .graphicsLayer {
                         val p = state.progress.coerceIn(0f, 1f)
@@ -246,7 +243,7 @@ fun BottomSheet(
                             val t = (1f - (p / 0.45f)).coerceIn(0f, 1f)
                             (t * t * (3f - 2f * t)) * dismissAlpha
                         }
-                        compositingStrategy = CompositingStrategy.ModulateAlpha
+                        compositingStrategy = CompositingStrategy.Auto
                     },
             ) {
                 var pinnedOrigin by remember { androidx.compose.runtime.mutableStateOf(Offset.Zero) }
@@ -256,7 +253,7 @@ fun BottomSheet(
                         .wrapContentHeight(Alignment.Top)
                         .onGloballyPositioned { coords -> pinnedOrigin = coords.positionInRoot() }
                         .then(
-                            if (isPinnedMiniInteractive) {
+                            if (isPinnedMiniInteractive || isDraggingPinned) {
                                 Modifier
                                     .sheetVerticalDrag(
                                         state = state,
@@ -264,6 +261,7 @@ fun BottomSheet(
                                         bottomSystemGesturePx = bottomSystemGesturePx,
                                         onDismiss = onDismiss,
                                         rootOriginProvider = { pinnedOrigin },
+                                        onDraggingChange = { isDraggingPinned = it },
                                     )
                                     .pointerInput(isExpandable, state) {
                                         if (!isExpandable) return@pointerInput
@@ -315,6 +313,7 @@ private fun Modifier.sheetVerticalDrag(
     bottomSystemGesturePx: Float,
     onDismiss: (() -> Unit)?,
     rootOriginProvider: () -> Offset = { Offset.Zero },
+    onDraggingChange: (Boolean) -> Unit = {},
 ): Modifier = pointerInput(state, isExpandable, bottomSystemGesturePx, onDismiss) {
     if (!isExpandable) return@pointerInput
     val velocityTracker = VelocityTracker()
@@ -366,20 +365,25 @@ private fun Modifier.sheetVerticalDrag(
                 }
             }
             if (slopResult != null) {
-                val completed = verticalDrag(slopResult.id) { change ->
-                    val delta = change.positionChange().y
-                    velocityTracker.addPointerInputChange(change)
-                    change.consume()
-                    state.dispatchRawDelta(delta)
-                    dragged = true
-                }
-                if (completed) {
-                    val velocity = -velocityTracker.calculateVelocity().y
-                    velocityTracker.resetTracking()
-                    state.performFling(velocity, onDismiss)
-                } else if (dragged) {
-                    velocityTracker.resetTracking()
-                    state.performFling(0f, onDismiss)
+                onDraggingChange(true)
+                try {
+                    val completed = verticalDrag(slopResult.id) { change ->
+                        val delta = change.positionChange().y
+                        velocityTracker.addPointerInputChange(change)
+                        change.consume()
+                        state.dispatchRawDelta(delta)
+                        dragged = true
+                    }
+                    if (completed) {
+                        val velocity = -velocityTracker.calculateVelocity().y
+                        velocityTracker.resetTracking()
+                        state.performFling(velocity, onDismiss)
+                    } else if (dragged) {
+                        velocityTracker.resetTracking()
+                        state.performFling(0f, onDismiss)
+                    }
+                } finally {
+                    onDraggingChange(false)
                 }
             } else if (dragged) {
                 velocityTracker.resetTracking()

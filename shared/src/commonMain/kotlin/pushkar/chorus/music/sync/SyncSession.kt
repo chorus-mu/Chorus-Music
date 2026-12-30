@@ -48,6 +48,8 @@ data class LtUiState(
     val pendingJoins: List<LtPendingJoin> = emptyList(),
     val suggestions: List<SyncSuggestion> = emptyList(),
     val chatMessages: List<ServerMessage.ChatMessage> = emptyList(),
+    // Ephemeral room signals (__RTC__:, __TYPING__:, __EVENT__:) kept separate so they never evict real chat history.
+    val controlMessages: List<ServerMessage.ChatMessage> = emptyList(),
 )
 
 sealed interface LtSyncCommand {
@@ -389,7 +391,14 @@ class ListenTogetherSession(
                 _state.update { st -> st.copy(suggestions = st.suggestions.filterNot { it.id == msg.id }) }
             }
             is ServerMessage.ChatMessage -> {
-                _state.update { st -> st.copy(chatMessages = (st.chatMessages + msg).takeLast(100)) }
+                val isControl = msg.text.startsWith("__RTC__:") ||
+                    msg.text.startsWith("__TYPING__:") ||
+                    msg.text.startsWith("__EVENT__:")
+                if (isControl) {
+                    _state.update { st -> st.copy(controlMessages = (st.controlMessages + msg).takeLast(40)) }
+                } else {
+                    _state.update { st -> st.copy(chatMessages = (st.chatMessages + msg).takeLast(200)) }
+                }
             }
             is ServerMessage.Kicked -> {
                 sessionToken = null

@@ -359,7 +359,8 @@ object PlainTextToTtmlConverter {
             }
         }
         for (f in probs.indices) {
-            val w = if (inSeg[f]) probs[f].coerceAtLeast(0.45f) else 0f
+            // Preserve real vocal energy dynamics inside active segments instead of flattening to >= 0.45f.
+            val w = if (inSeg[f]) probs[f].coerceAtLeast(0.08f) else 0f
             cdf[f + 1] = cdf[f] + w
         }
         val totalActivity = cdf[probs.size]
@@ -421,14 +422,14 @@ object PlainTextToTtmlConverter {
                 val snapped = pushkar.chorus.music.ml.BeatTrackerEngine.snapToNearestAnchor(
                     timeMs = startMs,
                     anchorsMs = if (downbeatAnchorsMs.isNotEmpty()) downbeatAnchorsMs else beatAnchorsMs,
-                    maxShiftMs = 350L,
+                    maxShiftMs = 90L,
                 )
                 if (snapped >= prevEndMs && snapped in segStartMs..segEndMs) startMs = snapped
             } else if (beatAnchorsMs.isNotEmpty()) {
                 val snapped = pushkar.chorus.music.ml.BeatTrackerEngine.snapToNearestAnchor(
                     timeMs = startMs,
                     anchorsMs = beatAnchorsMs,
-                    maxShiftMs = 160L,
+                    maxShiftMs = 70L,
                 )
                 if (snapped >= prevEndMs && snapped in segStartMs..segEndMs) startMs = snapped
             }

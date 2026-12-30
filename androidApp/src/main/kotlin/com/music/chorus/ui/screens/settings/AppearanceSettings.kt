@@ -68,7 +68,7 @@ import androidx.navigation.NavController
 import pushkar.chorus.music.LocalPlayerAwareWindowInsets
 import dev.chrisbanes.haze.hazeSource
 import pushkar.chorus.music.R
-import pushkar.chorus.music.constants.CanvasThumbnailAnimationKey
+import pushkar.chorus.music.constants.MotionArtEnabledKey
 import pushkar.chorus.music.constants.ChipSortTypeKey
 import pushkar.chorus.music.constants.CropAlbumArtKey
 import pushkar.chorus.music.constants.DefaultOpenTabKey
@@ -101,8 +101,8 @@ import pushkar.chorus.music.constants.VinylTonearmKey
 import pushkar.chorus.music.constants.AmbientLayoutStyle
 import pushkar.chorus.music.constants.AmbientLayoutStyleKey
 import pushkar.chorus.music.constants.SurfaceBackdropTheme
-import pushkar.chorus.music.constants.CanvasSource
-import pushkar.chorus.music.constants.CanvasSourceKey
+import pushkar.chorus.music.constants.MotionArtSource
+import pushkar.chorus.music.constants.MotionArtSourceKey
 import pushkar.chorus.music.constants.RotatingThumbnailKey
 import pushkar.chorus.music.constants.SelectedThemeColorKey
 import pushkar.chorus.music.constants.ShowCachedPlaylistKey
@@ -194,6 +194,10 @@ fun AppearanceSettings(
     val (gridItemSize, onGridItemSizeChange) = rememberEnumPreference(
         GridItemsSizeKey,
         defaultValue = GridItemSize.SMALL
+    )
+    val (moodCardStyle, onMoodCardStyleChange) = rememberEnumPreference(
+        pushkar.chorus.music.constants.MoodCardStyleKey,
+        defaultValue = pushkar.chorus.music.constants.MoodCardStyle.DIAGONAL_SILK,
     )
 
     val context = activity as Context
@@ -517,32 +521,32 @@ fun AppearanceSettings(
         )
     }
 
-    val (liveCanvasEnabled, onLiveCanvasEnabledChange) = rememberPreference(
-        CanvasThumbnailAnimationKey,
+    val (motionArtEnabled, onMotionArtEnabledChange) = rememberPreference(
+        MotionArtEnabledKey,
         defaultValue = false,
     )
-    val (canvasSource, onCanvasSourceChange) = rememberEnumPreference(
-        CanvasSourceKey,
-        defaultValue = CanvasSource.AUTO,
+    val (canvasSource, onMotionArtSourceChange) = rememberEnumPreference(
+        MotionArtSourceKey,
+        defaultValue = MotionArtSource.AUTO,
     )
-    var showCanvasSourceDialog by rememberSaveable {
+    var showMotionArtSourceDialog by rememberSaveable {
         mutableStateOf(false)
     }
-    if (showCanvasSourceDialog) {
+    if (showMotionArtSourceDialog) {
         EnumDialog(
-            onDismiss = { showCanvasSourceDialog = false },
+            onDismiss = { showMotionArtSourceDialog = false },
             onSelect = {
-                onCanvasSourceChange(it)
-                showCanvasSourceDialog = false
+                onMotionArtSourceChange(it)
+                showMotionArtSourceDialog = false
             },
             title = stringResource(R.string.canvas_source),
             current = canvasSource,
-            values = listOf(CanvasSource.AUTO, CanvasSource.APPLE_MUSIC, CanvasSource.SPOTIFY),
+            values = listOf(MotionArtSource.AUTO, MotionArtSource.APPLE_MUSIC, MotionArtSource.SPOTIFY),
             valueText = {
                 when (it) {
-                    CanvasSource.AUTO -> stringResource(R.string.canvas_source_auto)
-                    CanvasSource.APPLE_MUSIC -> stringResource(R.string.canvas_source_apple)
-                    CanvasSource.SPOTIFY -> stringResource(R.string.canvas_source_spotify)
+                    MotionArtSource.AUTO -> stringResource(R.string.canvas_source_auto)
+                    MotionArtSource.APPLE_MUSIC -> stringResource(R.string.canvas_source_apple)
+                    MotionArtSource.SPOTIFY -> stringResource(R.string.canvas_source_spotify)
                     else -> stringResource(R.string.canvas_source_auto)
                 }
             },
@@ -751,18 +755,18 @@ fun AppearanceSettings(
                     onClick = { navController.navigate("settings/appearance/player") }
                 ),
                 Material3SettingsItem(
-                    isHighlighted = (highlightKey == "Live Canvas"),
+                    isHighlighted = (highlightKey == "Motion Art"),
                     icon = painterResource(R.drawable.slow_motion_video),
-                    title = { Text("Live Canvas") },
-                    description = { Text("Show animated Live Canvas on player and album screens") },
+                    title = { Text("Motion Art") },
+                    description = { Text("Show animated Motion Art on player and album screens") },
                     trailingContent = {
                         Switch(
-                            checked = liveCanvasEnabled,
-                            onCheckedChange = onLiveCanvasEnabledChange,
+                            checked = motionArtEnabled,
+                            onCheckedChange = onMotionArtEnabledChange,
                             thumbContent = {
                                 Icon(
                                     painter = painterResource(
-                                        id = if (liveCanvasEnabled) R.drawable.check else R.drawable.close,
+                                        id = if (motionArtEnabled) R.drawable.check else R.drawable.close,
                                     ),
                                     contentDescription = null,
                                     modifier = Modifier.size(SwitchDefaults.IconSize),
@@ -770,9 +774,9 @@ fun AppearanceSettings(
                             },
                         )
                     },
-                    onClick = { onLiveCanvasEnabledChange(!liveCanvasEnabled) },
+                    onClick = { onMotionArtEnabledChange(!motionArtEnabled) },
                 ),
-                if (liveCanvasEnabled) {
+                if (motionArtEnabled) {
                     Material3SettingsItem(
                         isHighlighted = (highlightKey == stringResource(R.string.canvas_source)),
                         icon = painterResource(R.drawable.palette),
@@ -780,14 +784,14 @@ fun AppearanceSettings(
                         description = {
                             Text(
                                 when (canvasSource) {
-                                    CanvasSource.AUTO -> stringResource(R.string.canvas_source_auto)
-                                    CanvasSource.APPLE_MUSIC -> stringResource(R.string.canvas_source_apple)
-                                    CanvasSource.SPOTIFY -> stringResource(R.string.canvas_source_spotify)
+                                    MotionArtSource.AUTO -> stringResource(R.string.canvas_source_auto)
+                                    MotionArtSource.APPLE_MUSIC -> stringResource(R.string.canvas_source_apple)
+                                    MotionArtSource.SPOTIFY -> stringResource(R.string.canvas_source_spotify)
                                     else -> stringResource(R.string.canvas_source_auto)
                                 }
                             )
                         },
-                        onClick = { showCanvasSourceDialog = true },
+                        onClick = { showMotionArtSourceDialog = true },
                     )
                 } else null,
             )
@@ -967,6 +971,79 @@ fun AppearanceSettings(
                     onClick = { showDensityScaleDialog = true }
                 )
             )
+        )
+
+        Spacer(modifier = Modifier.height(27.dp))
+
+        Material3SettingsGroup(
+            scrollState = scrollState,
+            title = "Mood card style",
+            items = listOf(
+                Material3SettingsItem(
+                    icon = painterResource(R.drawable.palette),
+                    title = { Text("Explore mood cards") },
+                    description = {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                text = moodCardStyle.subtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                pushkar.chorus.music.constants.MoodCardStyle.entries.forEach { style ->
+                                    val selected = style == moodCardStyle
+                                    val chipColor = if (selected) {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainerHighest
+                                    }
+                                    val contentColor = if (selected) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                    androidx.compose.material3.Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = chipColor,
+                                        border = if (selected) {
+                                            androidx.compose.foundation.BorderStroke(
+                                                1.5.dp,
+                                                MaterialTheme.colorScheme.primary,
+                                            )
+                                        } else {
+                                            null
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(48.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .clickable { onMoodCardStyleChange(style) },
+                                    ) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier.padding(horizontal = 4.dp),
+                                        ) {
+                                            Text(
+                                                text = style.displayName,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Normal,
+                                                color = contentColor,
+                                                maxLines = 2,
+                                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                )
+            ),
         )
 
         Spacer(modifier = Modifier.height(27.dp))

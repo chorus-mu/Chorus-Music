@@ -47,13 +47,13 @@ val DjMixDualDeckKey = booleanPreferencesKey("djMixDualDeck")
 val DjMixStyleKey = stringPreferencesKey("djMixStyle")
 val DjMixLengthKey = stringPreferencesKey("djMixLength")
 val DjMixStuntsKey = booleanPreferencesKey("djMixStunts")
-val MusicFlowEnabledKey = booleanPreferencesKey("musicFlowEnabled")
-val MusicFlowAutoplayKey = booleanPreferencesKey("musicFlowAutoplay")
-val MusicFlowAutoNextKey = booleanPreferencesKey("musicFlowAutoNext")
-val MusicFlowHideRecentKey = booleanPreferencesKey("musicFlowHideRecent")
-val MusicFlowAnimatedBackgroundKey = booleanPreferencesKey("musicFlowAnimatedBackground")
-val MusicFlowLyricsKey = booleanPreferencesKey("musicFlowLyrics")
-val MusicFlowCellularPrefetchKey = booleanPreferencesKey("musicFlowCellularPrefetch")
+val ChorusCuesEnabledKey = booleanPreferencesKey("ChorusCuesEnabled")
+val ChorusCuesAutoplayKey = booleanPreferencesKey("ChorusCuesAutoplay")
+val ChorusCuesAutoNextKey = booleanPreferencesKey("ChorusCuesAutoNext")
+val ChorusCuesHideRecentKey = booleanPreferencesKey("ChorusCuesHideRecent")
+val ChorusCuesAnimatedBackgroundKey = booleanPreferencesKey("ChorusCuesAnimatedBackground")
+val ChorusCuesLyricsKey = booleanPreferencesKey("ChorusCuesLyrics")
+val ChorusCuesCellularPrefetchKey = booleanPreferencesKey("ChorusCuesCellularPrefetch")
 val ShowBestPartKey = booleanPreferencesKey("showBestPart")
 val AudioReverbPresetKey = stringPreferencesKey("audioReverbPreset")
 val AudioReverbRoomSizeKey = floatPreferencesKey("audioReverbRoomSize")
@@ -271,7 +271,7 @@ val PreferredLyricsProviderKey = stringPreferencesKey("lyricsProvider")
 val LyricsProviderOrderKey = stringPreferencesKey("lyricsProviderOrder")
 val QueueEditLockKey = booleanPreferencesKey("queueEditLockV2")
 val RandomizeHomeOrderKey = booleanPreferencesKey("randomizeHomeOrder")
-val AlbumCanvasEnabledKey = booleanPreferencesKey("albumCanvasEnabled")
+val AlbumMotionArtEnabledKey = booleanPreferencesKey("albumMotionArtEnabled")
 
 val ShowLikedPlaylistKey = booleanPreferencesKey("show_liked_playlist")
 val ShowDownloadedPlaylistKey = booleanPreferencesKey("show_downloaded_playlist")
@@ -529,6 +529,7 @@ val DefaultMeshIntensityKey = floatPreferencesKey("default_mesh_intensity")
 val DefaultLyricsQueueBlurKey = booleanPreferencesKey("default_lyrics_queue_blur")
 val DefaultBackdropCrossfadeMsKey = intPreferencesKey("default_backdrop_crossfade_ms")
 val ArtworkMorphEnabledKey = booleanPreferencesKey("artworkMorphEnabled")
+val ImmersiveMotionMorphKey = booleanPreferencesKey("immersive_motion_morph")
 val YtmLinkedToChorusKey = booleanPreferencesKey("ytmLinkedToChorus")
 val YtmLinkLastSyncAtKey = longPreferencesKey("ytmLinkLastSyncAt")
 val PlayerButtonsStyleKey = stringPreferencesKey("player_buttons_style")
@@ -538,6 +539,7 @@ val ShowLyricsKey = booleanPreferencesKey("showLyrics")
 val LyricsConvertedSyllableKey = booleanPreferencesKey("lyricsConvertedSyllable")
 val LyricsConvertedSyncedKey = booleanPreferencesKey("lyricsConvertedSynced")
 val NeuralForcedAlignmentKey = booleanPreferencesKey("neuralForcedAlignment")
+val MmsForcedAlignmentEnabledKey = booleanPreferencesKey("mmsForcedAlignmentEnabled")
 val VocalSeparationModelEnabledKey = booleanPreferencesKey("vocalSeparationModelEnabled")
 val BeatTrackerModelEnabledKey = booleanPreferencesKey("beatTrackerModelEnabled")
 val FullScreenLyricsKey = booleanPreferencesKey("fullScreenLyrics")
@@ -600,10 +602,10 @@ val RepeatModeKey = intPreferencesKey("repeatMode")
 val SearchSourceKey = stringPreferencesKey("searchSource")
 val SwipeThumbnailKey = booleanPreferencesKey("swipeThumbnail")
 val RotatingThumbnailKey = booleanPreferencesKey("rotatingThumbnail")
-val CanvasThumbnailAnimationKey = booleanPreferencesKey("canvasThumbnailAnimation")
-val CanvasSourceKey = stringPreferencesKey("canvasSource")
+val MotionArtEnabledKey = booleanPreferencesKey("motionArtEnabled")
+val MotionArtSourceKey = stringPreferencesKey("motionArtSource")
 
-enum class CanvasSource {
+enum class MotionArtSource {
     AUTO,
     APPLE_MUSIC,
     CHORUSMUSIC,
@@ -613,6 +615,21 @@ enum class CanvasSource {
 
 val LockscreenPlayerEnabledKey = booleanPreferencesKey("lockscreen_player_enabled")
 val LockscreenPlayerStyleKey = stringPreferencesKey("lockscreen_player_style")
+
+// Jamming Experience preferences
+val JammingRoomSoundsKey = booleanPreferencesKey("jamming_room_sounds")
+val JammingNotificationModeKey = stringPreferencesKey("jamming_notification_mode")
+val JammingFloatingBubbleEnabledKey = booleanPreferencesKey("jamming_floating_bubble_enabled")
+val JammingVoiceNoiseCancelKey = booleanPreferencesKey("jamming_voice_noise_cancel")
+val JammingVoiceDuckMusicKey = booleanPreferencesKey("jamming_voice_duck_music")
+val JammingVoiceStartMutedKey = booleanPreferencesKey("jamming_voice_start_muted")
+val JammingVoiceAllowMembersSpeakKey = booleanPreferencesKey("jamming_voice_allow_members_speak")
+
+enum class JammingNotificationMode {
+    ALL,
+    MENTIONS,
+    OFF,
+}
 
 enum class LockscreenPlayerStyle(val displayName: String) {
     CARD("Classic Card"),
@@ -1040,4 +1057,31 @@ val EqPreampDbKey = floatPreferencesKey("eq_preamp_db")
 val EqPresetIdKey = stringPreferencesKey("eq_preset_id")
 val EqThreeBandGainsKey = stringPreferencesKey("eq_three_band_gains")
 val EqFiveBandGainsKey = stringPreferencesKey("eq_five_band_gains")
+
+enum class MoodCardStyle(val displayName: String, val subtitle: String) {
+    DIAGONAL_SILK("Diagonal Silk", "Angled melt"),
+    ATMOSPHERIC("Atmospheric", "Soft blur"),
+    FULL_BLEED("Full-Bleed", "Sharp art"),
+    COLOR_VEIL("Color Veil", "Tinted wash"),
+}
+
+val MoodCardStyleKey = stringPreferencesKey("mood_card_style")
+
+enum class BurstLikeStyle(val displayName: String) {
+    X_BURST("X-Burst"),
+    MINIMAL("Minimal"),
+    OFF("Off"),
+}
+
+val BurstLikeStyleKey = stringPreferencesKey("burst_like_style")
+
+enum class ChorusCuesFreshnessBias(val displayName: String) {
+    LATEST_FIRST("Latest First"),
+    BALANCED("Balanced"),
+    TASTE_FIRST("Taste First"),
+}
+
+val ChorusCuesFreshnessBiasKey = stringPreferencesKey("music_flow_freshness_bias")
+val ChorusCuesLyricTeaserKey = booleanPreferencesKey("music_flow_lyric_teaser")
+val ChorusCuesHapticPopKey = booleanPreferencesKey("music_flow_haptic_pop")
 

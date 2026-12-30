@@ -42,6 +42,7 @@ import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -86,6 +87,8 @@ import pushkar.chorus.music.ui.component.TopBarBackButton
 import pushkar.chorus.music.ui.component.TopBarHazeOverlay
 import pushkar.chorus.music.ui.theme.NothingRed
 import pushkar.chorus.music.ui.theme.isNothingTheme
+import pushkar.chorus.music.ui.theme.LocalGradientWashPreset
+import pushkar.chorus.music.ui.theme.subtleButtonWash
 import pushkar.chorus.music.ui.theme.nothing
 import java.util.Locale
 
@@ -163,8 +166,9 @@ fun ChorusProfileScreen(
     val isNothing = MaterialTheme.isNothingTheme
     val tokens = MaterialTheme.nothing
     val accent = if (isNothing) NothingRed else MaterialTheme.colorScheme.primary
-    val cardColor = if (isNothing) tokens.surface1 else MaterialTheme.colorScheme.surfaceContainerLow
-    val fieldColor = if (isNothing) tokens.surface2 else MaterialTheme.colorScheme.surfaceContainerHigh
+    val hasWash = !isNothing && LocalGradientWashPreset.current != null
+    val cardColor = if (isNothing) tokens.surface1 else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+    val fieldColor = if (isNothing) tokens.surface2 else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f)
     val cardBorder = if (isNothing) BorderStroke(1.dp, tokens.border) else null
     val cardShape = RoundedCornerShape(if (isNothing) tokens.cardRadius else 24.dp)
 
@@ -214,9 +218,21 @@ fun ChorusProfileScreen(
             // Hero avatar & identity card
             Surface(
                 shape = cardShape,
-                color = cardColor,
+                color = if (hasWash) Color.Transparent else cardColor,
                 border = cardBorder,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (hasWash) {
+                            Modifier.subtleButtonWash(
+                                baseColor = cardColor,
+                                shape = cardShape,
+                                isPrimary = false,
+                            )
+                        } else {
+                            Modifier
+                        }
+                    ),
             ) {
                 Column(
                     modifier = Modifier
@@ -384,9 +400,22 @@ fun ChorusProfileScreen(
                                             fontWeight = FontWeight.SemiBold,
                                         )
                                         Text(
-                                            text = "Recovery email saved",
+                                            text = "Recovery email linked",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = accent,
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            email = ""
+                                            emailVerifySent = false
+                                            emailVerifyOtp = ""
+                                        },
+                                    ) {
+                                        Icon(
+                                            painter = painterResource(R.drawable.edit),
+                                            contentDescription = "Edit recovery email",
+                                            tint = accent,
                                         )
                                     }
                                 }
@@ -406,7 +435,7 @@ fun ChorusProfileScreen(
                             placeholder = {
                                 Text(
                                     if (!savedEmailMasked.isNullOrBlank()) "Saved: $savedEmailMasked"
-                                    else "Used for password reset codes",
+                                    else "Used for account recovery & reset codes",
                                 )
                             },
                             supportingText = if (hasSavedEmail && !savedEmailMasked.isNullOrBlank()) {
@@ -857,7 +886,7 @@ fun ChorusProfileScreen(
                         } else {
                             if (!otpSent) {
                                 Text(
-                                    text = "We'll send a 6-digit verification code to your linked recovery email. Add and save one above if you haven't yet.",
+                                    text = "We'll send a 6-digit verification code to your linked recovery email for account recovery or password reset.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )

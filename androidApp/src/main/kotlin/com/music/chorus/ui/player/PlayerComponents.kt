@@ -34,6 +34,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import pushkar.chorus.music.ui.theme.ChorusMotion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.basicMarquee
@@ -507,7 +508,10 @@ internal fun MorphingTrackHeaderRow(
         if (showThumbnail) {
             Crossfade(
                 targetState = mediaMetadata.thumbnailUrl,
-                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                animationSpec = tween(
+                    durationMillis = if (ChorusMotion.isThermalSafe) 120 else 220,
+                    easing = ChorusMotion.EaseGlide,
+                ),
                 label = "morphHeaderThumb",
             ) { thumbUrl ->
                 AsyncImage(
@@ -606,14 +610,20 @@ internal fun MorphingTrackHeaderRow(
                 transitionSpec = {
                     val dir = skipDirection
                     (slideInHorizontally(
-                        animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+                        animationSpec = tween(
+                            durationMillis = if (ChorusMotion.isThermalSafe) 140 else 240,
+                            easing = ChorusMotion.EaseGlide,
+                        ),
                         initialOffsetX = { (it * 0.45f * dir).toInt() },
-                    ) + fadeIn(tween(durationMillis = 220)))
+                    ) + fadeIn(tween(durationMillis = if (ChorusMotion.isThermalSafe) 120 else 220, easing = ChorusMotion.EaseGlide)))
                         .togetherWith(
                             slideOutHorizontally(
-                                animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+                                animationSpec = tween(
+                                    durationMillis = if (ChorusMotion.isThermalSafe) 120 else 200,
+                                    easing = ChorusMotion.EaseGlide,
+                                ),
                                 targetOffsetX = { (-it * 0.45f * dir).toInt() },
-                            ) + fadeOut(tween(durationMillis = 180))
+                            ) + fadeOut(tween(durationMillis = if (ChorusMotion.isThermalSafe) 100 else 180, easing = ChorusMotion.EaseGlide))
                         )
                         .using(SizeTransform(clip = false))
                 },
@@ -648,9 +658,15 @@ internal fun MorphingTrackHeaderRow(
                     val headerArtists = remember(trackMeta.artists) {
                         trackMeta.artists.filter { it.name.isNotBlank() }
                     }
+                    val headerArtistScrollState = rememberScrollState(0)
+                    LaunchedEffect(trackMeta.id) {
+                        headerArtistScrollState.scrollTo(0)
+                    }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 2000, velocity = 30.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(headerArtistScrollState),
                     ) {
                         headerArtists.forEachIndexed { index, artist ->
                             Text(
@@ -661,8 +677,12 @@ internal fun MorphingTrackHeaderRow(
                                 ),
                                 color = textColor.copy(alpha = 0.55f),
                                 maxLines = 1,
+                                softWrap = false,
                                 modifier = if (!isOverlayOpen) {
-                                    Modifier.clickable {
+                                    Modifier.clickable(
+                                        interactionSource = remember(artist.id, artist.name) { MutableInteractionSource() },
+                                        indication = null,
+                                    ) {
                                         pushkar.chorus.music.ui.utils.MediaMetadataResolver.navigateToArtist(
                                             navController = navController,
                                             bottomSheetState = state,
@@ -683,6 +703,7 @@ internal fun MorphingTrackHeaderRow(
                                     ),
                                     color = textColor.copy(alpha = 0.55f),
                                     maxLines = 1,
+                                    softWrap = false,
                                 )
                             }
                         }
@@ -695,29 +716,35 @@ internal fun MorphingTrackHeaderRow(
             val isNothing = MaterialTheme.isNothingTheme
             val nothingTokens = MaterialTheme.nothing
             val liked = currentSong?.song?.liked == true
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(if (isNothing) nothingTokens.surface1 else buttonBg)
-                    .then(
-                        if (isNothing) Modifier.border(nothingTokens.borderWidth, nothingTokens.border, CircleShape)
-                        else Modifier
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = playerConnection::toggleLike,
+                        ),
+                ) {
+                    Box(
+                        Modifier
+                            .matchParentSize()
+                            .clip(CircleShape)
+                            .background(if (isNothing) nothingTokens.surface1 else buttonBg)
+                            .then(
+                                if (isNothing) Modifier.border(nothingTokens.borderWidth, nothingTokens.border, CircleShape)
+                                else Modifier
+                            )
                     )
-                    .clickable(onClick = playerConnection::toggleLike),
-            ) {
-                Icon(
-                    painter = painterResource(
-                        if (liked) R.drawable.favorite else R.drawable.favorite_border
-                    ),
-                    contentDescription = null,
-                    tint = if (isNothing) {
-                        if (liked) nothingTokens.accentRed else nothingTokens.textPrimary
-                    } else buttonTint,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
+                    pushkar.chorus.music.ui.component.ChorusBurstLikeIcon(
+                        liked = liked,
+                        iconType = pushkar.chorus.music.ui.component.BurstLikeIcon.HEART,
+                        iconSize = 20.dp,
+                        likedTint = if (isNothing) nothingTokens.accentRed else null,
+                        unlikedTint = if (isNothing) nothingTokens.textPrimary else buttonTint,
+                    )
+                }
         } else {
             val useChrome = LocalDefaultChrome.current
             val liked = currentSong?.song?.liked == true
@@ -728,11 +755,16 @@ internal fun MorphingTrackHeaderRow(
                 modifier = Modifier
                     .size(40.dp)
                     .clip(CircleShape)
-                    .clickable(onClick = playerConnection::toggleLike),
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = playerConnection::toggleLike,
+                    ),
             ) {
                 Box(
                     Modifier
                         .matchParentSize()
+                        .clip(CircleShape)
                         .vibrantChrome(useChrome && !isNothing)
                         .background(
                             if (isNothing) {
@@ -755,17 +787,12 @@ internal fun MorphingTrackHeaderRow(
                             shape = CircleShape,
                         ),
                 )
-                Icon(
-                    imageVector = if (liked) Icons.Rounded.Star else Icons.Rounded.StarOutline,
-                    contentDescription = null,
-                    tint = if (isNothing) {
-                        if (liked) nothingTokens.accentRed else nothingTokens.textPrimary
-                    } else if (liked) {
-                        Color(0xFFFFD54F)
-                    } else {
-                        Color.White
-                    },
-                    modifier = Modifier.size(22.dp)
+                pushkar.chorus.music.ui.component.ChorusBurstLikeIcon(
+                    liked = liked,
+                    iconType = pushkar.chorus.music.ui.component.BurstLikeIcon.STAR,
+                    iconSize = 22.dp,
+                    likedTint = if (isNothing) nothingTokens.accentRed else null,
+                    unlikedTint = if (isNothing) nothingTokens.textPrimary else Color.White,
                 )
             }
         }
@@ -791,13 +818,14 @@ internal fun MorphingTrackHeaderRow(
                             else Modifier
                         )
                         .clickable {
+                            pushkar.chorus.music.ChorusCues.ChorusCuesSession.startFromCurrentTrack()
                             state.collapseSoft()
-                            navController.navigate("music_flow")
+                            navController.navigate("chorus_cues")
                         },
                 ) {
                     Icon(
-                        painter = painterResource(R.drawable.swipe),
-                        contentDescription = "Music Flow",
+                        painter = painterResource(R.drawable.ic_chorus_cues),
+                        contentDescription = "Chorus Cues",
                         tint = if (isNothing) nothingTokens.textPrimary else buttonTint,
                         modifier = Modifier.size(20.dp),
                     )
@@ -810,8 +838,9 @@ internal fun MorphingTrackHeaderRow(
                         .size(40.dp)
                         .clip(CircleShape)
                         .clickable {
+                            pushkar.chorus.music.ChorusCues.ChorusCuesSession.startFromCurrentTrack()
                             state.collapseSoft()
-                            navController.navigate("music_flow")
+                            navController.navigate("chorus_cues")
                         },
                 ) {
                     Box(
@@ -834,8 +863,8 @@ internal fun MorphingTrackHeaderRow(
                             ),
                     )
                     Icon(
-                        painter = painterResource(R.drawable.swipe),
-                        contentDescription = "Music Flow",
+                        painter = painterResource(R.drawable.ic_chorus_cues),
+                        contentDescription = "Chorus Cues",
                         tint = if (MaterialTheme.isNothingTheme) MaterialTheme.nothing.textPrimary else Color.White,
                         modifier = Modifier.size(20.dp),
                     )
@@ -1024,7 +1053,10 @@ internal fun DefaultLyricPreviewStrip(
     }
     val unavailableAlpha by animateFloatAsState(
         targetValue = if (isUnavailable && !unavailableVisible) 0f else 1f,
-        animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+        animationSpec = tween(
+            durationMillis = if (ChorusMotion.isThermalSafe) 180 else 420,
+            easing = ChorusMotion.EaseGlide,
+        ),
         label = "previewUnavailableFade",
     )
 
@@ -1161,25 +1193,25 @@ internal fun DefaultLyricPreviewStrip(
             transitionSpec = {
                 val trackChanged = initialState.first != targetState.first
                 if (trackChanged) {
-                    fadeIn(animationSpec = tween(180, easing = FastOutSlowInEasing))
-                        .togetherWith(fadeOut(animationSpec = tween(100, easing = FastOutSlowInEasing)))
+                    fadeIn(animationSpec = tween(if (ChorusMotion.isThermalSafe) 100 else 180, easing = ChorusMotion.EaseGlide))
+                        .togetherWith(fadeOut(animationSpec = tween(if (ChorusMotion.isThermalSafe) 80 else 100, easing = ChorusMotion.EaseGlide)))
                         .using(SizeTransform(clip = true))
                 } else {
-                    val duration = 340
-                    (fadeIn(animationSpec = tween(duration, easing = FastOutSlowInEasing)) +
+                    val duration = if (ChorusMotion.isThermalSafe) 160 else 340
+                    (fadeIn(animationSpec = tween(duration, easing = ChorusMotion.EaseGlide)) +
                         slideInVertically(
-                            animationSpec = tween(duration, easing = FastOutSlowInEasing)
+                            animationSpec = tween(duration, easing = ChorusMotion.EaseGlide)
                         ) { height -> (height * 0.35f).toInt() })
                         .togetherWith(
-                            fadeOut(animationSpec = tween(220, easing = FastOutSlowInEasing)) +
+                            fadeOut(animationSpec = tween(if (ChorusMotion.isThermalSafe) 120 else 220, easing = ChorusMotion.EaseGlide)) +
                                 slideOutVertically(
-                                    animationSpec = tween(duration, easing = FastOutSlowInEasing)
+                                    animationSpec = tween(duration, easing = ChorusMotion.EaseGlide)
                                 ) { height -> -(height * 0.35f).toInt() }
                         )
                         .using(
                             SizeTransform(
                                 clip = true,
-                                sizeAnimationSpec = { _, _ -> tween(duration, easing = FastOutSlowInEasing) }
+                                sizeAnimationSpec = { _, _ -> tween(duration, easing = ChorusMotion.EaseGlide) }
                             )
                         )
                 }

@@ -82,7 +82,7 @@ import pushkar.chorus.music.constants.HideExplicitKey
 import pushkar.chorus.music.constants.HideVideoSongsKey
 import pushkar.chorus.music.constants.HideYoutubeShortsKey
 import pushkar.chorus.music.constants.SponsorBlockEnabledKey
-import pushkar.chorus.music.constants.AlbumCanvasEnabledKey
+import pushkar.chorus.music.constants.AlbumMotionArtEnabledKey
 import pushkar.chorus.music.constants.LanguageCodeToName
 import pushkar.chorus.music.constants.AutoSlideQuickPicksKey
 import pushkar.chorus.music.constants.LyricsProviderOrderKey
@@ -178,7 +178,7 @@ highlightKey: String? = null) {
         IpVersionKey,
         defaultValue = IpVersion.IPV4
     )
-    val (albumCanvasEnabled, onAlbumCanvasEnabledChange) = rememberPreference(key = AlbumCanvasEnabledKey, defaultValue = false)
+    val (albumCanvasEnabled, onAlbumCanvasEnabledChange) = rememberPreference(key = AlbumMotionArtEnabledKey, defaultValue = false)
 
     var showPlaybackLogsDialog by rememberSaveable { mutableStateOf(false) }
     var showSuggestionSheet by rememberSaveable { mutableStateOf(false) }

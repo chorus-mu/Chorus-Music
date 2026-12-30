@@ -1,5 +1,6 @@
 package pushkar.chorus.music.ui.component
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,6 +35,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.painterResource
@@ -61,7 +64,8 @@ fun DefaultDialog(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val dialogShape = AlertDialogDefaults.shape
-    val dialogColor = AlertDialogDefaults.containerColor
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.45f
+    val dialogColor = if (isDark) Color.Black else AlertDialogDefaults.containerColor
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -72,7 +76,8 @@ fun DefaultDialog(
                 .padding(24.dp),
             shape = dialogShape,
             color = dialogColor,
-            tonalElevation = AlertDialogDefaults.TonalElevation
+            tonalElevation = if (isDark) 0.dp else AlertDialogDefaults.TonalElevation,
+            border = if (isDark) BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)) else null,
         ) {
             Column(
                 horizontalAlignment = horizontalAlignment,

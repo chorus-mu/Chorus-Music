@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
+import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -89,6 +90,7 @@ import pushkar.chorus.music.ui.component.TopFadeBlur
 import pushkar.chorus.music.ui.theme.NothingTextStyles
 import pushkar.chorus.music.ui.theme.isNothingTheme
 import pushkar.chorus.music.ui.theme.nothing
+import pushkar.chorus.music.ui.theme.pillWashBrush
 import pushkar.chorus.music.utils.rememberPreference
 import com.music.innertube.utils.parseCookieString
 
@@ -226,27 +228,6 @@ fun SettingsScreen(
                     title = { Text("Transitions & DJ Mix") },
                     description = { Text("Transition styles, length presets & expressive Auto mix") },
                     onClick = { navController.navigate("settings/transitions") },
-                ),
-            )
-        }
-        if (matches("music flow settings", "flow settings", "auto advance")) {
-            add(
-                Material3SettingsItem(
-                    icon = painterResource(R.drawable.swipe),
-                    title = { Text("Music Flow Settings") },
-                    description = { Text("Full player tab, auto-advance & reset discovery feed") },
-                    onClick = { navController.navigate("settings/music_flow") },
-                ),
-            )
-        }
-        if (matches("music flow", "flow", "discover", "swipe")) {
-            add(
-                Material3SettingsItem(
-                    isHighlighted = (highlightKey == "Music Flow"),
-                    icon = painterResource(R.drawable.radio),
-                    title = { Text("Music Flow") },
-                    description = { Text("Full-screen swipeable song discovery feed") },
-                    onClick = { navController.navigate("music_flow") },
                 ),
             )
         }
@@ -469,6 +450,13 @@ fun SettingsScreen(
                         .padding(horizontal = 4.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    val chipWash = pushkar.chorus.music.ui.theme.LocalGradientWashPreset.current
+                    val chipIntensity = pushkar.chorus.music.ui.theme.LocalMultiColorIntensity.current
+                    val isDarkChip = androidx.core.graphics.ColorUtils.calculateLuminance(
+                        MaterialTheme.colorScheme.surface.let {
+                            android.graphics.Color.rgb((it.red * 255).toInt(), (it.green * 255).toInt(), (it.blue * 255).toInt())
+                        },
+                    ) < 0.5
                     SettingsCategory.entries.forEach { category ->
                         val isSelected = selectedCategory == category
                         FilterChip(
@@ -488,8 +476,24 @@ fun SettingsScreen(
                                     selectedLabelColor = tokens.canvas,
                                 )
                             } else {
-                                FilterChipDefaults.filterChipColors()
+                                FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = if (chipWash != null) Color.Transparent else MaterialTheme.colorScheme.secondaryContainer,
+                                )
                             },
+                            modifier = Modifier.then(
+                                if (!isNothing && isSelected && chipWash != null) {
+                                    Modifier.background(
+                                        brush = chipWash.pillWashBrush(
+                                            baseColor = MaterialTheme.colorScheme.secondaryContainer,
+                                            isDark = isDarkChip,
+                                            intensity = chipIntensity,
+                                        ),
+                                        shape = FilterChipDefaults.shape,
+                                    )
+                                } else {
+                                    Modifier
+                                },
+                            ),
                             label = {
                                 Text(
                                     text = if (isNothing) category.label.uppercase() else category.label,

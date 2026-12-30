@@ -54,6 +54,8 @@ data class PortablePlaylist(
 data class PortableHistoryEntry(
     val videoId: String,
     val title: String = "",
+    val artists: List<String> = emptyList(),
+    val thumbnailUrl: String? = null,
     val playedAt: Long,
     val duration: Long = 0L,
 )
@@ -66,6 +68,11 @@ data class PortableSettings(
     val hideYoutubeShorts: Boolean = false,
     val syncDisplayName: String? = null,
     val syncServerUrl: String? = null,
+    val immersiveMotionMorph: Boolean = false,
+    val jammingVoiceNoiseCancel: Boolean = true,
+    val jammingVoiceDuckMusic: Boolean = true,
+    val jammingVoiceStartMuted: Boolean = false,
+    val jammingVoiceAllowMembersSpeak: Boolean = true,
 )
 
 @Serializable

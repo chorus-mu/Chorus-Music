@@ -25,7 +25,29 @@ type AuthEnv = Env & {
   BREVO_API_KEY?: string;
   RESET_EMAIL_FROM?: string;
   GROQ_API_KEY?: string;
+  TURNSTILE_SITE_KEY?: string;
+  TURNSTILE_SECRET_KEY?: string;
 };
+
+async function verifyTurnstileToken(
+  env: AuthEnv,
+  token: string,
+  remoteIp: string | null,
+): Promise<boolean> {
+  if (!env.TURNSTILE_SECRET_KEY) return true; // Fail-open until operator sets secret
+  if (!token || token.trim().length < 10) return false;
+  const form = new URLSearchParams();
+  form.set("secret", env.TURNSTILE_SECRET_KEY);
+  form.set("response", token.trim());
+  if (remoteIp) form.set("remoteip", remoteIp);
+  const res = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
+    method: "POST",
+    body: form,
+  }).catch(() => null);
+  if (!res || !res.ok) return false;
+  const data = (await res.json().catch(() => ({}))) as { success?: boolean };
+  return data.success === true;
+}
 
 async function sendResetEmailViaBrevo(
   env: AuthEnv,
@@ -130,6 +152,10 @@ async function sendResetEmailViaBrevo(
       htmlContent,
     }),
   });
+  if (!res.ok) {
+    const errBody = await res.text().catch(() => "");
+    console.error("Brevo reset email failed:", res.status, errBody.slice(0, 300));
+  }
   return res.ok;
 }
 
@@ -179,6 +205,65 @@ async function sendEmailVerifyLinkAndCodeViaBrevo(
       htmlContent,
     }),
   });
+  if (!res.ok) {
+    const errBody = await res.text().catch(() => "");
+    console.error("Brevo reset email failed:", res.status, errBody.slice(0, 300));
+  }
+  return res.ok;
+}
+
+async function hashEmailIndexKey(email: string): Promise<string> {
+  const bytes = new TextEncoder().encode(email.trim().toLowerCase());
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+async function sendAccountRecoveryEmailViaBrevo(
+  env: AuthEnv,
+  toEmail: string,
+  username: string,
+  displayName: string,
+): Promise<boolean> {
+  if (!env.BREVO_API_KEY || !env.RESET_EMAIL_FROM) return false;
+  const safeName = (displayName || username).replace(/[<>&"']/g, "");
+  const safeUser = username.replace(/[<>&"']/g, "");
+  const textContent = [
+    `Hi ${safeName},`,
+    "",
+    `Your Chorus Music username is: @${safeUser}`,
+    "",
+    "You can now sign in with this username. If you also forgot your password, tap \"Forgot password?\" in Chorus Music and enter your username to receive a 6-digit reset code.",
+  ].join("\n");
+  const htmlContent = `<!doctype html><html><body style="background:#0B0B0D;color:#F5F5F7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;padding:24px;">
+  <div style="max-width:440px;margin:0 auto;background:#141418;border:1px solid #26262C;border-radius:18px;padding:24px;">
+    ${emailLogoHeaderHtml()}
+    <h2 style="margin:0 0 8px;">Your Chorus username</h2>
+    <p style="color:#A1A1AA;font-size:14px;line-height:1.5;">Hi ${safeName}, here is the Chorus Music account linked to this recovery email:</p>
+    <div style="margin:18px 0;padding:14px 16px;background:#1C1C22;border:1px solid #2E2E36;border-radius:12px;font-size:18px;font-weight:700;text-align:center;">@${safeUser}</div>
+    <p style="color:#A1A1AA;font-size:13px;line-height:1.5;">Sign in with <strong>@${safeUser}</strong>. If you also forgot your password, tap <strong>Forgot password?</strong> in Chorus to reset it using a 6-digit code.</p>
+  </div>
+</body></html>`;
+  const res = await fetch("https://api.brevo.com/v3/smtp/email", {
+    method: "POST",
+    headers: {
+      "api-key": env.BREVO_API_KEY,
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    },
+    body: JSON.stringify({
+      sender: { name: "Chorus Music", email: env.RESET_EMAIL_FROM },
+      to: [{ email: toEmail, name: safeName }],
+      subject: "Recover your Chorus Music username",
+      textContent,
+      htmlContent,
+    }),
+  });
+  if (!res.ok) {
+    const errBody = await res.text().catch(() => "");
+    console.error("Brevo reset email failed:", res.status, errBody.slice(0, 300));
+  }
   return res.ok;
 }
 
@@ -485,6 +570,43 @@ export default {
         return authJson({ user, sessionToken }, 201);
       }
 
+      if (url.pathname === "/auth/turnstile/config" && request.method === "GET") {
+        const enabled = Boolean(authEnv.TURNSTILE_SITE_KEY && authEnv.TURNSTILE_SECRET_KEY);
+        return authJson({ enabled });
+      }
+
+      if (url.pathname === "/auth/turnstile" && request.method === "GET") {
+        const siteKey = authEnv.TURNSTILE_SITE_KEY ?? "";
+        const theme = url.searchParams.get("theme") === "light" ? "light" : "dark";
+        const bg = "transparent";
+        if (!siteKey) {
+          return new Response(
+            `<!doctype html><html><body style="margin:0;background:${bg};"></body></html>`,
+            { status: 200, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } },
+          );
+        }
+        const safeKey = siteKey.replace(/[^a-zA-Z0-9_-]/g, "");
+        const html = `<!doctype html><html><head>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+<style>html,body{margin:0;padding:0;background:${bg};width:100%;display:flex;align-items:center;justify-content:center;min-height:72px;overflow:hidden;}.cf-turnstile{width:100%;}</style>
+</head><body>
+<div class="cf-turnstile" data-sitekey="${safeKey}" data-theme="${theme}" data-size="flexible" data-callback="onTurnstileOk" data-expired-callback="onTurnstileClear" data-error-callback="onTurnstileClear"></div>
+<script>
+function onTurnstileOk(t){ if(window.ChorusTurnstile) window.ChorusTurnstile.onToken(t); }
+function onTurnstileClear(){ if(window.ChorusTurnstile) window.ChorusTurnstile.onToken(""); }
+</script>
+</body></html>`;
+        return new Response(html, {
+          status: 200,
+          headers: {
+            "Content-Type": "text/html; charset=utf-8",
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+          },
+        });
+      }
+
       if (url.pathname === "/auth/login" && request.method === "POST") {
         const raw = await request.text();
         if (raw.length > MAX_AUTH_BODY_BYTES) return authJson({ error: "payload_too_large" }, 413);
@@ -493,6 +615,15 @@ export default {
           body = JSON.parse(raw || "{}") as Record<string, unknown>;
         } catch {
           return authJson({ error: "invalid_json" }, 400);
+        }
+        const turnstileToken = typeof body.turnstileToken === "string" ? body.turnstileToken : "";
+        const okHuman = await verifyTurnstileToken(
+          authEnv,
+          turnstileToken,
+          request.headers.get("CF-Connecting-IP"),
+        );
+        if (!okHuman) {
+          return authJson({ error: "verification_failed", message: "Please complete the human verification check." }, 403);
         }
         const username = normalizeUsername(body.username);
         if (!isValidUsername(username)) {
@@ -650,8 +781,20 @@ export default {
             { status: 400, headers: htmlHeaders },
           );
         }
-        const data = (await res.json()) as { user: PublicUser; previousEmail?: string };
+        const data = (await res.json()) as { user: PublicUser; previousEmail?: string; verifiedEmail?: string };
+        if (data.verifiedEmail) {
+          const newHash = await hashEmailIndexKey(data.verifiedEmail);
+          const idxStub = authEnv.ACCOUNT_DO.get(authEnv.ACCOUNT_DO.idFromName(`email:${newHash}`));
+          await idxStub.fetch("https://account/?action=set_email_index", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ username }),
+          }).catch(() => undefined);
+        }
         if (data.previousEmail) {
+          const oldHash = await hashEmailIndexKey(data.previousEmail);
+          const oldStub = authEnv.ACCOUNT_DO.get(authEnv.ACCOUNT_DO.idFromName(`email:${oldHash}`));
+          await oldStub.fetch("https://account/?action=delete_email_index", { method: "POST" }).catch(() => undefined);
           await sendEmailChangedNotice(
             authEnv,
             data.previousEmail,
@@ -732,8 +875,20 @@ export default {
           }),
         });
         if (!res.ok) return res;
-        const data = (await res.json()) as { user: PublicUser; previousEmail?: string };
+        const data = (await res.json()) as { user: PublicUser; previousEmail?: string; verifiedEmail?: string };
+        if (data.verifiedEmail) {
+          const newHash = await hashEmailIndexKey(data.verifiedEmail);
+          const idxStub = authEnv.ACCOUNT_DO.get(authEnv.ACCOUNT_DO.idFromName(`email:${newHash}`));
+          await idxStub.fetch("https://account/?action=set_email_index", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ username: resolved.user.username }),
+          }).catch(() => undefined);
+        }
         if (data.previousEmail) {
+          const oldHash = await hashEmailIndexKey(data.previousEmail);
+          const oldStub = authEnv.ACCOUNT_DO.get(authEnv.ACCOUNT_DO.idFromName(`email:${oldHash}`));
+          await oldStub.fetch("https://account/?action=delete_email_index", { method: "POST" }).catch(() => undefined);
           await sendEmailChangedNotice(
             authEnv,
             data.previousEmail,
@@ -741,6 +896,53 @@ export default {
           ).catch(() => undefined);
         }
         return authJson({ ok: true, user: data.user });
+      }
+
+      if (url.pathname === "/auth/account/recover" && request.method === "POST") {
+        const raw = await request.text();
+        if (raw.length > MAX_AUTH_BODY_BYTES) return authJson({ error: "payload_too_large" }, 413);
+        let body: Record<string, unknown> = {};
+        try {
+          body = JSON.parse(raw || "{}") as Record<string, unknown>;
+        } catch {
+          return authJson({ error: "invalid_json" }, 400);
+        }
+        const turnstileToken = typeof body.turnstileToken === "string" ? body.turnstileToken : "";
+        const okHuman = await verifyTurnstileToken(
+          authEnv,
+          turnstileToken,
+          request.headers.get("CF-Connecting-IP"),
+        );
+        if (!okHuman) {
+          return authJson({ error: "verification_failed", message: "Please complete the human verification check." }, 403);
+        }
+        const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+        if (email.length >= 5 && email.includes("@") && email.length <= 254) {
+          const hash = await hashEmailIndexKey(email);
+          const idxStub = authEnv.ACCOUNT_DO.get(authEnv.ACCOUNT_DO.idFromName(`email:${hash}`));
+          const idxRes = await idxStub.fetch("https://account/?action=get_email_index", { method: "GET" });
+          if (idxRes.ok) {
+            const idxData = (await idxRes.json()) as { username?: string };
+            if (idxData.username && isValidUsername(idxData.username)) {
+              const acctStub = authEnv.ACCOUNT_DO.get(authEnv.ACCOUNT_DO.idFromName(`handle:${idxData.username}`));
+              const acctRes = await acctStub.fetch("https://account/?action=get", { method: "GET" });
+              const displayName = acctRes.ok
+                ? (((await acctRes.json()) as { user?: PublicUser }).user?.displayName || idxData.username)
+                : idxData.username;
+              await sendAccountRecoveryEmailViaBrevo(
+                authEnv,
+                email,
+                idxData.username,
+                displayName,
+              ).catch(() => false);
+            }
+          }
+        }
+        // Always return generic success to prevent email/account enumeration.
+        return authJson({
+          ok: true,
+          message: "If an account is linked to this email, we've sent your username to it. You can then sign in or reset your password.",
+        });
       }
 
       if (url.pathname === "/auth/recovery-codes/generate" && request.method === "POST") {
@@ -863,6 +1065,12 @@ export default {
           body: JSON.stringify({ expectedEpoch: resolved.session.sessionEpoch }),
         });
         if (!res.ok) return res;
+        const deleted = (await res.json().catch(() => ({}))) as { userId?: string; email?: string };
+        if (deleted.email) {
+          const emailHash = await hashEmailIndexKey(deleted.email);
+          const idxStub = authEnv.ACCOUNT_DO.get(authEnv.ACCOUNT_DO.idFromName(`email:${emailHash}`));
+          await idxStub.fetch("https://account/?action=delete_email_index", { method: "POST" }).catch(() => undefined);
+        }
         // Also remove uploaded avatar and active session.
         const avatarStub = authEnv.AVATAR_DO.get(authEnv.AVATAR_DO.idFromName(`avatar:${resolved.user.userId}`));
         await avatarStub.fetch(`https://avatar/?userId=${encodeURIComponent(resolved.user.userId)}`, {
@@ -962,13 +1170,6 @@ export default {
     const wEnv = env as Env & { BLEND_DO: DurableObjectNamespace; PUBLIC_INVITE_BASE_URL?: string };
     const publicBaseUrl = (wEnv.PUBLIC_INVITE_BASE_URL || url.origin).replace(/\/+$/, "");
 
-    // Browser-based invite links (/b/:code, /blend/invite/:code) are disabled.
-    // Blend invites are pure app-based using raw invite codes via /blend/:code.
-    const landingMatch = url.pathname.match(/^\/(?:b|blend\/invite)\/([^/]+)$/i);
-    if (landingMatch) {
-      return withBlendCors(Response.json({ error: "not_found" }, { status: 404 }));
-    }
-
     // Chorus Blend REST endpoints (backed by BlendDO SQLite Durable Object)
     if (url.pathname === "/blend/create" && request.method === "POST") {
       const contentLen = Number(request.headers.get("Content-Length") ?? "0");
@@ -1022,6 +1223,15 @@ export default {
           body: method === "POST" ? request.body : undefined,
         },
       );
+      return withBlendCors(res);
+    }
+
+    // Public lightweight room status check for the Jamming Re-Enter card & Room Name/Avatar preview.
+    const roomInfoMatch = url.pathname.match(/^\/room\/info\/([A-Za-z0-9]{4,10})$/);
+    if (request.method === "GET" && roomInfoMatch) {
+      const code = roomInfoMatch[1].toUpperCase();
+      const stub = env.ROOM_DO.get(env.ROOM_DO.idFromName(`lt:${code}`));
+      const res = await stub.fetch("https://room/info");
       return withBlendCors(res);
     }
 

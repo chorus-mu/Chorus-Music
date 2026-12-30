@@ -13,6 +13,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import pushkar.chorus.music.ui.theme.ChorusMotion
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -141,7 +142,11 @@ internal fun VideoCornerControls(
             ) {
                 AnimatedContent(
                     targetState = label,
-                    transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(220)) },
+                    transitionSpec = {
+                        val ms = if (ChorusMotion.isThermalSafe) 120 else 220
+                        fadeIn(tween(ms, easing = ChorusMotion.EaseGlide)) togetherWith
+                            fadeOut(tween(ms, easing = ChorusMotion.EaseGlide))
+                    },
                     label = "videoQualityLabel",
                 ) { text ->
                     Text(
@@ -377,7 +382,7 @@ internal fun FullscreenVideoPlayer(
         if (subtitlesEnabled && subtitleLines.isNotEmpty()) {
             val subtitleBottomPadding by animateDpAsState(
                 targetValue = if (controlsShown) 96.dp else 32.dp,
-                animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f),
+                animationSpec = ChorusMotion.SheetSpring,
                 label = "videoSubtitleBottomPadding",
             )
             VideoSubtitleOverlay(
@@ -391,8 +396,8 @@ internal fun FullscreenVideoPlayer(
 
         AnimatedVisibility(
             visible = controlsShown,
-            enter = fadeIn(tween(200)),
-            exit = fadeOut(tween(300)),
+            enter = fadeIn(tween(if (ChorusMotion.isThermalSafe) 120 else 200, easing = ChorusMotion.EaseGlide)),
+            exit = fadeOut(tween(if (ChorusMotion.isThermalSafe) 160 else 300, easing = ChorusMotion.EaseGlide)),
             modifier = Modifier.fillMaxSize(),
         ) {
             Box(
@@ -447,11 +452,11 @@ internal fun FullscreenVideoPlayer(
                     ) {
                         if (onToggleLike != null) {
                             IconButton(onClick = onToggleLike, modifier = Modifier.size(36.dp)) {
-                                Icon(
-                                    imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                                    contentDescription = null,
-                                    tint = if (isLiked) MaterialTheme.colorScheme.primary else Color.White,
-                                    modifier = Modifier.size(20.dp),
+                                pushkar.chorus.music.ui.component.ChorusBurstLikeIcon(
+                                    liked = isLiked,
+                                    iconType = pushkar.chorus.music.ui.component.BurstLikeIcon.HEART,
+                                    iconSize = 20.dp,
+                                    unlikedTint = Color.White,
                                 )
                             }
                         }

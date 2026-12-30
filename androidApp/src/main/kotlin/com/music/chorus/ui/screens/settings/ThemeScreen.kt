@@ -1155,6 +1155,25 @@ private fun MultiColorPresetCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val isDarkCard = isSystemInDarkTheme()
+    val m3Primary = rememberDynamicColorScheme(
+        seedColor = preset.primary,
+        isDark = isDarkCard,
+        style = PaletteStyle.TonalSpot,
+    ).primary
+    val m3Secondary = rememberDynamicColorScheme(
+        seedColor = preset.secondary,
+        isDark = isDarkCard,
+        style = PaletteStyle.TonalSpot,
+    ).primary
+    val m3Tertiary = rememberDynamicColorScheme(
+        seedColor = preset.tertiary,
+        isDark = isDarkCard,
+        style = PaletteStyle.TonalSpot,
+    ).primary
+    val m3SwatchBrush = remember(m3Primary, m3Secondary, m3Tertiary) {
+        Brush.linearGradient(colors = listOf(m3Primary, m3Secondary, m3Tertiary))
+    }
     val borderWidth by animateDpAsState(
         targetValue = if (isSelected) 2.5.dp else 1.dp,
         animationSpec = spring(stiffness = Spring.StiffnessMedium),
@@ -1164,7 +1183,7 @@ private fun MultiColorPresetCard(
         modifier = modifier
             .height(62.dp)
             .clip(RoundedCornerShape(14.dp))
-            .background(preset.swatchBrush())
+            .background(m3SwatchBrush)
             .border(
                 width = borderWidth,
                 color = if (isSelected) MaterialTheme.colorScheme.onSurface else Color.White.copy(alpha = 0.22f),

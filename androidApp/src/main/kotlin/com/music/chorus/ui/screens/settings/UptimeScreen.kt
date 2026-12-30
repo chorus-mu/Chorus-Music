@@ -65,8 +65,8 @@ highlightKey: String? = null) {
 
     val canvasServices = remember {
         mutableStateListOf(
-            ServiceStatus("Tidal Canvas", { "https://api.tidal.com/v1/" }),
-            ServiceStatus("Apple Music Canvas", { "https://amp-api.music.apple.com" }),
+            ServiceStatus("Tidal Motion Art", { "https://api.tidal.com/v1/" }),
+            ServiceStatus("Apple Music Motion Art", { "https://amp-api.music.apple.com" }),
         )
     }
 

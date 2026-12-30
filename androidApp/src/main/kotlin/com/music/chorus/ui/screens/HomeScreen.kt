@@ -120,6 +120,7 @@ import com.music.innertube.models.YTItem
 import com.music.innertube.utils.completed
 import com.music.innertube.utils.parseCookieString
 import com.music.innertube.YouTube
+import pushkar.chorus.music.ui.theme.ChorusMotion
 import pushkar.chorus.music.constants.AutoSlideQuickPicksKey
 import pushkar.chorus.music.constants.GridItemSize
 import pushkar.chorus.music.constants.GridItemsSizeKey
@@ -211,6 +212,7 @@ private fun NavController.navigateToPlaylistItem(playlist: PlaylistItem) {
 sealed class HomeSection(val id: String, val baseWeight: Int) {
     data object SpeedDial : HomeSection("speed_dial", 100)
     data object QuickPicks : HomeSection("quick_picks", 90)
+    data object ChorusCues : HomeSection("chorus_cues", 85)
     data object DailyDiscover : HomeSection("daily_discover", 80)
     data object KeepListening : HomeSection("keep_listening", 50)
     data object AccountPlaylists : HomeSection("account_playlists", 40)
@@ -656,6 +658,24 @@ fun HomeScreen(
         if (candidateIds.isNotEmpty()) {
             playerConnection.prewarmTracks(candidateIds)
         }
+        // Prefetch Quick Picks & first visible Home shelf artwork into Coil memory cache
+        // so cards appear instantly and crisp with zero black flash.
+        val imageLoader = coil3.SingletonImageLoader.get(context)
+        val prefetchUrls = buildList {
+            quickPicks?.take(8)?.forEach { add(it.thumbnailUrl) }
+            homePage?.sections?.take(2)?.forEach { section ->
+                section.items.take(8).forEach { add(it.thumbnail) }
+            }
+        }.filterNotNull().distinct()
+        prefetchUrls.forEach { url ->
+            val request = ImageRequest.Builder(context)
+                .data(url.replace(Regex("=w\\d+-h\\d+"), "=w544-h544"))
+                .size(544, 544)
+                .memoryCachePolicy(CachePolicy.ENABLED)
+                .diskCachePolicy(CachePolicy.ENABLED)
+                .build()
+            imageLoader.enqueue(request)
+        }
     }
     var randomizeJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
@@ -898,6 +918,7 @@ fun HomeScreen(
 
         if (showSpeedDial && speedDialItems.size >= 3) list.add(HomeSection.SpeedDial)
         if ((quickPicks?.size ?: 0) >= 3) list.add(HomeSection.QuickPicks)
+        if (!isOffline) list.add(HomeSection.ChorusCues)
         if (communityPlaylists?.isNotEmpty() == true) list.add(HomeSection.FromTheCommunity)
         if (dailyDiscover?.isNotEmpty() == true) list.add(HomeSection.DailyDiscover)
         if (keepListening?.isNotEmpty() == true) list.add(HomeSection.KeepListening)
@@ -921,7 +942,8 @@ fun HomeScreen(
 
                 val base = when (section) {
                     HomeSection.QuickPicks -> 10000
-                    HomeSection.SpeedDial,
+                    HomeSection.SpeedDial -> 9500
+                    HomeSection.ChorusCues -> 9000
                     HomeSection.DailyDiscover -> 500
 
                     HomeSection.KeepListening,
@@ -933,9 +955,9 @@ fun HomeScreen(
                 }
 
                 val modifier = when (section) {
-
-                    HomeSection.QuickPicks -> 0
+                    HomeSection.QuickPicks,
                     HomeSection.SpeedDial,
+                    HomeSection.ChorusCues -> 0
                     HomeSection.DailyDiscover -> sectionRandom.nextInt(-200, 400)
 
                     HomeSection.KeepListening,
@@ -950,7 +972,8 @@ fun HomeScreen(
         } else {
             val defaultOrder = mapOf(
                 HomeSection.QuickPicks to 1000,
-                HomeSection.SpeedDial to 100,
+                HomeSection.SpeedDial to 900,
+                HomeSection.ChorusCues to 800,
                 HomeSection.FromTheCommunity to 80,
                 HomeSection.DailyDiscover to 70,
                 HomeSection.KeepListening to 60,
@@ -969,7 +992,7 @@ fun HomeScreen(
         }
     }
 
-    val effectiveRefreshing = isRefreshing || (isLoading && (homePage == null || quickPicks.isNullOrEmpty()) && !isOffline)
+    val effectiveRefreshing = (isRefreshing || isLoading) && !isOffline
 
     pushkar.chorus.music.BindTopRefreshOverlay(
         pullRefreshState = pullRefreshState,
@@ -1509,6 +1532,240 @@ fun HomeScreen(
                                 }
                             }
                         }
+                        HomeSection.ChorusCues -> {
+                            item(key = "home_chorus_cues_shelf", contentType = "horizontal_shelf") {
+                                val hasAlgorithmTaste = (keepListening?.isNotEmpty() == true) ||
+                                    (forgottenFavorites?.isNotEmpty() == true)
+                                val flowHeader = if (hasAlgorithmTaste) "Your Cues" else "Fresh Cues"
+                                val isNothing = MaterialTheme.isNothingTheme
+                                val nothingTokens = MaterialTheme.nothing
+                                val excludedIds = remember(quickPicks, speedDialItems, mediaMetadata?.id) {
+                                    buildSet {
+                                        quickPicks?.forEach { add(it.id) }
+                                        speedDialItems.forEach { add(it.id) }
+                                        mediaMetadata?.id?.let(::add)
+                                    }
+                                }
+                                val excludedArtKeys = remember(quickPicks, speedDialItems) {
+                                    buildSet {
+                                        quickPicks?.forEach {
+                                            pushkar.chorus.music.home.HomeAlgorithm.normalizeArtworkKey(it.thumbnailUrl)?.let(::add)
+                                        }
+                                        speedDialItems.forEach {
+                                            pushkar.chorus.music.home.HomeAlgorithm.normalizeArtworkKey(it.thumbnail)?.let(::add)
+                                        }
+                                    }
+                                }
+                                val cueCandidates = remember(homePage, similarRecommendations, quickPicks, dailyDiscover, excludedIds, excludedArtKeys) {
+                                    val pool = buildList {
+                                        similarRecommendations.orEmpty()
+                                            .flatMap { it.items }
+                                            .filterIsInstance<SongItem>()
+                                            .forEach(::add)
+                                        homePage?.sections.orEmpty()
+                                            .flatMap { it.items }
+                                            .filterIsInstance<SongItem>()
+                                            .forEach(::add)
+                                    }.distinctBy { it.id }
+
+                                    val strict = pool.filter { item ->
+                                        val artKey = pushkar.chorus.music.home.HomeAlgorithm.normalizeArtworkKey(item.thumbnail)
+                                        item.id !in excludedIds &&
+                                            (artKey == null || artKey !in excludedArtKeys) &&
+                                            pushkar.chorus.music.home.HomeAlgorithm.isOfficialQuickPickTitle(item.title)
+                                    }
+                                    when {
+                                        strict.isNotEmpty() -> strict.take(12)
+                                        pool.isNotEmpty() -> pool.filter { it.id !in excludedIds }.ifEmpty { pool }.take(12)
+                                        // Fresh install fallback: YouTube anonymous Home sometimes has zero SongItems
+                                        // in similarRecommendations/sections; synthesize from dailyDiscover / quickPicks.
+                                        else -> {
+                                            val discovered = dailyDiscover.orEmpty()
+                                                .mapNotNull { it.recommendation as? SongItem }
+                                            if (discovered.isNotEmpty()) {
+                                                discovered.distinctBy { it.id }.take(12)
+                                            } else {
+                                                quickPicks.orEmpty().distinctBy { it.id }.take(12).map { song ->
+                                                    SongItem(
+                                                        id = song.id,
+                                                        title = song.title,
+                                                        artists = song.artists.map {
+                                                            com.music.innertube.models.Artist(name = it.name, id = it.id)
+                                                        },
+                                                        album = song.album?.let {
+                                                            com.music.innertube.models.Album(name = it.title, id = it.id)
+                                                        },
+                                                        duration = song.song.duration,
+                                                        thumbnail = song.thumbnailUrl.orEmpty(),
+                                                        explicit = song.song.explicit,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                if (cueCandidates.isNotEmpty()) {
+                                    val openCuesFrom: (SongItem?) -> Unit = { tappedSong ->
+                                        val orderedSongs = if (tappedSong != null) {
+                                            listOf(tappedSong) + cueCandidates.filterNot { it.id == tappedSong.id }
+                                        } else {
+                                            cueCandidates
+                                        }
+                                        val seededItems = orderedSongs.map { candidate ->
+                                            pushkar.chorus.music.ChorusCues.ChorusCuesItem(
+                                                song = candidate,
+                                                source = pushkar.chorus.music.ChorusCues.ChorusCuesSource.CATALOG,
+                                            )
+                                        }
+                                        pushkar.chorus.music.ChorusCues.ChorusCuesSession.startDiscovery(
+                                            header = flowHeader,
+                                            excludedIds = excludedIds,
+                                            excludedArtworkKeys = excludedArtKeys,
+                                            initialItems = seededItems,
+                                        )
+                                        navController.navigate("chorus_cues")
+                                    }
+                                    val openCues: () -> Unit = { openCuesFrom(null) }
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 16.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        ) {
+                                            Icon(
+                                                painter = painterResource(R.drawable.ic_chorus_cues),
+                                                contentDescription = null,
+                                                tint = if (isNothing) nothingTokens.accentRed else MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(22.dp),
+                                            )
+                                            Text(
+                                                text = if (isNothing) flowHeader.uppercase() else flowHeader,
+                                                style = MaterialTheme.typography.titleLarge,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            Text(
+                                                text = "See all",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.clickable(onClick = openCues),
+                                            )
+                                        }
+                                        LazyRow(
+                                            contentPadding = PaddingValues(horizontal = 16.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        ) {
+                                            items(cueCandidates, key = { "cue_${it.id}" }) { song ->
+                                                val localSong by database.song(song.id).collectAsState(initial = null)
+                                                val isLiked = localSong?.song?.liked == true
+                                                val cardShape = RoundedCornerShape(if (isNothing) 16.dp else 20.dp)
+                                                Box(
+                                                    modifier = Modifier
+                                                        .width(148.dp)
+                                                        .height(220.dp)
+                                                        .clip(cardShape)
+                                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                                        .border(
+                                                            1.dp,
+                                                            if (isNothing) nothingTokens.border else Color.White.copy(alpha = 0.12f),
+                                                            cardShape,
+                                                        )
+                                                        .clickable { openCuesFrom(song) },
+                                                ) {
+                                                    AsyncImage(
+                                                        model = ImageRequest.Builder(LocalContext.current)
+                                                            .data(song.thumbnail.replace(Regex("=w\\d+-h\\d+"), "=w544-h544"))
+                                                            .size(544, 544)
+                                                            .memoryCachePolicy(CachePolicy.ENABLED)
+                                                            .diskCachePolicy(CachePolicy.ENABLED)
+                                                            .crossfade(false)
+                                                            .build(),
+                                                        contentDescription = null,
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier.fillMaxSize(),
+                                                    )
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .fillMaxSize()
+                                                            .background(
+                                                                Brush.verticalGradient(
+                                                                    0.0f to Color.Transparent,
+                                                                    0.52f to Color.Black.copy(alpha = 0.15f),
+                                                                    1.0f to Color.Black.copy(alpha = 0.82f),
+                                                                )
+                                                            ),
+                                                    )
+                                                    Box(
+                                                        contentAlignment = Alignment.Center,
+                                                        modifier = Modifier
+                                                            .align(Alignment.TopStart)
+                                                            .padding(10.dp)
+                                                            .size(26.dp)
+                                                            .clip(CircleShape)
+                                                            .background(Color.Black.copy(alpha = 0.45f)),
+                                                    ) {
+                                                        Icon(
+                                                            painter = painterResource(R.drawable.ic_chorus_cues),
+                                                            contentDescription = null,
+                                                            tint = Color.White,
+                                                            modifier = Modifier.size(15.dp),
+                                                        )
+                                                    }
+                                                    if (isLiked) {
+                                                        Box(
+                                                            contentAlignment = Alignment.Center,
+                                                            modifier = Modifier
+                                                                .align(Alignment.TopEnd)
+                                                                .padding(8.dp)
+                                                                .size(28.dp)
+                                                                .clip(CircleShape)
+                                                                .background(Color.Black.copy(alpha = 0.42f)),
+                                                        ) {
+                                                            Icon(
+                                                                painter = painterResource(R.drawable.favorite),
+                                                                contentDescription = null,
+                                                                tint = if (isNothing) nothingTokens.accentRed else Color(0xFFF91880),
+                                                                modifier = Modifier.size(16.dp),
+                                                            )
+                                                        }
+                                                    }
+                                                    Column(
+                                                        modifier = Modifier
+                                                            .align(Alignment.BottomStart)
+                                                            .padding(12.dp),
+                                                    ) {
+                                                        Text(
+                                                            text = song.title,
+                                                            style = MaterialTheme.typography.titleSmall,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = Color.White,
+                                                            maxLines = 2,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
+                                                        Text(
+                                                            text = song.artists.joinToString { it.name },
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = Color.White.copy(alpha = 0.72f),
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         HomeSection.QuickPicks -> {
                             quickPicks?.takeIf { it.size >= 3 }?.let { quickPicks ->
 
@@ -1537,7 +1794,10 @@ fun HomeScreen(
                                                 }
                                                 pagerState.animateScrollToPage(
                                                     page = pagerState.currentPage + 1,
-                                                    animationSpec = tween(durationMillis = 800, easing = FastOutSlowInEasing)
+                                                    animationSpec = tween(
+                                                        durationMillis = if (ChorusMotion.isThermalSafe) 420 else 720,
+                                                        easing = ChorusMotion.EaseGlide,
+                                                    )
                                                 )
                                             }
                                         }
@@ -1577,6 +1837,7 @@ fun HomeScreen(
                                                     this.alpha = alpha
                                                 }
                                                 .clip(MaterialTheme.shapes.extraLarge)
+                                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                                                 .border(
                                                     BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                                     MaterialTheme.shapes.extraLarge
@@ -1604,8 +1865,11 @@ fun HomeScreen(
                                         ) {
                                             AsyncImage(
                                                 model = coil3.request.ImageRequest.Builder(LocalContext.current)
-                                                    .data(song.thumbnailUrl)
-                                                    .crossfade(true)
+                                                    .data(song.thumbnailUrl?.replace(Regex("=w\\d+-h\\d+"), "=w544-h544"))
+                                                    .size(544, 544)
+                                                    .memoryCachePolicy(CachePolicy.ENABLED)
+                                                    .diskCachePolicy(CachePolicy.ENABLED)
+                                                    .crossfade(false)
                                                     .build(),
                                                 contentDescription = null,
                                                 contentScale = ContentScale.Crop,

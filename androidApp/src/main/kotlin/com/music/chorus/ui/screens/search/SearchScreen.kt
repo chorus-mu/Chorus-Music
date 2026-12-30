@@ -187,12 +187,13 @@ fun SearchScreen(
     val searchHazeState = remember { HazeState() }
     val density = LocalDensity.current
     var headerHeightDp by remember { mutableStateOf(topPadding + 64.dp) }
+    val hasGradientWash = pushkar.chorus.music.ui.theme.LocalGradientWashPreset.current != null
     val pageColor = if (pureBlack) Color.Black else MaterialTheme.colorScheme.background
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(pageColor)
+            .background(if (hasGradientWash) Color.Transparent else pageColor)
     ) {
         Box(
             modifier = Modifier

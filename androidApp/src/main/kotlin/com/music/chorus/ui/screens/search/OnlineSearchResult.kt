@@ -345,10 +345,11 @@ fun OnlineSearchResult(
     val topBarInset = WindowInsets.systemBars.only(WindowInsetsSides.Top).asPaddingValues().calculateTopPadding()
     var headerHeightDp by remember { mutableStateOf(topBarInset + 116.dp) }
 
+    val hasGradientWash = pushkar.chorus.music.ui.theme.LocalGradientWashPreset.current != null
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(pageColor)
+            .background(if (hasGradientWash) Color.Transparent else pageColor)
     ) {
         Box(
             modifier = Modifier

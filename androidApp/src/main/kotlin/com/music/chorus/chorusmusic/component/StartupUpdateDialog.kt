@@ -2,28 +2,25 @@
 
 package pushkar.chorus.music.chorusmusic.component
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AddCircleOutline
-import androidx.compose.material.icons.rounded.Build
-import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material.icons.rounded.SystemUpdate
-import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -38,24 +35,23 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Observer
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.shape.RoundedCornerShape
 import pushkar.chorus.music.R
 import pushkar.chorus.music.chorusmusic.updater.ChangelogSection
 import pushkar.chorus.music.chorusmusic.updater.enqueueUpdateDownload
 import pushkar.chorus.music.chorusmusic.updater.installDownloadedApk
+import pushkar.chorus.music.chorusmusic.updater.parseMarkdownToSections
 import pushkar.chorus.music.chorusmusic.updater.parseSimpleMarkdown
 import pushkar.chorus.music.chorusmusic.updater.splitChangelogItem
+import pushkar.chorus.music.ui.theme.NothingFonts
 import pushkar.chorus.music.ui.theme.NothingRed
 import pushkar.chorus.music.ui.theme.isNothingTheme
 import pushkar.chorus.music.ui.theme.nothing
@@ -109,25 +105,13 @@ internal fun summarizeChangelog(
         null
     }
 
-    return UpdateSummary(
-        added = added,
-        fixed = fixed,
-        other = other,
-        descriptionFallback = fallback,
-        omittedCount = omitted,
-    )
+    return UpdateSummary(added, fixed, other, fallback, omitted)
 }
 
 private fun shortenChangelogItem(raw: String): String {
-    val clean = raw
-        .removePrefix("* ")
-        .removePrefix("- ")
-        .replace("**", "")
-        .trim()
+    val clean = raw.removePrefix("* ").removePrefix("- ").replace("**", "").trim()
     val colonIndex = clean.indexOf(':')
-    if (colonIndex in 8..48) {
-        return clean.substring(0, colonIndex).trim()
-    }
+    if (colonIndex in 8..48) return clean.substring(0, colonIndex).trim()
     return shortenText(clean, 85)
 }
 
@@ -137,6 +121,11 @@ private fun shortenText(text: String, maxChars: Int): String {
     return text.substring(0, cut).trimEnd() + "…"
 }
 
+/**
+ * Action-focused centered "Update Available" dialog.
+ * Shows the release date (no APK size badge), visible grouped highlights, live download progress,
+ * and a clean 2-tier action footer.
+ */
 @Composable
 fun StartupUpdateDialog(
     version: String,
@@ -149,10 +138,6 @@ fun StartupUpdateDialog(
     onLater: () -> Unit,
 ) {
     val context = LocalContext.current
-    val summary = remember(changelog, description) {
-        summarizeChangelog(changelog, description)
-    }
-
     var isDownloading by remember { mutableStateOf(false) }
     var downloadProgress by remember { mutableFloatStateOf(0f) }
     var isDownloadComplete by remember { mutableStateOf(false) }
@@ -173,12 +158,10 @@ fun StartupUpdateDialog(
                     downloadFailed = false
                     downloadProgress = workInfo.progress.getFloat("progress", 0f)
                 }
-
                 WorkInfo.State.SUCCEEDED -> {
                     isDownloading = false
                     downloadFailed = false
-                    val filePath = workInfo.outputData.getString("file_path")
-                    val file = filePath?.let(::File)
+                    val file = workInfo.outputData.getString("file_path")?.let(::File)
                     if (file != null && file.exists()) {
                         downloadedFile = file
                         isDownloadComplete = true
@@ -187,14 +170,12 @@ fun StartupUpdateDialog(
                         isDownloadComplete = false
                     }
                 }
-
                 WorkInfo.State.FAILED -> {
                     isDownloading = false
                     isDownloadComplete = false
                     downloadFailed = true
                     downloadProgress = 0f
                 }
-
                 WorkInfo.State.CANCELLED -> {
                     isDownloading = false
                     isDownloadComplete = false
@@ -204,9 +185,7 @@ fun StartupUpdateDialog(
             }
         }
         liveData.observeForever(observer)
-        onDispose {
-            liveData.removeObserver(observer)
-        }
+        onDispose { liveData.removeObserver(observer) }
     }
 
     LaunchedEffect(isDownloadComplete, downloadedFile) {
@@ -219,320 +198,224 @@ fun StartupUpdateDialog(
 
     val isNothing = MaterialTheme.isNothingTheme
     val tokens = MaterialTheme.nothing
-    val accentColor = if (isNothing) NothingRed else MaterialTheme.colorScheme.primary
-
-    val cardShape = if (isNothing) AbsoluteSmoothCornerShape(24.dp, 0) else AbsoluteSmoothCornerShape(30.dp, 60)
-    val blockShape = if (isNothing) AbsoluteSmoothCornerShape(18.dp, 0) else AbsoluteSmoothCornerShape(22.dp, 60)
-    val actionShape = if (isNothing) AbsoluteSmoothCornerShape(50.dp, 0) else AbsoluteSmoothCornerShape(18.dp, 60)
+    val accent = if (isNothing) NothingRed else MaterialTheme.colorScheme.primary
+    val buttonShape = if (isNothing) CircleShape else AbsoluteSmoothCornerShape(18.dp, 60)
+    val itemBg = if (isNothing) tokens.surface2 else MaterialTheme.colorScheme.surfaceContainerLow
 
     val (effectiveDescription, effectiveSections) = remember(changelog, description) {
         if (changelog.isNotEmpty()) {
             Pair(description?.takeIf { it.isNotBlank() }, changelog)
         } else if (!description.isNullOrBlank()) {
-            pushkar.chorus.music.chorusmusic.updater.parseMarkdownToSections(description)
+            parseMarkdownToSections(description)
         } else {
             Pair(null, emptyList())
         }
     }
 
-    BasicAlertDialog(onDismissRequest = onLater) {
-        Surface(
-            modifier = Modifier
-                .padding(horizontal = 16.dp)
-                .widthIn(max = 400.dp)
-                .fillMaxWidth(),
-            shape = cardShape,
-            color = if (isNothing) tokens.surface1 else MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = if (isNothing) 0.dp else 8.dp,
-            border = if (isNothing) BorderStroke(1.dp, tokens.border) else null,
-        ) {
+    UpdateModalShell(onDismissRequest = onLater) {
+        UpdateHeroHeader(
+            badgeText = stringResource(R.string.update_available_title),
+            titleText = "Version $version is available",
+            subtitleText = effectiveDescription?.let { shortenText(it.replace("**", ""), 140) },
+            dateChip = releaseDate.takeIf { it.isNotBlank() },
+            onClose = onLater,
+            accentIcon = {
+                Icon(
+                    imageVector = Icons.Rounded.SystemUpdate,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(15.dp),
+                )
+            },
+        )
+
+        // Visible grouped highlights directly inside the tall modal (scrolls only if extremely long)
+        if (effectiveSections.isNotEmpty()) {
             Column(
-                modifier = Modifier.padding(horizontal = 18.dp, vertical = 18.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Surface(
-                    shape = blockShape,
-                    color = if (isNothing) tokens.surface2 else MaterialTheme.colorScheme.surfaceContainer,
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
+                effectiveSections.take(4).forEachIndexed { sIdx, section ->
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (section.title.isNotBlank()) {
+                            UpdateSectionHeading(title = section.title, accent = accent)
+                        }
+                        val items = section.items.take(3)
+                        items.forEachIndexed { idx, raw ->
+                            val itemShape = when {
+                                isNothing -> RoundedCornerShape(12.dp)
+                                items.size == 1 -> RoundedCornerShape(14.dp)
+                                idx == 0 -> RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp, bottomStart = 5.dp, bottomEnd = 5.dp)
+                                idx == items.lastIndex -> RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp, bottomStart = 14.dp, bottomEnd = 14.dp)
+                                else -> RoundedCornerShape(5.dp)
+                            }
                             Surface(
-                                shape = AbsoluteSmoothCornerShape(12.dp, 60),
-                                color = if (isNothing) accentColor.copy(alpha = 0.14f) else MaterialTheme.colorScheme.primaryContainer,
+                                shape = itemShape,
+                                color = itemBg,
+                                border = if (isNothing) BorderStroke(1.dp, tokens.border) else null,
+                                modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.Top,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.SystemUpdate,
-                                        contentDescription = null,
-                                        tint = if (isNothing) accentColor else MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.update_available_title),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = if (isNothing) accentColor else MaterialTheme.colorScheme.onPrimaryContainer,
-                                    )
-                                }
-                            }
-                            val meta = listOf(size, releaseDate).filter { it.isNotBlank() }.joinToString(" • ")
-                            if (meta.isNotBlank()) {
-                                Text(
-                                    text = meta,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-
-                        Text(
-                            text = "Version $version is available",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
-                }
-
-                if (effectiveSections.isNotEmpty() || !effectiveDescription.isNullOrBlank()) {
-                    Surface(
-                        modifier = Modifier.weight(1f, fill = false),
-                        shape = blockShape,
-                        color = if (isNothing) tokens.canvas else MaterialTheme.colorScheme.surfaceContainerLow,
-                        border = if (isNothing) BorderStroke(1.dp, tokens.border) else null,
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 280.dp)
-                                .padding(14.dp)
-                                .verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(
-                                text = if (isNothing) "WHAT'S NEW" else "What's New",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = accentColor,
-                            )
-
-                            if (!effectiveDescription.isNullOrBlank()) {
-                                Text(
-                                    text = parseSimpleMarkdown(effectiveDescription, accentColor),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(bottom = 4.dp),
-                                )
-                            }
-
-                            effectiveSections.forEach { section ->
-                                if (section.title.isNotBlank()) {
-                                    Text(
-                                        text = if (isNothing) section.title.uppercase() else section.title,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = accentColor,
-                                        modifier = Modifier.padding(top = 6.dp),
-                                    )
-                                }
-                                section.items.forEach { item ->
-                                    Row(
+                                    Box(
                                         modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(vertical = 2.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            .padding(top = 6.dp)
+                                            .size(5.dp)
+                                            .clip(CircleShape)
+                                            .background(accent),
+                                    )
+                                    val (itemTitle, itemDetail) = splitChangelogItem(raw)
+                                    Column(
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                        modifier = Modifier.weight(1f),
                                     ) {
-                                        Text(
-                                            text = "•",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = accentColor,
-                                            fontWeight = FontWeight.Bold,
-                                        )
-                                        Text(
-                                            text = parseSimpleMarkdown(item.trim(), accentColor),
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            modifier = Modifier.weight(1f),
-                                        )
+                                        if (itemTitle != null) {
+                                            Text(
+                                                text = itemTitle,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                            )
+                                            Text(
+                                                text = parseSimpleMarkdown(itemDetail, accent),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        } else {
+                                            Text(
+                                                text = parseSimpleMarkdown(itemDetail, accent),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
                     }
-                }
-
-                if (isDownloading || downloadFailed) {
-                    Surface(
-                        shape = blockShape,
-                        color = if (downloadFailed) {
-                            MaterialTheme.colorScheme.errorContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerLow
-                        },
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            if (downloadFailed) {
-                                Text(
-                                    text = stringResource(R.string.download_failed),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onErrorContainer,
-                                )
-                            } else {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.downloading),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Medium,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                    Text(
-                                        text = "${(downloadProgress * 100).toInt()}%",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.primary,
-                                    )
-                                }
-                                pushkar.chorus.music.ui.component.ChorusProgressBar(
-                                    progress = downloadProgress.coerceIn(0f, 1f),
-                                    height = 6.dp,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                            }
-                        }
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    TextButton(
-                        onClick = onOpenUpdateTab,
-                        shape = actionShape,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                    ) {
+                    if (sIdx == 3 && effectiveSections.size > 4) {
                         Text(
-                            text = "Update tab",
-                            maxLines = 1,
-                        )
-                    }
-                    Spacer(modifier = Modifier.weight(1f))
-                    TextButton(
-                        onClick = onLater,
-                        shape = actionShape,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.update_popup_later),
-                            maxLines = 1,
-                        )
-                    }
-                    Spacer(modifier = Modifier.size(6.dp))
-                    Button(
-                        onClick = {
-                            if (isDownloadComplete) {
-                                val file = downloadedFile
-                                if (file != null && file.exists()) {
-                                    installDownloadedApk(context, file)
-                                } else {
-                                    isDownloadComplete = false
-                                    downloadedFile = null
-                                    downloadProgress = 0f
-                                }
-                            } else if (!isDownloading) {
-                                downloadFailed = false
-                                enqueueUpdateDownload(
-                                    context = context,
-                                    version = version,
-                                    size = size,
-                                    apkUrl = apkUrl,
-                                )
-                                isDownloading = true
-                            }
-                        },
-                        enabled = !isDownloading || isDownloadComplete,
-                        shape = actionShape,
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                    ) {
-                        Text(
-                            text = when {
-                                isDownloadComplete -> stringResource(R.string.install)
-                                isDownloading -> "${(downloadProgress * 100).toInt()}%"
-                                else -> stringResource(R.string.update_popup_update_now)
-                            },
-                            maxLines = 1,
+                            text = "+${effectiveSections.size - 4} more sections in Update tab",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 6.dp),
                         )
                     }
                 }
             }
         }
-    }
-}
 
-@Composable
-private fun UpdateSummarySection(
-    title: String,
-    icon: ImageVector,
-    items: List<String>,
-    shape: AbsoluteSmoothCornerShape,
-) {
-    Surface(
-        shape = shape,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+        if (isDownloading || downloadFailed) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = if (downloadFailed) MaterialTheme.colorScheme.errorContainer else itemBg,
+                border = if (isNothing) BorderStroke(1.dp, tokens.border) else null,
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(16.dp),
-                )
+                Column(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (downloadFailed) {
+                        Text(
+                            text = stringResource(R.string.download_failed),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.downloading),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = "${(downloadProgress * 100).toInt()}%",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = accent,
+                            )
+                        }
+                        pushkar.chorus.music.ui.component.ChorusProgressBar(
+                            progress = downloadProgress.coerceIn(0f, 1f),
+                            height = 6.dp,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            }
+        }
+
+        // Clean 2-tier action footer
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Button(
+                onClick = {
+                    if (isDownloadComplete) {
+                        val file = downloadedFile
+                        if (file != null && file.exists()) {
+                            installDownloadedApk(context, file)
+                        } else {
+                            isDownloadComplete = false
+                            downloadedFile = null
+                            downloadProgress = 0f
+                        }
+                    } else if (!isDownloading) {
+                        downloadFailed = false
+                        enqueueUpdateDownload(context, version, size, apkUrl)
+                        isDownloading = true
+                    }
+                },
+                enabled = !isDownloading || isDownloadComplete,
+                shape = buttonShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = accent,
+                    contentColor = if (isNothing) Color.White else MaterialTheme.colorScheme.onPrimary,
+                ),
+                elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp),
+            ) {
                 Text(
-                    text = title,
+                    text = when {
+                        isDownloadComplete -> stringResource(R.string.install)
+                        isDownloading -> "${(downloadProgress * 100).toInt()}%"
+                        isNothing -> stringResource(R.string.update_popup_update_now).uppercase()
+                        else -> stringResource(R.string.update_popup_update_now)
+                    },
+                    fontFamily = if (isNothing) NothingFonts.DotMatrix else null,
                     style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Bold,
                 )
             }
-            items.forEach { item ->
-                Text(
-                    text = "• $item",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(onClick = onLater, shape = buttonShape) {
+                    Text(
+                        text = stringResource(R.string.update_popup_later),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                TextButton(onClick = onOpenUpdateTab, shape = buttonShape) {
+                    Text(
+                        text = "Open Update Tab",
+                        color = accent,
+                    )
+                }
             }
         }
     }

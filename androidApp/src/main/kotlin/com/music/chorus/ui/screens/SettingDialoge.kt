@@ -152,6 +152,7 @@ fun SettingDialoge(
             border = when {
                 isNothing -> BorderStroke(nothingTokens.borderWidth, nothingTokens.border)
                 activeWash != null -> BorderStroke(1.dp, activeWash.primary.copy(alpha = (dialogTint * 1.9f).coerceIn(0.18f, 0.38f)))
+                isDarkDialog -> BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
                 else -> null
             },
             elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
@@ -257,7 +258,7 @@ fun SettingDialoge(
                         style = MaterialTheme.typography.bodySmall,
                         color = secondaryColor,
                         modifier = Modifier
-                            .clickable { uriHandler.openUri("https://chorus-mu.github.io/chorusweb/p/privacy-policy") }
+                            .clickable { uriHandler.openUri("https://chorusmusic.fun/p/privacy-policy") }
                             .padding(4.dp),
                     )
                     Text(
@@ -270,7 +271,7 @@ fun SettingDialoge(
                         style = MaterialTheme.typography.bodySmall,
                         color = secondaryColor,
                         modifier = Modifier
-                            .clickable { uriHandler.openUri("https://chorus-mu.github.io/chorusweb/p/toc") }
+                            .clickable { uriHandler.openUri("https://chorusmusic.fun/p/toc") }
                             .padding(4.dp),
                     )
                 }

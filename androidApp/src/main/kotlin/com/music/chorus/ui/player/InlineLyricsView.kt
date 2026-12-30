@@ -137,8 +137,23 @@ fun InlineLyricsView(
         AnimatedContent(
             targetState = lyricsPhase,
             transitionSpec = {
-                fadeIn(animationSpec = tween(durationMillis = 260)) togetherWith
-                    fadeOut(animationSpec = tween(durationMillis = 180))
+                (fadeIn(
+                    animationSpec = tween(
+                        durationMillis = 360,
+                        easing = pushkar.chorus.music.ui.theme.ChorusMotion.EaseGlide,
+                    )
+                ) + androidx.compose.animation.slideInVertically(
+                    animationSpec = tween(
+                        durationMillis = 380,
+                        easing = pushkar.chorus.music.ui.theme.ChorusMotion.EaseGlide,
+                    ),
+                    initialOffsetY = { it / 18 },
+                )) togetherWith fadeOut(
+                    animationSpec = tween(
+                        durationMillis = pushkar.chorus.music.ui.theme.ChorusMotion.TAB_DURATION_MS,
+                        easing = pushkar.chorus.music.ui.theme.ChorusMotion.EaseGlide,
+                    )
+                )
             },
             label = "inlineLyricsState",
             modifier = Modifier.fillMaxSize(),
@@ -150,7 +165,7 @@ fun InlineLyricsView(
                             verticalArrangement = Arrangement.spacedBy(16.dp),
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(horizontal = 24.dp, vertical = 32.dp),
+                                .padding(start = 24.dp, end = 24.dp, top = 50.dp, bottom = 32.dp),
                         ) {
                             val lineFractions = listOf(0.72f, 0.54f, 0.86f, 0.62f, 0.78f, 0.48f, 0.82f)
                             lineFractions.forEach { fraction ->

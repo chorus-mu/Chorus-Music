@@ -164,6 +164,8 @@ fun LibrarySearchScreen(
             ?: LibraryChipOption.Filter(searchFilter)
     }
 
+    val hasGradientWash = pushkar.chorus.music.ui.theme.LocalGradientWashPreset.current != null
+    val searchBgColor = if (hasGradientWash) Color.Transparent else if (pureBlack) Color.Black else MaterialTheme.colorScheme.background
     LazyColumn(
         state = lazyListState,
         contentPadding = PaddingValues(
@@ -172,7 +174,7 @@ fun LibrarySearchScreen(
         ),
         modifier = Modifier
             .fillMaxSize()
-            .background(if (pureBlack) Color.Black else MaterialTheme.colorScheme.background)
+            .background(searchBgColor)
             .let { base ->
                 if (isLandscape) {
                     base.windowInsetsPadding(
@@ -187,7 +189,7 @@ fun LibrarySearchScreen(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(if (pureBlack) Color.Black else MaterialTheme.colorScheme.background)
+                    .background(searchBgColor)
             ) {
                 ChipsRow(
                     chips = chipItems,

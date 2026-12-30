@@ -62,9 +62,10 @@ import kotlinx.coroutines.launch
 import pushkar.chorus.music.LocalPlayerAwareWindowInsets
 import pushkar.chorus.music.R
 import pushkar.chorus.music.constants.ArtworkMorphEnabledKey
-import pushkar.chorus.music.constants.CanvasSource
-import pushkar.chorus.music.constants.CanvasSourceKey
-import pushkar.chorus.music.constants.CanvasThumbnailAnimationKey
+import pushkar.chorus.music.constants.ImmersiveMotionMorphKey
+import pushkar.chorus.music.constants.MotionArtSource
+import pushkar.chorus.music.constants.MotionArtSourceKey
+import pushkar.chorus.music.constants.MotionArtEnabledKey
 import pushkar.chorus.music.constants.DefaultBackdropCrossfadeMsKey
 import pushkar.chorus.music.constants.DefaultLyricsQueueBlurKey
 import pushkar.chorus.music.constants.DefaultMeshIntensityKey
@@ -77,10 +78,12 @@ import pushkar.chorus.music.constants.LyricsConvertedSyncedKey
 import pushkar.chorus.music.constants.LyricsStandardBlurKey
 import pushkar.chorus.music.constants.BeatTrackerModelEnabledKey
 import pushkar.chorus.music.constants.NeuralForcedAlignmentKey
+import pushkar.chorus.music.constants.MmsForcedAlignmentEnabledKey
 import pushkar.chorus.music.constants.VocalSeparationModelEnabledKey
 import pushkar.chorus.music.ml.BeatTrackerEngine
 import pushkar.chorus.music.ml.MlSuiteManager
 import pushkar.chorus.music.ml.VocalSeparationEngine
+import pushkar.chorus.music.lyrics.synced.MmsForcedAligner
 import pushkar.chorus.music.lyrics.synced.NeuralVocalAligner
 import pushkar.chorus.music.constants.PlayerArtworkStyle
 import pushkar.chorus.music.constants.PlayerArtworkStyleKey
@@ -156,6 +159,10 @@ fun PlayerAppearanceSettings(
         ArtworkMorphEnabledKey,
         defaultValue = false,
     )
+    val (immersiveMotionMorph, onImmersiveMotionMorphChange) = rememberPreference(
+        ImmersiveMotionMorphKey,
+        defaultValue = false,
+    )
     val (vinylTonearm, onVinylTonearmChange) = rememberPreference(
         VinylTonearmKey,
         defaultValue = true,
@@ -174,12 +181,12 @@ fun PlayerAppearanceSettings(
         defaultValue = 0.73f,
     )
     val (canvasThumbnailAnimation, onCanvasThumbnailAnimationChange) = rememberPreference(
-        CanvasThumbnailAnimationKey,
+        MotionArtEnabledKey,
         defaultValue = false,
     )
-    val (canvasSource, onCanvasSourceChange) = rememberEnumPreference(
-        CanvasSourceKey,
-        defaultValue = CanvasSource.AUTO,
+    val (canvasSource, onMotionArtSourceChange) = rememberEnumPreference(
+        MotionArtSourceKey,
+        defaultValue = MotionArtSource.AUTO,
     )
     val (showCodecOnPlayer, onShowCodecOnPlayerChange) = rememberPreference(
         ShowCodecOnPlayerKey,
@@ -201,6 +208,10 @@ fun PlayerAppearanceSettings(
         NeuralForcedAlignmentKey,
         defaultValue = true,
     )
+    val (mmsForcedAlignment, onMmsForcedAlignmentChange) = rememberPreference(
+        MmsForcedAlignmentEnabledKey,
+        defaultValue = false,
+    )
     val (vocalSeparationEnabled, onVocalSeparationEnabledChange) = rememberPreference(
         VocalSeparationModelEnabledKey,
         defaultValue = true,
@@ -210,6 +221,13 @@ fun PlayerAppearanceSettings(
         defaultValue = true,
     )
     val context = LocalContext.current
+    val mmsDownloadState by MmsForcedAligner.downloadState.collectAsState()
+    var mmsDownloaded by remember { mutableStateOf(MmsForcedAligner.isModelDownloaded(context.filesDir)) }
+    LaunchedEffect(mmsDownloadState.isDownloading) {
+        if (!mmsDownloadState.isDownloading) {
+            mmsDownloaded = MmsForcedAligner.isModelDownloaded(context.filesDir)
+        }
+    }
     val isNothing = MaterialTheme.isNothingTheme
     val availableArtworkStyles = remember(isNothing) {
         if (isNothing) {
@@ -307,7 +325,7 @@ fun PlayerAppearanceSettings(
     var showPlayerBackgroundDialog by rememberSaveable { mutableStateOf(false) }
     var showArtworkStyleDialog by rememberSaveable { mutableStateOf(false) }
     var showSliderOptionDialog by rememberSaveable { mutableStateOf(false) }
-    var showCanvasSourceDialog by rememberSaveable { mutableStateOf(false) }
+    var showMotionArtSourceDialog by rememberSaveable { mutableStateOf(false) }
     var showSensitivityDialog by rememberSaveable { mutableStateOf(false) }
     var showMeshIntensityDialog by rememberSaveable { mutableStateOf(false) }
     var showCrossfadeDialog by rememberSaveable { mutableStateOf(false) }
@@ -398,21 +416,21 @@ fun PlayerAppearanceSettings(
         )
     }
 
-    if (showCanvasSourceDialog) {
+    if (showMotionArtSourceDialog) {
         EnumDialog(
-            onDismiss = { showCanvasSourceDialog = false },
+            onDismiss = { showMotionArtSourceDialog = false },
             onSelect = {
-                onCanvasSourceChange(it)
-                showCanvasSourceDialog = false
+                onMotionArtSourceChange(it)
+                showMotionArtSourceDialog = false
             },
             title = stringResource(R.string.canvas_source),
             current = canvasSource,
-            values = listOf(CanvasSource.AUTO, CanvasSource.APPLE_MUSIC, CanvasSource.SPOTIFY),
+            values = listOf(MotionArtSource.AUTO, MotionArtSource.APPLE_MUSIC, MotionArtSource.SPOTIFY),
             valueText = {
                 when (it) {
-                    CanvasSource.AUTO -> stringResource(R.string.canvas_source_auto)
-                    CanvasSource.APPLE_MUSIC -> stringResource(R.string.canvas_source_apple)
-                    CanvasSource.SPOTIFY -> stringResource(R.string.canvas_source_spotify)
+                    MotionArtSource.AUTO -> stringResource(R.string.canvas_source_auto)
+                    MotionArtSource.APPLE_MUSIC -> stringResource(R.string.canvas_source_apple)
+                    MotionArtSource.SPOTIFY -> stringResource(R.string.canvas_source_spotify)
                     else -> stringResource(R.string.canvas_source_auto)
                 }
             },
@@ -752,6 +770,33 @@ fun PlayerAppearanceSettings(
                         onClick = { onArtworkMorphEnabledChange(!artworkMorphEnabled) },
                     ),
                     Material3SettingsItem(
+                        icon = painterResource(R.drawable.gradient),
+                        title = { Text("Immersive Motion Art morph") },
+                        description = {
+                            Text(
+                                "Long-press Full Player artwork to morph Static Card ↔ Full-Bleed Motion Art (songs with Motion Art only)",
+                            )
+                        },
+                        trailingContent = {
+                            Switch(
+                                checked = immersiveMotionMorph,
+                                onCheckedChange = onImmersiveMotionMorphChange,
+                                thumbContent = {
+                                    Icon(
+                                        painter = painterResource(
+                                            id = if (immersiveMotionMorph) R.drawable.check else R.drawable.close,
+                                        ),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(SwitchDefaults.IconSize),
+                                    )
+                                },
+                            )
+                        },
+                        onClick = {
+                            onImmersiveMotionMorphChange(!immersiveMotionMorph)
+                        },
+                    ),
+                    Material3SettingsItem(
                         isHighlighted = (highlightKey == "Show codec on player"),
                         icon = painterResource(R.drawable.info),
                         title = { Text("Show codec on player") },
@@ -1007,6 +1052,45 @@ fun PlayerAppearanceSettings(
                     } else {
                         null
                     },
+                    Material3SettingsItem(
+                        icon = painterResource(R.drawable.lyrics),
+                        title = { Text("Multilingual Forced Aligner (MMS-FA)") },
+                        description = {
+                            Text(
+                                when {
+                                    mmsDownloadState.isDownloading ->
+                                        "Downloading MMS-FA (~230 MB)… ${(mmsDownloadState.progress * 100).toInt()}%"
+                                    mmsDownloadState.error != null ->
+                                        "Download failed · Turn on to retry (~230 MB)"
+                                    mmsDownloaded && mmsForcedAlignment ->
+                                        "Active for 1,130+ languages · Turn off to remove (~230 MB)"
+                                    else ->
+                                        "High-accuracy alignment for 1,130+ languages · Heavy (~230 MB, higher RAM/CPU). Removes automatically when turned off."
+                                },
+                            )
+                        },
+                        trailingContent = {
+                            Switch(
+                                checked = mmsForcedAlignment && (mmsDownloaded || mmsDownloadState.isDownloading),
+                                onCheckedChange = { enabled ->
+                                    if (enabled) {
+                                        onMmsForcedAlignmentChange(true)
+                                        if (!mmsDownloaded && !mmsDownloadState.isDownloading) {
+                                            MmsForcedAligner.startDownloadIfMissing(context.filesDir) {
+                                                mmsDownloaded = MmsForcedAligner.isModelDownloaded(context.filesDir)
+                                            }
+                                        }
+                                    } else {
+                                        onMmsForcedAlignmentChange(false)
+                                        if (!mmsDownloadState.isDownloading) {
+                                            MmsForcedAligner.deleteModel(context.filesDir)
+                                            mmsDownloaded = false
+                                        }
+                                    }
+                                },
+                            )
+                        },
+                    ),
                 ),
             )
 

@@ -9,6 +9,7 @@ import androidx.annotation.OptIn
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import pushkar.chorus.music.ui.theme.ChorusMotion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -74,8 +75,8 @@ internal enum class DriftAction { IGNORE, NUDGE, SEEK }
 internal fun classifyVideoDrift(driftMs: Long): DriftAction {
     val absDrift = abs(driftMs)
     return when {
-        absDrift <= 25L -> DriftAction.IGNORE
-        absDrift > 450L -> DriftAction.SEEK
+        absDrift <= 18L -> DriftAction.IGNORE
+        absDrift > 350L -> DriftAction.SEEK
         else -> DriftAction.NUDGE
     }
 }
@@ -533,7 +534,7 @@ object MusicVideoEngine {
                 }
             }
             DriftAction.NUDGE -> {
-                val factor = if (drift > 0) 1.04f else 0.96f
+                val factor = if (drift > 0) 1.03f else 0.97f
                 video.playbackParameters = PlaybackParameters((baseSpeed * factor).coerceIn(0.5f, 2f))
             }
             DriftAction.SEEK -> {
@@ -613,7 +614,10 @@ internal fun MusicVideoSurface(
 
     val videoAlpha by animateFloatAsState(
         targetValue = if (rendered) 1f else 0f,
-        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        animationSpec = tween(
+            durationMillis = if (ChorusMotion.isThermalSafe) 120 else 220,
+            easing = ChorusMotion.EaseGlide,
+        ),
         label = "musicVideoFade",
     )
 

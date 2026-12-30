@@ -142,6 +142,23 @@
 -keep class androidx.compose.foundation.style.** { *; }
 -keepclassmembers class androidx.compose.foundation.style.** { *; }
 
+# =====================================================================
+# 7. Media3 Session & Media Notification (prevent R8 Full Mode breakage)
+# =====================================================================
+-keep class androidx.media3.session.MediaSessionService { *; }
+-keep class androidx.media3.session.MediaLibraryService { *; }
+-keep class androidx.media3.session.MediaNotificationManager { *; }
+-keep class androidx.media3.session.MediaNotificationManager$** { *; }
+-keep class androidx.media3.session.DefaultMediaNotificationProvider { *; }
+-keep class androidx.media3.session.DefaultMediaNotificationProvider$** { *; }
+-keep interface androidx.media3.session.MediaNotification$Provider { *; }
+-keep class androidx.media3.session.MediaNotification { *; }
+-keep class androidx.media3.session.CommandButton { *; }
+-keep class androidx.media3.session.SessionCommand { *; }
+-keep class androidx.media.app.NotificationCompat$MediaStyle { *; }
+-keep class pushkar.chorus.music.playback.MusicService { *; }
+-keep class pushkar.chorus.music.playback.MediaLibrarySessionCallback { *; }
+
 # Suppress benign third-party warnings
 -dontwarn javax.servlet.ServletContainerInitializer
 -dontwarn org.bouncycastle.jsse.**

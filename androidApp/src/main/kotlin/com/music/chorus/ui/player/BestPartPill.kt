@@ -2,6 +2,7 @@ package pushkar.chorus.music.ui.player
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
+import pushkar.chorus.music.ui.theme.ChorusMotion
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -142,8 +143,8 @@ fun BestPartPill(
 
     AnimatedVisibility(
         visible = isVisible,
-        enter = fadeIn(tween(BEST_PART_FADE_MS)),
-        exit = fadeOut(tween(BEST_PART_FADE_MS)),
+        enter = fadeIn(tween(durationMillis = if (ChorusMotion.isThermalSafe) 120 else BEST_PART_FADE_MS, easing = ChorusMotion.EaseGlide)),
+        exit = fadeOut(tween(durationMillis = if (ChorusMotion.isThermalSafe) 120 else BEST_PART_FADE_MS, easing = ChorusMotion.EaseGlide)),
         modifier = modifier,
     ) {
         Surface(

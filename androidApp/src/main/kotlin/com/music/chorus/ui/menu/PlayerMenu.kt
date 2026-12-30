@@ -553,16 +553,17 @@ fun PlayerMenu(
                     if (!isFlowVideoActive) {
                         add(
                             Material3MenuItemData(
-                                title = { Text(text = "Music Flow") },
+                                title = { Text(text = "Chorus Cues") },
                                 icon = {
                                     Icon(
-                                        painter = painterResource(R.drawable.radio),
+                                        painter = painterResource(R.drawable.ic_chorus_cues),
                                         contentDescription = null,
                                         modifier = Modifier.size(24.dp),
                                     )
                                 },
                                 onClick = {
-                                    navController.navigate("music_flow")
+                                    pushkar.chorus.music.ChorusCues.ChorusCuesSession.startFromCurrentTrack()
+                                    navController.navigate("chorus_cues")
                                     playerBottomSheetState.collapseSoft()
                                     onDismiss()
                                 },

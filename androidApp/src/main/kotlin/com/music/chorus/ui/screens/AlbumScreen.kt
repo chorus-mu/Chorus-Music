@@ -50,6 +50,7 @@ import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarScrollBehavior
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -110,7 +111,7 @@ import pushkar.chorus.music.LocalPlayerConnection
 import pushkar.chorus.music.R
 import pushkar.chorus.music.constants.HideExplicitKey
 import pushkar.chorus.music.constants.HideVideoSongsKey
-import pushkar.chorus.music.constants.AlbumCanvasEnabledKey
+import pushkar.chorus.music.constants.AlbumMotionArtEnabledKey
 import pushkar.chorus.music.db.entities.Album
 import pushkar.chorus.music.playback.ExoDownloadService
 import pushkar.chorus.music.playback.queues.LocalAlbumRadio
@@ -140,11 +141,12 @@ import pushkar.chorus.music.ui.menu.SelectionSongMenu
 import pushkar.chorus.music.ui.menu.SongMenu
 import pushkar.chorus.music.ui.menu.OnlineAlbumMenu
 import pushkar.chorus.music.ui.theme.NothingRed
+import pushkar.chorus.music.ui.theme.subtleButtonWash
 import pushkar.chorus.music.ui.theme.isNothingTheme
 import pushkar.chorus.music.ui.theme.nothing
 import pushkar.chorus.music.ui.utils.backToMain
 import pushkar.chorus.music.ui.utils.fadingEdge
-import pushkar.chorus.music.ui.player.CanvasArtworkPlayer
+import pushkar.chorus.music.ui.player.MotionArtPlayer
 import pushkar.chorus.music.utils.listItemShape
 import pushkar.chorus.music.utils.rememberEnumPreference
 import pushkar.chorus.music.utils.rememberPreference
@@ -184,20 +186,26 @@ fun AlbumScreen(
     val hideVideoSongsPref by rememberPreference(key = HideVideoSongsKey, defaultValue = false)
     val hideVideoSongs = if (dataSaverEnabled) true else hideVideoSongsPref
     val albumCanvasEnabledPref by rememberPreference(
-        key = pushkar.chorus.music.constants.CanvasThumbnailAnimationKey,
+        key = pushkar.chorus.music.constants.MotionArtEnabledKey,
         defaultValue = false,
     )
     val albumCanvasEnabled = if (dataSaverEnabled) false else albumCanvasEnabledPref
 
-    val canvasArtwork = rememberAlbumCanvas(
+    val canvasArtwork = rememberAlbumMotionArt(
         albumTitle = albumWithSongs?.album?.title,
         artistName = albumWithSongs?.artists?.firstOrNull()?.name,
         firstSongTitle = albumWithSongs?.songs?.firstOrNull()?.song?.title
     )
-    val albumCanvasSource by rememberEnumPreference(
-        key = pushkar.chorus.music.constants.CanvasSourceKey,
-        defaultValue = pushkar.chorus.music.constants.CanvasSource.AUTO,
+    val albumMotionArtSource by rememberEnumPreference(
+        key = pushkar.chorus.music.constants.MotionArtSourceKey,
+        defaultValue = pushkar.chorus.music.constants.MotionArtSource.AUTO,
     )
+    DisposableEffect(Unit) {
+        pushkar.chorus.music.ui.player.MotionArtFocusArbiter.setAlbumVisible(true)
+        onDispose {
+            pushkar.chorus.music.ui.player.MotionArtFocusArbiter.setAlbumVisible(false)
+        }
+    }
     LaunchedEffect(canvasArtwork?.animated, canvasArtwork?.videoUrl, albumCanvasEnabled) {
         if (!albumCanvasEnabled) return@LaunchedEffect
         val primary = canvasArtwork?.animated?.takeIf { it.isNotBlank() }
@@ -210,40 +218,23 @@ fun AlbumScreen(
             isFallback = fallback != null && url == fallback,
             surfaceTag = "album",
         )
-        pushkar.chorus.music.ui.player.CanvasVideoEngine.prewarm(
-            context = context,
-            url = url,
-            isPrimary = primary != null && url == primary,
-            isFallback = fallback != null && url == fallback,
-            surfaceTag = "player_hero",
-        )
     }
-    LaunchedEffect(albumWithSongs?.album?.id, albumCanvasEnabled, albumCanvasSource) {
+    LaunchedEffect(albumWithSongs?.album?.id, albumCanvasEnabled, albumMotionArtSource) {
         val albumData = albumWithSongs ?: return@LaunchedEffect
         if (!albumCanvasEnabled) return@LaunchedEffect
         val albumTitle = albumData.album.title
         val albumArtist = albumData.artists.firstOrNull()?.name
         albumData.songs.take(2).forEach { song ->
-            val resolved = pushkar.chorus.music.ui.player.CanvasArtworkResolver.resolveTrackCanvas(
+            val resolved = pushkar.chorus.music.ui.player.MotionArtResolver.resolveTrackCanvas(
                 mediaId = song.id,
                 songTitle = song.song.title,
                 artistName = song.artists.joinToString(", ") { it.name },
                 albumName = albumTitle,
                 albumArtistName = albumArtist,
-                canvasSource = albumCanvasSource,
+                canvasSource = albumMotionArtSource,
             )
-            val primary = resolved?.animated?.takeIf { it.isNotBlank() }
-            val fallback = resolved?.videoUrl?.takeIf { it.isNotBlank() }
-            val url = primary ?: fallback
-            if (url != null) {
-                pushkar.chorus.music.ui.player.CanvasVideoEngine.prewarm(
-                    context = context,
-                    url = url,
-                    isPrimary = primary != null && url == primary,
-                    isFallback = fallback != null && url == fallback,
-                    surfaceTag = "player_hero",
-                )
-            }
+            // Keep resolver cache warm without allocating extra player_hero ExoPlayer decoders
+            val _ = resolved
         }
     }
 
@@ -350,27 +341,32 @@ fun AlbumScreen(
                         }
                     }
             ) {
+                val hasWashBackdrop = pushkar.chorus.music.ui.theme.LocalGradientWashPreset.current != null &&
+                    !MaterialTheme.isNothingTheme
                 AsyncImage(
-                    model = albumThumbnail.resize(400, 400),
+                    model = albumThumbnail.resize(128, 128),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     alignment = Alignment.Center,
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Auto }
-                        .blur(55.dp, BlurredEdgeTreatment.Unbounded)
+                        .blur(24.dp)
+                        .fadingEdge(top = 0.dp, bottom = 180.dp)
                 )
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                0f to Color.Transparent,
-                                0.72f to Color.Transparent,
-                                1f to MaterialTheme.colorScheme.background,
+                if (!hasWashBackdrop) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    0f to Color.Transparent,
+                                    0.72f to Color.Transparent,
+                                    1f to pushkar.chorus.music.ui.theme.pageContainerColor(),
+                                )
                             )
-                        )
-                )
+                    )
+                }
             }
         }
 
@@ -411,7 +407,7 @@ fun AlbumScreen(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
 
-                    val isAlbumLiveCanvasActive = albumCanvasEnabled && canvasArtwork != null
+                    val isAlbumMotionArtActive = albumCanvasEnabled && canvasArtwork != null
                     val heroHazeState = remember { HazeState() }
                     val bgColor = MaterialTheme.colorScheme.background
                     Box(
@@ -420,9 +416,14 @@ fun AlbumScreen(
                             .height(artSizeDp)
                             .clipToBounds()
                     ) {
+                        val hasGradientWash = pushkar.chorus.music.ui.theme.LocalGradientWashPreset.current != null
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
+                                .then(
+                                    if (hasGradientWash) Modifier.fadingEdge(top = 0.dp, bottom = 180.dp)
+                                    else Modifier,
+                                )
                                 .hazeSource(state = heroHazeState)
                         ) {
                             AsyncImage(
@@ -433,9 +434,9 @@ fun AlbumScreen(
                                 alignment = Alignment.Center
                             )
 
-                            if (isAlbumLiveCanvasActive) {
+                            if (isAlbumMotionArtActive) {
                                 val isPlayerSettledExpanded = pushkar.chorus.music.LocalIsPlayerExpanded.current
-                                CanvasArtworkPlayer(
+                                MotionArtPlayer(
                                     primaryUrl = canvasArtwork.animated,
                                     fallbackUrl = canvasArtwork.videoUrl,
                                     isPlaying = !isPlayerSettledExpanded,
@@ -445,6 +446,7 @@ fun AlbumScreen(
                             }
                         }
 
+                        if (!hasGradientWash) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -490,6 +492,7 @@ fun AlbumScreen(
                                     )
                                 )
                         )
+                        }
 
                             Column(
                                 modifier = Modifier
@@ -619,33 +622,26 @@ fun AlbumScreen(
                                         contentAlignment = Alignment.Center,
                                         modifier = Modifier.fillMaxSize()
                                     ) {
-                                        Icon(
-                                            painter = painterResource(
-                                                if (albumWithSongs.album.bookmarkedAt != null) {
-                                                    R.drawable.favorite
-                                                } else {
-                                                    R.drawable.favorite_border
-                                                }
-                                            ),
-                                            contentDescription = if (albumWithSongs.album.bookmarkedAt != null) stringResource(
-                                                R.string.saved
-                                            ) else stringResource(R.string.save),
-                                            modifier = Modifier.size(22.dp),
-                                            tint = if (albumWithSongs.album.bookmarkedAt != null) {
-                                                MaterialTheme.colorScheme.error
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurface
-                                            }
+                                        pushkar.chorus.music.ui.component.ChorusBurstLikeIcon(
+                                            liked = albumWithSongs.album.bookmarkedAt != null,
+                                            iconType = pushkar.chorus.music.ui.component.BurstLikeIcon.HEART,
+                                            iconSize = 22.dp,
+                                            unlikedTint = MaterialTheme.colorScheme.onSurface,
                                         )
                                     }
                                 }
 
+                                val isCurrentAlbumLoaded = mediaMetadata?.let { meta ->
+                                    meta.album?.id == albumWithSongs.album.id ||
+                                        albumWithSongs.songs.any { it.id == meta.id }
+                                } == true
+                                val isCurrentAlbumPlaying = isPlaying && isCurrentAlbumLoaded
+                                val hasPlayWash = pushkar.chorus.music.ui.theme.LocalGradientWashPreset.current != null &&
+                                    !MaterialTheme.isNothingTheme
                                 androidx.compose.material3.Button(
                                     onClick = {
-                                        if (isPlaying && mediaMetadata?.album?.id == albumWithSongs.album.id) {
-                                            playerConnection.player.pause()
-                                        } else if (mediaMetadata?.album?.id == albumWithSongs.album.id) {
-                                            playerConnection.player.play()
+                                        if (isCurrentAlbumLoaded) {
+                                            playerConnection.togglePlayPause()
                                         } else {
                                             playerConnection.service.getAutomix(playlistId)
                                             playerConnection.playQueue(
@@ -655,7 +651,11 @@ fun AlbumScreen(
                                     },
                                     shape = CircleShape,
                                     colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                                        containerColor = if (MaterialTheme.isNothingTheme) NothingRed else MaterialTheme.colorScheme.primary,
+                                        containerColor = when {
+                                            MaterialTheme.isNothingTheme -> NothingRed
+                                            hasPlayWash -> Color.Transparent
+                                            else -> MaterialTheme.colorScheme.primary
+                                        },
                                         contentColor = if (MaterialTheme.isNothingTheme) Color.White else MaterialTheme.colorScheme.onPrimary
                                     ),
                                     contentPadding = androidx.compose.foundation.layout.PaddingValues(
@@ -665,6 +665,11 @@ fun AlbumScreen(
                                     modifier = Modifier
                                         .height(48.dp)
                                         .weight(1.5f)
+                                        .subtleButtonWash(
+                                            baseColor = MaterialTheme.colorScheme.primary,
+                                            shape = CircleShape,
+                                            isPrimary = true,
+                                        )
                                 ) {
                                     Row(
                                         horizontalArrangement = Arrangement.Center,
@@ -672,7 +677,7 @@ fun AlbumScreen(
                                     ) {
                                         Icon(
                                             painter = painterResource(
-                                                if (isPlaying && mediaMetadata?.album?.id == albumWithSongs.album.id)
+                                                if (isCurrentAlbumPlaying)
                                                     R.drawable.pause
                                                 else
                                                     R.drawable.play
@@ -683,7 +688,7 @@ fun AlbumScreen(
                                         )
                                         Spacer(Modifier.width(8.dp))
                                         Text(
-                                            text = if (isPlaying && mediaMetadata?.album?.id == albumWithSongs.album.id)
+                                            text = if (isCurrentAlbumPlaying)
                                                 stringResource(R.string.pause) else stringResource(R.string.play),
                                             style = MaterialTheme.typography.labelLarge,
                                             fontWeight = FontWeight.Bold,

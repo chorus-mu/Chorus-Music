@@ -25,7 +25,12 @@ data class SpeedDialItem(
             "SONG" -> SongItem(
                 id = id,
                 title = title,
-                artists = subtitle?.split(", ")?.map { Artist(name = it, id = null) } ?: emptyList(),
+                artists = subtitle
+                    ?.split(",")
+                    ?.map { it.trim() }
+                    ?.filter { it.isNotBlank() }
+                    ?.map { Artist(name = it, id = null) }
+                    ?: emptyList(),
                 thumbnail = thumbnailUrl ?: "",
                 explicit = explicit
             )

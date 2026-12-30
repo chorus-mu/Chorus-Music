@@ -420,6 +420,9 @@
 
 
 
+        <service
+            android:name="pushkar.chorus.music.ui.components.JammingFloatingBubbleService"
+            android:exported="false" />
     </application>
 
 </manifest>

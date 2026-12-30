@@ -66,6 +66,8 @@ import androidx.media3.extractor.ExtractorsFactory
 import androidx.media3.extractor.mkv.MatroskaExtractor
 import androidx.media3.extractor.mp4.FragmentedMp4Extractor
 import androidx.media3.session.CommandButton
+import androidx.media3.session.DefaultMediaNotificationProvider
+import pushkar.chorus.music.chorusmusic.updater.downloadmanager.ChorusNotificationProvider
 import androidx.media3.session.MediaController
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
@@ -155,7 +157,6 @@ import pushkar.chorus.music.extensions.toEnum
 import pushkar.chorus.music.extensions.toMediaItem
 import pushkar.chorus.music.extensions.toPersistQueue
 import pushkar.chorus.music.extensions.toQueue
-import pushkar.chorus.music.chorusmusic.updater.downloadmanager.ChorusNotificationProvider
 import pushkar.chorus.music.lyrics.LyricsHelper
 import pushkar.chorus.music.models.PersistPlayerState
 import pushkar.chorus.music.models.PersistQueue
@@ -352,6 +353,31 @@ class MusicService :
         player.volume = if (muted) 0f else playerVolume.value
     }
 
+    private var voiceDuckJob: kotlinx.coroutines.Job? = null
+    private var isVoiceDucking: Boolean = false
+
+    fun setVoiceDucking(active: Boolean) {
+        if (isVoiceDucking == active) return
+        isVoiceDucking = active
+        voiceDuckJob?.cancel()
+        if (isMuted.value) return
+        val baseVol = restorePlayerVolume(playerVolume.value)
+        val targetVol = if (active) baseVol * 0.40f else baseVol
+        val startVol = player.volume.coerceIn(0f, 1f)
+        voiceDuckJob = scope.launch(Dispatchers.Main) {
+            // Fast duck down (60ms) when someone speaks; smooth release back up (220ms) when silent
+            val steps = if (active) 5 else 10
+            val stepMs = if (active) 12L else 22L
+            for (i in 1..steps) {
+                val frac = i.toFloat() / steps.toFloat()
+                if (!isMuted.value) {
+                    player.volume = (startVol + (targetVol - startVol) * frac).coerceIn(0f, 1f)
+                }
+                kotlinx.coroutines.delay(stepMs)
+            }
+        }
+    }
+
     fun setPreferredAudioDevice(deviceId: Int?) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             val devices = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
@@ -487,14 +513,9 @@ class MusicService :
         }
     }
 
-    @Volatile
     private var isCurrentlyForeground = false
-
-    private fun isAppInForeground(): Boolean = runCatching {
-        val info = ActivityManager.RunningAppProcessInfo()
-        ActivityManager.getMyMemoryState(info)
-        info.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE
-    }.getOrDefault(false)
+    @Volatile
+    private var lastRealMediaNotification: Notification? = null
 
     private fun tryPromoteToForeground(notification: Notification): Boolean {
         return try {
@@ -522,20 +543,7 @@ class MusicService :
         }
     }
 
-    override fun startForegroundService(service: Intent): android.content.ComponentName? {
-        return try {
-            super.startForegroundService(service)
-        } catch (e: Exception) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && e is android.app.ForegroundServiceStartNotAllowedException) {
-                Timber.e(e, "Suppressed ForegroundServiceStartNotAllowedException in MusicService")
-                null
-            } else {
-                throw e
-            }
-        }
-    }
-
-    private fun buildPlaceholderNotification(): Notification {
+    private fun buildPlaceholderNotification(ongoing: Boolean = true): Notification {
         val nm = getSystemService(NotificationManager::class.java)
         nm?.createNotificationChannel(
             NotificationChannel(
@@ -550,13 +558,37 @@ class MusicService :
             Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE
         )
-        return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle(getString(R.string.music_player))
-            .setContentText("")
+        val meta = if (::player.isInitialized) player.mediaMetadata else null
+        val title = meta?.title?.toString()?.takeIf { it.isNotBlank() } ?: getString(R.string.music_player)
+        val artist = meta?.artist?.toString().orEmpty()
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setContentTitle(title)
+            .setContentText(artist)
             .setSmallIcon(R.drawable.ic_launcher_nobg)
             .setContentIntent(pending)
-            .setOngoing(true)
-            .build()
+            .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setOnlyAlertOnce(true)
+            .setOngoing(ongoing)
+        if (::mediaSession.isInitialized && !isMediaSessionReleased) {
+            builder.setStyle(androidx.media3.session.MediaStyleNotificationHelper.MediaStyle(mediaSession))
+        }
+        return builder.build()
+    }
+
+    override fun startForegroundService(service: Intent): android.content.ComponentName? {
+        return try {
+            super.startForegroundService(service)
+        } catch (e: Exception) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                e is android.app.ForegroundServiceStartNotAllowedException
+            ) {
+                Timber.tag("ChorusLifecycle").w(e, "Suppressed ForegroundServiceStartNotAllowedException in MusicService")
+                null
+            } else {
+                throw e
+            }
+        }
     }
 
     override fun onCreate() {
@@ -595,28 +627,184 @@ class MusicService :
                 com.music.chorus.utils.lastfm.LastFM.sessionKey = sessionKey
             }
         }
+        // Global Jamming observer: keeps chat, join, and host-approval alerts alive
+        // even when Chorus is minimized, swiped away, or the phone is in sleep mode.
+        scope.launch {
+            com.music.chorus.sync.ChorusSyncManager.ensureInitialized(this@MusicService)
+            var lastSeenJamMsgKey: String? = null
+            var lastPendingJoinIds: Set<String> = emptySet()
+            var lastConnectedUserIds: Set<String>? = null
+            com.music.chorus.sync.ChorusSyncManager.lt.state.collect { jamState ->
+                if (jamState.role == pushkar.chorus.music.sync.LtRole.NONE || jamState.roomCode.isNullOrBlank()) {
+                    pushkar.chorus.music.ui.components.JammingUnreadState.clear()
+                    pushkar.chorus.music.ui.components.JammingFloatingBubbleService.dismiss(this@MusicService)
+                    lastSeenJamMsgKey = null
+                    lastPendingJoinIds = emptySet()
+                    lastConnectedUserIds = null
+                    return@collect
+                }
+                val isFg = pushkar.chorus.music.ui.components.JammingUnreadState.isAppForeground
+                val notifMode = dataStore.get(pushkar.chorus.music.constants.JammingNotificationModeKey)
+                    .toEnum(pushkar.chorus.music.constants.JammingNotificationMode.ALL)
+                val roomLabel = jamState.roomCode?.let { "Room $it" } ?: "Jam Room"
 
-        try {
-            tryPromoteToForeground(buildPlaceholderNotification())
-        } catch (e: Exception) {
-            Timber.tag(TAG).e(e, "Failed to build foreground notification")
-            reportException(e)
+                // 1. Host approval requests (red dot + background/sleep notification)
+                val currentPendingIds = jamState.pendingJoins.map { it.userId }.toSet()
+                val newPending = jamState.pendingJoins.filter { it.userId !in lastPendingJoinIds }
+                if (newPending.isNotEmpty() && jamState.role == pushkar.chorus.music.sync.LtRole.HOST) {
+                    pushkar.chorus.music.ui.components.JammingUnreadState.recordIncomingMessage()
+                    if (!isFg && notifMode != pushkar.chorus.music.constants.JammingNotificationMode.OFF) {
+                        val req = newPending.last()
+                        pushkar.chorus.music.ui.components.JammingNotificationHelper.maybeNotifyBackground(
+                            context = this@MusicService,
+                            roomName = roomLabel,
+                            senderName = req.username,
+                            messageText = "Approval requested to join $roomLabel",
+                            myUsername = null,
+                            mode = pushkar.chorus.music.constants.JammingNotificationMode.ALL,
+                            isAppForeground = false,
+                        )
+                    }
+                }
+                lastPendingJoinIds = currentPendingIds
+
+                // 2. Member joined notifications (skip initial room snapshot)
+                val currentConnIds = jamState.users.filter { it.isConnected }.map { it.userId }.toSet()
+                val prevConn = lastConnectedUserIds
+                if (prevConn != null) {
+                    val joinedUsers = jamState.users.filter {
+                        it.isConnected && it.userId !in prevConn && it.userId != jamState.myId
+                    }
+                    if (joinedUsers.isNotEmpty()) {
+                        pushkar.chorus.music.ui.components.JammingUnreadState.recordIncomingMessage()
+                        if (!isFg && notifMode != pushkar.chorus.music.constants.JammingNotificationMode.OFF) {
+                            val who = joinedUsers.last().username
+                            pushkar.chorus.music.ui.components.JammingNotificationHelper.maybeNotifyBackground(
+                                context = this@MusicService,
+                                roomName = roomLabel,
+                                senderName = who,
+                                messageText = "joined $roomLabel",
+                                myUsername = null,
+                                mode = pushkar.chorus.music.constants.JammingNotificationMode.ALL,
+                                isAppForeground = false,
+                            )
+                        }
+                    }
+                }
+                lastConnectedUserIds = currentConnIds
+
+                // 3. Chat messages (real messages only — ignore ephemeral __EVENT__ / __TYPING__ / __RTC__)
+                val latest = jamState.chatMessages.lastOrNull {
+                    !it.text.startsWith("__EVENT__:") &&
+                        !it.text.startsWith("__TYPING__:") &&
+                        !it.text.startsWith("__RTC__:")
+                } ?: return@collect
+                val msgKey = latest.id.ifBlank { "${latest.userId}_${latest.sentAtMs}_${latest.text.hashCode()}" }
+                if (lastSeenJamMsgKey == null) {
+                    lastSeenJamMsgKey = msgKey
+                    return@collect
+                }
+                if (msgKey == lastSeenJamMsgKey) return@collect
+                lastSeenJamMsgKey = msgKey
+                if (latest.userId == jamState.myId) return@collect
+
+                pushkar.chorus.music.ui.components.JammingUnreadState.recordIncomingMessage()
+                if (!isFg) {
+                    val myUsername = jamState.users.firstOrNull { it.userId == jamState.myId }?.username
+                    val shouldAlert = pushkar.chorus.music.ui.components.JammingNotificationHelper.shouldAlert(
+                        messageText = latest.text,
+                        myUsername = myUsername,
+                        mode = notifMode,
+                    )
+                    if (!shouldAlert) return@collect
+
+                    pushkar.chorus.music.ui.components.JammingNotificationHelper.maybeNotifyBackground(
+                        context = this@MusicService,
+                        roomName = roomLabel,
+                        senderName = latest.username,
+                        messageText = latest.text,
+                        myUsername = myUsername,
+                        mode = notifMode,
+                        isAppForeground = false,
+                    )
+                    val bubbleEnabled = dataStore.get(pushkar.chorus.music.constants.JammingFloatingBubbleEnabledKey, false)
+                    if (bubbleEnabled) {
+                        pushkar.chorus.music.ui.components.JammingFloatingBubbleService.showOrUpdate(
+                            context = this@MusicService,
+                            roomName = roomLabel,
+                            lastSender = latest.username,
+                            lastMessage = latest.text,
+                            unreadCount = pushkar.chorus.music.ui.components.JammingUnreadState.unreadCount.value.coerceAtLeast(1),
+                            primaryColor = pushkar.chorus.music.ui.components.JammingUnreadState.bubblePrimaryColor,
+                            secondaryColor = pushkar.chorus.music.ui.components.JammingUnreadState.bubbleSecondaryColor,
+                            surfaceColor = pushkar.chorus.music.ui.components.JammingUnreadState.bubbleSurfaceColor,
+                        )
+                    }
+                }
+            }
         }
 
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = getSystemService(NotificationManager::class.java)
+            if (nm != null && nm.getNotificationChannel(CHANNEL_ID) == null) {
+                nm.createNotificationChannel(
+                    NotificationChannel(
+                        CHANNEL_ID,
+                        getString(R.string.music_player),
+                        NotificationManager.IMPORTANCE_LOW,
+                    ).apply {
+                        setShowBadge(false)
+                        enableVibration(false)
+                        setSound(null, null)
+                    },
+                )
+            }
+        }
         setMediaNotificationProvider(
             ChorusNotificationProvider(
                 this,
                 { NOTIFICATION_ID },
                 CHANNEL_ID,
                 R.string.music_player,
-                isLockscreenPlayerEnabled = { lockscreenPlayerManager?.isEnabled == true }
-            )
-                .apply {
-                    setSmallIcon(R.drawable.ic_launcher_nobg)
-                },
+                isLockscreenPlayerEnabled = { lockscreenPlayerManager?.isEnabled == true },
+                onNotificationBuilt = { lastRealMediaNotification = it },
+            ).apply {
+                setSmallIcon(R.drawable.ic_launcher_nobg)
+            },
         )
+        // Refresh notification player layout immediately whenever Jamming role changes (Host vs Guest vs None).
+        scope.launch(Dispatchers.Main) {
+            var lastRole = com.music.chorus.sync.ChorusSyncManager.lt.state.value.role
+            com.music.chorus.sync.ChorusSyncManager.lt.state.collect { st ->
+                if (st.role != lastRole) {
+                    lastRole = st.role
+                    updateNotification()
+                    if (::mediaSession.isInitialized && !isMediaSessionReleased) {
+                        try {
+                            onUpdateNotification(mediaSession, player.playWhenReady)
+                        } catch (_: Throwable) {
+                        }
+                    }
+                }
+            }
+        }
         player = createExoPlayer()
         player.addListener(this@MusicService)
+        player.addListener(
+            object : Player.Listener {
+                override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    if (isPlaying && ::mediaSession.isInitialized && !isMediaSessionReleased) {
+                        ensureMediaPlaybackNotification()
+                    }
+                }
+
+                override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                    if (mediaItem != null && player.playWhenReady && ::mediaSession.isInitialized && !isMediaSessionReleased) {
+                        ensureMediaPlaybackNotification()
+                    }
+                }
+            },
+        )
         equalizerService.updateAudioSessionId(player.audioSessionId)
         equalizerService.setOnSystemEffectSessionWantedChanged { wanted ->
             scope.launch(Dispatchers.Main) {
@@ -641,6 +829,8 @@ class MusicService :
             toggleStartRadio = ::toggleStartRadio
             toggleLibrary = ::toggleLibrary
         }
+        // Pass ExoPlayer directly (exact v2.1.1 / Echo-Music / BitChord pattern) so Media3's
+        // internal MediaNotificationManager always triggers ChorusNotificationProvider and OxygenOS media card.
         mediaSession =
             MediaLibrarySession
                 .Builder(this, player, mediaLibrarySessionCallback)
@@ -1076,11 +1266,7 @@ class MusicService :
 
         val silenceProcessor = SilenceDetectorAudioProcessor { handleLongSilenceDetected() }
 
-        runBlocking {
-            val skipSilence = dataStore.get(SkipSilenceKey, false)
-            val instantSkip = dataStore.get(SkipSilenceInstantKey, false)
-            silenceProcessor.instantModeEnabled = skipSilence && instantSkip
-        }
+        silenceProcessor.instantModeEnabled = false
 
         val player = ExoPlayer.Builder(this)
             .setMediaSourceFactory(createMediaSourceFactory())
@@ -1123,13 +1309,18 @@ class MusicService :
         playerSilenceProcessors[player] = silenceProcessor
 
         player.apply {
-            runBlocking {
-                val offload = dataStore.get(AudioOffload, false)
-                setOffloadEnabled(offload)
-                skipSilenceEnabled = dataStore.get(SkipSilenceKey, false)
-            }
+            skipSilenceEnabled = false
             addAnalyticsListener(PlaybackStatsListener(false, this@MusicService))
-
+        }
+        scope.launch(Dispatchers.IO) {
+            val skipSilence = dataStore.get(SkipSilenceKey, false)
+            val instantSkip = dataStore.get(SkipSilenceInstantKey, false)
+            val offload = dataStore.get(AudioOffload, false)
+            withContext(Dispatchers.Main) {
+                silenceProcessor.instantModeEnabled = skipSilence && instantSkip
+                player.setOffloadEnabled(offload)
+                player.skipSilenceEnabled = skipSilence
+            }
         }
         _playerFlow.value = player
         return player
@@ -1420,25 +1611,31 @@ class MusicService :
 
     private fun updateNotification() {
         if (!::mediaSession.isInitialized || isMediaSessionReleased) return
+        val likeButton = CommandButton
+            .Builder(CommandButton.ICON_UNDEFINED)
+            .setDisplayName(
+                getString(
+                    if (currentSong.value?.song?.liked == true) {
+                        R.string.action_remove_like
+                    } else {
+                        R.string.action_like
+                    },
+                ),
+            )
+            .setCustomIconResId(if (currentSong.value?.song?.liked == true) R.drawable.ic_heart else R.drawable.ic_heart_outline)
+            .setSessionCommand(CommandToggleLike)
+            .setEnabled(currentSong.value != null)
+            .build()
+        val isJamGuest = com.music.chorus.sync.ChorusSyncManager.lt.state.value.role ==
+            pushkar.chorus.music.sync.LtRole.GUEST
+        if (isJamGuest) {
+            // Members in a Jamming room get ONLY the Like/Heart button in the notification player.
+            mediaSession.setCustomLayout(listOf(likeButton))
+            return
+        }
         mediaSession.setCustomLayout(
             listOf(
-                CommandButton
-                    .Builder(CommandButton.ICON_UNDEFINED)
-                    .setDisplayName(
-                        getString(
-                            if (currentSong.value?.song?.liked ==
-                                true
-                            ) {
-                                R.string.action_remove_like
-                            } else {
-                                R.string.action_like
-                            },
-                        ),
-                    )
-                    .setCustomIconResId(if (currentSong.value?.song?.liked == true) R.drawable.ic_heart else R.drawable.ic_heart_outline)
-                    .setSessionCommand(CommandToggleLike)
-                    .setEnabled(currentSong.value != null)
-                    .build(),
+                likeButton,
                 CommandButton
                     .Builder(CommandButton.ICON_UNDEFINED)
                     .setDisplayName(
@@ -1473,6 +1670,27 @@ class MusicService :
                     .build(),
             ),
         )
+    }
+
+    private fun ensureMediaPlaybackNotification() {
+        if (!::mediaSession.isInitialized || isMediaSessionReleased) return
+        try {
+            val svcIntent = Intent(this, MusicService::class.java)
+            if (isCurrentlyForeground) {
+                startService(svcIntent)
+            } else if (tryPromoteToForeground(lastRealMediaNotification ?: buildPlaceholderNotification())) {
+                startService(svcIntent)
+            } else {
+                androidx.core.content.ContextCompat.startForegroundService(this, svcIntent)
+            }
+        } catch (t: Throwable) {
+            Timber.tag("ChorusLifecycle").w(t, "Failed to start MusicService foreground")
+        }
+        try {
+            onUpdateNotification(mediaSession, true)
+        } catch (t: Throwable) {
+            Timber.tag("ChorusLifecycle").w(t, "onUpdateNotification failed")
+        }
     }
 
     private suspend fun recoverSong(
@@ -1558,8 +1776,8 @@ class MusicService :
 
         if (!isOfflinePlayback) {
             val dataSaverEnabled = dataStore.get(pushkar.chorus.music.constants.DataSaverEnabledKey, false)
-            val canvasEnabled = !dataSaverEnabled && dataStore.get(pushkar.chorus.music.constants.CanvasThumbnailAnimationKey, false)
-            val canvasSource = dataStore.get(pushkar.chorus.music.constants.CanvasSourceKey).toEnum(pushkar.chorus.music.constants.CanvasSource.AUTO)
+            val canvasEnabled = !dataSaverEnabled && dataStore.get(pushkar.chorus.music.constants.MotionArtEnabledKey, false)
+            val canvasSource = dataStore.get(pushkar.chorus.music.constants.MotionArtSourceKey).toEnum(pushkar.chorus.music.constants.MotionArtSource.AUTO)
             pushkar.chorus.music.ui.utils.MediaMetadataResolver.prefetchForMetadata(
                 meta = effectiveMetadata,
                 context = this,
@@ -2393,7 +2611,6 @@ class MusicService :
         }
 
         if (playWhenReady) {
-            ensureServiceStarted()
             setupLoudnessEnhancer()
             resumeRampJob?.cancel()
             if (!isMuted.value) {
@@ -2446,10 +2663,6 @@ class MusicService :
             updateWidgetUI(player.isPlaying)
             lockscreenPlayerManager?.onPlaybackStateChanged(player.isPlaying)
             if (player.isPlaying) {
-                ensureServiceStarted()
-                if (::mediaSession.isInitialized && !isMediaSessionReleased) {
-                    onUpdateNotification(mediaSession, true)
-                }
                 startWidgetUpdates()
                 acquireWifiLock()
             } else {
@@ -2488,17 +2701,21 @@ class MusicService :
         }
 
         if (events.containsAny(Player.EVENT_IS_PLAYING_CHANGED)) {
-            scrobbleManager?.onPlayerStateChanged(player.isPlaying, player.currentMetadata, duration = player.duration)
+            val isJamGuest = com.music.chorus.sync.ChorusSyncManager.lt.state.value.role ==
+                pushkar.chorus.music.sync.LtRole.GUEST
+            if (!isJamGuest) {
+                scrobbleManager?.onPlayerStateChanged(player.isPlaying, player.currentMetadata, duration = player.duration)
 
-            if (player.isPlaying) {
-                player.currentMediaItem?.mediaId?.let { mediaId ->
-                    if (listenBrainzCurrentMediaId != mediaId) {
-                        checkAndSubmitListenBrainzFinished()
-                        listenBrainzCurrentMediaId = mediaId
-                        listenBrainzCurrentStartTs = System.currentTimeMillis()
-                        scrobbleManager?.onSongStart(player.currentMetadata, duration = player.duration)
+                if (player.isPlaying) {
+                    player.currentMediaItem?.mediaId?.let { mediaId ->
+                        if (listenBrainzCurrentMediaId != mediaId) {
+                            checkAndSubmitListenBrainzFinished()
+                            listenBrainzCurrentMediaId = mediaId
+                            listenBrainzCurrentStartTs = System.currentTimeMillis()
+                            scrobbleManager?.onSongStart(player.currentMetadata, duration = player.duration)
+                        }
+                        checkAndSubmitListenBrainzPlayingNow(mediaId)
                     }
-                    checkAndSubmitListenBrainzPlayingNow(mediaId)
                 }
             }
         }
@@ -3595,8 +3812,9 @@ class MusicService :
                         .setAudioTrackBufferSizeProvider(
                             @Suppress("DEPRECATION")
                             DefaultAudioTrackBufferSizeProvider.Builder()
-                                .setMinPcmBufferDurationUs(250_000)
-                                .setMaxPcmBufferDurationUs(750_000)
+                                .setMinPcmBufferDurationUs(750_000)
+                                .setMaxPcmBufferDurationUs(1_500_000)
+                                .setPcmBufferMultiplicationFactor(4)
                                 .build(),
                         )
                         .build(),
@@ -3629,6 +3847,11 @@ class MusicService :
         eventTime: AnalyticsListener.EventTime,
         playbackStats: PlaybackStats,
     ) {
+        // Songs played as a Jamming guest stay private — never pollute history, stats, or YouTube algorithm.
+        // Only songs explicitly liked by the member enter their Liked library / algorithm.
+        if (com.music.chorus.sync.ChorusSyncManager.lt.state.value.role == pushkar.chorus.music.sync.LtRole.GUEST) {
+            return
+        }
         if (eventTime.timeline.isEmpty || eventTime.windowIndex !in 0 until eventTime.timeline.windowCount) return
         val mediaItem = eventTime.timeline.getWindow(eventTime.windowIndex, Timeline.Window()).mediaItem
         val historyDurationMs = 30000f
@@ -3759,9 +3982,8 @@ class MusicService :
     }
 
     override fun onDestroy() {
-        Timber.tag("ChorusLifecycle").d("MusicService.onDestroy(isCurrentlyForeground=$isCurrentlyForeground)")
+        Timber.tag("ChorusLifecycle").d("MusicService.onDestroy()")
         isRunning = false
-        isCurrentlyForeground = false
         crossmixController?.release()
         crossmixController = null
         standbyPlayer?.let { sp ->
@@ -3785,6 +4007,7 @@ class MusicService :
 
         try {
             stopForeground(STOP_FOREGROUND_REMOVE)
+            lastRealMediaNotification = null
             val nm = getSystemService(NotificationManager::class.java)
             nm?.cancel(NOTIFICATION_ID)
             nm?.cancelAll()
@@ -3871,9 +4094,9 @@ class MusicService :
             Timber.tag(TAG).e(e, "Error dismissing lockscreen player")
         }
 
-        isCurrentlyForeground = false
         try {
             stopForeground(STOP_FOREGROUND_REMOVE)
+            lastRealMediaNotification = null
             val nm = getSystemService(NotificationManager::class.java)
             nm?.cancel(NOTIFICATION_ID)
             nm?.cancelAll()
@@ -3903,21 +4126,6 @@ class MusicService :
         stopSelf()
     }
 
-    private fun ensureServiceStarted() {
-        try {
-            val intent = Intent(this, MusicService::class.java)
-            if (isCurrentlyForeground) {
-                startService(intent)
-            } else if (tryPromoteToForeground(buildPlaceholderNotification())) {
-                startService(intent)
-            } else {
-                androidx.core.content.ContextCompat.startForegroundService(this, intent)
-            }
-        } catch (e: Exception) {
-            Timber.tag("ChorusLifecycle").w(e, "ensureServiceStarted suppressed (isCurrentlyForeground=$isCurrentlyForeground)")
-        }
-    }
-
     private fun releaseIdleStandbyPlayer() {
         if (isCrossmixTransitioning.value) return
         standbyPlayer?.let { sp ->
@@ -3942,7 +4150,7 @@ class MusicService :
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        Timber.tag("ChorusLifecycle").d("MusicService.onTrimMemory(level=$level, isCurrentlyForeground=$isCurrentlyForeground)")
+        Timber.tag("ChorusLifecycle").d("MusicService.onTrimMemory(level=$level)")
         if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
             trimSongUrlCache(clearAll = false)
         }
@@ -3963,7 +4171,14 @@ class MusicService :
             Timber.tag(TAG).d("onTaskRemoved ignored for LockscreenActivity task")
             return
         }
-        val stopOnTaskClear = dataStore.get(StopMusicOnTaskClearKey, false)
+        val jamState = com.music.chorus.sync.ChorusSyncManager.lt.state.value
+        val inActiveJamRoom = jamState.role != pushkar.chorus.music.sync.LtRole.NONE &&
+            !jamState.roomCode.isNullOrBlank()
+        if (inActiveJamRoom) {
+            Timber.tag("ChorusLifecycle").d("MusicService.onTaskRemoved skipped — active Jamming room ${jamState.roomCode}")
+            return
+        }
+        val stopOnTaskClear = dataStore.get(StopMusicOnTaskClearKey, true)
         Timber.tag("ChorusLifecycle").d("MusicService.onTaskRemoved(stopOnTaskClear=$stopOnTaskClear)")
         if (stopOnTaskClear) {
             try {
@@ -3973,6 +4188,11 @@ class MusicService :
             } catch (_: Exception) {}
             teardownAndPurgeEverything()
         } else {
+            if (::player.isInitialized && player.mediaItemCount > 0 &&
+                player.playbackState != Player.STATE_IDLE && player.playbackState != Player.STATE_ENDED
+            ) {
+                return
+            }
             super.onTaskRemoved(rootIntent)
         }
     }
@@ -3981,10 +4201,36 @@ class MusicService :
         if (::mediaSession.isInitialized && !isMediaSessionReleased) mediaSession else null
 
     override fun onUpdateNotification(session: MediaSession, startInForegroundRequired: Boolean) {
+        val keepMediaCardVisible = ::player.isInitialized &&
+            player.mediaItemCount > 0 &&
+            player.playbackState != Player.STATE_IDLE &&
+            player.playbackState != Player.STATE_ENDED
+        val effectiveForeground = startInForegroundRequired ||
+            (keepMediaCardVisible && (isCurrentlyForeground || player.playWhenReady))
         try {
-            super.onUpdateNotification(session, startInForegroundRequired)
-            if (!startInForegroundRequired) {
-                isCurrentlyForeground = false
+            super.onUpdateNotification(session, effectiveForeground)
+            isCurrentlyForeground = effectiveForeground
+            if (keepMediaCardVisible) {
+                val nm = getSystemService(NotificationManager::class.java)
+                if (nm?.activeNotifications?.any { it.id == NOTIFICATION_ID } != true) {
+                    tryPromoteToForeground(lastRealMediaNotification ?: buildPlaceholderNotification(ongoing = true))
+                }
+                // Guard against Media3 async notification callback dropping id=888 after pause/next/prev/like/repeat.
+                Handler(Looper.getMainLooper()).postDelayed(
+                    {
+                        if (!isMediaSessionReleased && ::player.isInitialized &&
+                            player.mediaItemCount > 0 &&
+                            player.playbackState != Player.STATE_IDLE &&
+                            player.playbackState != Player.STATE_ENDED
+                        ) {
+                            val liveNm = getSystemService(NotificationManager::class.java)
+                            if (liveNm?.activeNotifications?.any { it.id == NOTIFICATION_ID } != true) {
+                                tryPromoteToForeground(lastRealMediaNotification ?: buildPlaceholderNotification(ongoing = true))
+                            }
+                        }
+                    },
+                    450L,
+                )
             }
         } catch (e: Exception) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
@@ -3992,7 +4238,7 @@ class MusicService :
             ) {
                 isCurrentlyForeground = false
                 Timber.tag("ChorusLifecycle").w(e, "Suppressed ForegroundServiceStartNotAllowedException in onUpdateNotification")
-                if (startInForegroundRequired) {
+                if (effectiveForeground) {
                     val _ = runCatching { super.onUpdateNotification(session, false) }
                 }
             } else {
@@ -4002,13 +4248,16 @@ class MusicService :
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        // Always satisfy Context.startForegroundService() synchronously to prevent ANR on Android 12–16.
-        tryPromoteToForeground(buildPlaceholderNotification())
+        // Always satisfy Context.startForegroundService() synchronously to prevent ANR on Android 12–16,
+        // without flashing a placeholder over an already-promoted notification.
+        if (!isCurrentlyForeground) {
+            tryPromoteToForeground(buildPlaceholderNotification())
+        }
         if (::mediaSession.isInitialized && !isMediaSessionReleased) {
             try {
-                onUpdateNotification(mediaSession, true)
+                onUpdateNotification(mediaSession, player.playWhenReady || isCurrentlyForeground)
             } catch (e: Exception) {
-                Timber.tag("ChorusLifecycle").e(e, "Failed to update media notification in onStartCommand")
+                android.util.Log.e("ChorusNotif", "Failed to update media notification in onStartCommand", e)
             }
         }
         when (intent?.action) {
@@ -4101,8 +4350,7 @@ class MusicService :
             }
         }
 
-        super.onStartCommand(intent, flags, startId)
-        return START_STICKY
+        return super.onStartCommand(intent, flags, startId)
     }
 
     private fun updateWidgetUI(isPlaying: Boolean) {

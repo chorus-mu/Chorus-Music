@@ -628,10 +628,8 @@ class PlayerConnection(
 
         val offsetMs = when {
             sbIntroMs != null -> (sbIntroMs - audioSbIntroMs).coerceIn(-45_000L, 60_000L)
-            videoMeta.duration > 0 && audioMeta.duration > 0 -> {
-                val deltaSec = videoMeta.duration - audioMeta.duration
-                if (deltaSec in 2..60) deltaSec * 1000L else 0L
-            }
+            // Never guess an intro offset from total duration delta: a longer video
+            // usually has an outro/credits, so adding deltaSec jumps audio forward!
             else -> 0L
         }
         videoStreamOffsets[key] = offsetMs
@@ -650,10 +648,12 @@ class PlayerConnection(
         }
         val originalVolume = player.volume.coerceIn(0f, 1f)
         try {
-            // Ultra-short micro-fade to prevent clicks without leaving a noticeable audio cut
-            for (step in 3 downTo 1) {
-                player.volume = originalVolume * (step / 4f)
-                delay(8L)
+            // Smooth ChorusMotion.EaseGlide-shaped fade-out right at swap (no dead silence gap).
+            val fadeSteps = 4
+            for (step in (fadeSteps - 1) downTo 1) {
+                val t = step.toFloat() / fadeSteps.toFloat()
+                player.volume = originalVolume * pushkar.chorus.music.ui.theme.ChorusMotion.EaseGlide.transform(t)
+                delay(6L)
             }
             if (player.currentMediaItem?.mediaId != expectedCurrentId) return
             val currentIndex = player.currentMediaItemIndex
@@ -675,15 +675,16 @@ class PlayerConnection(
                 // Disallow video only AFTER swapping so the video album art never flashes first
                 MusicVideoEngine.disallowVideo(expectedCurrentId)
             }
-            // Wait briefly for the pre-warmed stream to enter STATE_READY with tight 10ms polling
+            // Wait tightly for the pre-warmed audio stream to become ready before ramping back up
             var waited = 0L
-            while (waited < 800L && player.playbackState == Player.STATE_BUFFERING) {
-                delay(10L)
-                waited += 10L
+            while (waited < 600L && player.playbackState == Player.STATE_BUFFERING) {
+                delay(8L)
+                waited += 8L
             }
-            for (step in 1..4) {
-                player.volume = originalVolume * (step / 4f)
-                delay(10L)
+            for (step in 1..fadeSteps) {
+                val t = step.toFloat() / fadeSteps.toFloat()
+                player.volume = originalVolume * pushkar.chorus.music.ui.theme.ChorusMotion.EaseGlide.transform(t)
+                delay(8L)
             }
         } finally {
             player.volume = originalVolume
@@ -771,6 +772,43 @@ class PlayerConnection(
         return summaryCandidate?.toMediaMetadata()
     }
 
+    private suspend fun resolvePlayableAudioCounterpart(
+        source: MediaMetadata,
+    ): MediaMetadata? {
+        val counterpartResult = withTimeoutOrNull(VIDEO_COUNTERPART_LOOKUP_TIMEOUT_MS) {
+            YouTube.resolveCounterpart(source.id, wantAudio = true)
+        }
+        val counterpart = counterpartResult?.getOrNull()
+        if (
+            counterpart != null &&
+            counterpart.id != source.id &&
+            MusicVideoMatcher.isAcceptableAudioCounterpart(counterpart, source)
+        ) {
+            return counterpart.toMediaMetadata()
+        }
+
+        // Fallback: search official album audio songs (FILTER_SONG) so switching Video -> Audio
+        // always lands on the real album track & album art instead of keeping the video item.
+        val queries = MusicVideoMatcher.buildAudioSearchQueries(source)
+        for (query in queries) {
+            val searchResult = withTimeoutOrNull(VIDEO_SEARCH_TIMEOUT_MS) {
+                YouTube.search(query, YouTube.SearchFilter.FILTER_SONG)
+            } ?: continue
+            val items = searchResult.getOrNull()?.items.orEmpty()
+            val bestAudio = items
+                .filterIsInstance<SongItem>()
+                .filter { it.id != source.id }
+                .map { it to MusicVideoMatcher.scoreAudioCandidate(it, source) }
+                .filter { (_, score) -> score >= MusicVideoMatcher.MIN_ACCEPT_SCORE }
+                .maxByOrNull { (_, score) -> score }
+                ?.first
+            if (bestAudio != null) {
+                return bestAudio.toMediaMetadata()
+            }
+        }
+        return null
+    }
+
     fun switchToVideo() {
         val currentMeta = mediaMetadata.value ?: return
         val currentId = currentMeta.id
@@ -808,16 +846,21 @@ class PlayerConnection(
                 if (player.currentMediaItem?.mediaId != currentId) return@launch
 
                 if (videoMeta != null && videoMeta.id != currentId) {
-                    // Pre-warm audio and kick off video stream prewarm concurrently
+                    // Pre-warm BOTH audio and video streams concurrently BEFORE touching playback
+                    // so there is zero audio cutout when swapping to the video version.
                     val offsetMs = withContext(Dispatchers.IO) {
                         val videoWarm = async { runCatching { MusicVideoEngine.prewarmVideoStream(videoMeta.id) } }
-                        service.prewarmAudioStream(videoMeta.id)
-                        videoWarm.start()
-                        computeStreamOffsetMs(
-                            audioMeta = currentMeta,
-                            videoMeta = videoMeta,
-                            toVideo = true,
-                        )
+                        val audioWarm = async { service.prewarmAudioStream(videoMeta.id) }
+                        val offsetAsync = async {
+                            computeStreamOffsetMs(
+                                audioMeta = currentMeta,
+                                videoMeta = videoMeta,
+                                toVideo = true,
+                            )
+                        }
+                        audioWarm.await()
+                        videoWarm.await()
+                        offsetAsync.await()
                     }
                     if (player.currentMediaItem?.mediaId != currentId) return@launch
                     audioCounterparts[videoMeta.id] = currentMeta
@@ -861,9 +904,7 @@ class PlayerConnection(
         scope.launch {
             try {
                 val audioMeta = audioCounterparts[currentId] ?: withContext(Dispatchers.IO) {
-                    YouTube.resolveCounterpart(currentId, wantAudio = true)
-                        .getOrNull()
-                        ?.toMediaMetadata()
+                    resolvePlayableAudioCounterpart(currentMeta)
                 }
                 if (audioMeta != null && audioMeta.id != currentId) {
                     val streamOffsetMs = withContext(Dispatchers.IO) {

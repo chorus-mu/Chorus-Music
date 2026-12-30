@@ -2,6 +2,8 @@ package pushkar.chorus.music.ui.theme
 
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.background
+import androidx.compose.ui.Modifier
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.geometry.Offset
@@ -271,4 +273,57 @@ fun MultiColorThemePreset.pillWashBrush(
             lerp(baseColor, primary, alpha * 0.62f),
         ),
     )
+}
+
+/**
+ * Subtle, eye-friendly gradient tint for track & component cards so they gently breathe
+ * with the active Gradient Wash without feeling loud or harsh on the eyes.
+ */
+fun MultiColorThemePreset.cardWashBrush(
+    baseColor: Color,
+    isDark: Boolean,
+    intensity: Float = DEFAULT_MULTI_COLOR_INTENSITY,
+): Brush {
+    val alpha = if (isDark) {
+        (intensity * 0.42f).coerceIn(0.05f, 0.14f)
+    } else {
+        (intensity * 0.25f).coerceIn(0.03f, 0.09f)
+    }
+    return Brush.linearGradient(
+        colors = listOf(
+            lerp(baseColor, primary, alpha),
+            lerp(baseColor, secondary, alpha * 0.65f),
+            lerp(baseColor, tertiary, alpha * 0.35f),
+        ),
+    )
+}
+
+/**
+ * Reusable, eye-friendly gradient tint for action buttons across Artist, Album, Playlist,
+ * and header rows. Primary buttons (Play) get a richer complementary tint; secondary
+ * circular buttons (Radio, Follow, Shuffle) get a softer wash so both stay distinct.
+ */
+@Composable
+fun Modifier.subtleButtonWash(
+    baseColor: Color,
+    shape: androidx.compose.ui.graphics.Shape = androidx.compose.foundation.shape.CircleShape,
+    isPrimary: Boolean = false,
+): Modifier {
+    val preset = LocalGradientWashPreset.current ?: return this
+    if (MaterialTheme.isNothingTheme) return this
+    val intensity = LocalMultiColorIntensity.current
+    val surface = MaterialTheme.colorScheme.surface
+    val isDark = androidx.core.graphics.ColorUtils.calculateLuminance(
+        android.graphics.Color.rgb(
+            (surface.red * 255).toInt(),
+            (surface.green * 255).toInt(),
+            (surface.blue * 255).toInt(),
+        ),
+    ) < 0.5
+    val brush = if (isPrimary) {
+        preset.pillWashBrush(baseColor = baseColor, isDark = isDark, intensity = (intensity * 1.15f).coerceAtMost(0.62f))
+    } else {
+        preset.cardWashBrush(baseColor = baseColor, isDark = isDark, intensity = (intensity * 1.35f).coerceAtMost(0.65f))
+    }
+    return this.background(brush = brush, shape = shape)
 }

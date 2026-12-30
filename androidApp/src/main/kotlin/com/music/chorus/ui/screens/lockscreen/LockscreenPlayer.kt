@@ -103,9 +103,9 @@ import dev.chrisbanes.haze.blur.hazeBlur
 import dev.chrisbanes.haze.hazeSource
 import pushkar.chorus.music.LocalPlayerConnection
 import pushkar.chorus.music.R
-import pushkar.chorus.music.constants.CanvasSource
-import pushkar.chorus.music.constants.CanvasSourceKey
-import pushkar.chorus.music.constants.CanvasThumbnailAnimationKey
+import pushkar.chorus.music.constants.MotionArtSource
+import pushkar.chorus.music.constants.MotionArtSourceKey
+import pushkar.chorus.music.constants.MotionArtEnabledKey
 import pushkar.chorus.music.constants.CropAlbumArtKey
 import pushkar.chorus.music.constants.DefaultBackdropCrossfadeMsKey
 import pushkar.chorus.music.constants.DefaultFullBleedArtKey
@@ -128,8 +128,8 @@ import pushkar.chorus.music.ui.component.PlayerSliderTrack
 import pushkar.chorus.music.ui.component.SquigglySlider
 import pushkar.chorus.music.ui.component.WaveformSlider
 import pushkar.chorus.music.ui.component.WavySlider
-import pushkar.chorus.music.ui.player.CanvasArtworkPlaybackCache
-import pushkar.chorus.music.ui.player.CanvasArtworkPlayer
+import pushkar.chorus.music.ui.player.MotionArtPlaybackCache
+import pushkar.chorus.music.ui.player.MotionArtPlayer
 import pushkar.chorus.music.ui.player.DefaultPlayPauseButton
 import pushkar.chorus.music.ui.player.DefaultPlayerBackdrop
 import pushkar.chorus.music.ui.player.HERO_FADE_FRACTION
@@ -144,7 +144,7 @@ import pushkar.chorus.music.ui.player.defaultChromeWhite
 import pushkar.chorus.music.ui.player.defaultDiscFill
 import pushkar.chorus.music.ui.player.defaultSliderInk
 import pushkar.chorus.music.ui.player.rememberCoverRotation
-import pushkar.chorus.music.ui.player.rememberTrackCanvasArtwork
+import pushkar.chorus.music.ui.player.rememberTrackMotionArt
 import pushkar.chorus.music.ui.player.rememberVinylAccentColor
 import pushkar.chorus.music.ui.player.vibrantChrome
 import pushkar.chorus.music.ui.theme.NothingFonts
@@ -203,6 +203,13 @@ fun LockscreenPlayer(
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     val playerConnection = LocalPlayerConnection.current ?: return
+
+    DisposableEffect(Unit) {
+        pushkar.chorus.music.ui.player.MotionArtFocusArbiter.setLockscreenActive(true)
+        onDispose {
+            pushkar.chorus.music.ui.player.MotionArtFocusArbiter.setLockscreenActive(false)
+        }
+    }
 
     val osConfig = remember { PhoneOsAdapter.getStyleConfig() }
 
@@ -282,8 +289,8 @@ fun LockscreenPlayer(
     val classicGradientAngle by rememberPreference(pushkar.chorus.music.constants.PlayerGradientAngleKey, 90f)
     val defaultMeshIntensity by rememberPreference(DefaultMeshIntensityKey, 1.0f)
     val defaultBackdropCrossfadeMs by rememberPreference(DefaultBackdropCrossfadeMsKey, 900)
-    val enableCanvasPref by rememberPreference(CanvasThumbnailAnimationKey, false)
-    val canvasSource by rememberEnumPreference(CanvasSourceKey, CanvasSource.AUTO)
+    val enableCanvasPref by rememberPreference(MotionArtEnabledKey, false)
+    val canvasSource by rememberEnumPreference(MotionArtSourceKey, MotionArtSource.AUTO)
     val songFullBleedMode = rawArtworkStyle == PlayerArtworkStyle.FULL_BLEED
 
     val aodEnabled by rememberPreference(LockscreenAodEnabledKey, defaultValue = false)
@@ -389,7 +396,7 @@ fun LockscreenPlayer(
     val isDimmedWallpaperAod = isAodActive && aodStyle == LockscreenAodStyle.IOS_DIMMED
     val aodFadeProgress by animateFloatAsState(
         targetValue = if (isAodActive) 1f else 0f,
-        animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 420, easing = pushkar.chorus.music.ui.theme.ChorusMotion.EaseGlide),
         label = "lockscreenAodFade",
     )
     val amoledOverlayAlpha = if (aodStyle == LockscreenAodStyle.AMOLED_BLACK) aodFadeProgress else 0f
@@ -430,7 +437,7 @@ fun LockscreenPlayer(
 
     val exitAlpha by animateFloatAsState(
         targetValue = if (isExiting) 0f else 1f,
-        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        animationSpec = pushkar.chorus.music.ui.theme.ChorusMotion.TabFadeSpec,
         label = "lockscreenExitAlpha",
     )
 
@@ -482,10 +489,10 @@ fun LockscreenPlayer(
         }
 
         val dimmedBgAlpha = 1f - (1f - aodImageAlpha) * dimmedAodProgress
-        var liveCanvasColor by remember(mediaMetadata?.id) {
+        var motionArtColor by remember(mediaMetadata?.id) {
             mutableStateOf<Color?>(null)
         }
-        var liveCanvasFrame by remember(mediaMetadata?.id) {
+        var motionArtFrame by remember(mediaMetadata?.id) {
             mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
         }
         val isLockscreenLivingMesh = !MaterialTheme.isNothingTheme && (
@@ -496,16 +503,16 @@ fun LockscreenPlayer(
             { bmp ->
                 val img = bmp.asImageBitmap()
                 val pixel = bmp.getPixel(bmp.width / 2, bmp.height / 2)
-                liveCanvasColor = Color(pixel)
-                liveCanvasFrame = img
+                motionArtColor = Color(pixel)
+                motionArtFrame = img
             }
         } else {
             null
         }
-        val animatedLiveCanvasColor by androidx.compose.animation.animateColorAsState(
-            targetValue = liveCanvasColor ?: Color.Transparent,
-            animationSpec = tween(durationMillis = 900, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-            label = "lockscreenLiveCanvasColorTone",
+        val animatedMotionArtColor by androidx.compose.animation.animateColorAsState(
+            targetValue = motionArtColor ?: Color.Transparent,
+            animationSpec = tween(durationMillis = 900, easing = pushkar.chorus.music.ui.theme.ChorusMotion.EaseGlide),
+            label = "lockscreenMotionArtColorTone",
         )
         Box(modifier = Modifier.fillMaxSize().hazeSource(lockscreenHaze)) {
             val bgAlphaModifier = Modifier
@@ -535,7 +542,7 @@ fun LockscreenPlayer(
                     trackKey = mediaMetadata?.id,
                     canvasActive = enableCanvasPref && !isAodActive,
                     precomputedMesh = lockscreenMesh,
-                    liveFrame = if (isLockscreenLivingMesh) liveCanvasFrame else null,
+                    liveFrame = if (isLockscreenLivingMesh) motionArtFrame else null,
                     modifier = bgAlphaModifier,
                 )
             }
@@ -546,7 +553,7 @@ fun LockscreenPlayer(
             }
 
             if (songFullBleedMode && mediaMetadata?.thumbnailUrl != null) {
-                val heroCanvas = rememberTrackCanvasArtwork(
+                val heroCanvas = rememberTrackMotionArt(
                     mediaId = mediaMetadata?.id,
                     songTitle = mediaMetadata?.title,
                     artistName = mediaMetadata?.artists?.joinToString(", ") { it.name },
@@ -560,7 +567,7 @@ fun LockscreenPlayer(
                 }
                 val heroStaticArtAlpha by animateFloatAsState(
                     targetValue = if (heroCanvas != null && enableCanvasPref && isHeroCanvasReady) 0f else 1f,
-                    animationSpec = tween(durationMillis = 180),
+                    animationSpec = pushkar.chorus.music.ui.theme.ChorusMotion.TabFadeSpec,
                     label = "lockscreenHeroStaticArtAlpha",
                 )
                 Box(
@@ -593,7 +600,7 @@ fun LockscreenPlayer(
                             )
                     )
                     if (heroCanvas != null && enableCanvasPref) {
-                        CanvasArtworkPlayer(
+                        MotionArtPlayer(
                             primaryUrl = heroCanvas.animated,
                             fallbackUrl = heroCanvas.videoUrl,
                             isPlaying = isPlaying && !pauseCanvasForAmoled,
@@ -941,7 +948,7 @@ internal fun LockscreenStyledArtwork(
     vinylTonearm: Boolean,
     cropAlbumArt: Boolean,
     isPlaying: Boolean,
-    canvasSource: CanvasSource,
+    canvasSource: MotionArtSource,
     enableCanvas: Boolean,
     mediaId: String?,
     songTitle: String?,
@@ -964,16 +971,16 @@ internal fun LockscreenStyledArtwork(
     val sleeveSize = if (isVinylSleeve) artSize * 0.80f else artSize
     val discOffsetX by animateDpAsState(
         targetValue = if (isVinylSleeve) sleeveSize * if (isPlaying) 0.23f else 0.14f else 0.dp,
-        animationSpec = spring(dampingRatio = 0.78f, stiffness = 220f),
+        animationSpec = pushkar.chorus.music.ui.theme.ChorusMotion.SheetSpring,
         label = "lockscreenVinylDiscOffset",
     )
     val sleeveOffsetX by animateDpAsState(
         targetValue = if (isVinylSleeve) -sleeveSize * if (isPlaying) 0.09f else 0.05f else 0.dp,
-        animationSpec = spring(dampingRatio = 0.78f, stiffness = 220f),
+        animationSpec = pushkar.chorus.music.ui.theme.ChorusMotion.SheetSpring,
         label = "lockscreenVinylSleeveOffset",
     )
 
-    val canvasArtwork = rememberTrackCanvasArtwork(
+    val canvasArtwork = rememberTrackMotionArt(
         mediaId = mediaId,
         songTitle = songTitle,
         artistName = artistName,
@@ -1021,7 +1028,7 @@ internal fun LockscreenStyledArtwork(
                 }
                 val cardStaticArtAlpha by animateFloatAsState(
                     targetValue = if (canvasArtwork != null && isCardCanvasReady) 0f else 1f,
-                    animationSpec = tween(durationMillis = 180),
+                    animationSpec = pushkar.chorus.music.ui.theme.ChorusMotion.TabFadeSpec,
                     label = "lockscreenCardStaticArtAlpha",
                 )
                 AsyncImage(
@@ -1034,7 +1041,7 @@ internal fun LockscreenStyledArtwork(
                         .graphicsLayer { alpha = cardStaticArtAlpha },
                 )
                 if (canvasArtwork != null) {
-                    CanvasArtworkPlayer(
+                    MotionArtPlayer(
                         primaryUrl = canvasArtwork.animated,
                         fallbackUrl = canvasArtwork.videoUrl,
                         isPlaying = isPlaying,
@@ -1251,11 +1258,12 @@ internal fun LockscreenPlayerTemplateCard(
                                 shape = CircleShape,
                             ),
                     )
-                    Icon(
-                        imageVector = if (isLiked) Icons.Rounded.Star else Icons.Rounded.StarOutline,
-                        contentDescription = null,
-                        tint = if (isLiked) likedRed else nothingTokens.textPrimary,
-                        modifier = Modifier.size(starIconSize)
+                    pushkar.chorus.music.ui.component.ChorusBurstLikeIcon(
+                        liked = isLiked,
+                        iconType = pushkar.chorus.music.ui.component.BurstLikeIcon.STAR,
+                        iconSize = starIconSize,
+                        likedTint = likedRed,
+                        unlikedTint = nothingTokens.textPrimary,
                     )
                 } else {
                     Box(
@@ -1269,11 +1277,12 @@ internal fun LockscreenPlayerTemplateCard(
                             .matchParentSize()
                             .border(0.5.dp, Color.White.copy(alpha = if (useChrome) 0.18f else 0.10f), CircleShape),
                     )
-                    Icon(
-                        imageVector = if (isLiked) Icons.Rounded.Star else Icons.Rounded.StarOutline,
-                        contentDescription = null,
-                        tint = Color.White.copy(alpha = contentAlpha),
-                        modifier = Modifier.size(starIconSize)
+                    pushkar.chorus.music.ui.component.ChorusBurstLikeIcon(
+                        liked = isLiked,
+                        iconType = pushkar.chorus.music.ui.component.BurstLikeIcon.STAR,
+                        iconSize = starIconSize,
+                        likedTint = null,
+                        unlikedTint = Color.White.copy(alpha = contentAlpha),
                     )
                 }
             }

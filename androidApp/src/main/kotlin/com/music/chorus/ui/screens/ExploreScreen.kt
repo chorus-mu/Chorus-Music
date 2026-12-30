@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -62,7 +63,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.draw.drawWithContent
+import pushkar.chorus.music.constants.MoodCardStyle
+import pushkar.chorus.music.constants.MoodCardStyleKey
+import pushkar.chorus.music.ui.theme.ChorusMotion
+import pushkar.chorus.music.ui.theme.LocalGradientWashPreset
+import pushkar.chorus.music.ui.theme.LocalNothingTokens
+import pushkar.chorus.music.utils.rememberEnumPreference
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -76,6 +91,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavController
 import androidx.navigation.compose.currentBackStackEntryAsState
 import coil3.compose.AsyncImage
+import coil3.request.crossfade
 import com.music.innertube.YouTube
 import com.music.innertube.models.BrowseEndpoint
 import kotlinx.coroutines.Dispatchers
@@ -128,8 +144,23 @@ private suspend fun fetchMoodThumbnail(endpoint: BrowseEndpoint): String? {
     }
 }
 
+private data class MoodCardBlend(
+    val start: Color,
+    val end: Color,
+    val scrimTint: Color,
+    val dot: Color,
+    val border: Color,
+    val saturate: Boolean,
+    val baseAlpha: Float,
+)
+
 @Composable
-private fun MoodThumbnail(endpoint: BrowseEndpoint, modifier: Modifier = Modifier) {
+private fun MoodThumbnail(
+    endpoint: BrowseEndpoint,
+    style: MoodCardStyle,
+    blend: MoodCardBlend,
+    modifier: Modifier = Modifier,
+) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val key = remember(endpoint) { "${endpoint.browseId}:${endpoint.params.orEmpty()}" }
     var url by remember(key) { mutableStateOf(moodThumbnailCache[key]) }
@@ -138,23 +169,136 @@ private fun MoodThumbnail(endpoint: BrowseEndpoint, modifier: Modifier = Modifie
             url = fetchMoodThumbnail(endpoint)
         }
     }
-    if (url != null) {
-        val request = remember(url, context) {
-            coil3.request.ImageRequest.Builder(context)
-                .data(url)
-                .size(160, 160)
-                .memoryCachePolicy(coil3.request.CachePolicy.ENABLED)
-                .diskCachePolicy(coil3.request.CachePolicy.ENABLED)
-                .build()
+    val thumbAlpha by animateFloatAsState(
+        targetValue = if (url != null) blend.baseAlpha else 0f,
+        animationSpec = tween(
+            durationMillis = if (ChorusMotion.isThermalSafe) 140 else 280,
+            easing = ChorusMotion.EaseGlide,
+        ),
+        label = "moodThumbFade",
+    )
+    val desaturateFilter = remember(blend.saturate, style) {
+        if (!blend.saturate || style == MoodCardStyle.COLOR_VEIL) {
+            ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
+        } else {
+            null
         }
-        AsyncImage(
-            model = request,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = modifier
-        )
-    } else {
-        Box(modifier = modifier)
+    }
+    val requestPx = if (style == MoodCardStyle.ATMOSPHERIC) 128 else 256
+    val applyBlur = style == MoodCardStyle.ATMOSPHERIC && !ChorusMotion.isThermalSafe
+
+    Box(modifier = modifier) {
+        if (url != null) {
+            val request = remember(url, requestPx, context) {
+                coil3.request.ImageRequest.Builder(context)
+                    .data(url)
+                    .size(requestPx, requestPx)
+                    .memoryCachePolicy(coil3.request.CachePolicy.ENABLED)
+                    .diskCachePolicy(coil3.request.CachePolicy.ENABLED)
+                    .crossfade(false)
+                    .build()
+            }
+            val artModifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    alpha = thumbAlpha
+                    if (style == MoodCardStyle.ATMOSPHERIC) {
+                        scaleX = 1.12f
+                        scaleY = 1.12f
+                    }
+                }
+                .then(if (applyBlur) Modifier.blur(10.dp) else Modifier)
+
+            when (style) {
+                MoodCardStyle.ATMOSPHERIC -> {
+                    AsyncImage(
+                        model = request,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        colorFilter = desaturateFilter,
+                        modifier = artModifier,
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    0.0f to blend.start.copy(alpha = 0.28f),
+                                    1.0f to blend.scrimTint.copy(alpha = 0.86f),
+                                )
+                            )
+                    )
+                }
+                MoodCardStyle.DIAGONAL_SILK -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                            .drawWithContent {
+                                drawContent()
+                                drawRect(
+                                    brush = Brush.linearGradient(
+                                        0.00f to Color.Transparent,
+                                        0.28f to Color.Black.copy(alpha = 0.12f),
+                                        0.62f to Color.Black.copy(alpha = 0.72f),
+                                        1.00f to Color.Black,
+                                    ),
+                                    blendMode = BlendMode.DstIn,
+                                )
+                            }
+                    ) {
+                        AsyncImage(
+                            model = request,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            colorFilter = desaturateFilter,
+                            modifier = artModifier,
+                        )
+                    }
+                }
+                MoodCardStyle.FULL_BLEED -> {
+                    AsyncImage(
+                        model = request,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        colorFilter = desaturateFilter,
+                        modifier = artModifier,
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    0.0f to Color.Transparent,
+                                    0.45f to blend.scrimTint.copy(alpha = 0.42f),
+                                    1.0f to blend.scrimTint.copy(alpha = 0.88f),
+                                )
+                            )
+                    )
+                }
+                MoodCardStyle.COLOR_VEIL -> {
+                    AsyncImage(
+                        model = request,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        colorFilter = desaturateFilter,
+                        modifier = artModifier,
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.linearGradient(
+                                    colors = listOf(
+                                        blend.start.copy(alpha = 0.74f),
+                                        blend.end.copy(alpha = 0.66f),
+                                    )
+                                )
+                            )
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -270,6 +414,36 @@ internal fun ExploreTabContent(
     modifier: Modifier = Modifier,
 ) {
     val moodAndGenresList by viewModel.moodAndGenres.collectAsState()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val (moodCardStyle) = rememberEnumPreference(MoodCardStyleKey, defaultValue = MoodCardStyle.DIAGONAL_SILK)
+    val gradientWashPreset = LocalGradientWashPreset.current
+    val washEnabled = gradientWashPreset != null
+    val isIdleGrayWash = gradientWashPreset?.id == "idle_gray_wash"
+    val nothingTokens = LocalNothingTokens.current
+
+    // Prefetch the first visible mood card thumbnails concurrently into memory cache
+    // so Explore cards show their artwork instantly instead of trickling in late.
+    LaunchedEffect(moodAndGenresList) {
+        val endpoints = moodAndGenresList
+            ?.flatMap { it.items }
+            ?.take(12)
+            ?.map { it.endpoint }
+            .orEmpty()
+        if (endpoints.isEmpty()) return@LaunchedEffect
+        val imageLoader = coil3.SingletonImageLoader.get(context)
+        withContext(Dispatchers.IO) {
+            endpoints.forEach { endpoint ->
+                val thumbUrl = fetchMoodThumbnail(endpoint) ?: return@forEach
+                val req = coil3.request.ImageRequest.Builder(context)
+                    .data(thumbUrl)
+                    .size(256, 256)
+                    .memoryCachePolicy(coil3.request.CachePolicy.ENABLED)
+                    .diskCachePolicy(coil3.request.CachePolicy.ENABLED)
+                    .build()
+                imageLoader.enqueue(req)
+            }
+        }
+    }
 
     LazyColumn(
         state = listState,
@@ -291,12 +465,59 @@ internal fun ExploreTabContent(
                 ) {
                     row.forEach { item ->
                         val isNothing = MaterialTheme.isNothingTheme
-                        val cardShape = RoundedCornerShape(16.dp)
-                        val cardBorder = if (isNothing) {
-                            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                        } else {
-                            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                        val moodScheme = MaterialTheme.colorScheme
+                        val moodHash = kotlin.math.abs(item.title.hashCode())
+                        val moodAccent = when (moodHash % 3) {
+                            0 -> moodScheme.primary
+                            1 -> moodScheme.secondary
+                            else -> moodScheme.tertiary
                         }
+                        val moodSecondary = when ((moodHash + 1) % 3) {
+                            0 -> moodScheme.primary
+                            1 -> moodScheme.secondary
+                            else -> moodScheme.tertiary
+                        }
+                        val blend = when {
+                            isNothing -> MoodCardBlend(
+                                start = moodScheme.surfaceContainerLow,
+                                end = nothingTokens.canvas,
+                                scrimTint = nothingTokens.canvas,
+                                dot = moodScheme.primary,
+                                border = moodScheme.outlineVariant,
+                                saturate = false,
+                                baseAlpha = if (moodCardStyle == MoodCardStyle.FULL_BLEED || moodCardStyle == MoodCardStyle.DIAGONAL_SILK) 0.58f else 0.42f,
+                            )
+                            washEnabled && isIdleGrayWash -> MoodCardBlend(
+                                start = moodScheme.surfaceContainerHigh,
+                                end = moodScheme.surfaceContainerLow,
+                                scrimTint = moodScheme.surfaceContainerLowest,
+                                dot = moodScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                                border = moodScheme.outlineVariant.copy(alpha = 0.42f),
+                                saturate = moodCardStyle != MoodCardStyle.COLOR_VEIL,
+                                baseAlpha = 0.80f,
+                            )
+                            washEnabled -> MoodCardBlend(
+                                start = androidx.compose.ui.graphics.lerp(moodScheme.surfaceContainerHigh, moodAccent, 0.42f),
+                                end = androidx.compose.ui.graphics.lerp(moodScheme.surfaceContainerLow, moodSecondary, 0.28f),
+                                scrimTint = androidx.compose.ui.graphics.lerp(moodScheme.surfaceContainerLowest, moodSecondary, 0.22f),
+                                dot = moodAccent.copy(alpha = 0.90f),
+                                border = moodAccent.copy(alpha = 0.30f),
+                                saturate = moodCardStyle != MoodCardStyle.COLOR_VEIL,
+                                baseAlpha = if (moodCardStyle == MoodCardStyle.ATMOSPHERIC) 0.78f else 0.92f,
+                            )
+                            else -> MoodCardBlend(
+                                // Gradient Wash OFF: clean flat Material 3 surface with subtle accent dot & border.
+                                start = moodScheme.surfaceContainerHigh,
+                                end = moodScheme.surfaceContainerHigh,
+                                scrimTint = moodScheme.surfaceContainerLowest,
+                                dot = moodAccent.copy(alpha = 0.80f),
+                                border = moodScheme.outlineVariant.copy(alpha = 0.45f),
+                                saturate = moodCardStyle != MoodCardStyle.COLOR_VEIL,
+                                baseAlpha = if (moodCardStyle == MoodCardStyle.ATMOSPHERIC) 0.68f else 0.86f,
+                            )
+                        }
+                        val cardShape = RoundedCornerShape(18.dp)
+                        val cardBorder = BorderStroke(1.dp, blend.border)
 
                         Surface(
                             shape = cardShape,
@@ -312,95 +533,46 @@ internal fun ExploreTabContent(
                                     )
                                 }
                         ) {
-                            val moodScheme = MaterialTheme.colorScheme
-                            val moodHash = kotlin.math.abs(item.title.hashCode())
-                            val moodAccent = when (moodHash % 3) {
-                                0 -> moodScheme.primary
-                                1 -> moodScheme.secondary
-                                else -> moodScheme.tertiary
-                            }
-                            val moodSecondary = when ((moodHash + 1) % 3) {
-                                0 -> moodScheme.primary
-                                1 -> moodScheme.secondary
-                                else -> moodScheme.tertiary
-                            }
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .background(
-                                        if (isNothing) {
-                                            Brush.linearGradient(
-                                                colors = listOf(
-                                                    MaterialTheme.colorScheme.surfaceContainerLow,
-                                                    MaterialTheme.colorScheme.surfaceContainer,
-                                                )
-                                            )
-                                        } else {
-                                            Brush.linearGradient(
-                                                colors = listOf(
-                                                    androidx.compose.ui.graphics.lerp(moodScheme.surfaceContainerHigh, moodAccent, 0.44f),
-                                                    androidx.compose.ui.graphics.lerp(moodScheme.surfaceContainerLow, moodSecondary, 0.26f),
-                                                )
-                                            )
-                                        }
+                                        Brush.linearGradient(
+                                            colors = listOf(blend.start, blend.end)
+                                        )
                                     )
                             ) {
-                                if (!isNothing) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .background(
-                                                Brush.radialGradient(
-                                                    colors = listOf(
-                                                        moodAccent.copy(alpha = 0.24f),
-                                                        Color.Transparent,
-                                                    )
-                                                )
-                                            )
-                                    )
-                                }
-                                if (isNothing) {
-                                    Box(
-                                        modifier = Modifier
-                                            .align(Alignment.TopEnd)
-                                            .padding(14.dp)
-                                            .size(6.dp)
-                                            .clip(CircleShape)
-                                            .background(MaterialTheme.colorScheme.primary)
-                                    )
-                                } else {
-                                    Box(
-                                        modifier = Modifier
-                                            .align(Alignment.TopEnd)
-                                            .padding(14.dp)
-                                            .size(6.dp)
-                                            .clip(CircleShape)
-                                            .background(moodAccent.copy(alpha = 0.88f))
-                                    )
-                                }
+                                MoodThumbnail(
+                                    endpoint = item.endpoint,
+                                    style = moodCardStyle,
+                                    blend = blend,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .align(
+                                            if (moodCardStyle == MoodCardStyle.DIAGONAL_SILK) Alignment.TopStart
+                                            else Alignment.TopEnd
+                                        )
+                                        .padding(14.dp)
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(blend.dot)
+                                )
                                 Text(
                                     text = item.title,
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface,
+                                    color = if (moodCardStyle == MoodCardStyle.FULL_BLEED || moodCardStyle == MoodCardStyle.ATMOSPHERIC) {
+                                        Color.White
+                                    } else {
+                                        moodScheme.onSurface
+                                    },
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier
-                                        .padding(start = 16.dp, top = 16.dp, end = 52.dp)
-                                        .align(Alignment.TopStart)
-                                )
-                                MoodThumbnail(
-                                    endpoint = item.endpoint,
-                                    modifier = Modifier
-                                        .align(Alignment.BottomEnd)
-                                        .offset(x = 10.dp, y = 10.dp)
-                                        .size(68.dp)
-                                        .graphicsLayer { rotationZ = 10f }
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(
-                                            if (isNothing) Color.Black.copy(alpha = 0.18f)
-                                            else MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.55f)
-                                        )
+                                        .padding(horizontal = 14.dp, vertical = 14.dp)
+                                        .align(Alignment.BottomStart)
                                 )
                             }
                         }

@@ -36,6 +36,10 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import pushkar.chorus.music.R
+import pushkar.chorus.music.ui.theme.LocalGradientWashPreset
+import pushkar.chorus.music.ui.theme.isNothingTheme
+import pushkar.chorus.music.ui.theme.nothing
+import pushkar.chorus.music.ui.theme.subtleButtonWash
 
 @Composable
 fun ChorusSearchField(
@@ -52,12 +56,29 @@ fun ChorusSearchField(
         onSubmit()
         focusManager.clearFocus()
     }
+    val isNothing = MaterialTheme.isNothingTheme
+    val hasWash = !isNothing && LocalGradientWashPreset.current != null
+    val baseBg = if (isNothing) {
+        MaterialTheme.nothing.surface1
+    } else {
+        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+    }
     Row(
         modifier = modifier
             .fillMaxWidth()
             .height(48.dp)
             .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape)
+            .then(
+                if (hasWash) {
+                    Modifier.subtleButtonWash(
+                        baseColor = baseBg,
+                        shape = CircleShape,
+                        isPrimary = false,
+                    )
+                } else {
+                    Modifier.background(baseBg, CircleShape)
+                }
+            )
             .padding(start = 10.dp, end = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

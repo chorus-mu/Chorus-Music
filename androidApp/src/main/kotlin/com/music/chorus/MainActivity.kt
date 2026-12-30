@@ -233,6 +233,7 @@ import pushkar.chorus.music.ui.screens.settings.DarkMode
 import pushkar.chorus.music.ui.screens.settings.NavigationTab
 import pushkar.chorus.music.extensions.metadata
 import pushkar.chorus.music.ui.theme.DefaultThemeColor
+import pushkar.chorus.music.ui.theme.isNothingTheme
 import pushkar.chorus.music.ui.theme.chorusmusicTheme
 import pushkar.chorus.music.ui.utils.appBarScrollBehavior
 import pushkar.chorus.music.ui.utils.resetHeightOffset
@@ -342,7 +343,6 @@ class MainActivity : ComponentActivity() {
         } catch (e: Exception) {
             Timber.tag("ChorusLifecycle").w(e, "Failed to start MusicService in MainActivity.onStart")
         }
-
         if (!isServiceBound) {
             isServiceBound = bindService(
                 serviceIntent,
@@ -361,7 +361,7 @@ class MainActivity : ComponentActivity() {
     }
 
     @Volatile
-    private var stopMusicOnTaskClear = false
+    private var stopMusicOnTaskClear = true
 
     override fun onDestroy() {
         super.onDestroy()
@@ -443,7 +443,7 @@ class MainActivity : ComponentActivity() {
 
         lifecycleScope.launch {
             dataStore.data
-                .map { it[StopMusicOnTaskClearKey] ?: false }
+                .map { it[StopMusicOnTaskClearKey] ?: true }
                 .distinctUntilChanged()
                 .collectLatest { stopMusicOnTaskClear = it }
         }
@@ -496,7 +496,7 @@ class MainActivity : ComponentActivity() {
 
         AnimatedVisibility(
             visible = visible,
-            exit = fadeOut(animationSpec = tween(durationMillis = 220)),
+            exit = fadeOut(animationSpec = pushkar.chorus.music.ui.theme.ChorusMotion.TabFadeSpec),
         ) {
             val containerColor = if (isSystemInDarkTheme()) Color(0xFF000000) else Color(0xFFFFFFFF)
             val iconShape = RoundedCornerShape(26.dp)
@@ -757,13 +757,41 @@ class MainActivity : ComponentActivity() {
         val view = LocalView.current
         var lastScrollHapticTime by remember { mutableStateOf(0L) }
 
+        val themeChorusAccount by remember(context) {
+            com.music.chorus.auth.ChorusAccountManager.observeActiveAccount(context)
+        }.collectAsState(initial = null)
+        val themeChorusAvatar = remember(themeChorusAccount?.avatarUrl) {
+            com.music.chorus.sync.AvatarSync.resolveAvatarUrl(themeChorusAccount?.avatarUrl)
+        }
+        val themeYtmAvatar by hiltViewModel<HomeViewModel>().accountImageUrl.collectAsState()
+        val themeAvatarUrl = when {
+            isOffline -> null
+            !themeChorusAvatar.isNullOrBlank() -> themeChorusAvatar
+            else -> themeYtmAvatar
+        }
+        var avatarPalette by remember { mutableStateOf<CoverPalette?>(null) }
+        LaunchedEffect(themeAvatarUrl, enableDynamicTheme, monochromeMode, nothingTheme) {
+            if (!enableDynamicTheme || monochromeMode || nothingTheme || themeAvatarUrl.isNullOrBlank()) {
+                avatarPalette = null
+                return@LaunchedEffect
+            }
+            avatarPalette = AlbumThemeRepository.getCached(themeAvatarUrl)
+                ?: AlbumThemeRepository.getPalette(this@MainActivity, themeAvatarUrl)
+        }
+
+        val effectiveCoverPalette = when {
+            !enableDynamicTheme || monochromeMode || nothingTheme || multiColorEnabled -> null
+            coverPalette != null -> coverPalette
+            else -> avatarPalette
+        }
+
         chorusmusicTheme(
             darkTheme = useDarkTheme,
             pureBlack = pureBlack,
             isMonochrome = monochromeMode,
             isNothingTheme = nothingTheme,
             themeColor = selectedThemeColor,
-            coverPalette = if (enableDynamicTheme && !monochromeMode && !nothingTheme && !multiColorEnabled) coverPalette else null,
+            coverPalette = effectiveCoverPalette,
             multiColorEnabled = multiColorEnabled,
             multiColorPresetId = multiColorPresetId,
             multiColorIntensity = multiColorIntensity,
@@ -887,7 +915,7 @@ class MainActivity : ComponentActivity() {
                 }
                 val inLockscreenSettings = currentRoute?.startsWith("settings/lockscreen") == true
                 val inAmbientMode = currentRoute == "ambient_mode" ||
-                    currentRoute == "music_flow" ||
+                    currentRoute == "chorus_cues" ||
                     currentRoute?.startsWith("blend_story/") == true
                 val inUpdateScreen = currentRoute == "update"
                 val inAuthOrWebViewRoute =
@@ -942,7 +970,7 @@ class MainActivity : ComponentActivity() {
                     dismissedBound = 0.dp,
                     collapsedBound = if (!showRail) {
                         // Keep collapsedBound stable on portrait routes so hiding bottom chrome
-                        // (Import, Login, Discord, Last.fm, Ambient, Music Flow, Update, Lockscreen)
+                        // (Import, Login, Discord, Last.fm, Ambient, ChorusCues, Update, Lockscreen)
                         // never drops collapsedBound below animatable.value and triggers a fake expand.
                         bottomInset +
                             MiniPlayerHeight +
@@ -1049,7 +1077,11 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(playerConnection, playerBottomSheetState) {
                     val connection = playerConnection ?: return@LaunchedEffect
                     connection.mediaMetadata.collect { meta ->
-                        if (meta != null && playerBottomSheetState.isDismissed) {
+                        if (meta == null) {
+                            if (!playerBottomSheetState.isDismissed) {
+                                playerBottomSheetState.dismiss()
+                            }
+                        } else if (playerBottomSheetState.isDismissed) {
                             playerBottomSheetState.collapseSoft()
                         }
                     }
@@ -1163,13 +1195,13 @@ class MainActivity : ComponentActivity() {
                 }
 
                 // Incoming Chorus Blend invite dialog (works for both logged-in & non-login users)
-                val expandPlayerFromFlow by pushkar.chorus.music.musicflow.MusicFlowSession.expandPlayerRequest.collectAsState()
+                val expandPlayerFromFlow by pushkar.chorus.music.ChorusCues.ChorusCuesSession.expandPlayerRequest.collectAsState()
                 LaunchedEffect(expandPlayerFromFlow) {
                     if (expandPlayerFromFlow) {
-                        pushkar.chorus.music.musicflow.MusicFlowSession.expandPlayerRequest.value = false
+                        pushkar.chorus.music.ChorusCues.ChorusCuesSession.expandPlayerRequest.value = false
                         androidx.compose.runtime.snapshotFlow {
                             navController.currentBackStackEntry?.destination?.route
-                        }.first { it != "music_flow" }
+                        }.first { it != "chorus_cues" }
                         kotlinx.coroutines.delay(140L)
                         if (playerMediaMetadata != null) {
                             playerBottomSheetState.expandSoft()
@@ -1336,8 +1368,8 @@ class MainActivity : ComponentActivity() {
                         topBar = {
                             AnimatedVisibility(
                                 visible = shouldShowTopBar,
-                                enter = fadeIn(animationSpec = tween(durationMillis = 300)),
-                                exit = fadeOut(animationSpec = tween(durationMillis = 200))
+                                enter = fadeIn(animationSpec = pushkar.chorus.music.ui.theme.ChorusMotion.TabFadeSpec),
+                                exit = fadeOut(animationSpec = pushkar.chorus.music.ui.theme.ChorusMotion.TabFadeSpec)
                             ) {
                                 AppTopBar(
                                     title = currentTitle,
@@ -1357,22 +1389,51 @@ class MainActivity : ComponentActivity() {
                                     onCreateBlendClick = { navController.navigate("create_blend") },
                                     onJammingClick = { navController.navigate("listen_together") },
                                 )
+                                val jamCtx = LocalContext.current
+                                val jamLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+                                val jamPrimaryColor = MaterialTheme.colorScheme.primary
+                                val jamSecondaryColor = MaterialTheme.colorScheme.secondary
+                                val jamSurfaceColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                                val jamIsNothing = MaterialTheme.isNothingTheme
+                                val jamNothingRed = pushkar.chorus.music.ui.theme.NothingRed
+                                SideEffect {
+                                    pushkar.chorus.music.ui.components.JammingUnreadState.bubblePrimaryColor =
+                                        (if (jamIsNothing) jamNothingRed else jamPrimaryColor).toArgb()
+                                    pushkar.chorus.music.ui.components.JammingUnreadState.bubbleSecondaryColor =
+                                        (if (jamIsNothing) jamNothingRed else jamSecondaryColor).toArgb()
+                                    pushkar.chorus.music.ui.components.JammingUnreadState.bubbleSurfaceColor =
+                                        jamSurfaceColor.toArgb()
+                                }
+                                DisposableEffect(jamLifecycle) {
+                                    val obs = androidx.lifecycle.LifecycleEventObserver { _, _ ->
+                                        val isFg = jamLifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+                                        pushkar.chorus.music.ui.components.JammingUnreadState.isAppForeground = isFg
+                                        if (isFg) {
+                                            pushkar.chorus.music.ui.components.JammingFloatingBubbleService.dismiss(jamCtx)
+                                        }
+                                    }
+                                    jamLifecycle.addObserver(obs)
+                                    onDispose {
+                                        jamLifecycle.removeObserver(obs)
+                                        pushkar.chorus.music.ui.components.JammingUnreadState.isAppForeground = false
+                                    }
+                                }
                             }
                         },
                         bottomBar = {
                             AnimatedVisibility(
                                 visible = !inLockscreenSettings,
                                 enter = slideInVertically(
-                                    animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+                                    animationSpec = tween(durationMillis = pushkar.chorus.music.ui.theme.ChorusMotion.PAGE_DURATION_MS, easing = pushkar.chorus.music.ui.theme.ChorusMotion.EaseGlide),
                                     initialOffsetY = { it },
                                 ) + fadeIn(
-                                    animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
+                                    animationSpec = pushkar.chorus.music.ui.theme.ChorusMotion.TabFadeSpec
                                 ),
                                 exit = slideOutVertically(
-                                    animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+                                    animationSpec = tween(durationMillis = pushkar.chorus.music.ui.theme.ChorusMotion.PAGE_DURATION_MS, easing = pushkar.chorus.music.ui.theme.ChorusMotion.EaseGlide),
                                     targetOffsetY = { it },
                                 ) + fadeOut(
-                                    animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
+                                    animationSpec = pushkar.chorus.music.ui.theme.ChorusMotion.TabFadeSpec
                                 ),
                             ) {
                                 AppBottomBar(
@@ -1445,10 +1506,10 @@ class MainActivity : ComponentActivity() {
                             AnimatedVisibility(
                                 visible = showRail && !inLockscreenSettings && !inUpdateScreen,
                                 enter = fadeIn(
-                                    animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing)
+                                    animationSpec = pushkar.chorus.music.ui.theme.ChorusMotion.TabFadeSpec
                                 ),
                                 exit = fadeOut(
-                                    animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing)
+                                    animationSpec = pushkar.chorus.music.ui.theme.ChorusMotion.TabFadeSpec
                                 ),
                             ) {
                                 AppNavigationRail(
@@ -1535,6 +1596,12 @@ class MainActivity : ComponentActivity() {
 
                     com.music.chorus.auth.SecurityChallengeMonitor()
                     pushkar.chorus.music.ui.utils.GpuStartupWarmup()
+                    // Pre-warm Explore page cache off the main thread after Home settles so the
+                    // very first tap on Explore feels instant on fresh installs.
+                    LaunchedEffect(Unit) {
+                        kotlinx.coroutines.delay(900L)
+                        pushkar.chorus.music.ui.utils.MediaMetadataResolver.prewarmExplore()
+                    }
 
                     val isPlayerCollapsedForRefresh by remember(playerBottomSheetState) {
                         derivedStateOf {
@@ -1542,22 +1609,44 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     topRefreshOverlayState.pullRefreshState?.let { refreshState ->
-                        val isPullingOrRefreshing = refreshState.distanceFraction > 0.01f || topRefreshOverlayState.isRefreshing
-                        if (isPullingOrRefreshing && isPlayerCollapsedForRefresh) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopCenter)
-                                    .zIndex(10f)
-                                    .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Top)),
-                            ) {
-                                androidx.compose.material3.pulltorefresh.PullToRefreshDefaults.LoadingIndicator(
-                                    state = refreshState,
-                                    isRefreshing = topRefreshOverlayState.isRefreshing,
-                                    modifier = Modifier.align(Alignment.TopCenter),
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                            }
+                        val isPullingOrRefreshing = refreshState.distanceFraction > 0.001f || topRefreshOverlayState.isRefreshing
+                        val isNothingRefresh = MaterialTheme.isNothingTheme
+                        AnimatedVisibility(
+                            visible = isPullingOrRefreshing && isPlayerCollapsedForRefresh,
+                            enter = androidx.compose.animation.slideInVertically(
+                                initialOffsetY = { -it },
+                                animationSpec = tween(
+                                    durationMillis = if (pushkar.chorus.music.ui.theme.ChorusMotion.isThermalSafe) 90 else 140,
+                                    easing = pushkar.chorus.music.ui.theme.ChorusMotion.EaseGlide,
+                                ),
+                            ) + fadeIn(tween(80)),
+                            exit = androidx.compose.animation.slideOutVertically(
+                                targetOffsetY = { -it },
+                                animationSpec = tween(
+                                    durationMillis = if (pushkar.chorus.music.ui.theme.ChorusMotion.isThermalSafe) 100 else 160,
+                                    easing = pushkar.chorus.music.ui.theme.ChorusMotion.EaseGlide,
+                                ),
+                            ) + fadeOut(tween(120)),
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .zIndex(25f)
+                                .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Top))
+                                .padding(top = 6.dp),
+                        ) {
+                            TopMaterial3ExpressiveRefreshIndicator(
+                                state = refreshState,
+                                isRefreshing = topRefreshOverlayState.isRefreshing,
+                                containerColor = if (isNothingRefresh) {
+                                    pushkar.chorus.music.ui.theme.NothingRed.copy(alpha = 0.16f)
+                                } else {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                },
+                                color = if (isNothingRefresh) {
+                                    pushkar.chorus.music.ui.theme.NothingRed
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                },
+                            )
                         }
                     }
 
@@ -1833,6 +1922,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleDeepLinkIntent(intent: Intent, navController: NavHostController) {
+        if (intent.getBooleanExtra("open_jamming", false)) {
+            intent.removeExtra("open_jamming")
+            navController.navigate("listen_together") { launchSingleTop = true }
+            return
+        }
         var uri = intent.data
         if (uri == null) {
             val extraText = intent.extras?.getString(Intent.EXTRA_TEXT)
@@ -2098,6 +2192,22 @@ val LocalPlayerConnection = compositionLocalOf<PlayerConnection?> { error("No Pl
 
 val LocalDownloadUtil = staticCompositionLocalOf<DownloadUtil> { error("No DownloadUtil provided") }
 val LocalSyncUtils = staticCompositionLocalOf<SyncUtils> { error("No SyncUtils provided") }
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun TopMaterial3ExpressiveRefreshIndicator(
+    state: androidx.compose.material3.pulltorefresh.PullToRefreshState,
+    isRefreshing: Boolean,
+    containerColor: androidx.compose.ui.graphics.Color,
+    color: androidx.compose.ui.graphics.Color,
+) {
+    androidx.compose.material3.pulltorefresh.PullToRefreshDefaults.LoadingIndicator(
+        state = state,
+        isRefreshing = isRefreshing,
+        containerColor = containerColor,
+        color = color,
+    )
+}
 
 @androidx.compose.runtime.Stable
 class TopRefreshOverlayState {

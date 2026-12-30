@@ -54,6 +54,7 @@ import pushkar.chorus.music.ui.component.Material3SettingsGroup
 import pushkar.chorus.music.ui.component.Material3SettingsItem
 import pushkar.chorus.music.ui.component.TextFieldDialog
 import pushkar.chorus.music.ui.theme.isNothingTheme
+import pushkar.chorus.music.ui.theme.subtleButtonWash
 import pushkar.chorus.music.ui.theme.nothing
 
 /**
@@ -119,14 +120,29 @@ fun LibraryImportsScreen(
 
         if (!isLoggedIn) {
             item {
+                val hasWash = !isNothing && pushkar.chorus.music.ui.theme.LocalGradientWashPreset.current != null
+                val cardShape = RoundedCornerShape(if (isNothing) tokens.cardRadius else 24.dp)
+                val baseColor = if (isNothing) tokens.surface1 else colors.surfaceVariant.copy(alpha = 0.3f)
                 Surface(
-                    shape = RoundedCornerShape(if (isNothing) tokens.cardRadius else 24.dp),
-                    color = if (isNothing) tokens.surface1 else colors.surfaceContainerHigh,
+                    shape = cardShape,
+                    color = if (hasWash) androidx.compose.ui.graphics.Color.Transparent else baseColor,
                     border = BorderStroke(
                         if (isNothing) tokens.borderWidth else 1.dp,
                         if (isNothing) tokens.border else colors.primary.copy(alpha = 0.25f),
                     ),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(
+                            if (hasWash) {
+                                Modifier.subtleButtonWash(
+                                    baseColor = baseColor,
+                                    shape = cardShape,
+                                    isPrimary = false,
+                                )
+                            } else {
+                                Modifier
+                            }
+                        ),
                 ) {
                     Column(
                         modifier = Modifier
@@ -181,11 +197,26 @@ fun LibraryImportsScreen(
 
         if (filteredPlaylists.isEmpty()) {
             item {
+                val hasWash = !isNothing && pushkar.chorus.music.ui.theme.LocalGradientWashPreset.current != null
+                val cardShape = RoundedCornerShape(if (isNothing) tokens.cardRadius else 20.dp)
+                val baseColor = if (isNothing) tokens.surface1 else colors.surfaceVariant.copy(alpha = 0.3f)
                 Surface(
-                    shape = RoundedCornerShape(if (isNothing) tokens.cardRadius else 20.dp),
-                    color = if (isNothing) tokens.surface1 else colors.surfaceContainerLow,
+                    shape = cardShape,
+                    color = if (hasWash) androidx.compose.ui.graphics.Color.Transparent else baseColor,
                     border = if (isNothing) BorderStroke(tokens.borderWidth, tokens.border) else null,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(
+                            if (hasWash) {
+                                Modifier.subtleButtonWash(
+                                    baseColor = baseColor,
+                                    shape = cardShape,
+                                    isPrimary = false,
+                                )
+                            } else {
+                                Modifier
+                            }
+                        ),
                 ) {
                     Column(
                         modifier = Modifier
@@ -240,12 +271,27 @@ fun LibraryImportsScreen(
                         }
                         val thumbUrl = pl.playlist.thumbnailUrl?.takeIf { it.isNotBlank() }
                             ?: pl.thumbnails.firstOrNull()
+                        val hasWash = !isNothing && pushkar.chorus.music.ui.theme.LocalGradientWashPreset.current != null
+                        val cardShape = RoundedCornerShape(if (isNothing) tokens.cardRadius else 16.dp)
+                        val baseColor = if (isNothing) tokens.surface1 else colors.surfaceVariant.copy(alpha = 0.3f)
                         Surface(
                             onClick = { navController.navigate("my_playlist/${pl.id}") },
-                            shape = RoundedCornerShape(if (isNothing) tokens.cardRadius else 16.dp),
-                            color = if (isNothing) tokens.surface1 else colors.surfaceContainerLow,
+                            shape = cardShape,
+                            color = if (hasWash) androidx.compose.ui.graphics.Color.Transparent else baseColor,
                             border = if (isNothing) BorderStroke(tokens.borderWidth, tokens.border) else null,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .then(
+                                    if (hasWash) {
+                                        Modifier.subtleButtonWash(
+                                            baseColor = baseColor,
+                                            shape = cardShape,
+                                            isPrimary = false,
+                                        )
+                                    } else {
+                                        Modifier
+                                    }
+                                ),
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,

@@ -95,9 +95,9 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ScreenRotation
-import pushkar.chorus.music.constants.CanvasSource
-import pushkar.chorus.music.constants.CanvasSourceKey
-import pushkar.chorus.music.constants.CanvasThumbnailAnimationKey
+import pushkar.chorus.music.constants.MotionArtSource
+import pushkar.chorus.music.constants.MotionArtSourceKey
+import pushkar.chorus.music.constants.MotionArtEnabledKey
 import pushkar.chorus.music.constants.DataSaverEnabledKey
 import pushkar.chorus.music.constants.DefaultBackdropCrossfadeMsKey
 import pushkar.chorus.music.constants.DefaultLyricsQueueBlurKey
@@ -105,7 +105,7 @@ import pushkar.chorus.music.constants.DefaultMeshIntensityKey
 import pushkar.chorus.music.constants.DefaultPlayerTheme
 import pushkar.chorus.music.constants.DefaultPlayerThemeKey
 import pushkar.chorus.music.extensions.togglePlayPause
-import pushkar.chorus.music.ui.player.CanvasArtworkPlayer
+import pushkar.chorus.music.ui.player.MotionArtPlayer
 import pushkar.chorus.music.ui.player.DefaultPlayerBackdrop
 import pushkar.chorus.music.ui.player.FallbackBackdropColor
 import pushkar.chorus.music.ui.player.InlineLyricsView
@@ -113,10 +113,12 @@ import pushkar.chorus.music.ui.player.LocalBackdropLuminance
 import pushkar.chorus.music.ui.player.LocalChromeSoftened
 import pushkar.chorus.music.ui.player.LocalDefaultChrome
 import pushkar.chorus.music.ui.player.LocalDefaultGradientColors
+import pushkar.chorus.music.ui.player.PaperBurnMorphOverlay
+import pushkar.chorus.music.ui.player.paperBurnRevealClip
 import pushkar.chorus.music.ui.player.computeGradientLuminance
 import pushkar.chorus.music.ui.player.computeImageLuminance
 import pushkar.chorus.music.ui.player.rememberArtworkMesh
-import pushkar.chorus.music.ui.player.rememberTrackCanvasArtwork
+import pushkar.chorus.music.ui.player.rememberTrackMotionArt
 import pushkar.chorus.music.ui.theme.AlbumThemeRepository
 import pushkar.chorus.music.ui.theme.NothingFonts
 import pushkar.chorus.music.ui.theme.NothingRed
@@ -131,6 +133,44 @@ import kotlin.math.abs
 fun AmbientModeScreen(navController: NavController) {
     val context = LocalContext.current
     val playerConnection = LocalPlayerConnection.current ?: return
+
+    DisposableEffect(Unit) {
+        pushkar.chorus.music.ui.player.MotionArtFocusArbiter.setAmbientActive(true)
+        onDispose {
+            pushkar.chorus.music.ui.player.MotionArtFocusArbiter.setAmbientActive(false)
+        }
+    }
+    val (immersiveMotionMorph) = rememberPreference(
+        pushkar.chorus.music.constants.ImmersiveMotionMorphKey,
+        defaultValue = false,
+    )
+    var ambientCardMorphed by remember(playerConnection.mediaMetadata.collectAsState().value?.id) { mutableStateOf(false) }
+    val ambientCardMorphProgress by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (immersiveMotionMorph && ambientCardMorphed) 1f else 0f,
+        animationSpec = if (pushkar.chorus.music.ui.theme.ChorusMotion.isThermalSafe) {
+            androidx.compose.animation.core.tween(1_000, easing = androidx.compose.animation.core.CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f))
+        } else {
+            androidx.compose.animation.core.tween(3_600, easing = androidx.compose.animation.core.CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f))
+        },
+        label = "ambientCardMorphProgress",
+    )
+    var ambientBurnActive by remember(playerConnection.mediaMetadata.collectAsState().value?.id) { mutableStateOf(false) }
+    var lastAmbientMorphed by remember(playerConnection.mediaMetadata.collectAsState().value?.id) { mutableStateOf(ambientCardMorphed) }
+    LaunchedEffect(ambientCardMorphed) {
+        if (ambientCardMorphed != lastAmbientMorphed) {
+            lastAmbientMorphed = ambientCardMorphed
+            ambientBurnActive = immersiveMotionMorph
+        }
+    }
+    LaunchedEffect(ambientCardMorphProgress, ambientCardMorphed) {
+        if (ambientCardMorphed && ambientCardMorphProgress >= 0.998f) {
+            ambientBurnActive = false
+        } else if (!ambientCardMorphed && ambientCardMorphProgress <= 0.002f) {
+            ambientBurnActive = false
+        }
+    }
+    val ambientFadeFraction = 0.52f * (1f - ambientCardMorphProgress.coerceIn(0f, 1f))
+    val ambientHaptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val mediaMetadata by playerConnection.mediaMetadata.collectAsState()
     val isPlaying by playerConnection.isPlaying.collectAsState()
     val canSkipPrevious by playerConnection.canSkipPrevious.collectAsState()
@@ -286,13 +326,13 @@ fun AmbientModeScreen(navController: NavController) {
         effectiveAmbientTheme == DefaultPlayerTheme.LIVING_MESH ||
             effectiveAmbientTheme == DefaultPlayerTheme.MESH
         )
-    var liveCanvasFrame by remember(mediaMetadata?.id) {
+    var motionArtFrame by remember(mediaMetadata?.id) {
         mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
     }
     val ambientFrameSampler: ((android.graphics.Bitmap) -> Unit)? = if (isAmbientLivingMesh) {
         { bmp ->
             val img = bmp.asImageBitmap()
-            liveCanvasFrame = img
+            motionArtFrame = img
         }
     } else {
         null
@@ -303,19 +343,19 @@ fun AmbientModeScreen(navController: NavController) {
         defaultValue = false,
     )
     val enableCanvasPref by rememberPreference(
-        key = CanvasThumbnailAnimationKey,
+        key = MotionArtEnabledKey,
         defaultValue = false,
     )
     val enableCanvas = if (dataSaverEnabled) false else enableCanvasPref
     val canvasSource by rememberEnumPreference(
-        key = CanvasSourceKey,
-        defaultValue = CanvasSource.AUTO,
+        key = MotionArtSourceKey,
+        defaultValue = MotionArtSource.AUTO,
     )
     val ambientAlbumArtist = mediaMetadata?.album?.id?.let {
         pushkar.chorus.music.ui.utils.MediaMetadataResolver.getCachedAlbumPage(it)
             ?.album?.artists?.firstOrNull()?.name
     }
-    val ambientCanvas = rememberTrackCanvasArtwork(
+    val ambientCanvas = rememberTrackMotionArt(
         mediaId = mediaMetadata?.id,
         songTitle = mediaMetadata?.title,
         artistName = mediaMetadata?.artists?.joinToString(", ") { it.name },
@@ -329,7 +369,7 @@ fun AmbientModeScreen(navController: NavController) {
     }
     val ambientStaticArtAlpha by animateFloatAsState(
         targetValue = if (enableCanvas && ambientCanvas != null && isAmbientCanvasReady) 0f else 1f,
-        animationSpec = tween(durationMillis = 180),
+        animationSpec = pushkar.chorus.music.ui.theme.ChorusMotion.TabFadeSpec,
         label = "ambientStaticArtAlpha",
     )
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -337,7 +377,11 @@ fun AmbientModeScreen(navController: NavController) {
         mediaMetadata?.artists?.joinToString(", ") { it.name }.orEmpty()
     }
 
-    val precomputedMesh = if (!isNothing && effectiveAmbientTheme == DefaultPlayerTheme.MESH) {
+    val hasAmbientMorph = immersiveMotionMorph && enableCanvas && ambientCanvas != null && !isNothing
+    val ambientBurnProgress = if (ambientCardMorphed) ambientCardMorphProgress else (1f - ambientCardMorphProgress)
+    val isAmbientBurnRendering = ambientBurnActive && hasAmbientMorph &&
+        ambientBurnProgress < 0.998f
+    val precomputedMesh = if (!isNothing && (effectiveAmbientTheme == DefaultPlayerTheme.MESH || hasAmbientMorph)) {
         rememberArtworkMesh(
             artworkUrl = backgroundThumbnailUrl,
             vibranceMultiplier = defaultMeshIntensity,
@@ -375,7 +419,7 @@ fun AmbientModeScreen(navController: NavController) {
     }
     val backdropLuminance by animateFloatAsState(
         targetValue = rawBackdropLuminance,
-        animationSpec = tween(durationMillis = 500, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 500, easing = pushkar.chorus.music.ui.theme.ChorusMotion.EaseGlide),
         label = "ambientBackdropLuminance",
     )
 
@@ -429,29 +473,90 @@ fun AmbientModeScreen(navController: NavController) {
                 }
         ) {
             if (!isNothing) {
-                DefaultPlayerBackdrop(
-                    artworkUrl = backgroundThumbnailUrl,
-                    gradientColors = gradientColors,
-                    p = { 1f },
-                    theme = effectiveAmbientTheme,
-                    seamY = { 0f },
-                    overlayOpen = true,
-                    blurOnOverlay = defaultLyricsQueueBlur &&
-                        effectiveAmbientTheme != DefaultPlayerTheme.MESH &&
-                        effectiveAmbientTheme != DefaultPlayerTheme.LIVING_MESH,
-                    vibranceMultiplier = defaultMeshIntensity,
-                    fadeDurationMs = defaultBackdropCrossfadeMs,
-                    reduceMotion = false,
-                    trackKey = mediaMetadata?.id,
-                    canvasActive = enableCanvas && ambientCanvas != null,
-                    precomputedMesh = precomputedMesh,
-                    liveFrame = if (isAmbientLivingMesh) liveCanvasFrame else null,
-                    modifier = Modifier.fillMaxSize(),
-                )
+                val isAmbientMorphImmersive = hasAmbientMorph && !ambientCardMorphed
+                val ambientBackdropTheme = if (isAmbientMorphImmersive) {
+                    DefaultPlayerTheme.MESH
+                } else {
+                    effectiveAmbientTheme
+                }
+                if (isAmbientBurnRendering) {
+                    val outgoingTheme = if (ambientCardMorphed) DefaultPlayerTheme.MESH else effectiveAmbientTheme
+                    val incomingTheme = if (ambientCardMorphed) effectiveAmbientTheme else DefaultPlayerTheme.MESH
+                    DefaultPlayerBackdrop(
+                        artworkUrl = backgroundThumbnailUrl,
+                        gradientColors = gradientColors,
+                        p = { 1f },
+                        theme = outgoingTheme,
+                        seamY = { 0f },
+                        overlayOpen = true,
+                        blurOnOverlay = defaultLyricsQueueBlur &&
+                            outgoingTheme != DefaultPlayerTheme.MESH &&
+                            outgoingTheme != DefaultPlayerTheme.LIVING_MESH,
+                        vibranceMultiplier = defaultMeshIntensity,
+                        fadeDurationMs = 0,
+                        reduceMotion = false,
+                        trackKey = mediaMetadata?.id,
+                        canvasActive = true,
+                        precomputedMesh = precomputedMesh,
+                        liveFrame = if (outgoingTheme == effectiveAmbientTheme && isAmbientLivingMesh) motionArtFrame else null,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    DefaultPlayerBackdrop(
+                        artworkUrl = backgroundThumbnailUrl,
+                        gradientColors = gradientColors,
+                        p = { 1f },
+                        theme = incomingTheme,
+                        seamY = { 0f },
+                        overlayOpen = true,
+                        blurOnOverlay = defaultLyricsQueueBlur &&
+                            incomingTheme != DefaultPlayerTheme.MESH &&
+                            incomingTheme != DefaultPlayerTheme.LIVING_MESH,
+                        vibranceMultiplier = defaultMeshIntensity,
+                        fadeDurationMs = 0,
+                        reduceMotion = false,
+                        trackKey = mediaMetadata?.id,
+                        canvasActive = true,
+                        precomputedMesh = precomputedMesh,
+                        liveFrame = if (incomingTheme == effectiveAmbientTheme && isAmbientLivingMesh) motionArtFrame else null,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .paperBurnRevealClip(
+                                active = true,
+                                progress = { ambientBurnProgress },
+                            ),
+                    )
+                } else {
+                    DefaultPlayerBackdrop(
+                        artworkUrl = backgroundThumbnailUrl,
+                        gradientColors = gradientColors,
+                        p = { 1f },
+                        theme = ambientBackdropTheme,
+                        seamY = { 0f },
+                        overlayOpen = true,
+                        blurOnOverlay = defaultLyricsQueueBlur &&
+                            ambientBackdropTheme != DefaultPlayerTheme.MESH &&
+                            ambientBackdropTheme != DefaultPlayerTheme.LIVING_MESH,
+                        vibranceMultiplier = defaultMeshIntensity,
+                        fadeDurationMs = if (hasAmbientMorph) 1_200 else defaultBackdropCrossfadeMs,
+                        reduceMotion = false,
+                        trackKey = mediaMetadata?.id,
+                        canvasActive = true,
+                        precomputedMesh = precomputedMesh,
+                        liveFrame = if (isAmbientLivingMesh) motionArtFrame else null,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             }
 
-            if (ambientLayoutStyle == AmbientLayoutStyle.IMMERSIVE) {
-                // Immersive (Ambient) mode: edge-to-edge artwork + Live Canvas + progressive Haze blur
+            val effectiveAmbientLayout = if (hasAmbientMorph) {
+                if (ambientCardMorphed) AmbientLayoutStyle.CARD else AmbientLayoutStyle.IMMERSIVE
+            } else {
+                ambientLayoutStyle
+            }
+            val renderAmbientLayout: @Composable (AmbientLayoutStyle, Modifier) -> Unit = { layoutStyle, layerMod ->
+                Box(modifier = layerMod.fillMaxSize()) {
+                    if (layoutStyle == AmbientLayoutStyle.IMMERSIVE) {
+                // Immersive (Ambient) mode: edge-to-edge artwork + Motion Art + progressive Haze blur
                 // paired simultaneously with synced InlineLyricsView.
                 val ambientHazeState = remember { HazeState() }
                 val fadeBaseColor = if (isNothing) {
@@ -467,24 +572,36 @@ fun AmbientModeScreen(navController: NavController) {
                         val hasAmbientCanvas = enableCanvas && ambientCanvas != null
                         Box(
                             modifier = Modifier
-                                .fillMaxHeight()
+                                .fillMaxHeight(1f)
                                 .fillMaxWidth(0.58f)
                                 .align(Alignment.CenterStart)
-                                .clipToBounds()
-                                .then(
-                                        if (!hasAmbientCanvas) {
-                                            Modifier.artworkRightFade { 0.52f }
-                                        } else {
-                                            Modifier
-                                        }
+                                .graphicsLayer {
+                                    shape = androidx.compose.foundation.shape.RoundedCornerShape(
+                                        (12f * if (ambientCardMorphProgress >= 0.5f && immersiveMotionMorph && hasAmbientCanvas) 1f else 0f).dp,
                                     )
-                                    .hazeSource(state = ambientHazeState)
-                                    .pointerInput(Unit) {
-                                        detectTapGestures(
-                                            onTap = { controlsOpen = !controlsOpen },
-                                            onDoubleTap = { playerConnection.togglePlayPause() },
-                                        )
+                                    clip = true
+                                }
+                                .then(
+                                    if (!hasAmbientCanvas) {
+                                        Modifier.artworkRightFade { ambientFadeFraction }
+                                    } else {
+                                        Modifier
                                     }
+                                )
+                                .hazeSource(state = ambientHazeState)
+                                .pointerInput(immersiveMotionMorph, hasAmbientCanvas) {
+                                    detectTapGestures(
+                                        onTap = { controlsOpen = !controlsOpen },
+                                        onDoubleTap = { playerConnection.togglePlayPause() },
+                                        onLongPress = {
+                                            if (immersiveMotionMorph && hasAmbientCanvas) {
+                                                ambientHaptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                                ambientBurnActive = true
+                                                ambientCardMorphed = !ambientCardMorphed
+                                            }
+                                        },
+                                    )
+                                }
                             ) {
                                 AsyncImage(
                                     model = backgroundThumbnailUrl,
@@ -495,19 +612,19 @@ fun AmbientModeScreen(navController: NavController) {
                                         .graphicsLayer { alpha = ambientStaticArtAlpha }
                                         .then(
                                             if (hasAmbientCanvas) {
-                                                Modifier.artworkRightFade { 0.52f }
+                                                Modifier.artworkRightFade { ambientFadeFraction }
                                             } else {
                                                 Modifier
                                             }
                                         ),
                                 )
-                                if (hasAmbientCanvas) {
-                                    CanvasArtworkPlayer(
+                                if (hasAmbientCanvas && (!immersiveMotionMorph || ambientCardMorphProgress < 0.5f)) {
+                                    MotionArtPlayer(
                                         primaryUrl = ambientCanvas.animated,
                                         fallbackUrl = ambientCanvas.videoUrl,
-                                        isPlaying = effectiveIsPlaying,
+                                        isPlaying = effectiveIsPlaying && (!immersiveMotionMorph || ambientCardMorphProgress < 0.5f),
                                         surfaceTag = "ambient_immersive_land",
-                                        fadeRightFraction = 0.52f,
+                                        fadeRightFraction = ambientFadeFraction,
                                         onReadyChanged = { isAmbientCanvasReady = it },
                                         onFrameSampled = ambientFrameSampler,
                                         modifier = Modifier.fillMaxSize(),
@@ -524,9 +641,10 @@ fun AmbientModeScreen(navController: NavController) {
                                     aberration = if (isNothing) 0f else 0.35f,
                                     modifier = Modifier
                                         .fillMaxSize()
+                                        .graphicsLayer { alpha = ambientStaticArtAlpha }
                                         .then(
                                             if (hasAmbientCanvas) {
-                                                Modifier.artworkRightFade { 0.52f }
+                                                Modifier.artworkRightFade { ambientFadeFraction }
                                             } else {
                                                 Modifier
                                             }
@@ -636,19 +754,31 @@ fun AmbientModeScreen(navController: NavController) {
                                 .fillMaxWidth()
                                 .fillMaxHeight(0.56f)
                                 .align(Alignment.TopCenter)
-                                .clipToBounds()
+                                .graphicsLayer {
+                                    shape = androidx.compose.foundation.shape.RoundedCornerShape(
+                                        (12f * if (ambientCardMorphProgress >= 0.5f && immersiveMotionMorph && hasAmbientCanvas) 1f else 0f).dp,
+                                    )
+                                    clip = true
+                                }
                                 .then(
                                     if (!hasAmbientCanvas) {
-                                        Modifier.artworkBottomFade { 0.52f }
+                                        Modifier.artworkBottomFade { ambientFadeFraction }
                                     } else {
                                         Modifier
                                     }
                                 )
                                 .hazeSource(state = ambientHazeState)
-                                .pointerInput(Unit) {
+                                .pointerInput(immersiveMotionMorph, hasAmbientCanvas) {
                                     detectTapGestures(
                                         onTap = { controlsOpen = !controlsOpen },
                                         onDoubleTap = { playerConnection.togglePlayPause() },
+                                        onLongPress = {
+                                            if (immersiveMotionMorph && hasAmbientCanvas) {
+                                                ambientHaptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                                ambientBurnActive = true
+                                                ambientCardMorphed = !ambientCardMorphed
+                                            }
+                                        },
                                     )
                                 }
                         ) {
@@ -661,19 +791,19 @@ fun AmbientModeScreen(navController: NavController) {
                                     .graphicsLayer { alpha = ambientStaticArtAlpha }
                                     .then(
                                         if (hasAmbientCanvas) {
-                                            Modifier.artworkBottomFade { 0.52f }
+                                            Modifier.artworkBottomFade { ambientFadeFraction }
                                         } else {
                                             Modifier
                                         }
                                     ),
                             )
-                            if (hasAmbientCanvas) {
-                                CanvasArtworkPlayer(
+                            if (hasAmbientCanvas && (!immersiveMotionMorph || ambientCardMorphProgress < 0.5f)) {
+                                MotionArtPlayer(
                                     primaryUrl = ambientCanvas.animated,
                                     fallbackUrl = ambientCanvas.videoUrl,
-                                    isPlaying = effectiveIsPlaying,
+                                    isPlaying = effectiveIsPlaying && (!immersiveMotionMorph || ambientCardMorphProgress < 0.5f),
                                     surfaceTag = "ambient_immersive_port",
-                                    fadeBottomFraction = 0.52f,
+                                    fadeBottomFraction = ambientFadeFraction,
                                     onReadyChanged = { isAmbientCanvasReady = it },
                                     onFrameSampled = ambientFrameSampler,
                                     modifier = Modifier.fillMaxSize(),
@@ -690,9 +820,10 @@ fun AmbientModeScreen(navController: NavController) {
                                     aberration = if (isNothing) 0f else 0.35f,
                                     modifier = Modifier
                                         .fillMaxSize()
+                                        .graphicsLayer { alpha = ambientStaticArtAlpha }
                                         .then(
                                             if (hasAmbientCanvas) {
-                                                Modifier.artworkBottomFade { 0.52f }
+                                                Modifier.artworkBottomFade { ambientFadeFraction }
                                             } else {
                                                 Modifier
                                             }
@@ -789,12 +920,19 @@ fun AmbientModeScreen(navController: NavController) {
                             .weight(1f)
                             .fillMaxHeight()
                             .padding(horizontal = 32.dp, vertical = 20.dp)
-                            .pointerInput(Unit) {
-                                detectTapGestures(
-                                    onTap = { controlsOpen = !controlsOpen },
-                                    onDoubleTap = { playerConnection.togglePlayPause() },
-                                )
-                            },
+                                .pointerInput(hasAmbientMorph) {
+                                    detectTapGestures(
+                                        onTap = { controlsOpen = !controlsOpen },
+                                        onDoubleTap = { playerConnection.togglePlayPause() },
+                                        onLongPress = {
+                                            if (hasAmbientMorph) {
+                                                ambientHaptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                                ambientBurnActive = true
+                                                ambientCardMorphed = !ambientCardMorphed
+                                            }
+                                        },
+                                    )
+                                },
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
@@ -813,7 +951,7 @@ fun AmbientModeScreen(navController: NavController) {
                                     .graphicsLayer { alpha = ambientStaticArtAlpha },
                             )
                             if (enableCanvas && ambientCanvas != null) {
-                                CanvasArtworkPlayer(
+                                MotionArtPlayer(
                                     primaryUrl = ambientCanvas.animated,
                                     fallbackUrl = ambientCanvas.videoUrl,
                                     isPlaying = effectiveIsPlaying,
@@ -900,12 +1038,19 @@ fun AmbientModeScreen(navController: NavController) {
                         modifier = Modifier
                             .weight(0.48f)
                             .fillMaxWidth()
-                            .pointerInput(Unit) {
-                                detectTapGestures(
-                                    onTap = { controlsOpen = !controlsOpen },
-                                    onDoubleTap = { playerConnection.togglePlayPause() },
-                                )
-                            },
+                                .pointerInput(hasAmbientMorph) {
+                                    detectTapGestures(
+                                        onTap = { controlsOpen = !controlsOpen },
+                                        onDoubleTap = { playerConnection.togglePlayPause() },
+                                        onLongPress = {
+                                            if (hasAmbientMorph) {
+                                                ambientHaptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                                ambientBurnActive = true
+                                                ambientCardMorphed = !ambientCardMorphed
+                                            }
+                                        },
+                                    )
+                                },
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
@@ -924,7 +1069,7 @@ fun AmbientModeScreen(navController: NavController) {
                                     .graphicsLayer { alpha = ambientStaticArtAlpha },
                             )
                             if (enableCanvas && ambientCanvas != null) {
-                                CanvasArtworkPlayer(
+                                MotionArtPlayer(
                                     primaryUrl = ambientCanvas.animated,
                                     fallbackUrl = ambientCanvas.videoUrl,
                                     isPlaying = effectiveIsPlaying,
@@ -1000,11 +1145,34 @@ fun AmbientModeScreen(navController: NavController) {
                     }
                 }
             }
+                }
+            }
+
+            if (isAmbientBurnRendering) {
+                val outgoingLayout = if (ambientCardMorphed) AmbientLayoutStyle.IMMERSIVE else AmbientLayoutStyle.CARD
+                val incomingLayout = if (ambientCardMorphed) AmbientLayoutStyle.CARD else AmbientLayoutStyle.IMMERSIVE
+                renderAmbientLayout(outgoingLayout, Modifier)
+                renderAmbientLayout(
+                    incomingLayout,
+                    Modifier.paperBurnRevealClip(
+                        active = true,
+                        progress = { ambientBurnProgress },
+                    ),
+                )
+                if (ambientBurnProgress > 0.002f) {
+                    PaperBurnMorphOverlay(
+                        progress = { ambientBurnProgress },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            } else {
+                renderAmbientLayout(effectiveAmbientLayout, Modifier)
+            }
 
             AnimatedVisibility(
                 visible = controlsOpen,
-                enter = fadeIn(tween(180)),
-                exit = fadeOut(tween(180)),
+                enter = fadeIn(pushkar.chorus.music.ui.theme.ChorusMotion.TabFadeSpec),
+                exit = fadeOut(pushkar.chorus.music.ui.theme.ChorusMotion.TabFadeSpec),
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .safeDrawingPadding()
@@ -1014,18 +1182,21 @@ fun AmbientModeScreen(navController: NavController) {
                     if (!isNothing) {
                         IconButton(
                             onClick = {
-                                onAmbientLayoutStyleChange(
-                                    if (ambientLayoutStyle == AmbientLayoutStyle.CARD) {
-                                        AmbientLayoutStyle.IMMERSIVE
-                                    } else {
-                                        AmbientLayoutStyle.CARD
-                                    }
-                                )
+                                val nextStyle = if (ambientLayoutStyle == AmbientLayoutStyle.CARD) {
+                                    AmbientLayoutStyle.IMMERSIVE
+                                } else {
+                                    AmbientLayoutStyle.CARD
+                                }
+                                onAmbientLayoutStyleChange(nextStyle)
+                                if (hasAmbientMorph) {
+                                    ambientBurnActive = true
+                                    ambientCardMorphed = nextStyle == AmbientLayoutStyle.CARD
+                                }
                             }
                         ) {
                             Icon(
                                 painter = painterResource(
-                                    if (ambientLayoutStyle == AmbientLayoutStyle.IMMERSIVE) {
+                                    if (effectiveAmbientLayout == AmbientLayoutStyle.IMMERSIVE) {
                                         R.drawable.album
                                     } else {
                                         R.drawable.fullscreen

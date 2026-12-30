@@ -429,6 +429,10 @@ class BackupRestoreViewModel @Inject constructor(
                                     "INSERT OR IGNORE INTO song (id, title, duration, thumbnailUrl, liked, inLibrary, likedDate, totalPlayTime) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                                     arrayOf<Any?>(id, title, dur, thumb, liked, inLib, likedDate, totalPlayTime),
                                 )
+                                target.execSQL(
+                                    "UPDATE song SET title = CASE WHEN title = '' THEN ? ELSE title END, thumbnailUrl = COALESCE(thumbnailUrl, ?), duration = CASE WHEN duration <= 0 THEN ? ELSE duration END WHERE id = ?",
+                                    arrayOf<Any?>(title, thumb, dur, id),
+                                )
                                 if (liked == 1) {
                                     target.execSQL(
                                         "UPDATE song SET liked = 1, likedDate = COALESCE(likedDate, ?), inLibrary = COALESCE(inLibrary, ?) WHERE id = ?",
@@ -905,6 +909,23 @@ class BackupRestoreViewModel @Inject constructor(
             val db = database.openHelper.writableDatabase
             db.beginTransaction()
             try {
+                fun upsertSongArtists(songId: String, artistArray: org.json.JSONArray?) {
+                    if (artistArray == null) return
+                    for (k in 0 until artistArray.length()) {
+                        val name = artistArray.optString(k, "").trim()
+                        if (name.isEmpty()) continue
+                        val artistId = "BA_${kotlin.math.abs(name.lowercase().hashCode()).toString(16)}"
+                        db.execSQL(
+                            "INSERT OR IGNORE INTO artist (id, name, isLocal) VALUES (?, ?, 1)",
+                            arrayOf<Any?>(artistId, name),
+                        )
+                        db.execSQL(
+                            "INSERT OR IGNORE INTO song_artist_map (songId, artistId, position) VALUES (?, ?, ?)",
+                            arrayOf<Any?>(songId, artistId, k),
+                        )
+                    }
+                }
+
                 val liked = root.optJSONArray("likedSongs") ?: org.json.JSONArray()
                 for (i in 0 until liked.length()) {
                     val t = liked.getJSONObject(i)
@@ -917,6 +938,7 @@ class BackupRestoreViewModel @Inject constructor(
                         arrayOf<Any?>(id, title, duration, thumb)
                     )
                     db.execSQL("UPDATE song SET liked = 1 WHERE id = ?", arrayOf<Any?>(id))
+                    upsertSongArtists(id, t.optJSONArray("artists"))
                 }
 
                 val playlists = root.optJSONArray("playlists") ?: org.json.JSONArray()
@@ -939,6 +961,7 @@ class BackupRestoreViewModel @Inject constructor(
                             "INSERT OR IGNORE INTO song (id, title, duration, thumbnailUrl) VALUES (?, ?, ?, ?)",
                             arrayOf<Any?>(id, title, duration, thumb)
                         )
+                        upsertSongArtists(id, t.optJSONArray("artists"))
                         db.execSQL(
                             "INSERT OR IGNORE INTO playlist_song_map (playlistId, songId, position) VALUES (?, ?, ?)",
                             arrayOf<Any?>(plId, id, j)

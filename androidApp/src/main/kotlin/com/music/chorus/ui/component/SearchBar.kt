@@ -124,11 +124,12 @@ fun TopSearch(
         )
 
         if (active) {
+            val hasWash = pushkar.chorus.music.ui.theme.LocalGradientWashPreset.current != null
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = AppBarHeight + windowInsets.asPaddingValues().calculateTopPadding())
-                    .background(MaterialTheme.colorScheme.surface)
+                    .background(if (hasWash) Color.Transparent else MaterialTheme.colorScheme.surface)
             ) {
                 Column {
                     content()

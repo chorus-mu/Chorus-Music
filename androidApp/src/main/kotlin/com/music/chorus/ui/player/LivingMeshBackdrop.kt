@@ -208,7 +208,7 @@ data class LivingMeshPocket(
 )
 
 /**
- * Immutable ambient field derived 100% from album art, live canvas frame, or video frame.
+ * Immutable ambient field derived 100% from album art, motion art frame, or video frame.
  */
 @Immutable
 data class LivingMeshData(

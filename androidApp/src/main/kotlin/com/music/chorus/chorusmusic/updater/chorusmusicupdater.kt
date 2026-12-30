@@ -150,42 +150,47 @@ fun UpdateScreen(navController: NavHostController) {
         DownloadNotificationManager.initialize(context)
     }
 
-    LaunchedEffect(Unit) {
-        WorkManager.getInstance(context)
+    androidx.compose.runtime.DisposableEffect(context) {
+        val liveData = WorkManager.getInstance(context)
             .getWorkInfosForUniqueWorkLiveData("update_download")
-            .observeForever { workInfos ->
-                val workInfo = workInfos?.firstOrNull() ?: return@observeForever
+        val observer = androidx.lifecycle.Observer<List<WorkInfo>> { workInfos ->
+            val workInfo = workInfos?.firstOrNull() ?: return@Observer
 
-                when (workInfo.state) {
-                    WorkInfo.State.RUNNING -> {
-                        isDownloading = true
-                        downloadProgress = workInfo.progress.getFloat("progress", 0f)
+            when (workInfo.state) {
+                WorkInfo.State.RUNNING -> {
+                    isDownloading = true
+                    downloadProgress = workInfo.progress.getFloat("progress", 0f)
+                }
+
+                WorkInfo.State.SUCCEEDED -> {
+                    isDownloading = false
+                    isDownloadComplete = true
+                    val filePath = workInfo.outputData.getString("file_path")
+                    if (filePath != null) {
+                        downloadedFile = File(filePath)
                     }
+                }
 
-                    WorkInfo.State.SUCCEEDED -> {
-                        isDownloading = false
-                        isDownloadComplete = true
-                        val filePath = workInfo.outputData.getString("file_path")
-                        if (filePath != null) {
-                            downloadedFile = File(filePath)
-                        }
-                    }
-
-                    WorkInfo.State.FAILED -> {
-                        isDownloading = false
+                WorkInfo.State.FAILED -> {
+                    val wasDownloading = isDownloading
+                    isDownloading = false
+                    if (wasDownloading) {
                         scope.launch {
                             snackbarHostState.showSnackbar(context.getString(R.string.download_failed))
                         }
                     }
-
-                    WorkInfo.State.CANCELLED -> {
-                        isDownloading = false
-                        downloadProgress = 0f
-                    }
-
-                    else -> {}
                 }
+
+                WorkInfo.State.CANCELLED -> {
+                    isDownloading = false
+                    downloadProgress = 0f
+                }
+
+                else -> {}
             }
+        }
+        liveData.observeForever(observer)
+        onDispose { liveData.removeObserver(observer) }
     }
 
     LaunchedEffect(isDownloadComplete, downloadedFile) {
@@ -350,6 +355,20 @@ fun UpdateScreen(navController: NavHostController) {
                             }
                         }
                     }
+                    Spacer(Modifier.height(8.dp))
+                    AnimatedActionButton(
+                        text = "Download from site",
+                        onClick = {
+                            runCatching {
+                                context.startActivity(
+                                    Intent(Intent.ACTION_VIEW, Uri.parse("https://chorusmusic.fun"))
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                )
+                            }
+                        },
+                        isOutlined = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
             }
         },

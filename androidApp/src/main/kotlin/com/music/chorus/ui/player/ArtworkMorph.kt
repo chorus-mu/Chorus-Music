@@ -42,27 +42,33 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import pushkar.chorus.music.ui.utils.FailsafeCacheHandler
 import pushkar.chorus.music.ui.utils.RenderQualityTier
+import pushkar.chorus.music.ui.theme.ChorusMotion
 import kotlin.math.PI
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.sin
 
+// Smooth symmetric S-curve so the AGSL liquid-ink melt lingers through the middle (0.3-0.7)
+// instead of rushing 85% in the first 110ms like EaseGlide did.
 internal val ArtworkMorphEasing = CubicBezierEasing(0.37f, 0f, 0.63f, 1f)
 
 private const val MELT_INTENSITY = 0.55f
 private const val MELT_SCALE = 2.4f
 private const val MELT_ABERRATION = 0.35f
-private const val MORPH_STYLE_COUNT = 5
+private const val MORPH_STYLE_COUNT = 8
 private const val MESH_GRID = 8
 private const val RIPPLE_RINGS = 3.0f
 private const val RIPPLE_MAX_DP = 14f
 
-// All-in-one AGSL transition shader supporting 5 distinct rotating morph styles:
+// All-in-one AGSL transition shader supporting 8 distinct rotating morph styles:
 //   0 = Melt (organic fBm reveal)
 //   1 = Liquid Ripple (expanding concentric water shockwave)
 //   2 = Vortex Swirl (spiral twist cross-dissolve)
 //   3 = Glass Wipe (diagonal refractive prism lens sweep)
 //   4 = Radial Zoom Iris (feathered zoom whip reveal)
+//   5 = Ribbon Curtain (silky vertical prism slats sweep)
+//   6 = Ink Wave Horizon (bottom-to-top arc liquid melt)
+//   7 = Liquid Fold (smooth directional wave fold reveal)
 // AGSL forbids `shader` function parameters: uniform shaders are .eval()'d directly in main().
 private const val ARTWORK_MELT_AGSL = """
 uniform shader uFrom;
@@ -98,7 +104,7 @@ float fbm(float2 p) {
     float value = 0.0;
     float amp = 0.5;
     float2 shift = float2(19.1, 47.7);
-    for (int i = 0; i < 5; i++) {
+    for (int i = 0; i < 4; i++) {
         value += amp * valueNoise(p);
         p = p * 2.02 + shift;
         amp *= 0.5;
@@ -173,7 +179,7 @@ half4 main(float2 fragCoord) {
         toUv = uv - refr * 0.8;
         m = 1.0 - smoothstep(edge - 0.09, edge + 0.09, diag);
         caOffset = float2(0.72, 0.28) * (uAberration * band * 0.020);
-    } else {
+    } else if (uStyle < 4.5) {
         // 4: Clean Radial Feathered Iris (micro <=3% breath so the card never looks zoomed/oversized)
         float2 d = uv - 0.5;
         float dist = length(d);
@@ -184,6 +190,35 @@ half4 main(float2 fragCoord) {
         float radius = mix(-0.08, 0.82, p);
         m = 1.0 - smoothstep(radius - 0.14, radius + 0.14, dist);
         caOffset = normalize(d + float2(0.0001, 0.0001)) * (uAberration * env * 0.016);
+    } else if (uStyle < 5.5) {
+        // 5: Ribbon Curtain (silky vertical prism slats sweeping left to right)
+        float bandIndex = floor(uv.x * 7.0) / 7.0;
+        float localP = clamp((p * 1.45) - (bandIndex * 0.45), 0.0, 1.0);
+        float wave = sin(uv.y * 6.28318 + uTime * 1.8) * 0.018 * sin(localP * 3.14159);
+        fromUv = float2(uv.x + wave, uv.y - 0.025 * localP);
+        toUv = float2(uv.x - wave, uv.y + 0.025 * (1.0 - localP));
+        m = smoothstep(0.0, 1.0, localP);
+        caOffset = float2(uAberration * sin(localP * 3.14159) * 0.014, 0.0);
+    } else if (uStyle < 6.5) {
+        // 6: Ink Wave Horizon (bottom-to-top silky arc liquid melt)
+        float arc = (1.0 - uv.y) + 0.12 * sin(uv.x * 3.14159265);
+        float wobble = sin(uv.x * 16.0 + uTime * 1.5) * 0.028 * env;
+        float edge = mix(-0.18, 1.24, p);
+        m = 1.0 - smoothstep(edge - 0.12, edge + 0.12, arc + wobble);
+        float band = exp(-pow((arc - edge) * 6.5, 2.0));
+        fromUv = float2(uv.x, uv.y - band * 0.032);
+        toUv = float2(uv.x, uv.y + band * 0.032);
+        caOffset = float2(0.0, uAberration * band * 0.016);
+    } else {
+        // 7: Liquid Fold (soft horizontal ripple wave fold cross-dissolve)
+        float sx = sin(uv.y * 12.0 + p * 6.28318) * 0.035 * env;
+        float sy = cos(uv.x * 9.0 - p * 4.5) * 0.022 * env;
+        fromUv = uv + float2(sx, sy);
+        toUv = uv - float2(sx, sy) * 0.85;
+        float sweep = uv.x * 0.5 + 0.5 * (1.0 - uv.y);
+        float edge = mix(-0.16, 1.16, p);
+        m = 1.0 - smoothstep(edge - 0.14, edge + 0.14, sweep + sx * 1.6);
+        caOffset = float2(uAberration * env * 0.015, uAberration * env * 0.008);
     }
 
     float2 fR = coverUV(clamp(fromUv + caOffset, 0.001, 0.999), uSize, uFromSize) * uFromSize;
@@ -259,9 +294,9 @@ internal fun ArtworkMorphHost(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val resolvedMorphMillis = crossfadeMillis.coerceIn(450, 8_000)
+    val resolvedMorphMillis = crossfadeMillis.coerceIn(1_200, 8_000)
     val morphEnabledHere = enabled && tier != RenderQualityTier.THERMAL_SAFE
-    val morphSizePx = if (tier == RenderQualityTier.FULL) 720 else 512
+    val morphSizePx = if (tier == RenderQualityTier.FULL) 512 else 384
 
     var currentKey by remember { mutableStateOf(contentKey) }
     var currentUrl by remember { mutableStateOf(artworkUrl) }
@@ -366,8 +401,8 @@ internal fun ArtworkMorphHost(
         currentKey = contentKey
         currentUrl = inUrl
         if (fromBmp != null && toBmp != null) {
-            // Rotate to a new morph style on every track change so transitions never feel repetitive.
-            morphStyleIndex = (morphStyleIndex + 1) % MORPH_STYLE_COUNT
+            // True non-repeating random pick across all 8 AGSL morph styles on every track change.
+            morphStyleIndex = (morphStyleIndex + 1 + kotlin.random.Random.nextInt(MORPH_STYLE_COUNT - 1)) % MORPH_STYLE_COUNT
             outgoingUrl = outUrl
             fromBitmap = fromBmp
             toBitmap = toBmp

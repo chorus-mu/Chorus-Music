@@ -107,10 +107,10 @@
     <string name="thumbnail_corner_radius_desc">Change the corner radius of the album cover thumbnail</string>
     <string name="crop_album_art">Crop Album Art</string>
     <string name="crop_album_art_desc">Force a square aspect ratio by cropping video thumbnails</string>
-    <string name="chorusmusic_canvas">Canvas</string>
+    <string name="chorusmusic_canvas">Motion Art</string>
     <string name="chorusmusic_canvas_desc">Show animated album covers when available</string>
-    <string name="show_album_canvas">Show Album Canvas</string>
-    <string name="show_album_canvas_desc">Display animated canvas in album</string>
+    <string name="show_album_canvas">Show Album Motion Art</string>
+    <string name="show_album_canvas_desc">Display animated Motion Art in album</string>
     <string name="rotating_thumbnail">Rotating thumbnail</string>
     <string name="rotating_thumbnail_desc">Enable a rotating thumbnail animation effect</string>
 

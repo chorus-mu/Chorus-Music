@@ -1,5 +1,6 @@
 package pushkar.chorus.music.ui.player
 
+import pushkar.chorus.music.ui.theme.ChorusMotion
 import pushkar.chorus.music.ui.theme.isNothingTheme
 
 import androidx.compose.animation.AnimatedVisibility
@@ -63,8 +64,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -88,6 +89,7 @@ import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
+import coil3.request.crossfade
 import pushkar.chorus.music.LocalPlayerConnection
 import pushkar.chorus.music.R
 import pushkar.chorus.music.constants.PlayerBackgroundStyle
@@ -97,17 +99,17 @@ import android.graphics.Bitmap
 import pushkar.chorus.music.constants.PlayerArtworkStyle
 import pushkar.chorus.music.constants.PlayerArtworkStyleKey
 import pushkar.chorus.music.constants.VinylTonearmKey
-import pushkar.chorus.music.constants.CanvasSource
-import pushkar.chorus.music.constants.CanvasSourceKey
+import pushkar.chorus.music.constants.MotionArtSource
+import pushkar.chorus.music.constants.MotionArtSourceKey
 import pushkar.chorus.music.constants.RotatingThumbnailKey
 import pushkar.chorus.music.constants.SwipeThumbnailKey
 import pushkar.chorus.music.constants.ThumbnailCornerRadiusKey
 import pushkar.chorus.music.constants.ThumbnailCornerRadius
 import pushkar.chorus.music.ui.component.CastButton
 import pushkar.chorus.music.utils.rememberEnumPreference
-import pushkar.chorus.music.constants.CanvasThumbnailAnimationKey
-import pushkar.chorus.music.canvas.BoiduCanvasProvider
-import pushkar.chorus.music.canvas.CanvasArtwork
+import pushkar.chorus.music.constants.MotionArtEnabledKey
+import pushkar.chorus.music.motionart.BoiduMotionArtProvider
+import pushkar.chorus.music.motionart.MotionArt
 import pushkar.chorus.music.extensions.metadata
 import pushkar.chorus.music.ui.utils.RenderQualityController
 import pushkar.chorus.music.ui.utils.RenderQualityTier
@@ -120,7 +122,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
-import pushkar.chorus.music.applecanvas.AppleMusicCanvasProvider
+import pushkar.chorus.music.applemotionart.AppleMusicMotionArtProvider
 import java.util.Locale
 
 @Immutable
@@ -221,20 +223,20 @@ private fun getTextColor(playerBackground: PlayerBackgroundStyle): Color {
     }
 }
 
-object CanvasArtworkPlaybackCache {
+object MotionArtPlaybackCache {
     private const val defaultMaxSize = 256
-    private val map = LinkedHashMap<String, CanvasArtwork>(defaultMaxSize, 0.75f, true)
+    private val map = LinkedHashMap<String, MotionArt>(defaultMaxSize, 0.75f, true)
     @Volatile
     private var maxSize = defaultMaxSize
 
     @Synchronized
-    fun get(mediaId: String): CanvasArtwork? {
+    fun get(mediaId: String): MotionArt? {
         if (maxSize <= 0) return null
         return map[mediaId]
     }
 
     @Synchronized
-    fun put(mediaId: String, artwork: CanvasArtwork) {
+    fun put(mediaId: String, artwork: MotionArt) {
         val limit = maxSize
         if (limit <= 0) return
         if (mediaId.isBlank()) return
@@ -275,29 +277,29 @@ object CanvasArtworkPlaybackCache {
 }
 
 @Composable
-fun rememberTrackCanvasArtwork(
+fun rememberTrackMotionArt(
     mediaId: String?,
     songTitle: String?,
     artistName: String?,
     albumName: String?,
-    canvasSource: CanvasSource,
+    canvasSource: MotionArtSource,
     enabled: Boolean,
     albumArtistName: String? = null,
-): CanvasArtwork? {
+): MotionArt? {
     val cacheKey = remember(mediaId, canvasSource) {
         if (!mediaId.isNullOrBlank()) "$mediaId:${canvasSource.name}" else null
     }
     var artwork by remember(cacheKey, enabled) {
-        mutableStateOf(if (enabled && cacheKey != null) CanvasArtworkPlaybackCache.get(cacheKey) else null)
+        mutableStateOf(if (enabled && cacheKey != null) MotionArtPlaybackCache.get(cacheKey) else null)
     }
-    val storefront = remember { CanvasArtworkResolver.defaultStorefront() }
+    val storefront = remember { MotionArtResolver.defaultStorefront() }
 
     LaunchedEffect(cacheKey, songTitle, artistName, albumName, albumArtistName, enabled) {
         if (!enabled || cacheKey == null) {
             artwork = null
             return@LaunchedEffect
         }
-        val cached = CanvasArtworkPlaybackCache.get(cacheKey)
+        val cached = MotionArtPlaybackCache.get(cacheKey)
         if (cached != null) {
             if (artwork != cached) {
                 artwork = cached
@@ -305,7 +307,7 @@ fun rememberTrackCanvasArtwork(
             return@LaunchedEffect
         }
         artwork = null
-        val resolved = CanvasArtworkResolver.resolveTrackCanvas(
+        val resolved = MotionArtResolver.resolveTrackCanvas(
             mediaId = mediaId,
             songTitle = songTitle,
             artistName = artistName,
@@ -333,7 +335,7 @@ fun Thumbnail(
     artScale: Float = 1f,
     horizontalPadding: Dp = PlayerHorizontalPadding,
     suppressCanvas: Boolean = false,
-    canvasArtworkOverride: CanvasArtwork? = null,
+    canvasArtworkOverride: MotionArt? = null,
     swipeEnabled: Boolean = true,
     collapseCornerRadiusDp: (() -> Float)? = null,
     artworkMorphEnabled: Boolean = false,
@@ -358,7 +360,7 @@ fun Thumbnail(
         key = PlayerBackgroundStyleKey,
         defaultValue = PlayerBackgroundStyle.GRADIENT
     )
-    val thumbnailCornerRadius = 10f
+    val thumbnailCornerRadius = pushkar.chorus.music.constants.PlayerCardCornerRadius.value
 
     val textBackgroundColor = getTextColor(playerBackground)
 
@@ -424,11 +426,25 @@ fun Thumbnail(
         }
     }
 
-    LaunchedEffect(mediaItems) {
-        mediaItems.forEach { item ->
-            val artworkUri = item.mediaMetadata.artworkUri?.toString()?.resize(1200, 1200) ?: return@forEach
+    LaunchedEffect(mediaItems, currentMediaIndex) {
+        val prioritized = buildList {
+            mediaItems.getOrNull(currentMediaIndex)?.let(::add)
+            mediaItems.getOrNull(currentMediaIndex + 1)?.let(::add)
+            mediaItems.getOrNull(currentMediaIndex - 1)?.let(::add)
+            mediaItems.getOrNull(currentMediaIndex + 2)?.let(::add)
+            mediaItems.forEachIndexed { idx, item ->
+                if (idx != currentMediaIndex && idx != currentMediaIndex + 1 && idx != currentMediaIndex - 1 && idx != currentMediaIndex + 2) {
+                    add(item)
+                }
+            }
+        }
+        prioritized.take(12).forEach { item ->
+            val artworkUri = item.mediaMetadata.artworkUri?.toString()?.resize(720, 720) ?: return@forEach
             val request = ImageRequest.Builder(context)
                 .data(artworkUri)
+                .size(720)
+                .memoryCacheKeyExtra("chorus_player_art_px", "720")
+                .crossfade(false)
                 .memoryCachePolicy(CachePolicy.ENABLED)
                 .diskCachePolicy(CachePolicy.ENABLED)
                 .build()
@@ -438,10 +454,6 @@ fun Thumbnail(
 
     Box(
         modifier = modifier
-            .graphicsLayer {
-
-                compositingStrategy = CompositingStrategy.Offscreen
-            }
     ) {
 
         AnimatedVisibility(
@@ -520,7 +532,16 @@ fun Thumbnail(
                         isMorphSupportedStyle &&
                         !isMusicVideoPlaying &&
                         renderTier != RenderQualityTier.THERMAL_SAFE
-                    val activeArtworkUrl = mediaMetadata?.thumbnailUrl?.resize(1200, 1200)
+                    var isCurrentCardCanvasReady by remember(mediaMetadata?.id) { mutableStateOf(false) }
+                    val morphOverlayAlpha by animateFloatAsState(
+                        targetValue = if (isCurrentCardCanvasReady && !suppressCanvas) 0f else 1f,
+                        animationSpec = tween(
+                            durationMillis = if (ChorusMotion.isThermalSafe) 120 else 220,
+                            easing = ChorusMotion.EaseGlide,
+                        ),
+                        label = "morphOverlayAlpha",
+                    )
+                    val activeArtworkUrl = mediaMetadata?.thumbnailUrl?.resize(720, 720)
                     val activeMediaId = mediaMetadata?.id
                     val preloadUrls = remember(mediaItems, currentMediaIndex) {
                         buildList {
@@ -566,6 +587,11 @@ fun Thumbnail(
                                 collapseCornerRadiusDp = collapseCornerRadiusDp,
                                 artworkMorphEnabled = false,
                                 crossfadeMillis = resolvedMorphMillis,
+                                onCanvasReadyChanged = { ready ->
+                                    if (item.mediaId == mediaMetadata?.id) {
+                                        isCurrentCardCanvasReady = ready
+                                    }
+                                },
                             )
                         }
                     }
@@ -582,6 +608,7 @@ fun Thumbnail(
                                 .align(Alignment.Center)
                                 .size(morphCardSize)
                                 .graphicsLayer {
+                                    alpha = morphOverlayAlpha
                                     if (collapseCornerRadiusDp != null && (activeArtworkStyle == PlayerArtworkStyle.CARD || activeArtworkStyle == PlayerArtworkStyle.VINYL_SLEEVE)) {
                                         val r = collapseCornerRadiusDp().coerceAtLeast(0f)
                                         val bucket = (r * 2f).roundToInt() / 2f
@@ -607,7 +634,7 @@ fun Thumbnail(
                                 isUserDragging = { thumbnailLazyGridState.isScrollInProgress && !isSyncingPosition },
                                 aberration = if (isNothingTheme) 0f else 0.35f,
                                 onMorphActiveChange = onMorphActiveChange,
-                                modifier = Modifier.fillMaxSize(),
+                                modifier = Modifier.fillMaxSize().clipToBounds(),
                             )
                         }
                     }
@@ -701,11 +728,12 @@ private fun ThumbnailItem(
     artScale: Float = 1f,
     horizontalPadding: Dp = PlayerHorizontalPadding,
     suppressCanvas: Boolean = false,
-    canvasArtworkOverride: CanvasArtwork? = null,
+    canvasArtworkOverride: MotionArt? = null,
     swipeEnabled: Boolean = true,
     collapseCornerRadiusDp: (() -> Float)? = null,
     artworkMorphEnabled: Boolean = false,
     crossfadeMillis: Int = 450,
+    onCanvasReadyChanged: (Boolean) -> Unit = {},
 ) {
     val (rawArtworkStyle) = rememberEnumPreference(PlayerArtworkStyleKey, defaultValue = PlayerArtworkStyle.CARD)
     val isNothingTheme = pushkar.chorus.music.ui.theme.LocalNothingTokens.current.let { MaterialTheme.isNothingTheme }
@@ -735,9 +763,9 @@ private fun ThumbnailItem(
         fallback = MaterialTheme.colorScheme.primary
     )
 
-    val canvasThumbnailAnimation by rememberPreference(CanvasThumbnailAnimationKey, defaultValue = false)
+    val canvasThumbnailAnimation by rememberPreference(MotionArtEnabledKey, defaultValue = false)
     val dataSaverEnabled by rememberPreference(pushkar.chorus.music.constants.DataSaverEnabledKey, defaultValue = false)
-    val (canvasSource) = rememberEnumPreference(CanvasSourceKey, defaultValue = CanvasSource.AUTO)
+    val (canvasSource) = rememberEnumPreference(MotionArtSourceKey, defaultValue = MotionArtSource.AUTO)
 
     Box(
         modifier = modifier
@@ -780,14 +808,20 @@ private fun ThumbnailItem(
         val videoRendered = videoActive && shownVideoId == item.mediaId
         val videoAlpha by animateFloatAsState(
             targetValue = if (videoRendered) 1f else 0f,
-            animationSpec = tween(320, easing = FastOutSlowInEasing),
+            animationSpec = tween(
+                durationMillis = if (ChorusMotion.isThermalSafe) 160 else 320,
+                easing = ChorusMotion.EaseGlide,
+            ),
             label = "videoSurfaceFade"
         )
         val animatedAspect by animateFloatAsState(
             // Only morph to video aspect ratio when a video frame is actually rendered,
             // so normal song cards always stay 1:1 square.
             targetValue = if (videoRendered) videoAspect.coerceIn(1f, 2.4f) else 1f,
-            animationSpec = tween(380, easing = FastOutSlowInEasing),
+            animationSpec = tween(
+                durationMillis = if (ChorusMotion.isThermalSafe) 180 else 380,
+                easing = ChorusMotion.EaseGlide,
+            ),
             label = "videoAspectMorph"
         )
 
@@ -797,14 +831,14 @@ private fun ThumbnailItem(
             targetValue = if (isVinylSleeve) {
                 sleeveSize * if (isPlaying && isCurrentItem) 0.23f else 0.14f
             } else 0.dp,
-            animationSpec = spring(dampingRatio = 0.78f, stiffness = 220f),
+            animationSpec = ChorusMotion.SheetSpring,
             label = "vinylSleeveDiscOffset"
         )
         val sleeveOffsetX by animateDpAsState(
             targetValue = if (isVinylSleeve) {
                 -sleeveSize * if (isPlaying && isCurrentItem) 0.09f else 0.05f
             } else 0.dp,
-            animationSpec = spring(dampingRatio = 0.78f, stiffness = 220f),
+            animationSpec = ChorusMotion.SheetSpring,
             label = "vinylSleeveOffset"
         )
 
@@ -895,7 +929,7 @@ private fun ThumbnailItem(
                     ?.joinToString(", ") { it.name }
                     ?.takeIf { it.isNotBlank() }
                     ?: item.mediaMetadata.artist?.toString()
-                resolvedOverride ?: rememberTrackCanvasArtwork(
+                resolvedOverride ?: rememberTrackMotionArt(
                     mediaId = item.mediaId,
                     songTitle = (item.metadata?.title ?: item.mediaMetadata.title)?.toString(),
                     artistName = resolvedArtist,
@@ -912,7 +946,10 @@ private fun ThumbnailItem(
             }
             val cardStaticArtAlpha by animateFloatAsState(
                 targetValue = if (cardCanvasArtwork != null && isCardCanvasReady) 0f else 1f,
-                animationSpec = tween(durationMillis = 180),
+                animationSpec = tween(
+                    durationMillis = if (ChorusMotion.isThermalSafe) 120 else 220,
+                    easing = ChorusMotion.EaseGlide,
+                ),
                 label = "cardStaticArtAlpha",
             )
 
@@ -923,7 +960,7 @@ private fun ThumbnailItem(
                         .graphicsLayer { alpha = (1f - videoAlpha) * cardStaticArtAlpha }
                 ) {
                     ThumbnailImage(
-                        artworkUri = artworkUriToUse?.resize(1200, 1200),
+                        artworkUri = artworkUriToUse?.resize(720, 720),
                         rawArtworkUri = artworkUriToUse,
                         cropArtwork = true,
                         crossfadeMillis = crossfadeMillis,
@@ -957,13 +994,16 @@ private fun ThumbnailItem(
             }
 
             cardCanvasArtwork?.let { artwork ->
-                CanvasArtworkPlayer(
+                MotionArtPlayer(
                     primaryUrl = artwork.animated,
                     fallbackUrl = artwork.videoUrl,
                     isPlaying = isPlaying,
                     surfaceTag = "player_card",
-                    onReadyChanged = { isCardCanvasReady = it },
-                    modifier = Modifier.fillMaxSize(),
+                    onReadyChanged = {
+                        isCardCanvasReady = it
+                        onCanvasReadyChanged(it)
+                    },
+                    modifier = Modifier.fillMaxSize().clipToBounds(),
                     onFrameSampled = onFrameSampled,
                 )
             }
@@ -1077,8 +1117,9 @@ private fun ThumbnailImage(
             val currentRequest = remember(currentUrl, placeholderKey, context) {
                 ImageRequest.Builder(context)
                     .data(currentUrl)
-                    .size(1200)
-                    .memoryCacheKeyExtra("chorus_player_art_px", "1200")
+                    .size(720)
+                    .memoryCacheKeyExtra("chorus_player_art_px", "720")
+                    .crossfade(false)
                     .apply {
                         if (placeholderKey != null) {
                             placeholderMemoryCacheKey(placeholderKey)

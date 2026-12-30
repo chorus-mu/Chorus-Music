@@ -243,6 +243,25 @@ export class AccountDO extends DurableObject {
     const url = new URL(request.url);
     const action = url.searchParams.get("action") ?? "";
 
+    if (request.method === "GET" && action === "get_email_index") {
+      const idx = await this.ctx.storage.get<{ username: string }>("email_index");
+      if (!idx?.username) return authJson({ error: "not_found" }, 404);
+      return authJson({ username: idx.username });
+    }
+
+    if (request.method === "POST" && action === "set_email_index") {
+      const body = (await request.json().catch(() => ({}))) as { username?: string };
+      const u = typeof body.username === "string" ? body.username.trim().toLowerCase() : "";
+      if (!u) return authJson({ error: "invalid_username" }, 400);
+      await this.ctx.storage.put("email_index", { username: u, updatedAt: Date.now() });
+      return authJson({ ok: true });
+    }
+
+    if (request.method === "POST" && action === "delete_email_index") {
+      await this.ctx.storage.delete("email_index");
+      return authJson({ ok: true });
+    }
+
     if (request.method === "GET" && action === "check") {
       const existing = await this.ctx.storage.get<StoredAccount>("account");
       return authJson({ available: !existing });
@@ -717,7 +736,7 @@ export class AccountDO extends DurableObject {
         return authJson({ error: "session_revoked" }, 401);
       }
       await this.ctx.storage.deleteAll();
-      return authJson({ ok: true, userId: acct.userId });
+      return authJson({ ok: true, userId: acct.userId, email: acct.email });
     }
 
     if (action === "sign_backup_manifest") {
@@ -858,7 +877,7 @@ export class AccountDO extends DurableObject {
       acct.pendingEmailOtpAttempts = 0;
       acct.updatedAt = now;
       await this.ctx.storage.put("account", acct);
-      return authJson({ ok: true, user: toPublicUser(acct), previousEmail });
+      return authJson({ ok: true, user: toPublicUser(acct), previousEmail, verifiedEmail: acct.email });
     }
 
     if (action === "confirm_email_verification_link") {
@@ -891,7 +910,7 @@ export class AccountDO extends DurableObject {
       acct.pendingEmailOtpAttempts = 0;
       acct.updatedAt = now;
       await this.ctx.storage.put("account", acct);
-      return authJson({ ok: true, user: toPublicUser(acct), previousEmail });
+      return authJson({ ok: true, user: toPublicUser(acct), previousEmail, verifiedEmail: acct.email });
     }
 
     if (action === "generate_recovery_codes") {

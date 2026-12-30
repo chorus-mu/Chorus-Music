@@ -116,6 +116,7 @@ import pushkar.chorus.music.LocalPlayerConnection
 import pushkar.chorus.music.R
 import pushkar.chorus.music.constants.DjMixEnabledKey
 import pushkar.chorus.music.ui.theme.NothingRed
+import pushkar.chorus.music.ui.theme.pillWashBrush
 import pushkar.chorus.music.ui.theme.isNothingTheme
 import pushkar.chorus.music.ui.theme.nothing
 import pushkar.chorus.music.constants.ListItemHeight
@@ -715,17 +716,12 @@ fun Queue(
                             colors = hdrBtnColors,
                             modifier = Modifier.padding(end = 8.dp).then(hdrBtnBorder),
                         ) {
-                            Icon(
-                                painter = painterResource(
-                                    if (isLiked) R.drawable.favorite
-                                    else R.drawable.favorite_border
-                                ),
-                                contentDescription = likeDescription,
-                                tint = if (isLiked) {
-                                    if (isNothingHdr) NothingRed else MaterialTheme.colorScheme.error
-                                } else {
-                                    LocalContentColor.current
-                                }
+                            pushkar.chorus.music.ui.component.ChorusBurstLikeIcon(
+                                liked = isLiked,
+                                iconType = pushkar.chorus.music.ui.component.BurstLikeIcon.HEART,
+                                iconSize = 22.dp,
+                                likedTint = if (isNothingHdr) NothingRed else null,
+                                unlikedTint = LocalContentColor.current,
                             )
                         }
                     }
@@ -1481,7 +1477,29 @@ private fun PlayerQueueButton(
             compositingStrategy = CompositingStrategy.Auto
         }
     } else if (isActive) {
-        modifier.then(buttonModifier.background(textButtonColor)).graphicsLayer {
+        modifier.then(
+            buttonModifier.then(
+                with(pushkar.chorus.music.ui.theme.LocalGradientWashPreset.current) {
+                    if (this != null) {
+                        Modifier.background(
+                            brush = this.pillWashBrush(
+                                baseColor = textButtonColor,
+                                isDark = androidx.core.graphics.ColorUtils.calculateLuminance(
+                                    android.graphics.Color.rgb(
+                                        (textBackgroundColor.red * 255).toInt(),
+                                        (textBackgroundColor.green * 255).toInt(),
+                                        (textBackgroundColor.blue * 255).toInt(),
+                                    ),
+                                ) < 0.5,
+                                intensity = (pushkar.chorus.music.ui.theme.LocalMultiColorIntensity.current * 0.85f).coerceAtMost(0.45f),
+                            ),
+                        )
+                    } else {
+                        Modifier.background(textButtonColor)
+                    }
+                },
+            ),
+        ).graphicsLayer {
             alpha = alphaFactor
             compositingStrategy = CompositingStrategy.Auto
         }

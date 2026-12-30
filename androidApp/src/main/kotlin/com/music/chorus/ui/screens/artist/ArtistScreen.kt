@@ -142,6 +142,7 @@ import pushkar.chorus.music.ui.menu.YouTubeArtistMenu
 import pushkar.chorus.music.ui.menu.YouTubePlaylistMenu
 import pushkar.chorus.music.ui.menu.YouTubeSongMenu
 import pushkar.chorus.music.ui.utils.backToMain
+import pushkar.chorus.music.ui.theme.isNothingTheme
 import pushkar.chorus.music.ui.utils.fadingEdge
 import pushkar.chorus.music.ui.utils.isScrollingUp
 import pushkar.chorus.music.ui.utils.resize
@@ -159,7 +160,7 @@ import androidx.compose.material3.ButtonDefaults
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import pushkar.chorus.music.canvas.AppleMusicArtistBackgroundProvider
+import pushkar.chorus.music.motionart.AppleMusicArtistBackgroundProvider
 import pushkar.chorus.music.ui.component.artist.ArtistHero
 
 @Composable
@@ -333,27 +334,32 @@ fun ArtistScreen(
                             }
                         }
                 ) {
+                    val hasWashBackdrop = pushkar.chorus.music.ui.theme.LocalGradientWashPreset.current != null &&
+                        !MaterialTheme.isNothingTheme
                     AsyncImage(
-                        model = heroThumbnail.resize(400, 400),
+                        model = heroThumbnail.resize(128, 128),
                         contentDescription = null,
                         contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                         alignment = Alignment.Center,
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Auto }
-                            .blur(55.dp, BlurredEdgeTreatment.Unbounded)
+                            .blur(24.dp)
+                            .fadingEdge(top = 0.dp, bottom = 180.dp)
                     )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    0f to Color.Transparent,
-                                    0.72f to Color.Transparent,
-                                    1f to MaterialTheme.colorScheme.background,
+                    if (!hasWashBackdrop) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        0f to Color.Transparent,
+                                        0.72f to Color.Transparent,
+                                        1f to pushkar.chorus.music.ui.theme.pageContainerColor(),
+                                    )
                                 )
-                            )
-                    )
+                        )
+                    }
                 }
             }
 
@@ -571,10 +577,12 @@ fun ArtistScreen(
                         if (showLocal) librarySongs.isNotEmpty() && !isGuest else !isGuest && artistPage?.artist?.shuffleEndpoint != null
                     val isFollowed = libraryArtist?.artist?.bookmarkedAt != null
 
-                    val isCurrentArtistPlaying = isPlaying && (
-                        (artistName != null && mediaMetadata?.artists?.any { it.name == artistName } == true) ||
-                        (artistName != null && mediaMetadata?.album?.title == artistName)
-                    )
+                    val isCurrentArtistLoaded = mediaMetadata?.let { meta ->
+                        (viewModel.artistId.isNotBlank() && meta.artists.any { it.id == viewModel.artistId }) ||
+                            (!artistName.isNullOrBlank() && meta.artists.any { it.name.equals(artistName, ignoreCase = true) }) ||
+                            (!artistName.isNullOrBlank() && meta.album?.title.equals(artistName, ignoreCase = true))
+                    } == true
+                    val isCurrentArtistPlaying = isPlaying && isCurrentArtistLoaded
 
                     ArtistHero(
                         thumbnail = thumbnail,
@@ -587,7 +595,7 @@ fun ArtistScreen(
                         canShuffle = canShuffle,
                         isPlaying = isCurrentArtistPlaying,
                         onPlayClick = {
-                            if (isCurrentArtistPlaying) {
+                            if (isCurrentArtistLoaded) {
                                 playerConnection.togglePlayPause()
                             } else {
                                 onPlayAllClick()

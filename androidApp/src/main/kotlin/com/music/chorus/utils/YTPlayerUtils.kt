@@ -73,8 +73,8 @@ object YTPlayerUtils {
     private val mainClientFailures = AtomicInteger(0)
     private val mainClientPausedUntilMs = AtomicLong(0L)
 
-    private const val REFUSAL_TTL_MS = 5 * 60_000L
-    private const val CLIENT_REFUSAL_TTL_MS = 10 * 60_000L
+    private const val REFUSAL_TTL_MS = 30_000L
+    private const val CLIENT_REFUSAL_TTL_MS = 60_000L
     private const val GLOBAL_STS_TTL_MS = 6 * 60 * 60_000L
     private const val REQUIRES_AUTH_TTL_MS = 6 * 60 * 60_000L
     private const val PLAYBACK_CACHE_SAFETY_MARGIN_S = 180
@@ -601,7 +601,10 @@ object YTPlayerUtils {
             )
             authPriority + STREAM_FALLBACK_CLIENTS.filter { it !in authPriority }
         } else {
-            STREAM_FALLBACK_CLIENTS.toList()
+            // Try anonymous-capable clients FIRST for normal songs, then login-required clients.
+            val anonymousFirst = STREAM_FALLBACK_CLIENTS.filterNot { it.loginRequired }
+            val loginFallback = STREAM_FALLBACK_CLIENTS.filter { it.loginRequired }
+            anonymousFirst + loginFallback
         }
         val startIndex = when {
             isPrivateTrack -> PRIVATE_TRACK_STREAM_START_INDEX

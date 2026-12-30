@@ -53,7 +53,7 @@ object MediaMetadataResolver {
         meta: MediaMetadata,
         context: android.content.Context? = null,
         canvasEnabled: Boolean = false,
-        canvasSource: pushkar.chorus.music.constants.CanvasSource = pushkar.chorus.music.constants.CanvasSource.AUTO,
+        canvasSource: pushkar.chorus.music.constants.MotionArtSource = pushkar.chorus.music.constants.MotionArtSource.AUTO,
     ) {
         withContext(Dispatchers.IO) {
             val albumId = meta.album?.id?.takeIf { hasRealAlbumId(it) }
@@ -71,7 +71,7 @@ object MediaMetadataResolver {
             if (canvasEnabled) {
                 val albumArtistName = albumId?.let { PageCache.getCachedAlbumPage(it)?.album?.artists?.firstOrNull()?.name }
                 val artistJoined = meta.artists.joinToString(", ") { it.name }
-                val canvasArtwork = pushkar.chorus.music.ui.player.CanvasArtworkResolver.resolveTrackCanvas(
+                val canvasArtwork = pushkar.chorus.music.ui.player.MotionArtResolver.resolveTrackCanvas(
                     mediaId = meta.id,
                     songTitle = meta.title,
                     artistName = artistJoined,

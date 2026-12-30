@@ -3,6 +3,7 @@ package pushkar.chorus.music.ui.player
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
+import pushkar.chorus.music.ui.theme.ChorusMotion
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
@@ -140,7 +141,14 @@ internal class SongInfoTransition(private val scope: CoroutineScope) {
         job?.cancel()
         val starts = layers.map { it to it.x }
         job = scope.launch {
-            animate(0f, 1f, animationSpec = tween(SONG_INFO_SLIDE_MS, easing = LinearOutSlowInEasing)) { value, _ ->
+            animate(
+                0f,
+                1f,
+                animationSpec = tween(
+                    durationMillis = if (ChorusMotion.isThermalSafe) 180 else SONG_INFO_SLIDE_MS,
+                    easing = ChorusMotion.EaseGlide,
+                ),
+            ) { value, _ ->
                 for ((layer, start) in starts) {
                     val end = if (layer.metadata.id == destination.id) 0f else direction
                     layer.x = start + (end - start) * value

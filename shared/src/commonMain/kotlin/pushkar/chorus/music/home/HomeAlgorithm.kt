@@ -6,7 +6,86 @@ object HomeAlgorithm {
     const val SPEED_DIAL_AUTO_MAX = 10
     const val SPEED_DIAL_TOTAL_MAX = 27
     const val QUICK_PICKS_MAX = 20
-    const val QUICK_PICKS_FORGOTTEN_SLICE = 8
+    const val QUICK_PICKS_FORGOTTEN_SLICE = 2
+    const val QUICK_PICKS_SEASONAL_SLICE = 8
+    const val QUICK_PICKS_TRENDING_SLICE = 5
+    const val QUICK_PICKS_PERSONAL_SLICE = 5
+    const val MIN_QUICK_PICK_SECONDS = 150
+
+    private val NON_OFFICIAL_QUICK_PICK_REGEX = Regex(
+        """\b(?:lyrics?|lyrical|lyric\s*video|mashups?|medleys?|remix(?:es)?|covers?|karaoke|instrumental|sped\s*up|slowed|reverb|teasers?|trailers?|status|shorts?|loop|1\s*hour|ringtone|8d|nightcore)\b|\S\s+[x×]\s+\S""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    fun isOfficialQuickPickTitle(title: String): Boolean =
+        !NON_OFFICIAL_QUICK_PICK_REGEX.containsMatchIn(title)
+
+    fun seasonalQuickPickQueries(month: Int, year: Int): List<String> = when (month) {
+        12 -> listOf(
+            "christmas hits $year official",
+            "latest christmas songs",
+            "new music friday $year",
+        )
+        10 -> listOf(
+            "halloween hits $year",
+            "new music friday $year",
+        )
+        6, 7, 8 -> listOf(
+            "summer hits $year",
+            "new music friday $year",
+        )
+        2 -> listOf(
+            "love songs hits $year",
+            "new music friday $year",
+        )
+        else -> listOf(
+            "new music friday $year",
+            "latest hit songs $year",
+        )
+    }
+
+    /**
+     * Weighted Quick Picks blender shared across Android & Desktop:
+     * ~40% Seasonal/Latest Official, ~25% Live Trending, ~25% Personal Related, ~10% Forgotten.
+     * On fresh install (empty personal/forgotten pools), automatically allocates 100% to
+     * fresh seasonal + latest official + trending releases.
+     */
+    fun <T> blendQuickPicks(
+        seasonal: List<T>,
+        trending: List<T>,
+        personal: List<T>,
+        forgotten: List<T>,
+        idOf: (T) -> String,
+        artworkKeyOf: (T) -> String?,
+        artistKeyOf: (T) -> String?,
+        limit: Int = QUICK_PICKS_MAX,
+    ): List<T> {
+        val mixed = interleave(
+            listOf(
+                seasonal.take(QUICK_PICKS_SEASONAL_SLICE),
+                trending.take(QUICK_PICKS_TRENDING_SLICE),
+                personal.take(QUICK_PICKS_PERSONAL_SLICE),
+                forgotten.take(QUICK_PICKS_FORGOTTEN_SLICE),
+            )
+        ) + seasonal.drop(QUICK_PICKS_SEASONAL_SLICE) +
+            trending.drop(QUICK_PICKS_TRENDING_SLICE) +
+            personal.drop(QUICK_PICKS_PERSONAL_SLICE) +
+            forgotten.drop(QUICK_PICKS_FORGOTTEN_SLICE)
+
+        // First diversify by album artwork, then ensure no artist spam in top cards.
+        val artDiversified = diversifyByKey(
+            items = mixed,
+            idOf = idOf,
+            keyOf = artworkKeyOf,
+            limit = limit * 2,
+        )
+        return diversifyByKey(
+            items = artDiversified,
+            idOf = idOf,
+            keyOf = artistKeyOf,
+            limit = limit,
+        )
+    }
     const val FORGOTTEN_FAVORITES_MAX = 20
     const val KEEP_LISTENING_SONGS = 10
     const val KEEP_LISTENING_ALBUMS = 5

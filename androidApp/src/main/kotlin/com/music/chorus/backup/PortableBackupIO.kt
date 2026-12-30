@@ -5,9 +5,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
+import androidx.datastore.preferences.core.edit
 import pushkar.chorus.music.constants.HideExplicitKey
 import pushkar.chorus.music.constants.HideVideoSongsKey
 import pushkar.chorus.music.constants.HideYoutubeShortsKey
+import pushkar.chorus.music.constants.ImmersiveMotionMorphKey
+import pushkar.chorus.music.constants.JammingVoiceAllowMembersSpeakKey
+import pushkar.chorus.music.constants.JammingVoiceDuckMusicKey
+import pushkar.chorus.music.constants.JammingVoiceNoiseCancelKey
+import pushkar.chorus.music.constants.JammingVoiceStartMutedKey
 import pushkar.chorus.music.db.MusicDatabase
 import pushkar.chorus.music.db.entities.PlaylistEntity
 import pushkar.chorus.music.db.entities.SpeedDialItem
@@ -62,6 +68,8 @@ object PortableBackupIO {
             PortableHistoryEntry(
                 videoId = e.song.id,
                 title = e.song.title,
+                artists = e.song.artists.map { it.name },
+                thumbnailUrl = e.song.thumbnailUrl,
                 playedAt = e.event.timestamp.toEpochSecond(java.time.ZoneOffset.UTC),
                 duration = e.event.playTime,
             )
@@ -75,6 +83,11 @@ object PortableBackupIO {
                 hideExplicit = prefs[HideExplicitKey] ?: false,
                 hideVideoSongs = prefs[HideVideoSongsKey] ?: false,
                 hideYoutubeShorts = prefs[HideYoutubeShortsKey] ?: false,
+                immersiveMotionMorph = prefs[ImmersiveMotionMorphKey] ?: false,
+                jammingVoiceNoiseCancel = prefs[JammingVoiceNoiseCancelKey] ?: true,
+                jammingVoiceDuckMusic = prefs[JammingVoiceDuckMusicKey] ?: true,
+                jammingVoiceStartMuted = prefs[JammingVoiceStartMutedKey] ?: false,
+                jammingVoiceAllowMembersSpeak = prefs[JammingVoiceAllowMembersSpeakKey] ?: true,
             ),
             likedSongs = liked,
             speedDial = speedDial,
@@ -104,14 +117,23 @@ object PortableBackupIO {
             db.beginTransaction()
             try {
                 fun upsertArtistLinks(songId: String, artistNames: List<String>) {
-                    artistNames.map { it.trim() }.filter { it.isNotBlank() }.forEachIndexed { pos, name ->
+                    val clean = artistNames.map { it.trim() }.filter { it.isNotBlank() }
+                    if (clean.isEmpty()) return
+                    // Override stale/empty artist links with restored metadata.
+                    db.execSQL("DELETE FROM song_artist_map WHERE songId = ?", arrayOf<Any?>(songId))
+                    clean.forEachIndexed { pos, name ->
                         val artistId = "BA_${abs(name.lowercase().hashCode()).toString(16)}"
                         db.execSQL(
-                            "INSERT OR IGNORE INTO artist (id, name, isLocal) VALUES (?, ?, 1)",
+                            "INSERT OR IGNORE INTO artist (id, name, isLocal) VALUES (?, ?, 0)",
                             arrayOf<Any?>(artistId, name),
                         )
+                        // Ensure previously restored BA_* rows aren't mistakenly pruned as local-only artists.
                         db.execSQL(
-                            "INSERT OR IGNORE INTO song_artist_map (songId, artistId, position) VALUES (?, ?, ?)",
+                            "UPDATE artist SET isLocal = 0, name = ? WHERE id = ?",
+                            arrayOf<Any?>(name, artistId),
+                        )
+                        db.execSQL(
+                            "INSERT OR REPLACE INTO song_artist_map (songId, artistId, position) VALUES (?, ?, ?)",
                             arrayOf<Any?>(songId, artistId, pos),
                         )
                     }
@@ -126,8 +148,8 @@ object PortableBackupIO {
                         arrayOf<Any?>(id, title, t.duration.toInt(), t.thumbnailUrl, nowTs, nowTs),
                     )
                     db.execSQL(
-                        "UPDATE song SET liked = 1, likedDate = COALESCE(likedDate, ?), inLibrary = COALESCE(inLibrary, ?) WHERE id = ?",
-                        arrayOf<Any?>(nowTs, nowTs, id),
+                        "UPDATE song SET title = CASE WHEN ? != '' THEN ? ELSE title END, thumbnailUrl = COALESCE(NULLIF(?, ''), thumbnailUrl), duration = CASE WHEN ? > 0 THEN ? ELSE duration END, liked = 1, likedDate = COALESCE(likedDate, ?), inLibrary = COALESCE(inLibrary, ?) WHERE id = ?",
+                        arrayOf<Any?>(t.title, t.title, t.thumbnailUrl, t.duration.toInt(), t.duration.toInt(), nowTs, nowTs, id),
                     )
                     upsertArtistLinks(id, t.artists)
                     likedAdded++
@@ -152,8 +174,8 @@ object PortableBackupIO {
                             arrayOf<Any?>(songId, title, t.duration.toInt(), t.thumbnailUrl, nowTs),
                         )
                         db.execSQL(
-                            "UPDATE song SET inLibrary = COALESCE(inLibrary, ?) WHERE id = ?",
-                            arrayOf<Any?>(nowTs, songId),
+                            "UPDATE song SET title = CASE WHEN ? != '' THEN ? ELSE title END, thumbnailUrl = COALESCE(NULLIF(?, ''), thumbnailUrl), duration = CASE WHEN ? > 0 THEN ? ELSE duration END, inLibrary = COALESCE(inLibrary, ?) WHERE id = ?",
+                            arrayOf<Any?>(t.title, t.title, t.thumbnailUrl, t.duration.toInt(), t.duration.toInt(), nowTs, songId),
                         )
                         upsertArtistLinks(songId, t.artists)
                         db.execSQL(
@@ -164,16 +186,46 @@ object PortableBackupIO {
                     }
                 }
 
+                val knownArtists = HashMap<String, List<String>>()
+                val knownThumbs = HashMap<String, String>()
+                backup.likedSongs.forEach { t ->
+                    val id = t.id.trim()
+                    if (id.isNotEmpty()) {
+                        if (t.artists.any { it.isNotBlank() }) knownArtists[id] = t.artists
+                        val thumb = t.thumbnailUrl
+                        if (!thumb.isNullOrBlank()) knownThumbs[id] = thumb
+                    }
+                }
+                backup.playlists.forEach { pl ->
+                    pl.tracks.forEach { t ->
+                        val id = t.id.trim()
+                        if (id.isNotEmpty()) {
+                            if (id !in knownArtists && t.artists.any { it.isNotBlank() }) knownArtists[id] = t.artists
+                            val thumb = t.thumbnailUrl
+                            if (id !in knownThumbs && !thumb.isNullOrBlank()) knownThumbs[id] = thumb
+                        }
+                    }
+                }
+
                 backup.history.forEach { h ->
                     val songId = h.videoId.trim()
                     if (songId.isEmpty() || h.playedAt <= 0L) return@forEach
                     val title = h.title.ifBlank { songId }
+                    val resolvedArtists = h.artists.filter { it.isNotBlank() }.ifEmpty { knownArtists[songId].orEmpty() }
+                    val resolvedThumb = h.thumbnailUrl?.takeIf { it.isNotBlank() } ?: knownThumbs[songId]
                     val playedLdt = java.time.LocalDateTime.ofEpochSecond(h.playedAt, 0, java.time.ZoneOffset.UTC)
                     val playedTs = converters.dateToTimestamp(playedLdt) ?: return@forEach
                     db.execSQL(
-                        "INSERT OR IGNORE INTO song (id, title, duration, inLibrary) VALUES (?, ?, ?, NULL)",
-                        arrayOf<Any?>(songId, title, (h.duration / 1000L).toInt().coerceAtLeast(0)),
+                        "INSERT OR IGNORE INTO song (id, title, duration, thumbnailUrl, inLibrary) VALUES (?, ?, ?, ?, NULL)",
+                        arrayOf<Any?>(songId, title, (h.duration / 1000L).toInt().coerceAtLeast(0), resolvedThumb),
                     )
+                    if (!resolvedThumb.isNullOrBlank()) {
+                        db.execSQL(
+                            "UPDATE song SET thumbnailUrl = COALESCE(thumbnailUrl, ?) WHERE id = ?",
+                            arrayOf<Any?>(resolvedThumb, songId),
+                        )
+                    }
+                    upsertArtistLinks(songId, resolvedArtists)
                     val exists = db.query(
                         "SELECT 1 FROM event WHERE songId = ? AND timestamp = ? LIMIT 1",
                         arrayOf<Any>(songId, playedTs),
@@ -192,18 +244,50 @@ object PortableBackupIO {
                 db.endTransaction()
             }
 
+            val fallbackArtistsById = HashMap<String, String>()
+            backup.likedSongs.forEach { t ->
+                val clean = t.artists.map { it.trim() }.filter { it.isNotBlank() }
+                if (clean.isNotEmpty()) fallbackArtistsById[t.id.trim()] = clean.joinToString(", ")
+            }
+            backup.playlists.forEach { pl ->
+                pl.tracks.forEach { t ->
+                    val id = t.id.trim()
+                    val clean = t.artists.map { it.trim() }.filter { it.isNotBlank() }
+                    if (id !in fallbackArtistsById && clean.isNotEmpty()) fallbackArtistsById[id] = clean.joinToString(", ")
+                }
+            }
+            backup.history.forEach { h ->
+                val id = h.videoId.trim()
+                val clean = h.artists.map { it.trim() }.filter { it.isNotBlank() }
+                if (id !in fallbackArtistsById && clean.isNotEmpty()) fallbackArtistsById[id] = clean.joinToString(", ")
+            }
             backup.speedDial.forEach { item ->
                 val _ = runCatching {
+                    val resolvedSubtitle = item.subtitle?.takeIf { it.isNotBlank() }
+                        ?: fallbackArtistsById[item.id.trim()]
                     database.speedDialDao.insert(
                         SpeedDialItem(
                             id = item.id,
                             title = item.title,
-                            subtitle = item.subtitle,
+                            subtitle = resolvedSubtitle,
                             thumbnailUrl = item.thumbnailUrl,
                             type = item.kind.uppercase(),
                         ),
                     )
                     speedDialAdded++
+                }
+            }
+
+            backup.settings?.let { s ->
+                context.dataStore.edit { prefs ->
+                    prefs[HideExplicitKey] = s.hideExplicit
+                    prefs[HideVideoSongsKey] = s.hideVideoSongs
+                    prefs[HideYoutubeShortsKey] = s.hideYoutubeShorts
+                    prefs[ImmersiveMotionMorphKey] = s.immersiveMotionMorph
+                    prefs[JammingVoiceNoiseCancelKey] = s.jammingVoiceNoiseCancel
+                    prefs[JammingVoiceDuckMusicKey] = s.jammingVoiceDuckMusic
+                    prefs[JammingVoiceStartMutedKey] = s.jammingVoiceStartMuted
+                    prefs[JammingVoiceAllowMembersSpeakKey] = s.jammingVoiceAllowMembersSpeak
                 }
             }
 

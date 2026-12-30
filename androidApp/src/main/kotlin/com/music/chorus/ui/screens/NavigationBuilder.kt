@@ -611,16 +611,16 @@ fun NavGraphBuilder.navigationBuilder(
         pushkar.chorus.music.ui.screens.settings.AudioLabScreen(navController)
     }
 
-    composable("settings/music_flow") {
-        pushkar.chorus.music.ui.screens.settings.MusicFlowSettings(navController)
+    composable("settings/chorus_cues") {
+        pushkar.chorus.music.ui.screens.settings.ChorusCuesSettings(navController)
     }
 
     composable("settings/transitions") {
         pushkar.chorus.music.ui.screens.settings.TransitionsSettings(navController)
     }
 
-    composable("music_flow") {
-        pushkar.chorus.music.ui.screens.MusicFlowScreen(navController)
+    composable("chorus_cues") {
+        pushkar.chorus.music.ui.screens.ChorusCuesScreen(navController)
     }
 
     composable("soundprint") {

@@ -597,7 +597,7 @@ object NeuralVocalAligner {
             val first = spans.firstOrNull { it.isCached && it.position == 0L } ?: return@runCatching null
             val out = ByteArrayOutputStream()
             var expectedPos = 0L
-            val maxBytes = 8 * 1024 * 1024 // Cap at 8 MB contiguous cached audio
+            val maxBytes = 24 * 1024 * 1024 // Cap at 24 MB contiguous cached audio so full FLAC/Opus tracks align
             val buf = ByteArray(16_384)
             for (span in spans) {
                 if (!span.isCached) continue

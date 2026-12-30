@@ -168,9 +168,10 @@ fun AccountSettingsScreen(
         }
     }
 
-    // Flush any queued offline profile edits and refresh Chorus Account on screen open.
+    // Flush queued offline edits & refresh account AFTER the page slide-in finishes so frame-0 stays smooth.
     LaunchedEffect(chorusAccount?.userId) {
         if (chorusAccount != null) {
+            kotlinx.coroutines.delay(pushkar.chorus.music.ui.theme.ChorusMotion.PAGE_DURATION_MS.toLong())
             ChorusAccountManager.flushOutbox(context)
             ChorusAccountManager.refreshMe(context)
         }

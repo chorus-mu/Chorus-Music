@@ -10,6 +10,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import pushkar.chorus.music.ui.theme.ChorusMotion
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -262,7 +263,10 @@ internal fun PlayerMoreMenuButton(
                     launch {
                         alphaAnim.animateTo(
                             targetValue = 1f,
-                            animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing),
+                            animationSpec = tween(
+                                durationMillis = if (ChorusMotion.isThermalSafe) 90 else 140,
+                                easing = ChorusMotion.EaseGlide,
+                            ),
                         )
                     }
                 }
@@ -271,13 +275,19 @@ internal fun PlayerMoreMenuButton(
                     launch {
                         scaleAnim.animateTo(
                             targetValue = 0.72f,
-                            animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+                            animationSpec = tween(
+                                durationMillis = if (ChorusMotion.isThermalSafe) 100 else 160,
+                                easing = ChorusMotion.EaseGlide,
+                            ),
                         )
                     }
                     launch {
                         alphaAnim.animateTo(
                             targetValue = 0f,
-                            animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
+                            animationSpec = tween(
+                                durationMillis = if (ChorusMotion.isThermalSafe) 90 else 150,
+                                easing = ChorusMotion.EaseGlide,
+                            ),
                         )
                     }
                 }
@@ -296,10 +306,7 @@ internal fun PlayerMoreMenuButton(
                 onDismissRequest = { showPopover = false },
                 properties = PopupProperties(focusable = true)
             ) {
-                Surface(
-                    shape = shape,
-                    color = effectiveSurfaceColor,
-                    shadowElevation = 12.dp,
+                Box(
                     modifier = Modifier
                         .width(240.dp)
                         .graphicsLayer {
@@ -309,6 +316,42 @@ internal fun PlayerMoreMenuButton(
                             alpha = alphaAnim.value
                             transformOrigin = TransformOrigin(0.90f, 0f)
                         }
+                        .clip(shape)
+                        .background(effectiveSurfaceColor)
+                        .then(
+                            if (hazeState != null) {
+                                Modifier.hazeBlur(
+                                    input = HazeInput.Sources(hazeState),
+                                    style = HazeBlurStyle {
+                                        backgroundColor(Color(0xFF141418))
+                                        colorEffects(listOf(HazeColorEffect.tint(Color.Black.copy(alpha = 0.24f))))
+                                        blurRadius(28.dp)
+                                        noiseFactor(0f)
+                                    },
+                                )
+                            } else {
+                                Modifier.drawBehind {
+                                    if (meshColors.isNotEmpty()) {
+                                        val c0 = meshColors[0]
+                                        val c1 = meshColors.getOrElse(1) { c0 }
+                                        val c2 = meshColors.getOrElse(2) { c1 }
+                                        val c3 = meshColors.getOrElse(3) { c0 }
+                                        drawRect(
+                                            brush = Brush.linearGradient(
+                                                colors = listOf(
+                                                    c0.copy(alpha = 0.90f),
+                                                    c1.copy(alpha = 0.86f),
+                                                    c2.copy(alpha = 0.90f),
+                                                    c3.copy(alpha = 0.92f),
+                                                ),
+                                                start = Offset(0f, 0f),
+                                                end = Offset(size.width, size.height),
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+                        )
                         .border(
                             width = 0.75.dp,
                             brush = Brush.verticalGradient(
@@ -318,44 +361,6 @@ internal fun PlayerMoreMenuButton(
                             shape = shape,
                         )
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .clip(shape)
-                            .then(
-                                if (hazeState != null) {
-                                    Modifier.hazeBlur(
-                                        input = HazeInput.Sources(hazeState),
-                                        style = HazeBlurStyle {
-                                            backgroundColor(Color(0xFF141418))
-                                            colorEffects(listOf(HazeColorEffect.tint(Color.Black.copy(alpha = 0.24f))))
-                                            blurRadius(28.dp)
-                                            noiseFactor(0f)
-                                        },
-                                    )
-                                } else {
-                                    Modifier.drawBehind {
-                                        if (meshColors.isNotEmpty()) {
-                                            val c0 = meshColors[0]
-                                            val c1 = meshColors.getOrElse(1) { c0 }
-                                            val c2 = meshColors.getOrElse(2) { c1 }
-                                            val c3 = meshColors.getOrElse(3) { c0 }
-                                            drawRect(
-                                                brush = Brush.linearGradient(
-                                                    colors = listOf(
-                                                        c0.copy(alpha = 0.90f),
-                                                        c1.copy(alpha = 0.86f),
-                                                        c2.copy(alpha = 0.90f),
-                                                        c3.copy(alpha = 0.92f),
-                                                    ),
-                                                    start = Offset(0f, 0f),
-                                                    end = Offset(size.width, size.height),
-                                                )
-                                            )
-                                        }
-                                    }
-                                }
-                            )
-                    ) {
                     Column(modifier = Modifier.padding(vertical = 4.dp)) {
                         PopoverMenuRow(
                             label = stringResource(R.string.play_next),
@@ -458,7 +463,6 @@ internal fun PlayerMoreMenuButton(
                                 openFullSheet()
                             }
                         )
-                    }
                     }
                 }
             }

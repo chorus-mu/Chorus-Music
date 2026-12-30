@@ -89,7 +89,7 @@ class HomeViewModel @Inject constructor(
     private val networkConnectivity: pushkar.chorus.music.utils.NetworkConnectivityObserver,
 ) : ViewModel() {
     val isRefreshing = MutableStateFlow(false)
-    val isLoading = MutableStateFlow(false)
+    val isLoading = MutableStateFlow(true)
     val isRandomizing = MutableStateFlow(false)
 
     private val quickPicksEnum = context.dataStore.data.map {
@@ -502,6 +502,8 @@ class HomeViewModel @Inject constructor(
             (!hideExplicit || !song.song.explicit) &&
                 !song.song.isVideo &&
                 song.song.thumbnailUrl?.contains("ytimg.com", ignoreCase = true) != true &&
+                (song.song.duration <= 0 || song.song.duration >= HomeAlgorithm.MIN_QUICK_PICK_SECONDS) &&
+                HomeAlgorithm.isOfficialQuickPickTitle(song.song.title) &&
                 song.id !in usedIds
         }
 
@@ -597,8 +599,66 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    private fun SongItem.isAudioOnlyQuickPick(): Boolean =
-        !isVideoSong && !thumbnail.contains("ytimg.com", ignoreCase = true)
+    private fun SongItem.isAudioOnlyQuickPick(): Boolean {
+        val dur = duration
+        return !isVideoSong &&
+            !thumbnail.contains("ytimg.com", ignoreCase = true) &&
+            (dur == null || dur <= 0 || dur >= HomeAlgorithm.MIN_QUICK_PICK_SECONDS) &&
+            HomeAlgorithm.isOfficialQuickPickTitle(title)
+    }
+
+    private suspend fun fetchSeasonalAndLatestQuickPicks(hideExplicit: Boolean) {
+        val today = LocalDate.now()
+        val queries = HomeAlgorithm.seasonalQuickPickQueries(today.monthValue, today.year)
+        val fetched = java.util.Collections.synchronizedList(mutableListOf<SongItem>())
+        coroutineScope {
+            queries.map { query ->
+                launch(Dispatchers.IO) {
+                    throttledNetworkCall {
+                        YouTube.search(query, YouTube.SearchFilter.FILTER_SONG).getOrNull()
+                    }?.items
+                        ?.filterIsInstance<SongItem>()
+                        ?.filter { item ->
+                            (!hideExplicit || !item.explicit) &&
+                                item.isAudioOnlyQuickPick() &&
+                                item.album != null
+                        }
+                        ?.take(10)
+                        ?.let { fetched.addAll(it) }
+                }
+            }.forEach { it.join() }
+        }
+        val daySeed = today.toEpochDay().toInt() + refreshSeed.value
+        val seasonalPool = HomeAlgorithm.seededShuffle(fetched.distinctBy { it.id }, daySeed + 17)
+            .map { it.toInMemorySong() }
+        if (seasonalPool.isEmpty()) return
+
+        val trendingPool = homePage.value?.sections
+            ?.flatMap { it.items }
+            ?.filterIsInstance<SongItem>()
+            ?.filter { (!hideExplicit || !it.explicit) && it.isAudioOnlyQuickPick() }
+            ?.distinctBy { it.id }
+            ?.map { it.toInMemorySong() }
+            .orEmpty()
+
+        val personalPool = quickPicksSource.value.orEmpty()
+        val forgottenPool = forgottenFavorites.value.orEmpty()
+            .filter { (!hideExplicit || !it.song.explicit) && HomeAlgorithm.isOfficialQuickPickTitle(it.song.title) }
+
+        val blended = HomeAlgorithm.blendQuickPicks(
+            seasonal = seasonalPool,
+            trending = trendingPool,
+            personal = personalPool,
+            forgotten = forgottenPool,
+            idOf = { it.id },
+            artworkKeyOf = { HomeAlgorithm.normalizeArtworkKey(it.song.thumbnailUrl) },
+            artistKeyOf = { it.artists.firstOrNull()?.name?.lowercase()?.trim() },
+            limit = HomeAlgorithm.QUICK_PICKS_MAX,
+        )
+        if (blended.isNotEmpty()) {
+            quickPicksSource.value = blended
+        }
+    }
 
     /**
      * Fresh-install & sparse-history fallback: whenever Quick Picks has fewer than
@@ -981,6 +1041,9 @@ class HomeViewModel @Inject constructor(
                 }
             }
             launch(Dispatchers.IO) {
+                fetchSeasonalAndLatestQuickPicks(hideExplicit)
+            }
+            launch(Dispatchers.IO) {
                 YouTube.home().onSuccess { page ->
                     val filteredHome = page.copy(
                         sections = page.sections.mapNotNull { section ->
@@ -1036,7 +1099,7 @@ class HomeViewModel @Inject constructor(
                     } catch (e: Exception) {
                         reportException(e)
                     } finally {
-                        if (!isConnected || !quickPicksSource.value.isNullOrEmpty() || homePage.value != null) {
+                        if (!isConnected) {
                             isLoading.value = false
                         }
                     }
@@ -1053,10 +1116,126 @@ class HomeViewModel @Inject constructor(
                             isLoading.value = false
                         }
                     }
+                    launch(Dispatchers.IO) {
+                        hydrateMissingSongArtists()
+                    }
                 }
             }
         } finally {
             isLoading.value = false
+        }
+    }
+
+    private val isHydratingArtists = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /**
+     * Universally repairs any non-local (YouTube/backup-restored) songs in Room DB that have
+     * missing or blank artists (e.g., after old backup imports or pruneLocalArtists bugs),
+     * overriding stale rows with real YouTube artists & Speed Dial subtitles so every Home
+     * carousel (Quick Picks, Speed Dial, Forgotten Favorites, Keep Listening) and MiniPlayer
+     * immediately show artist names.
+     */
+    private suspend fun hydrateMissingSongArtists() {
+        if (!isHydratingArtists.compareAndSet(false, true)) return
+        try {
+            // Prioritize visible Home songs FIRST so Speed Dial / Quick Picks / Forgotten Favorites
+            // / Keep Listening ALWAYS hydrate in the very first batch (~0.5s), before older DB rows.
+            val allSpeedDialSongs = runCatching { database.speedDialDao.getAll().first() }
+                .getOrDefault(emptyList())
+                .filter { it.type.equals("SONG", ignoreCase = true) }
+            val speedDialIdsNeedingFix = allSpeedDialSongs
+                .filter { it.subtitle.isNullOrBlank() }
+                .map { it.id }
+            val visibleMissingIds = buildList {
+                addAll(speedDialIdsNeedingFix)
+                addAll(allSpeedDialSongs.map { it.id })
+                quickPicks.value.orEmpty()
+                    .filter { s -> s.artists.none { it.name.isNotBlank() && !it.id.startsWith("BA_") } }
+                    .forEach { add(it.id) }
+                forgottenFavorites.value.orEmpty()
+                    .filter { s -> s.artists.none { it.name.isNotBlank() && !it.id.startsWith("BA_") } }
+                    .forEach { add(it.id) }
+                keepListening.value.orEmpty()
+                    .filterIsInstance<Song>()
+                    .filter { s -> s.artists.none { it.name.isNotBlank() && !it.id.startsWith("BA_") } }
+                    .forEach { add(it.id) }
+            }
+            val missingFromDb = runCatching { database.songIdsMissingArtists(limit = 120) }
+                .getOrDefault(emptyList())
+            val idsToFetch = (visibleMissingIds + missingFromDb)
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .distinct()
+            if (idsToFetch.isEmpty()) return
+
+            var updatedAny = false
+            val db = database.openHelper.writableDatabase
+            val speedDialById = allSpeedDialSongs.associateBy { it.id }
+
+            for ((chunkIdx, chunk) in idsToFetch.chunked(25).withIndex()) {
+                val items = YouTube.queue(videoIds = chunk).getOrNull().orEmpty()
+                if (items.isEmpty()) continue
+                var chunkUpdated = false
+                db.beginTransaction()
+                try {
+                    for (songItem in items) {
+                        val validArtists = songItem.artists
+                            .map { it.copy(name = it.name.trim()) }
+                            .filter { it.name.isNotBlank() }
+                        if (validArtists.isEmpty()) continue
+
+                        // Override stale/empty artist links with real YouTube artist records (isLocal = 0).
+                        db.execSQL("DELETE FROM song_artist_map WHERE songId = ?", arrayOf<Any?>(songItem.id))
+                        validArtists.forEachIndexed { pos, artist ->
+                            val artistId = artist.id?.takeIf { it.isNotBlank() }
+                                ?: "YT_${kotlin.math.abs(artist.name.lowercase().hashCode()).toString(16)}"
+                            db.execSQL(
+                                "INSERT OR IGNORE INTO artist (id, name, isLocal) VALUES (?, ?, 0)",
+                                arrayOf<Any?>(artistId, artist.name),
+                            )
+                            db.execSQL(
+                                "UPDATE artist SET isLocal = 0, name = ? WHERE id = ?",
+                                arrayOf<Any?>(artist.name, artistId),
+                            )
+                            db.execSQL(
+                                "INSERT OR REPLACE INTO song_artist_map (songId, artistId, position) VALUES (?, ?, ?)",
+                                arrayOf<Any?>(songItem.id, artistId, pos),
+                            )
+                        }
+                        val dur = songItem.duration ?: 0
+                        val thumb = songItem.thumbnail.takeIf { it.isNotBlank() }
+                        db.execSQL(
+                            "UPDATE song SET title = CASE WHEN ? != '' THEN ? ELSE title END, thumbnailUrl = COALESCE(NULLIF(?, ''), thumbnailUrl), duration = CASE WHEN ? > 0 THEN ? ELSE duration END WHERE id = ?",
+                            arrayOf<Any?>(songItem.title, songItem.title, thumb, dur, dur, songItem.id),
+                        )
+                        speedDialById[songItem.id]?.let { sd ->
+                            val subtitle = validArtists.joinToString(", ") { it.name }
+                            db.execSQL(
+                                "UPDATE speed_dial_item SET subtitle = ?, thumbnailUrl = COALESCE(NULLIF(?, ''), thumbnailUrl) WHERE id = ?",
+                                arrayOf<Any?>(subtitle, thumb, sd.id),
+                            )
+                        }
+                        chunkUpdated = true
+                        updatedAny = true
+                    }
+                    db.setTransactionSuccessful()
+                } finally {
+                    db.endTransaction()
+                }
+                // Refresh visible Home carousels right after batch #1 finishes instead of waiting for all batches.
+                if (chunkIdx == 0 && chunkUpdated) {
+                    loadLocalDataPhase()
+                }
+            }
+            if (updatedAny) {
+                loadLocalDataPhase()
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            reportException(e)
+        } finally {
+            isHydratingArtists.set(false)
         }
     }
 

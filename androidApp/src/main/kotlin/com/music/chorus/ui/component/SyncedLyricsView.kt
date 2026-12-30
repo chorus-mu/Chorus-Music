@@ -8,7 +8,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
@@ -149,10 +148,12 @@ import pushkar.chorus.music.constants.LyricsRomanizeUkrainianKey
 import pushkar.chorus.music.constants.LyricsScrollKey
 import pushkar.chorus.music.constants.LyricsStandardBlurKey
 import pushkar.chorus.music.constants.NeuralForcedAlignmentKey
+import pushkar.chorus.music.constants.MmsForcedAlignmentEnabledKey
 import pushkar.chorus.music.constants.VocalSeparationModelEnabledKey
 import pushkar.chorus.music.ml.BeatTrackerEngine
 import pushkar.chorus.music.ml.VocalSeparationEngine
 import pushkar.chorus.music.lyrics.LyricsUtils
+import pushkar.chorus.music.lyrics.synced.MmsForcedAligner
 import pushkar.chorus.music.lyrics.synced.NeuralVocalAligner
 import pushkar.chorus.music.lyrics.synced.CharGrowth
 import pushkar.chorus.music.lyrics.synced.EnhancedLrc
@@ -195,9 +196,10 @@ private val DUET_LANE = 44.dp
 private val BACKING_FONT_SIZE = 23.sp
 private val BACKING_LINE_HEIGHT = 29.sp
 private const val BACKING_ALPHA = 0.72f
-private const val BACKING_OPEN_MS = 320
-private const val BACKING_CLOSE_MS = 450
+private const val BACKING_OPEN_MS = 420
+private const val BACKING_CLOSE_MS = 620
 private const val BACKING_LEAD_MS = 340L
+private const val BACKING_LINGER_MS = 420L
 private val BACKING_RISE = 6.dp
 private const val BACKING_REST_SCALE = 0.94f
 private const val BACKING_FADE_LEAD = 1.6f
@@ -262,11 +264,12 @@ private fun Modifier.alphaLayerWithOutset(alpha: () -> Float, outset: Dp): Modif
 
 private const val SCROLL_LEAD_MIN_MS = 160L
 private const val SCROLL_LEAD_MAX_MS = 220L
-private val LYRIC_EASING = CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
-private val LYRIC_LONG_JUMP_EASING = CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
-private const val LYRIC_SETTLE_MS = 760
+private val LYRIC_EASING = pushkar.chorus.music.ui.theme.ChorusMotion.EaseGlide
+private val LYRIC_LONG_JUMP_EASING = pushkar.chorus.music.ui.theme.ChorusMotion.EaseGlide
+private const val LYRIC_SETTLE_MS = 820
 private const val STAGGER_STEPS = 5
-private const val STAGGER_FRACTION = 0.06f
+private const val STAGGER_FRACTION = 0.065f
+private val LYRIC_RUBBER_SPRING = pushkar.chorus.music.ui.theme.ChorusMotion.LyricSpring
 private const val SAME_CLOCK_NANOS = 250_000_000L
 private val CONTROLS_SCROLL_SLOP = 20.dp
 private val SUB_LYRIC_FONT_SIZE = 20.sp
@@ -468,6 +471,7 @@ fun SyncedLyricsView(
     val convertedSyllable by rememberPreference(LyricsConvertedSyllableKey, false)
     val convertedSynced by rememberPreference(LyricsConvertedSyncedKey, false)
     val neuralForcedAlignment by rememberPreference(NeuralForcedAlignmentKey, true)
+    val mmsForcedAlignment by rememberPreference(MmsForcedAlignmentEnabledKey, false)
     val vocalSeparationEnabled by rememberPreference(VocalSeparationModelEnabledKey, true)
     val beatTrackerEnabled by rememberPreference(BeatTrackerModelEnabledKey, true)
     val (fullScreenLyrics, onFullScreenLyricsChange) = rememberPreference(FullScreenLyricsKey, true)
@@ -643,34 +647,60 @@ fun SyncedLyricsView(
         }
     }
 
-    val activeMainSubs = when {
-        showingTranslation -> translatedLines
-        effectiveRomanization -> romanizedLines
-        else -> emptyMap()
-    }
-    val activeBgSubs = when {
-        showingTranslation -> translatedBackings
-        effectiveRomanization -> romanizedBackings
-        else -> emptyMap()
-    }
-    val hasActiveSub = activeMainSubs.isNotEmpty() || activeBgSubs.isNotEmpty()
-    val shownSubMode = remember(lines) { mutableIntStateOf(if (hasActiveSub) (if (showingTranslation) 2 else 1) else 0) }
     val targetSubMode = when {
         showingTranslation && translatedLines.isNotEmpty() -> 2
         effectiveRomanization && romanizedLines.isNotEmpty() -> 1
         else -> 0
     }
+    val shownSubMode = remember(lines) { mutableIntStateOf(targetSubMode) }
     val subRevealProgress = remember(lines) { Animatable(if (targetSubMode != 0) 1f else 0f) }
+    var closingMainSubs by remember(lines) {
+        mutableStateOf(
+            when (targetSubMode) {
+                2 -> translatedLines
+                1 -> romanizedLines
+                else -> emptyMap()
+            }
+        )
+    }
+    var closingBgSubs by remember(lines) {
+        mutableStateOf(
+            when (targetSubMode) {
+                2 -> translatedBackings
+                1 -> romanizedBackings
+                else -> emptyMap()
+            }
+        )
+    }
+    val isThermalSafe = pushkar.chorus.music.ui.theme.ChorusMotion.isThermalSafe
+    val openSubMs = if (isThermalSafe) 220 else SUB_LYRIC_OPEN_MS
+    val closeSubMs = if (isThermalSafe) 180 else SUB_LYRIC_CLOSE_MS
+
     LaunchedEffect(targetSubMode, lines) {
         if (shownSubMode.intValue != 0 && shownSubMode.intValue != targetSubMode && subRevealProgress.value > 0f) {
-            subRevealProgress.animateTo(0f, tween(SUB_LYRIC_CLOSE_MS, easing = LYRIC_EASING))
+            subRevealProgress.animateTo(0f, tween(closeSubMs, easing = LYRIC_EASING))
         }
         if (targetSubMode != 0) {
             shownSubMode.intValue = targetSubMode
-            subRevealProgress.animateTo(1f, tween(SUB_LYRIC_OPEN_MS, easing = LYRIC_EASING))
+            closingMainSubs = if (targetSubMode == 2) translatedLines else romanizedLines
+            closingBgSubs = if (targetSubMode == 2) translatedBackings else romanizedBackings
+            subRevealProgress.animateTo(1f, tween(openSubMs, easing = LYRIC_EASING))
         } else {
             shownSubMode.intValue = 0
+            closingMainSubs = emptyMap()
+            closingBgSubs = emptyMap()
         }
+    }
+
+    val activeMainSubs = when (shownSubMode.intValue) {
+        2 -> translatedLines.ifEmpty { closingMainSubs }
+        1 -> romanizedLines.ifEmpty { closingMainSubs }
+        else -> emptyMap()
+    }
+    val activeBgSubs = when (shownSubMode.intValue) {
+        2 -> translatedBackings.ifEmpty { closingBgSubs }
+        1 -> romanizedBackings.ifEmpty { closingBgSubs }
+        else -> emptyMap()
     }
 
     val particleClock = remember { Animatable(1f) }
@@ -726,6 +756,7 @@ fun SyncedLyricsView(
         currentSong?.song?.id,
         rawLyrics,
         neuralForcedAlignment,
+        mmsForcedAlignment,
         vocalSeparationEnabled,
         beatTrackerEnabled,
         convertedSyllable,
@@ -736,12 +767,18 @@ fun SyncedLyricsView(
         // Never overwrite native synced/TTML provider lyrics with forced alignment or stale caches.
         val shouldAlign = isPlainSource && (convertedSyllable || convertedSynced)
 
+        val modelSignature = (if (neuralForcedAlignment) 1 else 0) or
+            (if (vocalSeparationEnabled) 2 else 0) or
+            (if (beatTrackerEnabled) 4 else 0) or
+            (if (mmsForcedAlignment) 8 else 0)
+        val lyricsCacheHash = (rawLyrics.hashCode() * 31) xor modelSignature
+
         if (isPlainSource && convertedSyllable && !songId.isNullOrBlank()) {
             val cached = withContext(Dispatchers.IO) {
                 LrcToTtmlConverter.loadCachedTtml(
                     cacheDir = context.cacheDir,
                     songId = songId,
-                    rawHash = rawLyrics.hashCode(),
+                    rawHash = lyricsCacheHash,
                     wordByWord = convertedSyllable,
                 )
             }
@@ -846,7 +883,24 @@ fun SyncedLyricsView(
             null
         }
 
-        val aligned = if (isPlainSource) {
+        val aligned = if (isPlainSource && mmsForcedAlignment && MmsForcedAligner.isModelDownloaded(context.filesDir)) {
+            MmsForcedAligner.alignPlainText(
+                filesDir = context.filesDir,
+                mono16k = pcm16k,
+                rawText = rawLyrics,
+                wordByWord = convertedSyllable,
+                vocalGuideProbs32ms = probs,
+            ).ifEmpty {
+                PlainTextToTtmlConverter.alignPlainTextWithProbs(
+                    rawText = rawLyrics,
+                    probs = probs,
+                    trackDurationMs = trackDurationMs,
+                    wordByWord = convertedSyllable,
+                    beatAnchorsMs = beatResult?.beatTimesMs ?: LongArray(0),
+                    downbeatAnchorsMs = beatResult?.downbeatTimesMs ?: LongArray(0),
+                )
+            }
+        } else if (isPlainSource) {
             PlainTextToTtmlConverter.alignPlainTextWithProbs(
                 rawText = rawLyrics,
                 probs = probs,
@@ -869,7 +923,7 @@ fun SyncedLyricsView(
                     LrcToTtmlConverter.saveCachedTtml(
                         cacheDir = context.cacheDir,
                         songId = songId,
-                        rawHash = rawLyrics.hashCode(),
+                        rawHash = lyricsCacheHash,
                         lines = finalized,
                         wordByWord = convertedSyllable,
                     )
@@ -954,7 +1008,8 @@ fun SyncedLyricsView(
                 }
 
                 val isJump = abs(rawPos - lastPos) > 1_000L || rawPos < lastPos - 50L
-                if (lastSampledAt == 0.0 || isJump || (nowMs - lastSampledAt >= 250.0 && rawPos != lastPos)) {
+                val sampleIntervalMs = pushkar.chorus.music.ui.theme.ChorusMotion.lyricClockSampleMs
+                if (lastSampledAt == 0.0 || isJump || (nowMs - lastSampledAt >= sampleIntervalMs && rawPos != lastPos)) {
                     if (isJump) discontinuity++
                     lastPos = rawPos
                     lastSampledAt = nowMs
@@ -1112,29 +1167,36 @@ fun SyncedLyricsView(
         val visible = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == focusLine }
         if (!placed) {
             listState.scrollToItem(focusLine, scrollOffset = -focusTopOffsetPx)
+            since.floatValue = 0f
+            run = ScrollRun(0, 0f, LYRIC_SETTLE_MS)
             placed = true
         } else if (visible != null) {
-            val span = maxOf(scrollLead(lines, clock.longValue).toInt(), LYRIC_SETTLE_MS)
             val distance = (visible.offset - focusTopOffsetPx).toFloat()
             if (abs(distance) > 4f) {
-                val isLongJump = abs(distance) > with(density) { 220.dp.toPx() }
-                val effectiveSpan = if (isLongJump) span.coerceAtMost(680) else span
+                val isLongJump = abs(distance) > with(density) { 480.dp.toPx() }
+                val effectiveSpan = if (isThermalSafe) 360 else if (isLongJump) 520 else 620
                 val effectiveEasing = if (isLongJump) LYRIC_LONG_JUMP_EASING else LYRIC_EASING
-                val runInProgress = run.id > 0 && since.floatValue > 0f && since.floatValue < run.spanMs * 0.9f
-                if (!runInProgress) {
-                    run = ScrollRun(run.id + 1, distance, effectiveSpan, effectiveEasing)
+                run = ScrollRun(run.id + 1, distance, effectiveSpan, effectiveEasing)
+                if (isThermalSafe) {
+                    listState.animateScrollBy(
+                        distance,
+                        tween(durationMillis = effectiveSpan, easing = LYRIC_EASING),
+                    )
+                } else {
+                    // Use the unified butter-smooth rubbery spring on every visible lyric slide.
+                    listState.animateScrollBy(
+                        distance,
+                        LYRIC_RUBBER_SPRING,
+                    )
                 }
-                listState.animateScrollBy(
-                    distance,
-                    tween(durationMillis = effectiveSpan, easing = effectiveEasing),
-                )
             }
         } else {
             listState.animateScrollToItem(focusLine, scrollOffset = -focusTopOffsetPx)
         }
     }
 
-    val edgePx = with(density) { 28.dp.toPx() }
+    val topEdgePx = with(density) { 36.dp.toPx() }
+    val bottomEdgePx = with(density) { 72.dp.toPx() }
     val duet = remember(lines) { lines.any { it.alignment == LyricAlignment.End } }
     val isNothing = MaterialTheme.isNothingTheme
     val nothingTokens = MaterialTheme.nothing
@@ -1153,7 +1215,7 @@ fun SyncedLyricsView(
     LazyColumn(
         state = listState,
         contentPadding = PaddingValues(
-            top = 32.dp,
+            top = 50.dp,
             bottom = bottomContentPadding,
             start = 24.dp - GLOW_ROOM,
             end = 24.dp - GLOW_ROOM,
@@ -1172,12 +1234,12 @@ fun SyncedLyricsView(
             .drawWithContent {
                 drawContent()
                 val h = size.height
-                if (h > edgePx * 2f) {
+                if (h > topEdgePx + bottomEdgePx) {
                     drawRect(
                         brush = Brush.verticalGradient(
                             0f to Color.Transparent,
-                            (edgePx / h) to Color.Black,
-                            1f - (edgePx / h) to Color.Black,
+                            (topEdgePx / h) to Color.Black,
+                            1f - (bottomEdgePx / h) to Color.Black,
                             1f to Color.Transparent,
                         ),
                         blendMode = BlendMode.DstIn
@@ -1191,14 +1253,14 @@ fun SyncedLyricsView(
             val isActive = index in activeRows
             val step = abs(offset)
             val falloffAlpha = LINE_FALLOFF_ALPHA_PHONE[step.coerceAtMost(LINE_FALLOFF_ALPHA_PHONE.lastIndex)]
-            val targetBlur = if (!isSynced || !lyricsBlur || !renderEffectSupported || browsing || isActive) {
+            val targetBlur = if (!isSynced || !lyricsBlur || !renderEffectSupported || isThermalSafe || browsing || isActive) {
                 0.dp
             } else {
                 LINE_FALLOFF_BLUR[step.coerceAtMost(LINE_FALLOFF_BLUR.lastIndex)]
             }
             val blur by animateDpAsState(
                 targetValue = targetBlur,
-                animationSpec = tween(LYRIC_SETTLE_MS, easing = FastOutSlowInEasing),
+                animationSpec = tween(if (isThermalSafe) 180 else LYRIC_SETTLE_MS, easing = LYRIC_EASING),
                 label = "syncedLyricBlur"
             )
             val lineAlpha by animateFloatAsState(
@@ -1208,14 +1270,14 @@ fun SyncedLyricsView(
                     browsing -> BROWSING_ALPHA
                     else -> falloffAlpha
                 },
-                animationSpec = tween(LYRIC_SETTLE_MS, easing = FastOutSlowInEasing),
+                animationSpec = tween(LYRIC_SETTLE_MS, easing = LYRIC_EASING),
                 label = "syncedLyricAlpha"
             )
 
             if (line.isGap) {
                 val swell by animateFloatAsState(
                     targetValue = if (isActive) 1f else 0f,
-                    animationSpec = tween(320, easing = FastOutSlowInEasing),
+                    animationSpec = tween(520, easing = LYRIC_EASING),
                     label = "gapSwell"
                 )
                 var lastThrough by remember(line) { mutableFloatStateOf(0f) }
@@ -1278,20 +1340,24 @@ fun SyncedLyricsView(
                     isActive -> 1f
                     else -> INACTIVE_SCALE
                 },
-                animationSpec = tween(if (pressed) 120 else LYRIC_SETTLE_MS, easing = FastOutSlowInEasing),
+                animationSpec = if (pressed || isThermalSafe) {
+                    tween(if (pressed) 120 else 220, easing = LYRIC_EASING)
+                } else {
+                    LYRIC_RUBBER_SPRING
+                },
                 label = "syncedLyricScale"
             )
             // Scale glow strictly by real vocal pressure: quiet/spoken lines (<= 0.28) stay crisp (0f),
             // belted/sustained vocal peaks ramp smoothly up to GLOW_ALPHA.
             val vocalGlowFraction = ((liveVocalPressure - 0.28f) / 0.42f).coerceIn(0f, 1f)
-            val glowTarget = if (isActive && renderEffectSupported && !isNothing) {
+            val glowTarget = if (isActive && renderEffectSupported && !isThermalSafe && !isNothing) {
                 GLOW_ALPHA * vocalGlowFraction
             } else {
                 0f
             }
             val glow by animateFloatAsState(
                 targetValue = glowTarget,
-                animationSpec = tween(220, easing = FastOutSlowInEasing),
+                animationSpec = tween(220, easing = LYRIC_EASING),
                 label = "syncedLyricGlow"
             )
             val alignEnd = duet && line.alignment == LyricAlignment.End
@@ -1313,10 +1379,13 @@ fun SyncedLyricsView(
                         if (run.id > 0 && elapsed < run.spanMs && abs(run.delta) > 0.5f) {
                             val d = run.durationMs.toFloat().coerceAtLeast(1f)
                             val e = run.easing
-                            translationY = run.delta * (
+                            val rawOffset = run.delta * (
                                 e.transform((elapsed / d).coerceIn(0f, 1f)) -
                                     e.transform(((elapsed - staggerDelay) / d).coerceIn(0f, 1f))
                                 )
+                            // Keep the active docked line (and lines above it) from ever slipping
+                            // upward into the top fade mask during elastic settle.
+                            translationY = if (behind <= 0) rawOffset.coerceAtLeast(0f) else rawOffset
                         } else {
                             translationY = 0f
                         }
@@ -1326,7 +1395,7 @@ fun SyncedLyricsView(
                         transformOrigin = TransformOrigin(if (alignEnd) 1f else 0f, 0.5f)
                     }
                     .then(
-                        if (!MaterialTheme.isNothingTheme && blur > 1.dp) Modifier.blur(blur, BlurredEdgeTreatment.Unbounded)
+                        if (!MaterialTheme.isNothingTheme && !isThermalSafe && blur > 1.5.dp) Modifier.blur(blur, BlurredEdgeTreatment.Unbounded)
                         else Modifier
                     )
                     .clip(RoundedCornerShape(12.dp))
@@ -1380,8 +1449,8 @@ fun SyncedLyricsView(
                     AnimatedContent(
                         targetState = romanizedMain,
                         transitionSpec = {
-                            fadeIn(tween(220, easing = FastOutSlowInEasing)) togetherWith
-                                fadeOut(tween(160, easing = FastOutSlowInEasing))
+                            fadeIn(tween(220, easing = LYRIC_EASING)) togetherWith
+                                fadeOut(tween(160, easing = LYRIC_EASING))
                         },
                         label = "romanizedMainSwap",
                     ) { activeRomanized ->
@@ -1391,7 +1460,7 @@ fun SyncedLyricsView(
                             if (activeRomanized != null) {
                                 val litAlpha by animateFloatAsState(
                                     targetValue = if (!isSynced || isActive) 1f else UNSUNG_ALPHA,
-                                    animationSpec = tween(LYRIC_SETTLE_MS, easing = FastOutSlowInEasing),
+                                    animationSpec = tween(LYRIC_SETTLE_MS, easing = LYRIC_EASING),
                                     label = "lineLitAlpha"
                                 )
                                 Text(
@@ -1433,7 +1502,7 @@ fun SyncedLyricsView(
                             } else {
                                 val litAlpha by animateFloatAsState(
                                     targetValue = if (!isSynced || isActive) 1f else UNSUNG_ALPHA,
-                                    animationSpec = tween(LYRIC_SETTLE_MS, easing = FastOutSlowInEasing),
+                                    animationSpec = tween(LYRIC_SETTLE_MS, easing = LYRIC_EASING),
                                     label = "lineLitAlpha"
                                 )
                                 Text(
@@ -1505,6 +1574,7 @@ fun SyncedLyricsView(
                             if (isSynced && line.isWordSynced && subText.isNotEmpty()) {
                                 val subTail by animateFloatAsState(
                                     targetValue = if (sung) 1f else UNSUNG_ALPHA,
+                                    animationSpec = tween(if (isThermalSafe) 140 else 280, easing = LYRIC_EASING),
                                     label = "subLyricTail"
                                 )
                                 val subLine = remember(line, subText) { line.romanizedSubLine(subText) }
@@ -1516,7 +1586,7 @@ fun SyncedLyricsView(
                                     glowAlpha = 0f,
                                     style = voiceStyle(subStyle, subText, alignEnd, laneLocked = true),
                                     glowRoom = 0.dp,
-                                    feather = isActive,
+                                    feather = false,
                                     rise = false,
                                     alignEnd = alignEnd,
                                     laneLocked = true,
@@ -1540,21 +1610,28 @@ fun SyncedLyricsView(
                 }
 
                 line.background?.let { backing ->
-                    val now = clock.longValue
                     val isLastRow = index == lines.lastIndex
-                    val endedByAudio = isLastRow && liveEndingFinished && now > backing.timeMs + 350L
-                    val wanted = !isSynced || (
-                        if (backing.isWordSynced) now >= backing.timeMs - BACKING_LEAD_MS && now < backing.endMs && !endedByAudio
-                        else isActive || index == focusLine
-                        )
+                    val wanted by remember(backing, isLastRow, liveEndingFinished, isSynced, isActive, index, focusLine, clock) {
+                        derivedStateOf {
+                            if (!isSynced) {
+                                true
+                            } else if (backing.isWordSynced) {
+                                val now = clock.longValue
+                                val endedByAudio = isLastRow && liveEndingFinished && now > backing.timeMs + 350L
+                                now >= backing.timeMs - BACKING_LEAD_MS && now < backing.endMs + BACKING_LINGER_MS && !endedByAudio
+                            } else {
+                                isActive || index == focusLine
+                            }
+                        }
+                    }
                     val open by animateFloatAsState(
                         targetValue = if (wanted) 1f else 0f,
                         animationSpec = if (wanted) {
-                            tween(BACKING_OPEN_MS, easing = FastOutSlowInEasing)
+                            tween(BACKING_OPEN_MS, easing = LYRIC_EASING)
                         } else {
                             tween(
                                 BACKING_CLOSE_MS,
-                                easing = FastOutSlowInEasing
+                                easing = LYRIC_EASING
                             )
                         },
                         label = "backingOpen"
@@ -1785,6 +1862,7 @@ private fun SyncedDiscToggleButton(
         } else {
             if (chrome) 0.18f else if (isNothing) 0.08f else 0.14f
         },
+        animationSpec = pushkar.chorus.music.ui.theme.ChorusMotion.fullscreenFadeSpec(),
         label = "discAlpha",
     )
     val bgColor = when {
@@ -1897,18 +1975,31 @@ private fun LyricLine.romanizedSubLine(romaji: String): LyricLine {
     val projectedWords = if (words.isEmpty() || romaji.isEmpty()) {
         emptyList()
     } else {
-        val startMs = words.first().startMs
-        val endMs = words.last().endMs
-        val span = (endMs - startMs).coerceAtLeast(1L)
-        val totalLen = romaji.length.coerceAtLeast(1)
         val tokens = ROMANIZED_WORD_REGEX.findAll(romaji).toList()
         if (tokens.isEmpty()) {
-            listOf(LyricWord(startMs, endMs, romaji))
+            listOf(LyricWord(words.first().startMs, words.last().endMs, romaji))
+        } else if (tokens.size == words.size) {
+            // Exact 1:1 vocal lock when romanized/translated token count matches source words.
+            tokens.mapIndexed { idx, match ->
+                val src = words[idx]
+                LyricWord(src.startMs, src.endMs.coerceAtLeast(src.startMs + 1L), match.value)
+            }
         } else {
+            // Piecewise alignment against real source word timestamps so pauses and stretched
+            // syllables stay locked to the vocal instead of drifting across a flat linear span.
+            val totalLen = romaji.length.coerceAtLeast(1).toFloat()
+            val lastIdx = words.lastIndex
+            fun mapPosToMs(charPos: Int): Long {
+                val f = (charPos / totalLen).coerceIn(0f, 1f) * words.size
+                val wordIdx = f.toInt().coerceIn(0, lastIdx)
+                val localFrac = (f - wordIdx).coerceIn(0f, 1f)
+                val src = words[wordIdx]
+                return src.startMs + ((src.endMs - src.startMs).coerceAtLeast(0L) * localFrac).toLong()
+            }
             tokens.map { match ->
-                val wStart = startMs + (span * match.range.first / totalLen)
-                val wEnd = startMs + (span * (match.range.last + 1) / totalLen)
-                LyricWord(wStart, wEnd.coerceAtLeast(wStart + 1L), match.value)
+                val wStart = mapPosToMs(match.range.first)
+                val wEnd = mapPosToMs(match.range.last + 1).coerceAtLeast(wStart + 1L)
+                LyricWord(wStart, wEnd, match.value)
             }
         }
     }

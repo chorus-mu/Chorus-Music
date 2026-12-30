@@ -585,8 +585,23 @@ interface DatabaseDao : CommonDao {
     @Query("DELETE FROM album WHERE isLocal = 1 AND id NOT IN (SELECT DISTINCT albumId FROM song WHERE isLocal = 1 AND albumId IS NOT NULL)")
     fun pruneLocalAlbums()
 
-    @Query("DELETE FROM artist WHERE isLocal = 1 AND id NOT IN (SELECT DISTINCT song_artist_map.artistId FROM song_artist_map JOIN song ON song_artist_map.songId = song.id WHERE song.isLocal = 1)")
+    @Query("DELETE FROM artist WHERE isLocal = 1 AND id NOT IN (SELECT DISTINCT artistId FROM song_artist_map)")
     fun pruneLocalArtists()
+
+    @Query(
+        """
+        SELECT id FROM song
+        WHERE isLocal = 0
+          AND id NOT IN (
+              SELECT DISTINCT sam.songId
+              FROM song_artist_map sam
+              INNER JOIN artist a ON a.id = sam.artistId
+              WHERE TRIM(a.name) != '' AND a.isLocal = 0 AND a.id NOT LIKE 'BA_%'
+          )
+        LIMIT :limit
+        """
+    )
+    fun songIdsMissingArtists(limit: Int = 60): List<String>
 
     @Query("DELETE FROM song_album_map WHERE songId = :songId")
     fun deleteSongAlbumMaps(songId: String)

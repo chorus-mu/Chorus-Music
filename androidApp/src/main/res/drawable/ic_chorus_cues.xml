@@ -1,0 +1,30 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Subtle peeking back card from Stacked Cue Deck -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M7.5,4.8C7.5,3.6 8.5,2.7 9.7,2.7L14.3,2.7C15.5,2.7 16.5,3.6 16.5,4.8"
+        android:strokeAlpha="0.55"
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.8" />
+    <!-- Front vertical cue card -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M8.3,6L15.7,6A3.8,3.8 0 0,1 19.5,9.8L19.5,17.4A3.8,3.8 0 0,1 15.7,21.2L8.3,21.2A3.8,3.8 0 0,1 4.5,17.4L4.5,9.8A3.8,3.8 0 0,1 8.3,6Z"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="2.0" />
+    <!-- C-Play ribbon monogram inside the card -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M14.3,10.7A3.9,3.9 0 1,0 14.3,16.5"
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.9" />
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M11.6,11.9L14.8,13.6L11.6,15.3Z" />
+</vector>

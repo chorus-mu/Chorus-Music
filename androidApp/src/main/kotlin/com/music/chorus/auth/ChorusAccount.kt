@@ -218,19 +218,38 @@ object ChorusAccountManager {
         }
     }
 
+    suspend fun isTurnstileEnabled(): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            val req = Request.Builder()
+                .url("${backendOrigin()}/auth/turnstile/config")
+                .get()
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use false
+                JSONObject(resp.body.string()).optBoolean("enabled", false)
+            }
+        }.getOrDefault(false)
+    }
+
+    fun turnstileWidgetUrl(isDark: Boolean): String =
+        "${backendOrigin()}/auth/turnstile?theme=${if (isDark) "dark" else "light"}"
+
     suspend fun login(
         context: Context,
         username: String,
         password: String,
+        turnstileToken: String? = null,
     ): Result<ChorusUser> = withContext(Dispatchers.IO) {
         runCatching {
-            val payload = JSONObject()
+            val payloadObj = JSONObject()
                 .put("username", username.trim().lowercase().removePrefix("@"))
                 .put("password", password)
-                .toString()
+            if (!turnstileToken.isNullOrBlank()) {
+                payloadObj.put("turnstileToken", turnstileToken)
+            }
             val req = Request.Builder()
                 .url("${backendOrigin()}/auth/login")
-                .post(payload.toRequestBody(jsonMediaType))
+                .post(payloadObj.toString().toRequestBody(jsonMediaType))
                 .build()
             client.newCall(req).execute().use { resp ->
                 val json = JSONObject(resp.body.string())
@@ -439,6 +458,33 @@ object ChorusAccountManager {
                     sha256 = json.getString("sha256"),
                     signature = json.getString("signature"),
                     signedAt = json.getLong("signedAt"),
+                )
+            }
+        }
+    }
+
+    suspend fun recoverUsernameByEmail(
+        email: String,
+        turnstileToken: String? = null,
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val payloadObj = JSONObject()
+                .put("email", email.trim().lowercase())
+            if (!turnstileToken.isNullOrBlank()) {
+                payloadObj.put("turnstileToken", turnstileToken)
+            }
+            val req = Request.Builder()
+                .url("${backendOrigin()}/auth/account/recover")
+                .post(payloadObj.toString().toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                val json = JSONObject(resp.body.string())
+                if (!resp.isSuccessful) {
+                    error(json.optString("message", "Could not recover account right now."))
+                }
+                json.optString(
+                    "message",
+                    "If an account is linked to this email, we've sent your username to it.",
                 )
             }
         }

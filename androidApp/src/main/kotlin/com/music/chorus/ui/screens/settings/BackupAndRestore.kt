@@ -265,12 +265,16 @@ fun BackupAndRestore(
                                 description = { Text("Create a manual zip backup of your data") },
                                 icon = painterResource(R.drawable.backup),
                                 onClick = {
-                                    val formatter = DateTimeFormatter.ofPattern("yyyyMMddHHmmss")
-                                    backupLauncher.launch(
-                                        "${context.getString(R.string.app_name)}_${
-                                            LocalDateTime.now().format(formatter)
-                                        }.backup"
-                                    )
+                                    val safeUsername = activeChorusAccount?.username
+                                        ?.trim()
+                                        ?.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                                        ?.takeIf { it.isNotBlank() }
+                                    val fileName = if (safeUsername != null) {
+                                        "Chorus_${safeUsername}.backup"
+                                    } else {
+                                        "Chorus_Guest.backup"
+                                    }
+                                    backupLauncher.launch(fileName)
                                 }
                             ),
                             Material3SettingsItem(

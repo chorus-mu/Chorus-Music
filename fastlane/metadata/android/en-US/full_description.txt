@@ -8,6 +8,6 @@ Features:
 * Offline Mode — Download tracks, albums, and playlists via a dedicated download manager.
 * Multi-Source Synced Lyrics — Unmatched coverage powered by Musixmatch, lrc.red, BiniLyrics, YouLyPlus, BetterLyrics, Unison, PaxSenix, SimpMusic, LRCLIB, KuGou, Megalobiz, and Genius.
 * Rich Word & Syllable Synchronization — Choose from glowing karaoke, word-by-word highlight animations, and real-time lyric translations.
-* Live Canvases — Immersive animated album canvases powered by Apple Music, Tidal, and artist video providers.
+* Motion Art — Immersive animated album canvases powered by Apple Music, Tidal, and artist video providers.
 * Smart Recommendations — Personalized suggestions based on your listening history.
 * Chorus Brain — An intelligent, on-device engine that analyzes your listening momentum and auto-injects perfectly aligned tracks into your queue.

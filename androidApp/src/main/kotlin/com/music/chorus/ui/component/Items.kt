@@ -119,6 +119,10 @@ import pushkar.chorus.music.utils.isLocalMediaId
 import pushkar.chorus.music.utils.joinByBullet
 import pushkar.chorus.music.utils.makeTimeString
 import pushkar.chorus.music.utils.rememberEnumPreference
+import pushkar.chorus.music.ui.theme.LocalGradientWashPreset
+import pushkar.chorus.music.ui.theme.LocalMultiColorIntensity
+import pushkar.chorus.music.ui.theme.cardWashBrush
+import pushkar.chorus.music.ui.theme.isNothingTheme
 import pushkar.chorus.music.utils.OfflineArtworkPlaceholder
 import pushkar.chorus.music.utils.rememberEmbeddedAudioArtwork
 import pushkar.chorus.music.utils.rememberPreference
@@ -137,6 +141,24 @@ const val ActiveBoxAlpha = 0.6f
 fun currentGridThumbnailHeight(): Dp {
     val gridItemSize by rememberEnumPreference(GridItemsSizeKey, GridItemSize.BIG)
     return if (gridItemSize == GridItemSize.BIG) GridThumbnailHeight else SmallGridThumbnailHeight
+}
+
+@Composable
+private fun rememberListCardWashBrush(baseColor: Color): androidx.compose.ui.graphics.Brush? {
+    val preset = LocalGradientWashPreset.current ?: return null
+    if (MaterialTheme.isNothingTheme) return null
+    val intensity = LocalMultiColorIntensity.current
+    val surface = MaterialTheme.colorScheme.surface
+    val isDark = androidx.core.graphics.ColorUtils.calculateLuminance(
+        android.graphics.Color.rgb(
+            (surface.red * 255).toInt(),
+            (surface.green * 255).toInt(),
+            (surface.blue * 255).toInt(),
+        ),
+    ) < 0.5
+    return remember(preset, baseColor, isDark, intensity) {
+        preset.cardWashBrush(baseColor = baseColor, isDark = isDark, intensity = intensity)
+    }
 }
 
 @Composable
@@ -211,6 +233,7 @@ fun SongListItem(
             isActive = isActive,
             shape = shape,
             color = color,
+            backgroundBrush = rememberListCardWashBrush(color),
             drawHighlight = drawHighlight,
             horizontalPadding = horizontalPadding
         )
@@ -339,6 +362,7 @@ fun ArtistListItem(
     trailingContent = trailingContent,
     shape = shape,
     color = color,
+    backgroundBrush = rememberListCardWashBrush(color),
     modifier = modifier,
 )
 
@@ -457,6 +481,7 @@ fun AlbumListItem(
     trailingContent = trailingContent,
     shape = shape,
     color = color,
+    backgroundBrush = rememberListCardWashBrush(color),
     modifier = modifier
 )
 
@@ -672,7 +697,8 @@ fun PlaylistListItem(
     trailingContent = trailingContent,
     modifier = modifier,
     shape = shape,
-    color = color
+    color = color,
+    backgroundBrush = rememberListCardWashBrush(color),
 )
 
 @Composable
@@ -866,7 +892,8 @@ fun MediaMetadataListItem(
         isActive = isActive,
         drawHighlight = drawHighlight,
         shape = shape,
-        color = color
+        color = color,
+        backgroundBrush = rememberListCardWashBrush(color),
     )
 }
 

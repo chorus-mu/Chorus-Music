@@ -3,6 +3,7 @@ package pushkar.chorus.music.ui.player
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import pushkar.chorus.music.ui.theme.ChorusMotion
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -167,8 +168,8 @@ internal object VinylCoverStyle : PlayerCoverStyle {
         val tonearmAngle by animateFloatAsState(
             targetValue = if (isPlaying) 34f else 0f,
             animationSpec = tween(
-                durationMillis = 750,
-                easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f),
+                durationMillis = if (ChorusMotion.isThermalSafe) 260 else 750,
+                easing = ChorusMotion.EaseGlide,
             ),
             label = "vinylTonearmAngle",
         )

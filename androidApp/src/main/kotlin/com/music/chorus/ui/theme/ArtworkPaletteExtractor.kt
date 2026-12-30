@@ -77,34 +77,35 @@ data class CoverPalette(
     }
 
     /**
-     * Derives a harmonious 3-hue [MultiColorThemePreset] from this cover palette:
-     * - [primary]: dominant circular-mean cover hue
-     * - [secondary]: runner-up cover hue when distinct (>=45° gap), else +48° analogous shift
-     * - [tertiary]: +125° split-complementary / triadic rotation (nudged +30° if too close to secondary)
-     * Returns null for neutral / B&W covers so callers fall back cleanly to Monochrome.
+     * Derives a cover-faithful 3-tone [MultiColorThemePreset] without bizarre synthetic hue jumps:
+     * - [primary]: real dominant hue extracted from the cover.
+     * - [secondary]: real runner-up hue from the cover when present, otherwise a gentle analogous +28° shift.
+     * - [tertiary]: harmonious deep bridge tone between primary and secondary (never a blind +125°/+240° neon jump).
      */
     fun toMultiColorPreset(darkTheme: Boolean): MultiColorThemePreset? {
         val p = primary ?: return null
-        val accentL = if (darkTheme) 0.52f else 0.46f
+        val accentL = if (darkTheme) 0.50f else 0.45f
+        val sat = p.s.coerceIn(0.54f, 0.82f)
+        val secHsla = secondary
+        val secondaryHue = secHsla?.h ?: ((p.h + 28f / 360f) % 1f)
+        val secondarySat = (secHsla?.s ?: (sat * 0.88f)).coerceIn(0.46f, 0.80f)
 
-        val secondaryHue = secondary?.h ?: ((p.h + 48f / 360f) % 1f)
-        val secondarySat = (secondary?.s ?: p.s).coerceIn(0.52f, 0.80f)
-
-        var tertiaryHue = (p.h + 125f / 360f) % 1f
-        val distToSec = min(
-            abs(tertiaryHue - secondaryHue),
-            1f - abs(tertiaryHue - secondaryHue),
-        )
-        if (distToSec < 35f / 360f) {
-            tertiaryHue = (tertiaryHue + 30f / 360f) % 1f
+        // Shortest-arc midpoint between primary and secondary hues (with slight depth shift)
+        val diff = ((secondaryHue - p.h + 1.5f) % 1f) - 0.5f
+        val tertiaryHue = if (secHsla != null) {
+            ((p.h + diff * 0.5f) % 1f + 1f) % 1f
+        } else {
+            ((p.h - 24f / 360f) % 1f + 1f) % 1f
         }
+        val tertiarySat = ((sat + secondarySat) * 0.46f).coerceIn(0.38f, 0.72f)
+        val tertiaryL = if (darkTheme) 0.36f else 0.34f
 
         return MultiColorThemePreset(
             id = "dynamic_cover",
-            name = "Current Song",
-            primary = Hsla(p.h, p.s.coerceIn(0.58f, 0.84f), accentL, 1f).toComposeColor(),
+            name = "Current Song (Multi)",
+            primary = Hsla(p.h, sat, accentL, 1f).toComposeColor(),
             secondary = Hsla(secondaryHue, secondarySat, accentL, 1f).toComposeColor(),
-            tertiary = Hsla(tertiaryHue, p.s.coerceIn(0.56f, 0.82f), accentL, 1f).toComposeColor(),
+            tertiary = Hsla(tertiaryHue, tertiarySat, tertiaryL, 1f).toComposeColor(),
         )
     }
 
@@ -126,19 +127,19 @@ data class CoverPalette(
     }
 
     /**
-     * Derives a 2-hue [MultiColorThemePreset] (dominant + runner-up or +48° analogous shift).
+     * Derives a 2-hue [MultiColorThemePreset] (dominant + real runner-up or gentle +28° analogous shift).
      * Tertiary mirrors secondary so the UI stays strictly dual-tone.
      */
     fun toDualColorPreset(darkTheme: Boolean): MultiColorThemePreset? {
         val p = primary ?: return null
-        val accentL = if (darkTheme) 0.52f else 0.46f
-        val secondaryHue = secondary?.h ?: ((p.h + 48f / 360f) % 1f)
-        val secondarySat = (secondary?.s ?: p.s).coerceIn(0.52f, 0.80f)
+        val accentL = if (darkTheme) 0.50f else 0.45f
+        val secondaryHue = secondary?.h ?: ((p.h + 28f / 360f) % 1f)
+        val secondarySat = (secondary?.s ?: (p.s * 0.88f)).coerceIn(0.46f, 0.80f)
         val secondaryColor = Hsla(secondaryHue, secondarySat, accentL, 1f).toComposeColor()
         return MultiColorThemePreset(
             id = "dynamic_cover_dual",
             name = "Current Song (Dual)",
-            primary = Hsla(p.h, p.s.coerceIn(0.58f, 0.84f), accentL, 1f).toComposeColor(),
+            primary = Hsla(p.h, p.s.coerceIn(0.54f, 0.82f), accentL, 1f).toComposeColor(),
             secondary = secondaryColor,
             tertiary = secondaryColor,
         )

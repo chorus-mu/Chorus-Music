@@ -1,5 +1,6 @@
 package pushkar.chorus.music.ui.theme
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
@@ -25,8 +26,8 @@ import com.materialkolor.rememberDynamicColorScheme
 
 val DefaultThemeColor = Color.Black
 
-private const val THEME_FADE_DURATION_MS = 320
-private val ThemeFadeEasing = CubicBezierEasing(0.33f, 1f, 0.68f, 1f)
+private const val THEME_FADE_DURATION_MS = ChorusMotion.COLOR_SWITCH_MS
+private val ThemeFadeEasing = ChorusMotion.EaseGlide
 
 @Composable
 fun chorusmusicTheme(
@@ -150,12 +151,37 @@ fun chorusmusicTheme(
             seedColor = effectiveSeed,
             isDark = darkTheme,
             specVersion = ColorSpec.SpecVersion.SPEC_2025,
-            style = style,
+            style = if (activeMultiColorPreset != null) PaletteStyle.Vibrant else style,
         )
-        remember(dynamicScheme, isMonochrome, activeMultiColorPreset, darkTheme) {
+        val secondaryM3Scheme = activeMultiColorPreset?.let { preset ->
+            rememberDynamicColorScheme(
+                seedColor = preset.secondary,
+                isDark = darkTheme,
+                specVersion = ColorSpec.SpecVersion.SPEC_2025,
+                style = PaletteStyle.Vibrant,
+            )
+        }
+        val tertiaryM3Scheme = activeMultiColorPreset?.let { preset ->
+            rememberDynamicColorScheme(
+                seedColor = preset.tertiary,
+                isDark = darkTheme,
+                specVersion = ColorSpec.SpecVersion.SPEC_2025,
+                style = PaletteStyle.Vibrant,
+            )
+        }
+        remember(dynamicScheme, secondaryM3Scheme, tertiaryM3Scheme, isMonochrome) {
             when {
                 isMonochrome -> dynamicScheme.toGrayscaleColorScheme()
-                activeMultiColorPreset != null -> dynamicScheme.withMultiColorAccents(activeMultiColorPreset, darkTheme)
+                secondaryM3Scheme != null && tertiaryM3Scheme != null -> dynamicScheme.copy(
+                    secondary = secondaryM3Scheme.primary,
+                    onSecondary = secondaryM3Scheme.onPrimary,
+                    secondaryContainer = secondaryM3Scheme.primaryContainer,
+                    onSecondaryContainer = secondaryM3Scheme.onPrimaryContainer,
+                    tertiary = tertiaryM3Scheme.primary,
+                    onTertiary = tertiaryM3Scheme.onPrimary,
+                    tertiaryContainer = tertiaryM3Scheme.primaryContainer,
+                    onTertiaryContainer = tertiaryM3Scheme.onPrimaryContainer,
+                )
                 else -> dynamicScheme
             }
         }
@@ -167,6 +193,65 @@ fun chorusmusicTheme(
         } else {
             baseColorScheme
         }
+    }
+
+    // Smoothly crossfade the entire Material 3 ColorScheme across song, mode, and theme switches.
+    val animatedColorScheme = rememberAnimatedColorScheme(targetColorScheme)
+
+    // Keep the Ambient Gradient Wash locked to the resolved Material 3 tokens (never raw pre-M3 HSL)
+    // and smoothly animate its 3 stops using ChorusMotion.
+    val m3GradientTarget = remember(
+        activeGradientPreset,
+        targetColorScheme.primary,
+        targetColorScheme.secondary,
+        targetColorScheme.tertiary,
+        isMonochrome,
+        dynamicColorMode,
+    ) {
+        when {
+            activeGradientPreset == null -> null
+            isMonochrome -> IdleGrayGradientPreset
+            activeGradientPreset.id == "idle_gray_wash" -> IdleGrayGradientPreset
+            dynamicColorMode == "SINGLE" && activeMultiColorPreset == null -> MultiColorThemePreset(
+                id = "m3_single_wash",
+                name = "Material 3 Single",
+                primary = targetColorScheme.primary,
+                secondary = targetColorScheme.primaryContainer,
+                tertiary = targetColorScheme.surfaceContainerHighest,
+            )
+            dynamicColorMode == "DUAL" -> MultiColorThemePreset(
+                id = activeGradientPreset.id,
+                name = activeGradientPreset.name,
+                primary = targetColorScheme.primary,
+                secondary = targetColorScheme.secondary,
+                tertiary = androidx.compose.ui.graphics.lerp(targetColorScheme.primary, targetColorScheme.secondary, 0.5f),
+            )
+            else -> MultiColorThemePreset(
+                id = activeGradientPreset.id,
+                name = activeGradientPreset.name,
+                primary = targetColorScheme.primary,
+                secondary = targetColorScheme.secondary,
+                tertiary = targetColorScheme.tertiary,
+            )
+        }
+    }
+    val smoothGradientPreset = m3GradientTarget?.let { target ->
+        val p by animateColorAsState(
+            targetValue = target.primary,
+            animationSpec = tween(ChorusMotion.COLOR_SWITCH_MS, easing = ChorusMotion.EaseGlide),
+            label = "gradientWashPrimary",
+        )
+        val s by animateColorAsState(
+            targetValue = target.secondary,
+            animationSpec = tween(ChorusMotion.COLOR_SWITCH_MS, easing = ChorusMotion.EaseGlide),
+            label = "gradientWashSecondary",
+        )
+        val t by animateColorAsState(
+            targetValue = target.tertiary,
+            animationSpec = tween(ChorusMotion.COLOR_SWITCH_MS, easing = ChorusMotion.EaseGlide),
+            label = "gradientWashTertiary",
+        )
+        MultiColorThemePreset(target.id, target.name, p, s, t)
     }
 
     val nothingTokens = remember(darkTheme) {
@@ -182,11 +267,11 @@ fun chorusmusicTheme(
         LocalNothingTokens provides nothingTokens,
         LocalNothingBorderSpec provides nothingBorderSpec,
         LocalMultiColorTheme provides activeMultiColorPreset,
-        LocalGradientWashPreset provides activeGradientPreset,
+        LocalGradientWashPreset provides smoothGradientPreset,
         LocalMultiColorIntensity provides multiColorIntensity,
     ) {
         MaterialTheme(
-            colorScheme = targetColorScheme,
+            colorScheme = animatedColorScheme,
             typography = if (isNothingTheme) nothingTypography() else AppTypography,
             shapes = if (isNothingTheme) nothingShapes() else MaterialTheme.shapes,
             content = content,

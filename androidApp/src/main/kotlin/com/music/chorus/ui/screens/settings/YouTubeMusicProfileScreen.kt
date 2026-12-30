@@ -90,6 +90,8 @@ import pushkar.chorus.music.ui.menu.YouTubeArtistMenu
 import pushkar.chorus.music.ui.menu.YouTubePlaylistMenu
 import pushkar.chorus.music.ui.theme.NothingRed
 import pushkar.chorus.music.ui.theme.isNothingTheme
+import pushkar.chorus.music.ui.theme.LocalGradientWashPreset
+import pushkar.chorus.music.ui.theme.subtleButtonWash
 import pushkar.chorus.music.ui.theme.nothing
 import pushkar.chorus.music.utils.rememberEnumPreference
 import pushkar.chorus.music.utils.rememberPreference
@@ -139,7 +141,8 @@ fun YouTubeMusicProfileScreen(
     val isNothing = MaterialTheme.isNothingTheme
     val tokens = MaterialTheme.nothing
     val accent = if (isNothing) NothingRed else MaterialTheme.colorScheme.primary
-    val cardColor = if (isNothing) tokens.surface1 else MaterialTheme.colorScheme.surfaceContainerLow
+    val hasWash = !isNothing && LocalGradientWashPreset.current != null
+    val cardColor = if (isNothing) tokens.surface1 else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
     val cardBorder = if (isNothing) BorderStroke(1.dp, tokens.border) else null
     val cardShape = RoundedCornerShape(if (isNothing) tokens.cardRadius else 24.dp)
 
@@ -205,11 +208,22 @@ fun YouTubeMusicProfileScreen(
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Surface(
                     shape = cardShape,
-                    color = cardColor,
+                    color = if (hasWash) Color.Transparent else cardColor,
                     border = cardBorder,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 4.dp),
+                        .padding(horizontal = 4.dp)
+                        .then(
+                            if (hasWash) {
+                                Modifier.subtleButtonWash(
+                                    baseColor = cardColor,
+                                    shape = cardShape,
+                                    isPrimary = false,
+                                )
+                            } else {
+                                Modifier
+                            }
+                        ),
                 ) {
                     Column(
                         modifier = Modifier

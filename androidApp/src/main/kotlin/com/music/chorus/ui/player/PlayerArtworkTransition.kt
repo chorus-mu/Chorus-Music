@@ -73,6 +73,12 @@ internal class PlayerArtworkDock(
     private var fullBleedCoordinates by mutableStateOf<LayoutCoordinates?>(null)
     private var miniIsCircular by mutableStateOf(false)
     private var cardCornerRadiusPx by mutableFloatStateOf(0f)
+    // Snapshot the sheet offset at the exact placement pass when player coordinates are reported
+    // so draw-phase subtraction never mixes two different animation frames (eliminates settle jitter).
+    private var cardOffsetAtReportPx by mutableFloatStateOf(0f)
+    private var fullBleedOffsetAtReportPx by mutableFloatStateOf(0f)
+    private var cardRestingBounds by mutableStateOf<Rect?>(null)
+    private var fullBleedRestingBounds by mutableStateOf<Rect?>(null)
 
     var fullBleedTarget by mutableStateOf(false)
         private set
@@ -107,11 +113,18 @@ internal class PlayerArtworkDock(
         fullBleed: Boolean,
         cornerRadiusPx: Float,
     ) {
+        val currentOffset = sheetOffsetPx().coerceAtLeast(0f)
+        val liveBounds = coordinates.takeIf { it.isAttached }?.unclippedBoundsInRoot()
+        val resting = liveBounds?.translate(0f, -currentOffset)?.takeIf { it.width > 0f && it.height > 0f }
         if (fullBleed) {
             if (fullBleedCoordinates !== coordinates) fullBleedCoordinates = coordinates
+            fullBleedOffsetAtReportPx = currentOffset
+            if (resting != null) fullBleedRestingBounds = resting
         } else {
             if (cardCoordinates !== coordinates) cardCoordinates = coordinates
             if (cardCornerRadiusPx != cornerRadiusPx) cardCornerRadiusPx = cornerRadiusPx
+            cardOffsetAtReportPx = currentOffset
+            if (resting != null) cardRestingBounds = resting
         }
     }
 
@@ -133,15 +146,15 @@ internal class PlayerArtworkDock(
         if (fraction <= 0f || fraction >= 1f) return null
 
         val mini = resolveMiniBounds() ?: return null
-        val player = (if (fullBleedTarget) fullBleedCoordinates else cardCoordinates)
-            ?.takeIf { it.isAttached }
-            ?.unclippedBoundsInRoot()
-            ?: return null
-
-        val offset = sheetOffsetPx().coerceAtLeast(0f)
-        // Remove the sheet's live translationY so target is always the true resting
-        // artwork position (card, full-bleed hero, or Queue/Lyrics 48.dp header thumb).
-        val target = player.translate(0f, -offset)
+        val cachedResting = if (fullBleedTarget) fullBleedRestingBounds else cardRestingBounds
+        val target = cachedResting ?: run {
+            val player = (if (fullBleedTarget) fullBleedCoordinates else cardCoordinates)
+                ?.takeIf { it.isAttached }
+                ?.unclippedBoundsInRoot()
+                ?: return null
+            val offsetAtReport = if (fullBleedTarget) fullBleedOffsetAtReportPx else cardOffsetAtReportPx
+            player.translate(0f, -offsetAtReport)
+        }
 
         return ArtworkDockPose(
             bounds = Rect(
@@ -284,8 +297,7 @@ internal fun PlayerArtworkDockOverlay(
         ImageRequest.Builder(context)
             .data(artworkUrl)
             .placeholderMemoryCacheKey(artworkUrl)
-            .size(1200)
-            .memoryCacheKeyExtra("chorus_player_art_px", "1200")
+            .size(768)
             .memoryCachePolicy(CachePolicy.ENABLED)
             .diskCachePolicy(CachePolicy.ENABLED)
             .build()
@@ -304,11 +316,15 @@ internal fun PlayerArtworkDockOverlay(
         enabled = isVinyl || isVinylSleeve,
         fallback = MaterialTheme.colorScheme.primary,
     )
-    val cloverMorph = remember {
-        Morph(
-            start = MaterialShapes.Square,
-            end = MaterialShapes.Clover8Leaf,
-        )
+    val cloverMorph = remember(isClover) {
+        if (isClover) {
+            Morph(
+                start = MaterialShapes.Square,
+                end = MaterialShapes.Clover8Leaf,
+            )
+        } else {
+            null
+        }
     }
 
     val cachedShapes = remember { HashMap<Int, RoundedCornerShape>(48) }
@@ -361,7 +377,7 @@ internal fun PlayerArtworkDockOverlay(
                         translationY = pose.bounds.top + (pose.bounds.height - scaledH) * 0.5f
                         scaleX = uniformScale
                         scaleY = uniformScale
-                        shape = if (isClover) {
+                        shape = if (isClover && cloverMorph != null) {
                             CloverMorphShape(cloverMorph, pose.fraction)
                         } else {
                             val unscaledRadiusPx = dock.cornerRadiusPx(pose) / uniformScale.coerceAtLeast(0.01f)

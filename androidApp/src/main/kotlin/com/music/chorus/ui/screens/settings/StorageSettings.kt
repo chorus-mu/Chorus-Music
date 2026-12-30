@@ -234,7 +234,10 @@ fun StorageSettings(
         mutableLongStateOf(offlineBundleManager.getOfflineArtworkBytes())
     }
     var canvasCacheSize by remember {
-        mutableLongStateOf(directorySizeBytes(File(context.cacheDir, "canvas_video_cache")))
+        mutableLongStateOf(
+            directorySizeBytes(File(context.cacheDir, "motion_art_cache")) +
+                directorySizeBytes(File(context.cacheDir, "canvas_video_cache")),
+        )
     }
     var neuralModelSize by remember {
         mutableLongStateOf(
@@ -250,7 +253,8 @@ fun StorageSettings(
         playerCacheSize = tryOrNull { playerCache.cacheSpace } ?: 0L
         downloadCacheSize = tryOrNull { downloadCache.cacheSpace } ?: 0L
         offlineArtworkSize = offlineBundleManager.getOfflineArtworkBytes()
-        canvasCacheSize = directorySizeBytes(File(context.cacheDir, "canvas_video_cache"))
+        canvasCacheSize = directorySizeBytes(File(context.cacheDir, "motion_art_cache")) +
+            directorySizeBytes(File(context.cacheDir, "canvas_video_cache"))
         neuralModelSize = pushkar.chorus.music.ml.OnDemandModelManager.totalDownloadedBytes(
             context.filesDir,
             pushkar.chorus.music.ml.OnDemandModelManager.ALL_MODELS,
@@ -470,7 +474,7 @@ fun StorageSettings(
                 add(
                     Material3SettingsItem(
                         icon = painterResource(R.drawable.slow_motion_video),
-                        title = { Text("Canvas Video Cache") },
+                        title = { Text("Motion Art Cache") },
                         description = {
                             Text(text = formatFileSize(canvasCacheSize))
                         }

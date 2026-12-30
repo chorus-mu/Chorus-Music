@@ -13,6 +13,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import pushkar.chorus.music.ui.theme.ChorusMotion
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -240,8 +241,8 @@ fun BlendStoryViewer(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()
-                    .blur(48.dp)
-                    .graphicsLayer { alpha = 0.35f },
+                    .then(if (!ChorusMotion.isThermalSafe) Modifier.blur(24.dp) else Modifier)
+                    .graphicsLayer { alpha = if (ChorusMotion.isThermalSafe) 0.22f else 0.35f },
             )
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.42f)))
         }
@@ -407,10 +408,21 @@ private fun CollisionIntroCard(blend: BlendResult, paletteColors: List<Color>) {
     val mergeProgress = remember { Animatable(0f) }
     LaunchedEffect(blend.token) {
         mergeProgress.snapTo(0f)
-        mergeProgress.animateTo(1f, tween(1_450, easing = FastOutSlowInEasing))
+        mergeProgress.animateTo(
+            1f,
+            tween(if (ChorusMotion.isThermalSafe) 680 else 1_450, easing = ChorusMotion.EaseGlide),
+        )
     }
     val inf = rememberInfiniteTransition(label = "orbOrbit")
-    val breathe by inf.animateFloat(0.94f, 1.06f, infiniteRepeatable(tween(2_400, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "b")
+    val breathe by inf.animateFloat(
+        0.94f,
+        1.06f,
+        infiniteRepeatable(
+            tween(if (ChorusMotion.isThermalSafe) 3_600 else 2_400, easing = ChorusMotion.EaseGlide),
+            RepeatMode.Reverse,
+        ),
+        label = "b",
+    )
     val count = blend.members.size.coerceIn(2, 4)
 
     Column(

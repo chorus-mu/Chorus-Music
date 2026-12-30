@@ -7,22 +7,18 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.BasicAlertDialog
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -34,25 +30,24 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogProperties
 import pushkar.chorus.music.R
 import pushkar.chorus.music.chorusmusic.updater.WhatsNewInfo
 import pushkar.chorus.music.chorusmusic.updater.parseMarkdownToSections
-import pushkar.chorus.music.chorusmusic.updater.parseSimpleMarkdown
 import pushkar.chorus.music.chorusmusic.updater.splitChangelogItem
+import pushkar.chorus.music.ui.theme.NothingFonts
 import pushkar.chorus.music.ui.theme.NothingRed
 import pushkar.chorus.music.ui.theme.isNothingTheme
 import pushkar.chorus.music.ui.theme.nothing
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 
 /**
- * Post-update "What's New" dialog displayed once after installing a newer Chorus version.
- * Supports Default M3, Monochrome, and Nothing OS seamlessly.
+ * Distinct celebratory "What's New" showcase displayed after installing a newer Chorus version.
+ * Features a 2-column highlight tile grid (instead of StartupUpdateDialog's release list)
+ * plus a compact summary strip and a single full-width pill action.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WhatsNewDialog(
     version: String,
@@ -61,14 +56,12 @@ fun WhatsNewDialog(
 ) {
     val isNothing = MaterialTheme.isNothingTheme
     val tokens = MaterialTheme.nothing
-    val accentColor = if (isNothing) NothingRed else MaterialTheme.colorScheme.primary
-    val accentContainer = if (isNothing) NothingRed.copy(alpha = 0.14f) else MaterialTheme.colorScheme.primaryContainer
-    val onAccentContainer = if (isNothing) NothingRed else MaterialTheme.colorScheme.onPrimaryContainer
-
-    val cardShape = if (isNothing) RoundedCornerShape(24.dp) else AbsoluteSmoothCornerShape(30.dp, 60)
-    val blockShape = if (isNothing) RoundedCornerShape(18.dp) else AbsoluteSmoothCornerShape(22.dp, 60)
-    val badgeShape = if (isNothing) CircleShape else AbsoluteSmoothCornerShape(12.dp, 60)
+    val accent = if (isNothing) NothingRed else MaterialTheme.colorScheme.primary
+    val secondaryAccent = if (isNothing) NothingRed else MaterialTheme.colorScheme.secondary
+    val tertiaryAccent = if (isNothing) NothingRed else MaterialTheme.colorScheme.tertiary
     val buttonShape = if (isNothing) CircleShape else AbsoluteSmoothCornerShape(18.dp, 60)
+    val tileShape = if (isNothing) RoundedCornerShape(16.dp) else AbsoluteSmoothCornerShape(20.dp, 60)
+    val tileBg = if (isNothing) tokens.surface2 else MaterialTheme.colorScheme.surfaceContainerLow
 
     val (effectiveDescription, effectiveSections) = remember(info) {
         if (info.changelog.isNotEmpty()) {
@@ -80,225 +73,160 @@ fun WhatsNewDialog(
         }
     }
 
-    BasicAlertDialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        Surface(
-            shape = cardShape,
-            color = if (isNothing) tokens.surface1 else MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = if (isNothing) 0.dp else 6.dp,
-            shadowElevation = 0.dp,
-            border = BorderStroke(
-                width = 1.dp,
-                color = if (isNothing) tokens.border else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
-            ),
+    val showcaseTiles = remember(effectiveSections) {
+        effectiveSections.flatMap { section ->
+            section.items.take(1).map { raw ->
+                val (h, d) = splitChangelogItem(raw)
+                val cleanTitle = section.title
+                    .removePrefix("New Feature:")
+                    .removePrefix("New:")
+                    .trim()
+                    .ifBlank { h ?: "Highlight" }
+                val cleanDetail = if (h != null && d.isNotBlank()) d else raw.removePrefix("* ").removePrefix("- ").replace("**", "").trim()
+                cleanTitle to cleanDetail
+            }
+        }.take(4)
+    }
+
+    val moreItems = remember(effectiveSections) {
+        effectiveSections.drop(4).flatMap { it.items }.take(3).map {
+            val (h, d) = splitChangelogItem(it)
+            h ?: d.removePrefix("* ").removePrefix("- ").replace("**", "").trim()
+        }
+    }
+
+    UpdateModalShell(onDismissRequest = onDismiss) {
+        UpdateHeroHeader(
+            badgeText = "v$version",
+            titleText = "Welcome to v$version",
+            subtitleText = effectiveDescription,
+            onClose = onDismiss,
+            accentIcon = {
+                Icon(
+                    painter = painterResource(R.drawable.new_release),
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(15.dp),
+                )
+            },
+        )
+
+        Column(
             modifier = Modifier
-                .padding(horizontal = 20.dp)
                 .fillMaxWidth()
-                .widthIn(max = 420.dp),
+                .weight(1f, fill = false)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Column(
-                modifier = Modifier.padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                // Header card
-                Surface(
-                    shape = blockShape,
-                    color = if (isNothing) tokens.surface2 else MaterialTheme.colorScheme.surfaceContainer,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+            if (showcaseTiles.isNotEmpty()) {
+                UpdateSectionHeading(title = "Highlights", accent = accent)
+                showcaseTiles.chunked(2).forEachIndexed { rowIdx, row ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Surface(shape = badgeShape, color = accentContainer) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        row.forEachIndexed { colIdx, (title, detail) ->
+                            val idx = rowIdx * 2 + colIdx
+                            val tileAccent = when (idx % 3) {
+                                0 -> accent
+                                1 -> secondaryAccent
+                                else -> tertiaryAccent
+                            }
+                            Surface(
+                                shape = tileShape,
+                                color = tileBg,
+                                border = if (isNothing) BorderStroke(1.dp, tokens.border) else null,
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
-                                    Icon(
-                                        painter = painterResource(R.drawable.new_release),
-                                        contentDescription = null,
-                                        tint = onAccentContainer,
-                                        modifier = Modifier.size(15.dp),
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .clip(CircleShape)
+                                            .background(tileAccent.copy(alpha = 0.16f)),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(8.dp)
+                                                .clip(CircleShape)
+                                                .background(tileAccent),
+                                        )
+                                    }
+                                    Text(
+                                        text = if (isNothing) title.uppercase() else title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontFamily = if (isNothing) NothingFonts.DotMatrix else null,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
-                                        text = "v$version",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = onAccentContainer,
-                                    )
-                                }
-                            }
-
-                            Surface(
-                                onClick = onDismiss,
-                                shape = CircleShape,
-                                color = if (isNothing) tokens.surface1 else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                                modifier = Modifier.size(32.dp),
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        painter = painterResource(R.drawable.close),
-                                        contentDescription = stringResource(android.R.string.cancel),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(16.dp),
+                                        text = detail,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 3,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                             }
                         }
+                        if (row.size == 1) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
 
-                        Text(
-                            text = if (isNothing) "WHAT'S NEW IN v$version" else "What's new in v$version",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-
-                        effectiveDescription?.let { desc ->
+            if (moreItems.isNotEmpty()) {
+                Surface(
+                    shape = tileShape,
+                    color = tileBg,
+                    border = if (isNothing) BorderStroke(1.dp, tokens.border) else null,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        UpdateSectionHeading(title = "More improvements", accent = accent)
+                        moreItems.forEach { text ->
                             Text(
-                                text = parseSimpleMarkdown(desc, accentColor),
-                                style = MaterialTheme.typography.bodyMedium,
+                                text = "• $text",
+                                style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 4.dp),
                             )
                         }
                     }
                 }
-
-                // Recessed scrollable changelog card
-                if (effectiveSections.isNotEmpty()) {
-                    Surface(
-                        shape = blockShape,
-                        color = if (isNothing) tokens.canvas else MaterialTheme.colorScheme.surfaceContainerLow,
-                        border = if (isNothing) BorderStroke(1.dp, tokens.border) else null,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f, fill = false),
-                    ) {
-                        val itemBg = if (isNothing) tokens.surface1 else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.30f)
-
-                        LazyColumn(
-                            contentPadding = PaddingValues(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 360.dp),
-                        ) {
-                            effectiveSections.forEachIndexed { sectionIdx, section ->
-                                if (section.title.isNotBlank()) {
-                                    item(key = "whatsnew_sec_$sectionIdx") {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            modifier = Modifier.padding(
-                                                top = if (sectionIdx == 0) 2.dp else 12.dp,
-                                                bottom = 6.dp,
-                                                start = 4.dp,
-                                            ),
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(width = 3.dp, height = 14.dp)
-                                                    .clip(CircleShape)
-                                                    .background(accentColor),
-                                            )
-                                            Text(
-                                                text = if (isNothing) section.title.uppercase() else section.title,
-                                                style = MaterialTheme.typography.titleSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                color = accentColor,
-                                            )
-                                        }
-                                    }
-                                }
-                                itemsIndexed(
-                                    items = section.items,
-                                    key = { itemIdx, _ -> "whatsnew_${sectionIdx}_$itemIdx" },
-                                ) { idx, text ->
-                                    val size = section.items.size
-                                    val itemShape = when {
-                                        size == 1 -> RoundedCornerShape(14.dp)
-                                        idx == 0 -> RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp, bottomStart = 4.dp, bottomEnd = 4.dp)
-                                        idx == size - 1 -> RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp, bottomStart = 14.dp, bottomEnd = 14.dp)
-                                        else -> RoundedCornerShape(4.dp)
-                                    }
-                                    Surface(
-                                        shape = itemShape,
-                                        color = itemBg,
-                                        modifier = Modifier.fillMaxWidth(),
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.Top,
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .padding(top = 7.dp)
-                                                    .size(5.dp)
-                                                    .clip(CircleShape)
-                                                    .background(accentColor),
-                                            )
-                                            val (itemTitle, itemDetail) = splitChangelogItem(text)
-                                            Column(
-                                                verticalArrangement = Arrangement.spacedBy(2.dp),
-                                                modifier = Modifier.weight(1f),
-                                            ) {
-                                                if (itemTitle != null) {
-                                                    Text(
-                                                        text = itemTitle,
-                                                        style = MaterialTheme.typography.bodyMedium,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        color = MaterialTheme.colorScheme.onSurface,
-                                                    )
-                                                    Text(
-                                                        text = parseSimpleMarkdown(itemDetail, accentColor),
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    )
-                                                } else {
-                                                    Text(
-                                                        text = parseSimpleMarkdown(itemDetail, accentColor),
-                                                        style = MaterialTheme.typography.bodyMedium,
-                                                        color = MaterialTheme.colorScheme.onSurface,
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Full-width OK pill button
-                Button(
-                    onClick = onDismiss,
-                    shape = buttonShape,
-                    elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = accentColor,
-                        contentColor = if (isNothing) Color.White else MaterialTheme.colorScheme.onPrimary,
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp),
-                ) {
-                    Text(
-                        text = stringResource(android.R.string.ok),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
             }
+        }
+
+        Button(
+            onClick = onDismiss,
+            shape = buttonShape,
+            elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = accent,
+                contentColor = if (isNothing) Color.White else MaterialTheme.colorScheme.onPrimary,
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(50.dp),
+        ) {
+            Text(
+                text = if (isNothing) "LET'S GO" else "Let's go",
+                fontFamily = if (isNothing) NothingFonts.DotMatrix else null,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+            )
         }
     }
 }

@@ -22,14 +22,14 @@ sealed class Screens(
     object Explore : Screens(
         titleId = R.string.tab_explore,
         iconIdInactive = R.drawable.explore_outlined,
-        iconIdActive = R.drawable.explore_outlined,
+        iconIdActive = R.drawable.explore_filled,
         route = "explore"
     )
 
     object Search : Screens(
         titleId = R.string.search,
         iconIdInactive = R.drawable.search,
-        iconIdActive = R.drawable.search,
+        iconIdActive = R.drawable.search_filled,
         route = "search_input"
     )
 

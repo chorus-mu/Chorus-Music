@@ -23,31 +23,88 @@ import java.util.zip.ZipInputStream
 class UpdateDownloadWorker(private val context: Context, workerParams: WorkerParameters) :
     CoroutineWorker(context, workerParams) {
 
-    private fun resolveLatestReleaseApkUrl(): String? {
-        val releaseJson = URL("https://api.github.com/repos/chorus-mu/Chorus-Music/releases/latest")
-            .openStream()
-            .bufferedReader()
-            .use { it.readText() }
-        val assets = JSONObject(releaseJson).getJSONArray("assets")
-        for (i in 0 until assets.length()) {
-            val asset = assets.getJSONObject(i)
-            val assetName = asset.getString("name")
-            if (assetName.endsWith(".apk", ignoreCase = true) && !assetName.lowercase().contains("debug")) {
-                return asset.getString("browser_download_url")
+    private fun openConnectionWithRedirects(rawUrl: String, acceptHeader: String? = null): HttpURLConnection {
+        var currentUrl = rawUrl
+        var redirects = 0
+        while (redirects < 8) {
+            val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                instanceFollowRedirects = true
+                connectTimeout = 20_000
+                readTimeout = 30_000
+                setRequestProperty("User-Agent", "Chorus-Music-Android")
+                if (!acceptHeader.isNullOrBlank()) {
+                    setRequestProperty("Accept", acceptHeader)
+                }
             }
+            conn.connect()
+            val code = conn.responseCode
+            if (code in listOf(
+                    HttpURLConnection.HTTP_MOVED_PERM,
+                    HttpURLConnection.HTTP_MOVED_TEMP,
+                    HttpURLConnection.HTTP_SEE_OTHER,
+                    307,
+                    308,
+                )
+            ) {
+                val nextLocation = conn.getHeaderField("Location")
+                conn.disconnect()
+                if (nextLocation.isNullOrBlank()) {
+                    throw IOException("Redirect ($code) missing Location header")
+                }
+                currentUrl = URL(URL(currentUrl), nextLocation).toString()
+                redirects++
+                continue
+            }
+            return conn
         }
-        return null
+        throw IOException("Too many redirects while downloading update")
+    }
+
+    private fun resolveLatestReleaseApkUrl(): String? {
+        val conn = openConnectionWithRedirects(
+            "https://api.github.com/repos/chorus-mu/Chorus-Music/releases/latest",
+            acceptHeader = "application/vnd.github+json",
+        )
+        return try {
+            if (conn.responseCode != HttpURLConnection.HTTP_OK) {
+                throw IOException("GitHub API HTTP ${conn.responseCode}")
+            }
+            val releaseJson = conn.inputStream.bufferedReader().use { it.readText() }
+            val assets = JSONObject(releaseJson).getJSONArray("assets")
+            for (i in 0 until assets.length()) {
+                val asset = assets.getJSONObject(i)
+                val assetName = asset.getString("name")
+                if (assetName.endsWith(".apk", ignoreCase = true) && !assetName.lowercase().contains("debug")) {
+                    return asset.getString("browser_download_url")
+                }
+            }
+            null
+        } finally {
+            conn.disconnect()
+        }
     }
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+        val version = inputData.getString("version") ?: "unknown"
+        val fileSize = inputData.getString("file_size") ?: ""
         val rawApkUrl = inputData.getString("apk_url")?.takeIf { it.isNotBlank() }
         val apkUrl = rawApkUrl ?: try {
             resolveLatestReleaseApkUrl()
-        } catch (_: Exception) {
-            null
-        } ?: return@withContext Result.failure()
-        val version = inputData.getString("version") ?: "unknown"
-        val fileSize = inputData.getString("file_size") ?: ""
+        } catch (e: Exception) {
+            timber.log.Timber.w(e, "Failed to resolve latest release APK URL")
+            DownloadNotificationManager.showDownloadFailed(
+                version,
+                e.message ?: context.getString(R.string.download_failed),
+            )
+            return@withContext Result.failure()
+        } ?: run {
+            DownloadNotificationManager.showDownloadFailed(
+                version,
+                "No APK asset found in latest release",
+            )
+            return@withContext Result.failure()
+        }
 
         try {
             val startingNotification = DownloadNotificationManager.getDownloadStartingNotification(version, fileSize)
@@ -66,12 +123,7 @@ class UpdateDownloadWorker(private val context: Context, workerParams: WorkerPar
         }
 
         try {
-            val url = URL(apkUrl)
-            val connection = url.openConnection() as HttpURLConnection
-            connection.requestMethod = "GET"
-            connection.connectTimeout = 15000
-            connection.readTimeout = 15000
-            connection.connect()
+            val connection = openConnectionWithRedirects(apkUrl)
 
             if (connection.responseCode != HttpURLConnection.HTTP_OK) {
                 DownloadNotificationManager.showDownloadFailed(

@@ -7,9 +7,12 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
+import androidx.datastore.core.DataMigration
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import pushkar.chorus.music.extensions.toEnum
 import kotlinx.coroutines.Dispatchers
@@ -20,7 +23,43 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlin.properties.ReadOnlyProperty
 
-val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
+private val LegacyMotionArtKeyMigrations = object : DataMigration<Preferences> {
+    private val legacyAlbumCanvas = booleanPreferencesKey("albumCanvasEnabled")
+    private val newAlbumMotionArt = booleanPreferencesKey("albumMotionArtEnabled")
+    private val legacyCanvasEnabled = booleanPreferencesKey("canvasThumbnailAnimation")
+    private val newMotionArtEnabled = booleanPreferencesKey("motionArtEnabled")
+    private val legacyCanvasSource = stringPreferencesKey("canvasSource")
+    private val newMotionArtSource = stringPreferencesKey("motionArtSource")
+
+    override suspend fun shouldMigrate(currentData: Preferences): Boolean =
+        currentData.contains(legacyAlbumCanvas) ||
+            currentData.contains(legacyCanvasEnabled) ||
+            currentData.contains(legacyCanvasSource)
+
+    override suspend fun migrate(currentData: Preferences): Preferences {
+        val prefs = currentData.toMutablePreferences()
+        prefs[legacyAlbumCanvas]?.let { oldVal ->
+            if (!prefs.contains(newAlbumMotionArt)) prefs[newAlbumMotionArt] = oldVal
+            prefs.remove(legacyAlbumCanvas)
+        }
+        prefs[legacyCanvasEnabled]?.let { oldVal ->
+            if (!prefs.contains(newMotionArtEnabled)) prefs[newMotionArtEnabled] = oldVal
+            prefs.remove(legacyCanvasEnabled)
+        }
+        prefs[legacyCanvasSource]?.let { oldVal ->
+            if (!prefs.contains(newMotionArtSource)) prefs[newMotionArtSource] = oldVal
+            prefs.remove(legacyCanvasSource)
+        }
+        return prefs.toPreferences()
+    }
+
+    override suspend fun cleanUp() {}
+}
+
+val Context.dataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "settings",
+    produceMigrations = { listOf(LegacyMotionArtKeyMigrations) },
+)
 
 fun <T> preference(
     context: Context,

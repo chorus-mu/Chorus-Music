@@ -234,6 +234,8 @@ inline fun <reified T : Enum<T>> SortHeader(
         onDismissRequest = { menuExpanded = false },
         shape = RoundedCornerShape(16.dp),
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
         modifier = Modifier.widthIn(min = 172.dp),
     ) {
         enumValues<T>().forEach { type ->

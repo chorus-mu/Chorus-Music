@@ -33,6 +33,27 @@ object AudioLabController {
     private val _settings = MutableStateFlow(AudioEffectSettings())
     val settings: StateFlow<AudioEffectSettings> = _settings.asStateFlow()
 
+    @Volatile
+    private var roomOverride: AudioEffectSettings? = null
+
+    fun setRoomOverride(overrideSettings: AudioEffectSettings?) {
+        roomOverride = overrideSettings?.let { isolateSpatialModes(previous = AudioEffectSettings(), next = it) }
+        pushToProcessors(roomOverride ?: _settings.value)
+    }
+
+    fun clearRoomOverride() {
+        if (roomOverride != null) {
+            roomOverride = null
+            pushToProcessors(_settings.value)
+        }
+    }
+
+    fun encodeSettingsJson(s: AudioEffectSettings = _settings.value): String =
+        json.encodeToString(s)
+
+    fun decodeSettingsJson(raw: String): AudioEffectSettings? =
+        runCatching { json.decodeFromString<AudioEffectSettings>(raw) }.getOrNull()
+
     private val _customPresets = MutableStateFlow<List<SavedEffectPreset>>(emptyList())
     val customPresets: StateFlow<List<SavedEffectPreset>> = _customPresets.asStateFlow()
 
@@ -68,7 +89,7 @@ object AudioLabController {
     fun update(context: Context, next: AudioEffectSettings) {
         val isolated = isolateSpatialModes(previous = _settings.value, next = next)
         _settings.value = isolated
-        pushToProcessors(isolated)
+        pushToProcessors(roomOverride ?: isolated)
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit().putString(KEY_SETTINGS, json.encodeToString(isolated)).apply()
     }

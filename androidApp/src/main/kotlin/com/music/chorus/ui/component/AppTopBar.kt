@@ -54,6 +54,7 @@ import pushkar.chorus.music.ui.theme.isNothingTheme
 import pushkar.chorus.music.ui.theme.nothing
 import androidx.compose.ui.Alignment
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -149,14 +150,28 @@ fun AppTopBar(
                     ) { key ->
                         when (key) {
                             "home" -> {
+                                val jamUnread by pushkar.chorus.music.ui.components.JammingUnreadState.unreadCount.collectAsState()
                                 TopBarIconButton(
                                     onClick = onJammingClick,
                                 ) {
-                                    Icon(
-                                        painter = painterResource(R.drawable.group),
-                                        contentDescription = "Jamming",
-                                        modifier = Modifier.size(24.dp),
-                                    )
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            painter = painterResource(R.drawable.group),
+                                            contentDescription = "Jamming",
+                                            modifier = Modifier.size(24.dp),
+                                        )
+                                        if (jamUnread > 0) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .size(8.dp)
+                                                    .background(
+                                                        color = pushkar.chorus.music.ui.theme.NothingRed,
+                                                        shape = CircleShape,
+                                                    ),
+                                            )
+                                        }
+                                    }
                                 }
                             }
                             "library" -> {
@@ -173,7 +188,9 @@ fun AppTopBar(
                                         expanded = showLibraryMenu,
                                         onDismissRequest = { showLibraryMenu = false },
                                         shape = RoundedCornerShape(16.dp),
-                                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        tonalElevation = 0.dp,
+                                        shadowElevation = 0.dp,
                                     ) {
                                         DropdownMenuItem(
                                             text = { Text(stringResource(R.string.create_playlist)) },

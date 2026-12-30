@@ -8,6 +8,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import pushkar.chorus.music.ui.theme.ChorusMotion
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -263,7 +264,10 @@ fun DefaultPlayerBackdrop(
 
     val fullArtworkBackdropAlpha by animateFloatAsState(
         targetValue = if (shouldShowBlur) 1f else 0f,
-        animationSpec = if (reduceMotion) snap() else tween(durationMillis = 360, easing = FastOutSlowInEasing),
+        animationSpec = if (reduceMotion) snap() else tween(
+            durationMillis = if (ChorusMotion.isThermalSafe) 180 else 360,
+            easing = ChorusMotion.EaseGlide,
+        ),
         label = "defaultBackdropBlurCrossfade",
     )
 
@@ -272,7 +276,7 @@ fun DefaultPlayerBackdrop(
             .fillMaxSize()
             .background(FallbackBackdropColor),
     ) {
-        if (legacyMeshBackdrop) {
+        if (legacyMeshBackdrop && canvasActive) {
             LegacyMeshGradientBackdrop(
                 paletteColors = gradientColors,
                 trackKey = trackKey,
@@ -385,7 +389,10 @@ private fun LegacyMeshGradientBackdrop(
         } else {
             phase.animateTo(
                 targetValue = phase.value + LEGACY_DRIFT_RADIANS,
-                animationSpec = tween(durationMillis = 8_000, easing = FastOutSlowInEasing),
+                animationSpec = tween(
+                    durationMillis = if (ChorusMotion.isThermalSafe) 2_400 else 8_000,
+                    easing = ChorusMotion.EaseGlide,
+                ),
             )
         }
     }

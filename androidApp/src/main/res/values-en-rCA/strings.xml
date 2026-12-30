@@ -286,7 +286,7 @@
     <string name="audio_normalization">Audio normalization</string>
     <string name="auto_skip_next_on_error">Automatically skip to the next song when an error occurs</string>
     <string name="auto_skip_next_on_error_desc">Ensure continuous playback</string>
-    <string name="stop_music_on_task_clear">Stop music when the app is cleared</string>
+    <string name="stop_music_on_task_clear">Keep playing when cleared from recents</string>
     <string name="equalizer">Equalizer</string>
     <string name="storage">Storage</string>
     <string name="cache">Cache</string>

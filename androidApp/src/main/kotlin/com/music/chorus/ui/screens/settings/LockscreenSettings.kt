@@ -750,19 +750,19 @@ fun LockscreenSettings(
         val baseSheetFraction = if (focusMode == CustomiserFocusMode.CLOCK) 0.56f else 0.58f
         val canvasHeightFraction by animateFloatAsState(
             targetValue = if (isFullPreviewHeld) 1.0f else (1f - baseSheetFraction),
-            animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+            animationSpec = tween(durationMillis = pushkar.chorus.music.ui.theme.ChorusMotion.PAGE_DURATION_MS, easing = pushkar.chorus.music.ui.theme.ChorusMotion.EaseGlide),
             label = "canvasHeightFraction",
         )
         val sheetCornerOverlap by animateDpAsState(
             targetValue = if (isFullPreviewHeld) 0.dp else 28.dp,
-            animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+            animationSpec = tween(durationMillis = pushkar.chorus.music.ui.theme.ChorusMotion.PAGE_DURATION_MS, easing = pushkar.chorus.music.ui.theme.ChorusMotion.EaseGlide),
             label = "sheetCornerOverlap",
         )
 
         // 1. Upper Live Lock-Screen Canvas (expands to 100% full-screen lock preview during 0.5s press-and-hold)
         Crossfade(
             targetState = previewMode,
-            animationSpec = tween(220, easing = FastOutSlowInEasing),
+            animationSpec = pushkar.chorus.music.ui.theme.ChorusMotion.TabFadeSpec,
             modifier = Modifier
                 .fillMaxWidth()
                 .height((maxHeight * canvasHeightFraction + sheetCornerOverlap).coerceAtMost(maxHeight))
@@ -874,8 +874,8 @@ fun LockscreenSettings(
         // 2. Bottom Rounded Dark Customiser Sheet
         AnimatedVisibility(
             visible = !isFullPreviewHeld,
-            enter = fadeIn(tween(220, easing = FastOutSlowInEasing)) + slideInVertically(tween(280, easing = FastOutSlowInEasing)) { it / 3 },
-            exit = fadeOut(tween(200, easing = FastOutSlowInEasing)) + slideOutVertically(tween(260, easing = FastOutSlowInEasing)) { it / 3 },
+            enter = fadeIn(pushkar.chorus.music.ui.theme.ChorusMotion.TabFadeSpec) + slideInVertically(tween(pushkar.chorus.music.ui.theme.ChorusMotion.PAGE_DURATION_MS, easing = pushkar.chorus.music.ui.theme.ChorusMotion.EaseGlide)) { it / 3 },
+            exit = fadeOut(pushkar.chorus.music.ui.theme.ChorusMotion.TabFadeSpec) + slideOutVertically(tween(pushkar.chorus.music.ui.theme.ChorusMotion.PAGE_DURATION_MS, easing = pushkar.chorus.music.ui.theme.ChorusMotion.EaseGlide)) { it / 3 },
             modifier = Modifier
                 .fillMaxWidth()
                 .height(maxHeight * baseSheetFraction)
@@ -988,7 +988,7 @@ fun LockscreenSettings(
 
                     Crossfade(
                         targetState = focusMode,
-                        animationSpec = tween(180, easing = FastOutSlowInEasing),
+                        animationSpec = pushkar.chorus.music.ui.theme.ChorusMotion.TabFadeSpec,
                         label = "lockscreenSettingsFocus",
                     ) { targetFocusMode ->
                         val targetScrollState = if (targetFocusMode == CustomiserFocusMode.CLOCK) {
@@ -1939,12 +1939,12 @@ private fun LockscreenCustomiserCanvas(
         defaultValue = 900,
     )
     val previewEnableCanvas by rememberPreference(
-        pushkar.chorus.music.constants.CanvasThumbnailAnimationKey,
+        pushkar.chorus.music.constants.MotionArtEnabledKey,
         defaultValue = false,
     )
-    val previewCanvasSource by rememberEnumPreference(
-        pushkar.chorus.music.constants.CanvasSourceKey,
-        defaultValue = pushkar.chorus.music.constants.CanvasSource.AUTO,
+    val previewMotionArtSource by rememberEnumPreference(
+        pushkar.chorus.music.constants.MotionArtSourceKey,
+        defaultValue = pushkar.chorus.music.constants.MotionArtSource.AUTO,
     )
     val previewClassicBgStyle by rememberEnumPreference(
         pushkar.chorus.music.constants.PlayerBackgroundStyleKey,
@@ -2227,7 +2227,7 @@ private fun LockscreenCustomiserCanvas(
 
             Crossfade(
                 targetState = isFullPreviewHeld,
-                animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+                animationSpec = pushkar.chorus.music.ui.theme.ChorusMotion.TabFadeSpec,
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
@@ -2313,7 +2313,7 @@ private fun LockscreenCustomiserCanvas(
                                     vinylTonearm = previewVinylTonearm,
                                     cropAlbumArt = previewCropArt,
                                     isPlaying = previewPlaying && !isDimmedWallpaperAod,
-                                    canvasSource = previewCanvasSource,
+                                    canvasSource = previewMotionArtSource,
                                     enableCanvas = previewEnableCanvas && !isDimmedWallpaperAod,
                                     mediaId = previewMediaMetadata?.id,
                                     songTitle = trackTitle,

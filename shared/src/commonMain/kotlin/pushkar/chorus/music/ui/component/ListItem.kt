@@ -17,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
@@ -48,6 +49,7 @@ fun ListItem(
     drawHighlight: Boolean = true,
     horizontalPadding: Dp = 16.dp,
     color: Color = MaterialTheme.colorScheme.surfaceContainer,
+    backgroundBrush: Brush? = null,
 ) {
     val nothingBorder = LocalNothingBorderSpec.current
     Row(
@@ -56,11 +58,12 @@ fun ListItem(
             .padding(vertical = 2.dp)
             .padding(horizontal = horizontalPadding)
             .clip(shape)
-            .background(
-                color = when {
-                    isActive && drawHighlight -> MaterialTheme.colorScheme.secondaryContainer
-                    isSelected == true && drawHighlight -> MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
-                    else -> color
+            .then(
+                when {
+                    isActive && drawHighlight -> Modifier.background(MaterialTheme.colorScheme.secondaryContainer)
+                    isSelected == true && drawHighlight -> Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))
+                    backgroundBrush != null -> Modifier.background(backgroundBrush)
+                    else -> Modifier.background(color)
                 }
             )
             .then(
@@ -109,8 +112,14 @@ fun ListItem(
                 .weight(1f)
                 .padding(horizontal = 6.dp)
         ) {
+            val titleColor = when {
+                isActive && drawHighlight -> MaterialTheme.colorScheme.onSecondaryContainer
+                isSelected == true && drawHighlight -> MaterialTheme.colorScheme.onSurface
+                else -> MaterialTheme.colorScheme.onSurface
+            }
             Text(
                 text = title,
+                color = titleColor,
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
@@ -142,6 +151,7 @@ fun ListItem(
     drawHighlight: Boolean = true,
     horizontalPadding: Dp = 16.dp,
     color: Color = MaterialTheme.colorScheme.surfaceContainer,
+    backgroundBrush: Brush? = null,
 ) = ListItem(
     title = title,
     subtitle = {
@@ -150,7 +160,11 @@ fun ListItem(
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.secondary,
+                color = when {
+                    isActive && drawHighlight -> MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.80f)
+                    isSelected == true && drawHighlight -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.80f)
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                },
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -165,6 +179,7 @@ fun ListItem(
     drawHighlight = drawHighlight,
     horizontalPadding = horizontalPadding,
     color = color,
+    backgroundBrush = backgroundBrush,
 )
 
 @Composable
@@ -181,6 +196,7 @@ fun ListItem(
     drawHighlight: Boolean = true,
     horizontalPadding: Dp = 16.dp,
     color: Color = MaterialTheme.colorScheme.surfaceContainer,
+    backgroundBrush: Brush? = null,
 ) = ListItem(
     title = title,
     subtitle = {
@@ -189,7 +205,11 @@ fun ListItem(
         if (!subtitle.isNullOrEmpty()) {
             Text(
                 text = subtitle,
-                color = MaterialTheme.colorScheme.secondary,
+                color = when {
+                    isActive && drawHighlight -> MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.80f)
+                    isSelected == true && drawHighlight -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.80f)
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                },
                 style = MaterialTheme.typography.bodySmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -205,4 +225,5 @@ fun ListItem(
     drawHighlight = drawHighlight,
     horizontalPadding = horizontalPadding,
     color = color,
+    backgroundBrush = backgroundBrush,
 )

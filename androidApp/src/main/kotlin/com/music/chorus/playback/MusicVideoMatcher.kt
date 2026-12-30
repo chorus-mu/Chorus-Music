@@ -62,7 +62,18 @@ object MusicVideoMatcher {
         Regex("\\bensemble\\b"),
         Regex("\\binstrumental\\b"),
         Regex("\\bmashups?\\b"),
+        Regex("\\bmedleys?\\b"),
         Regex("\\bparod(?:y|ies)\\b"),
+        Regex("\\bads?\\b"),
+        Regex("\\badvert(?:isement)?\\b"),
+        Regex("\\bcommercial\\b"),
+        Regex("\\bsponsored\\b"),
+        Regex("\\bpromo\\b"),
+        Regex("\\bjingle\\b"),
+        Regex("\\bshorts?\\b"),
+        Regex("\\bdialogues?\\b"),
+        Regex("\\blofi\\b"),
+        Regex("\\breverb\\b"),
         Regex("\\bvisualizers?\\b"),
         Regex("\\bofficial audio\\b"),
         Regex("\\baudio only\\b"),
@@ -475,12 +486,40 @@ object MusicVideoMatcher {
         return primary.takeUnless { it in YOUTUBE_TYPE_LABELS }.orEmpty()
     }
 
-    fun hasUnwantedVideoMarker(candidateTitle: String, sourceTitle: String): Boolean {
-        val cand = candidateTitle.lowercase()
-        val src = sourceTitle.lowercase()
-        return UNWANTED_MARKER_PATTERNS.any { pattern ->
-            pattern.containsMatchIn(cand) && !pattern.containsMatchIn(src)
+    private val LYRICAL_MARKER = Regex("\\b(?:lyrics?|lyrical|lyric\\s*video)\\b", RegexOption.IGNORE_CASE)
+    private val MASHUP_MARKER = Regex("\\b(?:mashups?|medleys?)\\b", RegexOption.IGNORE_CASE)
+    private val TITLE_X_JOIN = Regex("\\S\\s+[x×]\\s+\\S", RegexOption.IGNORE_CASE)
+
+    enum class VersionMode { OFFICIAL, LYRICAL, MASHUP }
+
+    fun detectVersionMode(title: String): VersionMode {
+        val lower = title.lowercase(Locale.ROOT)
+        return when {
+            MASHUP_MARKER.containsMatchIn(lower) || TITLE_X_JOIN.containsMatchIn(lower) -> VersionMode.MASHUP
+            LYRICAL_MARKER.containsMatchIn(lower) -> VersionMode.LYRICAL
+            else -> VersionMode.OFFICIAL
         }
+    }
+
+    private fun isUnwantedForMode(candidateTitle: String, sourceTitle: String, mode: VersionMode): Boolean {
+        val cand = candidateTitle.lowercase(Locale.ROOT)
+        val src = sourceTitle.lowercase(Locale.ROOT)
+        val candMode = detectVersionMode(candidateTitle)
+        if (candMode != mode) return true
+        return UNWANTED_MARKER_PATTERNS.any { pattern ->
+            // Mode-specific markers are already validated by candMode == mode above.
+            if (mode == VersionMode.LYRICAL && (pattern.pattern == "\\blyrics?\\b" || pattern.pattern == "\\blyrical\\b" || pattern.pattern == "\\blyric\\s*video\\b")) {
+                false
+            } else if (mode == VersionMode.MASHUP && (pattern.pattern == "\\bmashups?\\b" || pattern.pattern == "\\bmedleys?\\b")) {
+                false
+            } else {
+                pattern.containsMatchIn(cand) && !pattern.containsMatchIn(src)
+            }
+        }
+    }
+
+    fun hasUnwantedVideoMarker(candidateTitle: String, sourceTitle: String): Boolean {
+        return isUnwantedForMode(candidateTitle, sourceTitle, detectVersionMode(sourceTitle))
     }
 
     fun buildSearchQuery(source: MediaMetadata): String =
@@ -491,12 +530,18 @@ object MusicVideoMatcher {
         val cleanTitle = searchableTitle(source.title, sourceArtist).ifBlank { source.title.trim() }
         if (cleanTitle.isBlank()) return emptyList()
         val artist = primaryArtist(sourceArtist)
+        val mode = detectVersionMode(source.title)
+        val suffix = when (mode) {
+            VersionMode.LYRICAL -> "lyrical video"
+            VersionMode.MASHUP -> "mashup video"
+            VersionMode.OFFICIAL -> "official music video"
+        }
         val out = mutableListOf<String>()
         if (artist.isNotBlank()) {
-            out += "$cleanTitle $artist official music video"
+            out += "$cleanTitle $artist $suffix"
             out += "$cleanTitle $artist"
         }
-        out += cleanTitle
+        out += if (mode == VersionMode.OFFICIAL) cleanTitle else "$cleanTitle $suffix"
         val latin = romajiOf(cleanTitle).trim()
         val otherScript = latin.takeIf { it.isNotBlank() && it != cleanTitle && it.all { c -> c in LATIN_QUERY_CHARS } }
             ?: scriptMates(source.title).firstOrNull { it.isNotBlank() && it != cleanTitle }
@@ -504,12 +549,40 @@ object MusicVideoMatcher {
         return out.distinct()
     }
 
+    fun buildAudioSearchQueries(source: MediaMetadata): List<String> {
+        val sourceArtist = source.artists.joinToString(", ") { it.name }
+        val cleanTitle = searchableTitle(source.title, sourceArtist).ifBlank { source.title.trim() }
+        if (cleanTitle.isBlank()) return emptyList()
+        val artist = primaryArtist(sourceArtist)
+        val mode = detectVersionMode(source.title)
+        val out = mutableListOf<String>()
+        if (artist.isNotBlank()) {
+            when (mode) {
+                VersionMode.LYRICAL -> out += "$cleanTitle $artist lyrical"
+                VersionMode.MASHUP -> out += "$cleanTitle $artist mashup"
+                VersionMode.OFFICIAL -> out += "$cleanTitle $artist"
+            }
+            out += "$cleanTitle $artist audio"
+        }
+        out += cleanTitle
+        return out.distinct()
+    }
+
     fun isAcceptableCounterpart(counterpart: SongItem, source: MediaMetadata): Boolean {
         if (counterpart.musicVideoType == MUSIC_VIDEO_TYPE_ATV) return false
-        if (hasUnwantedVideoMarker(counterpart.title, source.title)) return false
+        val mode = detectVersionMode(source.title)
+        if (isUnwantedForMode(counterpart.title, source.title, mode)) return false
         val sourceArtist = source.artists.joinToString(", ") { it.name }
+        val candArtist = counterpart.artists.joinToString(", ") { it.name }
+        val creditedArtist = artistScore(sourceArtist, candArtist)
+        val artistInTitle = creditedArtist == null &&
+            sourceArtist.isNotBlank() &&
+            artistNames(sourceArtist).any { want ->
+                artistNames(counterpart.title).any { have -> sameArtist(want, have) }
+            }
+        if (sourceArtist.isNotBlank() && creditedArtist == null && !artistInTitle) return false
         val wanted = parseTitle(source.title, sourceArtist)
-        val got = parseTitle(counterpart.title, counterpart.artists.joinToString(", ") { it.name })
+        val got = parseTitle(counterpart.title, candArtist)
         val albumMarks = counterpart.album?.name?.let { parseTitle(it).versions }.orEmpty()
         val effectiveVersions = got.versions + (albumMarks intersect NOVOCAL_TAKES) +
             (albumMarks intersect wanted.versions)
@@ -521,9 +594,34 @@ object MusicVideoMatcher {
         return true
     }
 
-    fun scoreCandidate(candidate: SongItem, source: MediaMetadata): Int {
-        if (candidate.musicVideoType == MUSIC_VIDEO_TYPE_ATV) return REJECT_SCORE
-        if (hasUnwantedVideoMarker(candidate.title, source.title)) return REJECT_SCORE
+    fun isAcceptableAudioCounterpart(counterpart: SongItem, source: MediaMetadata): Boolean {
+        val isAudioType = counterpart.musicVideoType == MUSIC_VIDEO_TYPE_ATV ||
+            counterpart.musicVideoType == null
+        if (!isAudioType) return false
+        val mode = detectVersionMode(source.title)
+        if (detectVersionMode(counterpart.title) != mode) return false
+        val sourceArtist = source.artists.joinToString(", ") { it.name }
+        val candArtist = counterpart.artists.joinToString(", ") { it.name }
+        val creditedArtist = artistScore(sourceArtist, candArtist)
+        val artistInTitle = creditedArtist == null &&
+            sourceArtist.isNotBlank() &&
+            artistNames(sourceArtist).any { want ->
+                artistNames(counterpart.title).any { have -> sameArtist(want, have) }
+            }
+        if (sourceArtist.isNotBlank() && creditedArtist == null && !artistInTitle) return false
+        val counterpartDuration = counterpart.duration
+        if (source.duration > 0 && counterpartDuration != null) {
+            if (abs(counterpartDuration - source.duration) > 90) return false
+        }
+        return true
+    }
+
+    fun scoreAudioCandidate(candidate: SongItem, source: MediaMetadata): Int {
+        if (candidate.musicVideoType != null && candidate.musicVideoType != MUSIC_VIDEO_TYPE_ATV) {
+            return REJECT_SCORE
+        }
+        val mode = detectVersionMode(source.title)
+        if (isUnwantedForMode(candidate.title, source.title, mode)) return REJECT_SCORE
 
         val sourceArtist = source.artists.joinToString(", ") { it.name }
         val candArtist = candidate.artists.joinToString(", ") { it.name }
@@ -536,7 +634,50 @@ object MusicVideoMatcher {
             romajiOf(wanted.core) == romajiOf(got.core) -> true
             isTranslationMatch(wanted, got) -> true
             wanted.core.length <= 3 || got.core.length <= 3 -> false
-            else -> wanted.core.contains(got.core) || got.core.contains(wanted.core)
+            else -> {
+                val minLen = minOf(wanted.core.length, got.core.length)
+                val maxLen = maxOf(wanted.core.length, got.core.length)
+                (minLen.toFloat() / maxLen.toFloat()) >= 0.72f &&
+                    (wanted.core.contains(got.core) || got.core.contains(wanted.core))
+            }
+        }
+        if (!isTitleMatch) return REJECT_SCORE
+
+        val creditedArtist = artistScore(sourceArtist, candArtist) ?: return REJECT_SCORE
+        val duration = durationScore(
+            wanted = source.duration.takeIf { it > 0 },
+            got = candidate.duration,
+            allowVideoDrift = false,
+        ) ?: return REJECT_SCORE
+
+        var score = BASE + creditedArtist + duration
+        if (candidate.musicVideoType == MUSIC_VIDEO_TYPE_ATV) score += 160
+        if (!candidate.album?.name.isNullOrBlank()) score += 45
+        return score
+    }
+
+    fun scoreCandidate(candidate: SongItem, source: MediaMetadata): Int {
+        if (candidate.musicVideoType == MUSIC_VIDEO_TYPE_ATV) return REJECT_SCORE
+        val mode = detectVersionMode(source.title)
+        if (isUnwantedForMode(candidate.title, source.title, mode)) return REJECT_SCORE
+
+        val sourceArtist = source.artists.joinToString(", ") { it.name }
+        val candArtist = candidate.artists.joinToString(", ") { it.name }
+        val wanted = parseTitle(source.title, sourceArtist)
+        val got = parseTitle(candidate.title, candArtist)
+        if (wanted.core.isBlank() || got.core.isBlank()) return REJECT_SCORE
+
+        val isTitleMatch = when {
+            wanted.core == got.core -> true
+            romajiOf(wanted.core) == romajiOf(got.core) -> true
+            isTranslationMatch(wanted, got) -> true
+            wanted.core.length <= 3 || got.core.length <= 3 -> false
+            else -> {
+                val minLen = minOf(wanted.core.length, got.core.length)
+                val maxLen = maxOf(wanted.core.length, got.core.length)
+                (minLen.toFloat() / maxLen.toFloat()) >= 0.72f &&
+                    (wanted.core.contains(got.core) || got.core.contains(wanted.core))
+            }
         }
         if (!isTitleMatch) return REJECT_SCORE
 
@@ -545,7 +686,7 @@ object MusicVideoMatcher {
             (albumMarks intersect wanted.versions)
         if (wanted.versions != effectiveVersions) return REJECT_SCORE
 
-        val candLower = candidate.title.lowercase()
+        val candLower = candidate.title.lowercase(Locale.ROOT)
         val hasOfficialOrFullVideoTag =
             candLower.contains("official music video") ||
                 candLower.contains("official video") ||
@@ -564,6 +705,12 @@ object MusicVideoMatcher {
             }
         val isVerifiedOmv = candidate.musicVideoType == MUSIC_VIDEO_TYPE_OMV
 
+        // Strictly require the singer/artist to match — never accept a random ad or
+        // another singer's video just because it is tagged OMV or from a big label.
+        if (sourceArtist.isNotBlank() && creditedArtist == null && !artistInTitle) {
+            return REJECT_SCORE
+        }
+
         val duration = durationScore(
             wanted = source.duration.takeIf { it > 0 },
             got = candidate.duration,
@@ -573,8 +720,6 @@ object MusicVideoMatcher {
         val artistPoints = when {
             creditedArtist != null -> creditedArtist
             artistInTitle && (isVerifiedOmv || hasOfficialOrFullVideoTag) -> ARTIST_SHARED / 2
-            isVerifiedOmv -> 0
-            isOfficialLabelChannel(candArtist) && hasOfficialOrFullVideoTag -> -10
             artistInTitle && source.duration > 0 && candidate.duration != null &&
                 abs(source.duration - candidate.duration!!) <= 15 -> CREDITS_DISAGREE
             else -> return REJECT_SCORE
@@ -586,13 +731,23 @@ object MusicVideoMatcher {
             MUSIC_VIDEO_TYPE_UGC -> -40
             else -> 0
         }
-        if (candLower.contains("official music video") ||
-            candLower.contains("official video") ||
-            candLower.contains("official 4k video")
-        ) {
-            score += 90
-        } else if (hasOfficialOrFullVideoTag) {
-            score += 50
+        when (mode) {
+            VersionMode.LYRICAL -> {
+                if (LYRICAL_MARKER.containsMatchIn(candLower)) score += 100
+            }
+            VersionMode.MASHUP -> {
+                if (MASHUP_MARKER.containsMatchIn(candLower) || TITLE_X_JOIN.containsMatchIn(candLower)) score += 100
+            }
+            VersionMode.OFFICIAL -> {
+                if (candLower.contains("official music video") ||
+                    candLower.contains("official video") ||
+                    candLower.contains("official 4k video")
+                ) {
+                    score += 90
+                } else if (hasOfficialOrFullVideoTag) {
+                    score += 50
+                }
+            }
         }
         val wantAlbum = albumKey(source.album?.title)
         val gotAlbum = albumKey(candidate.album?.name)

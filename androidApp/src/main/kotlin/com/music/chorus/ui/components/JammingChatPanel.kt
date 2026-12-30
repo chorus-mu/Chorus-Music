@@ -17,6 +17,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import pushkar.chorus.music.ui.theme.ChorusMotion
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
@@ -82,6 +83,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -109,6 +111,7 @@ import kotlinx.coroutines.launch
 import pushkar.chorus.music.sync.ServerMessage.ChatMessage
 import pushkar.chorus.music.ui.theme.NothingRed
 import pushkar.chorus.music.ui.theme.isNothingTheme
+import pushkar.chorus.music.ui.theme.subtleButtonWash
 import pushkar.chorus.music.ui.theme.nothing
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -188,8 +191,12 @@ fun JammingChatPanel(
     }
 
     val visibleMessages = remember(keyedMessages, deletedKeys) {
-        if (deletedKeys.isEmpty()) keyedMessages
-        else keyedMessages.filterNot { it.key in deletedKeys }
+        keyedMessages.filterNot {
+            it.key in deletedKeys ||
+                it.message.text.startsWith("__EVENT__:") ||
+                it.message.text.startsWith("__TYPING__:") ||
+                it.message.text.startsWith("__RTC__:")
+        }
     }
 
     fun requestCollapse() {
@@ -198,10 +205,15 @@ fun JammingChatPanel(
         scope.launch {
             expandProgress.animateTo(
                 targetValue = 0f,
-                animationSpec = spring(
-                    dampingRatio = 0.80f,
-                    stiffness = Spring.StiffnessMediumLow,
-                ),
+                animationSpec = if (ChorusMotion.isThermalSafe) {
+                    tween(durationMillis = 150, easing = ChorusMotion.EaseGlide)
+                } else {
+                    spring(
+                        dampingRatio = 0.86f,
+                        stiffness = 420f,
+                        visibilityThreshold = 0.002f,
+                    )
+                },
             )
             isExpanded = false
             isClosingExpanded = false
@@ -218,10 +230,11 @@ fun JammingChatPanel(
             }
             expandProgress.animateTo(
                 targetValue = 1f,
-                animationSpec = spring(
-                    dampingRatio = 0.80f,
-                    stiffness = Spring.StiffnessMediumLow,
-                ),
+                animationSpec = if (ChorusMotion.isThermalSafe) {
+                    tween(durationMillis = 180, easing = ChorusMotion.EaseGlide)
+                } else {
+                    ChorusMotion.OverlaySpring
+                },
             )
         }
     }
@@ -610,8 +623,8 @@ fun JammingChatPanel(
 
             AnimatedVisibility(
                 visible = !latestPlaybackEvent.isNullOrBlank(),
-                enter = fadeIn(tween(220)),
-                exit = fadeOut(tween(160)),
+                enter = fadeIn(tween(if (ChorusMotion.isThermalSafe) 120 else 220, easing = ChorusMotion.EaseGlide)),
+                exit = fadeOut(tween(if (ChorusMotion.isThermalSafe) 100 else 160, easing = ChorusMotion.EaseGlide)),
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
@@ -778,24 +791,44 @@ fun JammingChatPanel(
                         val swipeOffsetX = remember(msgKey) { Animatable(0f) }
                         var hapticFired by remember(msgKey) { mutableStateOf(false) }
                         val swipeProgress = (swipeOffsetX.value / triggerSwipePx).coerceIn(0f, 1f)
+                        val entryProgress = remember(msgKey) { Animatable(if (idx >= displayMessages.lastIndex) 0f else 1f) }
+                        LaunchedEffect(msgKey) {
+                            if (entryProgress.value < 1f) {
+                                entryProgress.animateTo(
+                                    targetValue = 1f,
+                                    animationSpec = ChorusMotion.jammingChatSpec(),
+                                )
+                            }
+                        }
 
                         Column(
                             horizontalAlignment = if (isMine) Alignment.End else Alignment.Start,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(top = topGap)
+                                .graphicsLayer {
+                                    val p = entryProgress.value
+                                    val scale = 0.88f + 0.12f * p
+                                    translationY = (1f - p) * 24.dp.toPx()
+                                    scaleX = scale
+                                    scaleY = scale
+                                    transformOrigin = TransformOrigin(if (isMine) 1f else 0f, 1f)
+                                    alpha = 1f
+                                }
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(rowHighlightBg)
                                 .animateItem(
-                                    fadeInSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing),
-                                    fadeOutSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing),
-                                    placementSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                                    fadeInSpec = tween(durationMillis = 60, easing = ChorusMotion.EaseGlide),
+                                    fadeOutSpec = tween(durationMillis = if (ChorusMotion.isThermalSafe) 80 else 120, easing = ChorusMotion.EaseGlide),
+                                    placementSpec = tween(durationMillis = if (ChorusMotion.isThermalSafe) 110 else 180, easing = ChorusMotion.EaseGlide),
                                 ),
                         ) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .combinedClickable(
+                                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                        indication = null,
                                         enabled = isSelectionMode,
                                         onClick = {
                                             selectedKeys = if (isSelected) selectedKeys - msgKey else selectedKeys + msgKey
@@ -972,6 +1005,8 @@ fun JammingChatPanel(
                                                 modifier = Modifier
                                                     .widthIn(min = 56.dp, max = 276.dp)
                                                     .combinedClickable(
+                                                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                                        indication = null,
                                                         onClick = {
                                                             if (isSelectionMode) {
                                                                 selectedKeys = if (isSelected) selectedKeys - msgKey else selectedKeys + msgKey
@@ -1066,21 +1101,63 @@ fun JammingChatPanel(
                                                         }
                                                     }
 
-                                                    // Message text + crisp bottom-right inline timestamp & double-tick
+                                                    // Message text with bold highlighted @mentions + inline timestamp
+                                                    val styledText = remember(msg.text, isMine, isNothing) {
+                                                        val mentionRegex = Regex("(@[A-Za-z0-9_.-]+)")
+                                                        val matches = mentionRegex.findAll(msg.text).toList()
+                                                        if (matches.isEmpty()) {
+                                                            null
+                                                        } else {
+                                                            androidx.compose.ui.text.buildAnnotatedString {
+                                                                append(msg.text)
+                                                                val accent = if (isMine) {
+                                                                    bubbleFg
+                                                                } else if (isNothing) {
+                                                                    NothingRed
+                                                                } else {
+                                                                    colors.primary
+                                                                }
+                                                                matches.forEach { m ->
+                                                                    addStyle(
+                                                                        style = androidx.compose.ui.text.SpanStyle(
+                                                                            fontWeight = FontWeight.ExtraBold,
+                                                                            color = accent,
+                                                                            background = accent.copy(alpha = 0.16f),
+                                                                        ),
+                                                                        start = m.range.first,
+                                                                        end = m.range.last + 1,
+                                                                    )
+                                                                }
+                                                            }
+                                                        }
+                                                    }
                                                     Row(
                                                         verticalAlignment = Alignment.Bottom,
                                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                                     ) {
-                                                        Text(
-                                                            text = msg.text,
-                                                            style = MaterialTheme.typography.bodyMedium.copy(
-                                                                lineHeight = 17.sp,
-                                                            ),
-                                                            color = bubbleFg,
-                                                            modifier = Modifier
-                                                                .weight(1f, fill = false)
-                                                                .padding(bottom = 1.dp),
-                                                        )
+                                                        if (styledText != null) {
+                                                            Text(
+                                                                text = styledText,
+                                                                style = MaterialTheme.typography.bodyMedium.copy(
+                                                                    lineHeight = 17.sp,
+                                                                ),
+                                                                color = bubbleFg,
+                                                                modifier = Modifier
+                                                                    .weight(1f, fill = false)
+                                                                    .padding(bottom = 1.dp),
+                                                            )
+                                                        } else {
+                                                            Text(
+                                                                text = msg.text,
+                                                                style = MaterialTheme.typography.bodyMedium.copy(
+                                                                    lineHeight = 17.sp,
+                                                                ),
+                                                                color = bubbleFg,
+                                                                modifier = Modifier
+                                                                    .weight(1f, fill = false)
+                                                                    .padding(bottom = 1.dp),
+                                                            )
+                                                        }
                                                         if (ts.isNotEmpty() || isMine) {
                                                             Row(
                                                                 verticalAlignment = Alignment.CenterVertically,
@@ -1443,12 +1520,26 @@ fun JammingChatPanel(
     }
 
     // Inline card view (uses inlineListState)
+    val inlineHasWash = !isNothing && pushkar.chorus.music.ui.theme.LocalGradientWashPreset.current != null
+    val inlineShape = RoundedCornerShape(if (isNothing) tokens.cardRadius else 24.dp)
+    val inlineBaseColor = if (isNothing) tokens.surface1 else colors.surfaceVariant.copy(alpha = 0.3f)
     Surface(
-        shape = RoundedCornerShape(if (isNothing) tokens.cardRadius else 24.dp),
-        color = if (isNothing) tokens.surface1 else colors.surfaceVariant.copy(alpha = 0.3f),
+        shape = inlineShape,
+        color = if (inlineHasWash) Color.Transparent else inlineBaseColor,
         border = if (isNothing) BorderStroke(tokens.borderWidth, tokens.border) else null,
         modifier = modifier
             .fillMaxWidth()
+            .then(
+                if (inlineHasWash) {
+                    Modifier.subtleButtonWash(
+                        baseColor = inlineBaseColor,
+                        shape = inlineShape,
+                        isPrimary = false,
+                    )
+                } else {
+                    Modifier
+                }
+            )
             .onGloballyPositioned { coords ->
                 val bounds = coords.boundsInRoot()
                 if (bounds.width > 0f && bounds.height > 0f) {
@@ -1487,7 +1578,7 @@ fun JammingChatPanel(
                         overlayHeight = sz.height.toFloat()
                     }
                     .graphicsLayer {
-                        val p = expandProgress.value.coerceIn(0f, 1.15f)
+                        val p = expandProgress.value.coerceIn(-0.08f, 1.12f)
                         val clampedP = p.coerceIn(0f, 1f)
                         val rect = inlineCardBounds
                         if (rect != null && overlayWidth > 0f && overlayHeight > 0f) {
@@ -1505,7 +1596,11 @@ fun JammingChatPanel(
                             scaleY = s
                             translationY = (1f - p) * 64.dp.toPx()
                         }
-                        alpha = (clampedP * 1.6f).coerceIn(0f, 1f)
+                        alpha = if (isClosingExpanded) {
+                            ((clampedP - 0.04f) / 0.16f).coerceIn(0f, 1f)
+                        } else {
+                            (clampedP * 3.0f).coerceIn(0f, 1f)
+                        }
                         val cornerPx = (cardRadius * (1f - clampedP)).toPx()
                         shape = RoundedCornerShape(cornerPx)
                         clip = cornerPx > 0.5f

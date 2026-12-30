@@ -551,12 +551,16 @@ internal fun ColumnScope.PlayerControls(
                                         ).show()
                                     }
 
+                                    val artistScrollState = rememberScrollState(0)
+                                    LaunchedEffect(itemMeta.id) {
+                                        artistScrollState.scrollTo(0)
+                                    }
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .padding(end = 12.dp)
-                                            .basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 2000, velocity = 30.dp),
+                                            .horizontalScroll(artistScrollState),
                                     ) {
                                         visibleArtists.forEachIndexed { index, artist ->
                                             Text(
@@ -566,6 +570,7 @@ internal fun ColumnScope.PlayerControls(
                                                     fontSize = 16.sp,
                                                 ),
                                                 maxLines = 1,
+                                                softWrap = false,
                                                 modifier = Modifier
                                                     .combinedClickable(
                                                         enabled = itemMeta.id == mediaMetadata.id,
@@ -593,6 +598,7 @@ internal fun ColumnScope.PlayerControls(
                                                         fontSize = 16.sp,
                                                     ),
                                                     maxLines = 1,
+                                                    softWrap = false,
                                                 )
                                             }
                                         }
@@ -630,11 +636,16 @@ internal fun ColumnScope.PlayerControls(
                                 modifier = Modifier
                                     .size(40.dp)
                                     .clip(CircleShape)
-                                    .clickable(onClick = playerConnection::toggleLike),
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                        onClick = playerConnection::toggleLike,
+                                    ),
                             ) {
                                 Box(
                                     Modifier
                                         .matchParentSize()
+                                        .clip(CircleShape)
                                         .vibrantChrome(useChrome)
                                         .background(defaultDiscFill(useChrome, if (liked) 0.34f else 0.18f)),
                                 )
@@ -650,11 +661,12 @@ internal fun ColumnScope.PlayerControls(
                                             shape = CircleShape,
                                         ),
                                 )
-                                Icon(
-                                    imageVector = if (liked) Icons.Rounded.Star else Icons.Rounded.StarOutline,
-                                    contentDescription = null,
-                                    tint = if (liked && !MaterialTheme.isNothingTheme) Color(0xFFFFD54F) else defaultBtnTint,
-                                    modifier = Modifier.size(22.dp)
+                                pushkar.chorus.music.ui.component.ChorusBurstLikeIcon(
+                                    liked = liked,
+                                    iconType = pushkar.chorus.music.ui.component.BurstLikeIcon.STAR,
+                                    iconSize = 22.dp,
+                                    likedTint = if (MaterialTheme.isNothingTheme) pushkar.chorus.music.ui.theme.NothingRed else null,
+                                    unlikedTint = defaultBtnTint,
                                 )
                             }
                             val flowManualAudioIds by MusicVideoEngine.manualAudioIds.collectAsState()
@@ -670,8 +682,9 @@ internal fun ColumnScope.PlayerControls(
                                         .size(40.dp)
                                         .clip(CircleShape)
                                         .clickable {
+                                            pushkar.chorus.music.ChorusCues.ChorusCuesSession.startFromCurrentTrack()
                                             state.collapseSoft()
-                                            navController.navigate("music_flow")
+                                            navController.navigate("chorus_cues")
                                         },
                                 ) {
                                     Box(
@@ -681,7 +694,7 @@ internal fun ColumnScope.PlayerControls(
                                     )
                                     Icon(
                                         painter = painterResource(R.drawable.swipe),
-                                        contentDescription = "Music Flow",
+                                        contentDescription = "Chorus Cues",
                                         tint = defaultBtnTint,
                                         modifier = Modifier.size(20.dp),
                                     )
@@ -707,11 +720,16 @@ internal fun ColumnScope.PlayerControls(
                                 modifier = Modifier
                                     .size(40.dp)
                                     .clip(CircleShape)
-                                    .clickable(onClick = playerConnection::toggleLike),
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                        onClick = playerConnection::toggleLike,
+                                    ),
                             ) {
                                 Box(
                                     Modifier
                                         .matchParentSize()
+                                        .clip(CircleShape)
                                         .vibrantChrome(useChrome)
                                         .background(defaultDiscFill(useChrome, if (liked) 0.34f else 0.18f)),
                                 )
@@ -727,15 +745,12 @@ internal fun ColumnScope.PlayerControls(
                                             shape = CircleShape,
                                         ),
                                 )
-                                Icon(
-                                    painter = painterResource(
-                                        if (liked) R.drawable.favorite else R.drawable.favorite_border
-                                    ),
-                                    contentDescription = null,
-                                    tint = if (MaterialTheme.isNothingTheme) {
-                                        if (liked) pushkar.chorus.music.ui.theme.NothingRed else MaterialTheme.nothing.textPrimary
-                                    } else Color.White,
-                                    modifier = Modifier.size(22.dp)
+                                pushkar.chorus.music.ui.component.ChorusBurstLikeIcon(
+                                    liked = liked,
+                                    iconType = pushkar.chorus.music.ui.component.BurstLikeIcon.STAR,
+                                    iconSize = 22.dp,
+                                    likedTint = if (MaterialTheme.isNothingTheme) pushkar.chorus.music.ui.theme.NothingRed else null,
+                                    unlikedTint = if (MaterialTheme.isNothingTheme) MaterialTheme.nothing.textPrimary else Color.White,
                                 )
                             }
 
@@ -752,8 +767,9 @@ internal fun ColumnScope.PlayerControls(
                                         .size(40.dp)
                                         .clip(CircleShape)
                                         .clickable {
+                                            pushkar.chorus.music.ChorusCues.ChorusCuesSession.startFromCurrentTrack()
                                             state.collapseSoft()
-                                            navController.navigate("music_flow")
+                                            navController.navigate("chorus_cues")
                                         },
                                 ) {
                                     Box(
@@ -779,7 +795,7 @@ internal fun ColumnScope.PlayerControls(
                                     )
                                     Icon(
                                         painter = painterResource(R.drawable.swipe),
-                                        contentDescription = "Music Flow",
+                                        contentDescription = "Chorus Cues",
                                         tint = if (MaterialTheme.isNothingTheme) MaterialTheme.nothing.textPrimary else Color.White,
                                         modifier = Modifier.size(20.dp),
                                     )

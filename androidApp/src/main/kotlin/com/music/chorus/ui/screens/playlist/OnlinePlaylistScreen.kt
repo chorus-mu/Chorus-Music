@@ -958,9 +958,15 @@ private fun OnlinePlaylistHeader(
                     }
                 }
 
+                val isCurrentPlaylistLoaded = mediaMetadata?.let { meta ->
+                    meta.album?.id == playlist.id || songs.any { it.id == meta.id }
+                } == true
+                val isCurrentPlaylistPlaying = isPlaying && isCurrentPlaylistLoaded
                 Button(
                     onClick = {
-                        if (songs.isNotEmpty()) {
+                        if (isCurrentPlaylistLoaded) {
+                            playerConnection.togglePlayPause()
+                        } else if (songs.isNotEmpty()) {
                             playerConnection.playQueue(
                                 YouTubePlaylistQueue(
                                     playlistId = playlist.id,
@@ -987,7 +993,7 @@ private fun OnlinePlaylistHeader(
                     ) {
                         Icon(
                             painter = painterResource(
-                                if (isPlaying && mediaMetadata?.album?.id == playlist.id) R.drawable.pause else R.drawable.play
+                                if (isCurrentPlaylistPlaying) R.drawable.pause else R.drawable.play
                             ),
                             contentDescription = null,
                             modifier = Modifier.size(20.dp),
@@ -995,7 +1001,7 @@ private fun OnlinePlaylistHeader(
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = if (isPlaying && mediaMetadata?.album?.id == playlist.id) {
+                            text = if (isCurrentPlaylistPlaying) {
                                 stringResource(R.string.pause)
                             } else {
                                 stringResource(R.string.play)

@@ -10,6 +10,7 @@ import android.util.LruCache
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import pushkar.chorus.music.ui.theme.ChorusMotion
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -203,7 +204,7 @@ private fun isLikelyBlackFrame(bitmap: Bitmap): Boolean {
  * - Row 0 (the artwork's bottom edge) is held from `y = 0` down to [seamY]
  *   with zero horizontal or vertical drift so the join stays invisible.
  * - Below [seamY], the pre-blurred 32x32 mesh stretches via hardware bilinear sampling.
- * - Rapid track skips and live canvas updates bake the in-flight blend before fading,
+ * - Rapid track skips and motion art updates bake the in-flight blend before fading,
  *   preventing flicker or black flashes.
  */
 @Composable
@@ -365,7 +366,10 @@ fun FullArtworkBlurBackdrop(
         fade.snapTo(0f)
         fade.animateTo(
             targetValue = 1f,
-            animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+            animationSpec = tween(
+                durationMillis = if (ChorusMotion.isThermalSafe) 160 else 320,
+                easing = ChorusMotion.EaseGlide,
+            ),
         )
         shown = blurredCover
         incoming = null

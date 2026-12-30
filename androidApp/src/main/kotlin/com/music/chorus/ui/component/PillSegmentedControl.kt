@@ -43,8 +43,12 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import pushkar.chorus.music.ui.theme.LocalGradientWashPreset
+import pushkar.chorus.music.ui.theme.LocalMultiColorIntensity
+import pushkar.chorus.music.ui.theme.chromeWashBrush
 import pushkar.chorus.music.ui.theme.isNothingTheme
 import pushkar.chorus.music.ui.theme.nothing
+import pushkar.chorus.music.ui.theme.pillWashBrush
 import kotlinx.coroutines.flow.first
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -68,7 +72,25 @@ fun PillSegmentedControl(
     val measurer = rememberTextMeasurer()
     val isNothing = MaterialTheme.isNothingTheme
     val nothingTokens = MaterialTheme.nothing
-    val trackColor = if (isNothing) nothingTokens.surface1 else MaterialTheme.colorScheme.surfaceContainerHigh
+    val washPreset = LocalGradientWashPreset.current
+    val washIntensity = LocalMultiColorIntensity.current
+    val isDarkPill = androidx.core.graphics.ColorUtils.calculateLuminance(
+        MaterialTheme.colorScheme.surface.let {
+            android.graphics.Color.rgb((it.red * 255).toInt(), (it.green * 255).toInt(), (it.blue * 255).toInt())
+        },
+    ) < 0.5
+    val trackColor = when {
+        isNothing -> nothingTokens.surface1
+        isDarkPill -> Color.Black
+        else -> MaterialTheme.colorScheme.surfaceContainerHigh
+    }
+    val trackBorderColor = when {
+        isNothing -> nothingTokens.border
+        washPreset != null -> washPreset.primary.copy(alpha = if (isDarkPill) 0.32f else 0.24f)
+        isDarkPill -> Color.White.copy(alpha = 0.14f)
+        else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+    }
+    val trackBorderWidth = if (isNothing) nothingTokens.borderWidth else 0.75.dp
     val pillColor = if (isNothing) nothingTokens.accentRed else MaterialTheme.colorScheme.secondaryContainer
     val activeLabelColor = if (isNothing) {
         Color.White
@@ -82,11 +104,21 @@ fun PillSegmentedControl(
         modifier = modifier
             .fillMaxWidth()
             .clip(TrackShape)
-            .background(trackColor)
             .then(
-                if (isNothing) Modifier.border(BorderStroke(nothingTokens.borderWidth, nothingTokens.border), TrackShape)
-                else Modifier
-            ),
+                if (!isNothing && washPreset != null) {
+                    Modifier.background(
+                        brush = washPreset.chromeWashBrush(
+                            baseColor = trackColor,
+                            isDark = isDarkPill,
+                            intensity = washIntensity,
+                        ),
+                        shape = TrackShape,
+                    )
+                } else {
+                    Modifier.background(trackColor, TrackShape)
+                }
+            )
+            .border(BorderStroke(trackBorderWidth, trackBorderColor), TrackShape),
     ) {
         val inset = with(density) { TRACK_PADDING.toPx() }
         val labelPadding = with(density) { LABEL_PADDING.toPx() }
@@ -262,7 +294,19 @@ fun PillSegmentedControl(
                                 }
                             }
                             .clip(PillShape)
-                            .background(pillColor),
+                            .then(
+                                if (!isNothing && washPreset != null) {
+                                    Modifier.background(
+                                        brush = washPreset.pillWashBrush(
+                                            baseColor = pillColor,
+                                            isDark = isDarkPill,
+                                            intensity = washIntensity,
+                                        ),
+                                    )
+                                } else {
+                                    Modifier.background(pillColor)
+                                },
+                            ),
                     )
                 }
                 val highlightedIndex = if (isDragging) dragTargetIndex else selected

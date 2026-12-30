@@ -59,6 +59,7 @@ import pushkar.chorus.music.R
 import pushkar.chorus.music.sync.SyncTrack
 import pushkar.chorus.music.ui.theme.NothingRed
 import pushkar.chorus.music.ui.theme.isNothingTheme
+import pushkar.chorus.music.ui.theme.subtleButtonWash
 import pushkar.chorus.music.ui.theme.nothing
 import java.util.Locale
 
@@ -78,6 +79,8 @@ fun JammingRoomPlayerCard(
     positionMs: Long,
     listenerCount: Int,
     isHost: Boolean,
+    canPlayPause: Boolean = isHost,
+    canChangeSong: Boolean = isHost,
     isLiked: Boolean,
     isMuted: Boolean,
     onToggleLike: (SyncTrack) -> Unit,
@@ -114,12 +117,27 @@ fun JammingRoomPlayerCard(
         }
     }
 
+    val hasWash = !isNothing && pushkar.chorus.music.ui.theme.LocalGradientWashPreset.current != null
     Card(
         shape = cardShape,
-        colors = CardDefaults.cardColors(containerColor = cardColor),
+        colors = CardDefaults.cardColors(
+            containerColor = if (hasWash) Color.Transparent else cardColor,
+        ),
         border = cardBorder,
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .then(
+                if (hasWash) {
+                    Modifier.subtleButtonWash(
+                        baseColor = cardColor,
+                        shape = cardShape,
+                        isPrimary = false,
+                    )
+                } else {
+                    Modifier
+                }
+            ),
     ) {
         AnimatedContent(
             targetState = currentTrack,
@@ -301,7 +319,7 @@ fun JammingRoomPlayerCard(
                     // Progress bar (interactive for host, read-only for guests)
                     val durationMs = track.durationMs.coerceAtLeast(1L)
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        if (isHost) {
+                        if (isHost || canChangeSong) {
                             ChorusSlider(
                                 value = (displayPositionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f),
                                 onValueChange = { frac ->
@@ -356,7 +374,7 @@ fun JammingRoomPlayerCard(
                     }
 
                     // Role-aware controls row
-                    if (isHost) {
+                    if (isHost || canChangeSong) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -445,11 +463,32 @@ fun JammingRoomPlayerCard(
                                     .padding(horizontal = 12.dp, vertical = 8.dp),
                             ) {
                                 Text(
-                                    text = "DJ has the aux 🎶 — tap ♥ to keep what you love",
+                                    text = if (canPlayPause) {
+                                        "Tap Play/Pause or ♥ to save"
+                                    } else {
+                                        "DJ has the aux 🎶 — tap ♥ to keep what you love"
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.onSurfaceVariant,
                                     modifier = Modifier.weight(1f),
                                 )
+                                if (canPlayPause) {
+                                    Surface(
+                                        onClick = onPlayPause,
+                                        shape = CircleShape,
+                                        color = accentColor,
+                                        modifier = Modifier.size(38.dp),
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                painter = painterResource(if (isPlaying) R.drawable.pause else R.drawable.play),
+                                                contentDescription = if (isPlaying) "Pause" else "Play",
+                                                tint = if (isNothing) Color.White else colors.onPrimary,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
+                                    }
+                                }
                                 JamFavoriteCircleButton(
                                     isLiked = isLiked,
                                     isNothing = isNothing,
@@ -497,22 +536,31 @@ private fun JamFavoriteCircleButton(
         modifier = Modifier
             .size(40.dp)
             .clip(CircleShape)
-            .border(
-                width = if (isNothing) tokens.borderWidth else 1.dp,
-                color = if (isLiked) likedColor.copy(alpha = 0.55f) else colors.outline.copy(alpha = 0.3f),
-                shape = CircleShape,
-            )
-            .background(
-                color = if (isLiked) likedColor.copy(alpha = 0.14f) else Color.Transparent,
-                shape = CircleShape,
-            )
-            .clickable(onClick = onClick),
+            .clickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            ),
     ) {
-        Icon(
-            painter = painterResource(if (isLiked) R.drawable.favorite else R.drawable.favorite_border),
-            contentDescription = if (isLiked) "Remove from Liked" else "Save to Liked",
-            tint = if (isLiked) likedColor else colors.onSurfaceVariant,
-            modifier = Modifier.size(20.dp),
+        Box(
+            Modifier
+                .matchParentSize()
+                .clip(CircleShape)
+                .border(
+                    width = if (isNothing) tokens.borderWidth else 1.dp,
+                    color = if (isLiked) likedColor.copy(alpha = 0.55f) else colors.outline.copy(alpha = 0.3f),
+                    shape = CircleShape,
+                )
+                .background(
+                    color = if (isLiked) likedColor.copy(alpha = 0.14f) else Color.Transparent,
+                    shape = CircleShape,
+                ),
+        )
+        pushkar.chorus.music.ui.component.ChorusBurstLikeIcon(
+            liked = isLiked,
+            iconType = pushkar.chorus.music.ui.component.BurstLikeIcon.HEART,
+            iconSize = 20.dp,
+            unlikedTint = colors.onSurfaceVariant,
         )
     }
 }

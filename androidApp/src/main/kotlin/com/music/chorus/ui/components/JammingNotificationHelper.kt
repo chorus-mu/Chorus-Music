@@ -82,6 +82,9 @@ object JammingNotificationHelper {
     }
 
     fun isMentionMatch(text: String, myUsername: String?): Boolean {
+        if (Regex("(^|\\s)@(all|everyone)(\\b|$)", RegexOption.IGNORE_CASE).containsMatchIn(text)) {
+            return true
+        }
         val handle = myUsername?.trim()?.removePrefix("@")?.takeIf { it.isNotEmpty() } ?: return false
         val regex = Regex("(^|\\s)@${Regex.escape(handle)}(\\b|$)", RegexOption.IGNORE_CASE)
         return regex.containsMatchIn(text)

@@ -844,7 +844,7 @@ fun SongMenu(
                                         action = "pushkar.chorus.music.ACTION_CLEAR_SONG_CACHE"
                                         putExtra("songId", song.id)
                                     }
-                                    pushkar.chorus.music.widget.MusicWidgetReceiver.startMusicServiceSafely(
+                                    pushkar.chorus.music.playback.MusicService.startMusicServiceSafely(
                                         context,
                                         intent,
                                         allowForeground = false,

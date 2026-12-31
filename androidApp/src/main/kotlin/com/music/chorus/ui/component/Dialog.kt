@@ -1,6 +1,7 @@
 package pushkar.chorus.music.ui.component
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -17,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -49,6 +52,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import pushkar.chorus.music.R
+import pushkar.chorus.music.ui.theme.LocalGradientWashPreset
+import pushkar.chorus.music.ui.theme.LocalMultiColorIntensity
+import pushkar.chorus.music.ui.theme.chromeWashBrush
+import pushkar.chorus.music.ui.theme.isNothingTheme
+import pushkar.chorus.music.ui.theme.nothing
 
 import kotlinx.coroutines.delay
 
@@ -63,9 +71,23 @@ fun DefaultDialog(
     properties: DialogProperties = DialogProperties(usePlatformDefaultWidth = false),
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val dialogShape = AlertDialogDefaults.shape
+    val isNothing = MaterialTheme.isNothingTheme
+    val nothingTokens = MaterialTheme.nothing
+    val activeWash = if (isNothing) null else LocalGradientWashPreset.current
+    val washIntensity = LocalMultiColorIntensity.current
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.45f
-    val dialogColor = if (isDark) Color.Black else AlertDialogDefaults.containerColor
+    val dialogShape = if (isNothing) RoundedCornerShape(nothingTokens.cardRadius) else AlertDialogDefaults.shape
+    val dialogColor = when {
+        isNothing -> nothingTokens.surface1
+        isDark -> Color.Black
+        else -> AlertDialogDefaults.containerColor
+    }
+    val dialogBorder = when {
+        isNothing -> BorderStroke(nothingTokens.borderWidth, nothingTokens.border)
+        activeWash != null -> BorderStroke(1.dp, activeWash.primary.copy(alpha = if (isDark) 0.34f else 0.24f))
+        isDark -> BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
+        else -> null
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -73,11 +95,26 @@ fun DefaultDialog(
     ) {
         Surface(
             modifier = Modifier
-                .padding(24.dp),
+                .padding(horizontal = 24.dp, vertical = 16.dp)
+                .widthIn(max = 520.dp)
+                .then(
+                    if (activeWash != null) {
+                        Modifier.background(
+                            brush = activeWash.chromeWashBrush(
+                                baseColor = dialogColor,
+                                isDark = isDark,
+                                intensity = washIntensity,
+                            ),
+                            shape = dialogShape,
+                        )
+                    } else {
+                        Modifier
+                    }
+                ),
             shape = dialogShape,
-            color = dialogColor,
-            tonalElevation = if (isDark) 0.dp else AlertDialogDefaults.TonalElevation,
-            border = if (isDark) BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)) else null,
+            color = if (activeWash != null) Color.Transparent else dialogColor,
+            tonalElevation = if (isDark || isNothing || activeWash != null) 0.dp else AlertDialogDefaults.TonalElevation,
+            border = dialogBorder,
         ) {
             Column(
                 horizontalAlignment = horizontalAlignment,
@@ -205,7 +242,8 @@ fun ListDialog(
     ) {
         Surface(
             modifier = Modifier
-                .padding(24.dp),
+                .padding(horizontal = 24.dp, vertical = 16.dp)
+                .widthIn(max = 520.dp),
             shape = dialogShape,
             color = dialogColor,
             tonalElevation = AlertDialogDefaults.TonalElevation,

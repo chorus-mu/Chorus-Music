@@ -720,17 +720,18 @@ fun MotionArtPlayer(
         }
     }
 
-    // Sample a tiny 32x32 frame every ~380 ms while visible so Living Mesh tracks
-    // live video colors continuously (matched to LIVING_LIVE_FADE_MS = 360 ms).
+    // Sample a tiny 16x16 frame every ~150 ms while visible so Mesh / Living Mesh tracks
+    // live video colors continuously with zero freeze gap (overlapped by MESH_LIVE_FADE_MS = 200 ms
+    // and LIVING_LIVE_FADE_MS = 220 ms).
     LaunchedEffect(isVideoReady, isPlaying, isAppForeground, textureViewRef, onFrameSampled) {
         val callback = onFrameSampled ?: return@LaunchedEffect
         val tv = textureViewRef ?: return@LaunchedEffect
         if (!isVideoReady || !isPlaying || !isAppForeground) return@LaunchedEffect
         while (isActive) {
             if (tv.isAvailable) {
-                val _ = runCatching { tv.getBitmap(32, 32)?.let(callback) }
+                val _ = runCatching { tv.getBitmap(16, 16)?.let(callback) }
             }
-            delay(380L)
+            delay(150L)
         }
     }
 

@@ -84,6 +84,9 @@ constructor(
             .build()
         val playerCommands = connectionResult.availablePlayerCommands
             .buildUpon()
+            .add(Player.COMMAND_GET_CURRENT_MEDIA_ITEM)
+            .add(Player.COMMAND_GET_TIMELINE)
+            .add(Player.COMMAND_GET_METADATA)
             .add(Player.COMMAND_PLAY_PAUSE)
             .add(Player.COMMAND_SEEK_TO_DEFAULT_POSITION)
             .add(Player.COMMAND_SEEK_BACK)
@@ -124,7 +127,7 @@ constructor(
         controller: MediaSession.ControllerInfo,
         isForPlayback: Boolean,
     ): ListenableFuture<MediaItemsWithStartPosition> {
-        return SettableFuture.create<MediaItemsWithStartPosition>()
+        return Futures.immediateFailedFuture(UnsupportedOperationException("Playback resumption not supported"))
     }
 
     override fun onGetLibraryRoot(

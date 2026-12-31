@@ -243,9 +243,8 @@ class LockscreenPlayerManager(
                 try {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                         val options = android.app.ActivityOptions.makeBasic().apply {
-                            @Suppress("DEPRECATION")
                             setPendingIntentBackgroundActivityStartMode(
-                                android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                                android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_IF_VISIBLE
                             )
                         }
                         pendingIntent.send(service, 0, null, null, null, null, options.toBundle())

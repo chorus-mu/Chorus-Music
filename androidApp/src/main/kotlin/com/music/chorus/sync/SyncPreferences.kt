@@ -23,6 +23,13 @@ data class SyncSettings(
     val blockedUsernames: Set<String> = emptySet(),
 )
 
+data class PersistedJamSession(
+    val sessionToken: String,
+    val roomCode: String,
+    val serverUrl: String,
+    val role: String,
+)
+
 object SyncPreferences {
     private val DeviceIdKey = stringPreferencesKey("sync_device_id")
     private val DisplayNameKey = stringPreferencesKey("sync_display_name")
@@ -31,6 +38,10 @@ object SyncPreferences {
     private val LinkSecretKey = stringPreferencesKey("device_link_secret")
     private val AutoApprovalKey = booleanPreferencesKey("jamming_auto_approval")
     private val BlockedUsernamesKey = stringSetPreferencesKey("jamming_blocked_usernames")
+    private val JamSessionTokenKey = stringPreferencesKey("jamming_session_token")
+    private val JamRoomCodeKey = stringPreferencesKey("jamming_room_code")
+    private val JamServerUrlKey = stringPreferencesKey("jamming_server_url")
+    private val JamRoleKey = stringPreferencesKey("jamming_role")
 
     fun defaultDeviceName(): String = Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android Phone"
 
@@ -86,5 +97,45 @@ object SyncPreferences {
         context.dataStore.edit { prefs ->
             prefs[BlockedUsernamesKey] = prefs[BlockedUsernamesKey].orEmpty() - username
         }
+    }
+
+    suspend fun saveActiveJamSession(
+        context: Context,
+        sessionToken: String,
+        roomCode: String,
+        serverUrl: String,
+        role: String,
+    ) {
+        if (sessionToken.isBlank() || roomCode.isBlank()) return
+        context.dataStore.edit { prefs ->
+            prefs[JamSessionTokenKey] = sessionToken
+            prefs[JamRoomCodeKey] = roomCode
+            prefs[JamServerUrlKey] = serverUrl
+            prefs[JamRoleKey] = role
+        }
+    }
+
+    suspend fun clearActiveJamSession(context: Context) {
+        context.dataStore.edit { prefs ->
+            prefs.remove(JamSessionTokenKey)
+            prefs.remove(JamRoomCodeKey)
+            prefs.remove(JamServerUrlKey)
+            prefs.remove(JamRoleKey)
+        }
+    }
+
+    suspend fun loadActiveJamSession(context: Context): PersistedJamSession? {
+        val prefs = context.dataStore.data.first()
+        val token = prefs[JamSessionTokenKey].orEmpty()
+        val code = prefs[JamRoomCodeKey].orEmpty()
+        val url = prefs[JamServerUrlKey].orEmpty()
+        val role = prefs[JamRoleKey].orEmpty()
+        if (token.isBlank() || code.isBlank() || url.isBlank()) return null
+        return PersistedJamSession(
+            sessionToken = token,
+            roomCode = code,
+            serverUrl = url,
+            role = role,
+        )
     }
 }

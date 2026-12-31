@@ -1135,12 +1135,16 @@ private fun AmbientGradientWashSection(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    @Suppress("DEPRECATION")
+                    val sliderState = remember(intensity) {
+                        androidx.compose.material3.SliderState(
+                            value = intensity.coerceIn(0.08f, 0.38f),
+                            trackRange = 0.08f..0.38f,
+                        )
+                    }
                     Slider(
-                        value = intensity.coerceIn(0.08f, 0.38f),
-                        onValueChange = onIntensityChange,
-                        valueRange = 0.08f..0.38f,
+                        state = sliderState,
                         enabled = enabled,
+                        onValueChange = { onIntensityChange(it) },
                     )
                 }
             }

@@ -279,7 +279,7 @@ private fun NewMiniPlayer(
     val isCasting by castHandler?.isCasting?.collectAsState() ?: remember { mutableStateOf(false) }
 
     val context = LocalContext.current
-    val isBluetoothConnected = isBluetoothHeadphoneConnected(context)
+    val isBluetoothConnected = remember(context) { isBluetoothHeadphoneConnected(context) }
     var showAudioDeviceBottomSheet by remember { mutableStateOf(false) }
 
     val swipeSensitivity by rememberPreference(SwipeSensitivityKey, 0.73f)
@@ -904,7 +904,7 @@ private fun NewMiniPlayerSongInfo(
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 2000, velocity = 30.dp),
+                modifier = Modifier.basicMarquee(iterations = 2, initialDelayMillis = 2000, velocity = 30.dp),
             )
             Row(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -920,7 +920,7 @@ private fun NewMiniPlayerSongInfo(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
                             .weight(1f, fill = false)
-                            .basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 2000, velocity = 30.dp),
+                            .basicMarquee(iterations = 2, initialDelayMillis = 2000, velocity = 30.dp),
                     )
                 }
             }
@@ -1113,7 +1113,7 @@ private fun MiniPlayerControls(
                 }
             }
         } else {
-        val rotation = if (effectiveIsPlaying) {
+        val rotationState = if (effectiveIsPlaying) {
             val infiniteTransition = androidx.compose.animation.core.rememberInfiniteTransition(label = "rotation")
             infiniteTransition.animateFloat(
                 initialValue = 0f,
@@ -1126,9 +1126,9 @@ private fun MiniPlayerControls(
                     repeatMode = androidx.compose.animation.core.RepeatMode.Restart
                 ),
                 label = "rotation"
-            ).value
+            )
         } else {
-            0f
+            null
         }
         Box(
             contentAlignment = Alignment.Center,
@@ -1141,7 +1141,7 @@ private fun MiniPlayerControls(
                 modifier = Modifier
                     .matchParentSize()
                     .graphicsLayer {
-                        rotationZ = rotation
+                        rotationZ = rotationState?.value ?: 0f
                         clip = true
                         shape = PolygonCookieShape(sides = 9, indent = cookieIndent)
                     }

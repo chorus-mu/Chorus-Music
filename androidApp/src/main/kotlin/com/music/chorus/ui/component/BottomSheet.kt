@@ -93,7 +93,10 @@ fun BottomSheet(
         maxOf(36.dp.toPx(), WindowInsets.systemGestures.getBottom(density).toFloat())
     }
 
-    if (!state.isDismissed) {
+    val isSheetVisible by remember(state) {
+        derivedStateOf { !state.isDismissed && state.progress > 0.001f }
+    }
+    if (isSheetVisible) {
         Box(
             modifier = modifier
                 .fillMaxSize()
@@ -150,25 +153,31 @@ fun BottomSheet(
         }
 
         if (!state.isDismissed) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        val p = state.progress.coerceIn(0f, 1f)
-                        alpha = ((p - SHEET_FADE_LEAD) / (1f - SHEET_FADE_LEAD)).coerceIn(0f, 1f)
-                        shape = sheetShape
-                        clip = true
-                        compositingStrategy = CompositingStrategy.ModulateAlpha
-                    },
-                content = background,
-            )
+            if (isSheetVisible) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val p = state.progress.coerceIn(0f, 1f)
+                            alpha = ((p - SHEET_FADE_LEAD) / (1f - SHEET_FADE_LEAD)).coerceIn(0f, 1f)
+                            shape = sheetShape
+                            clip = p < 0.999f
+                            compositingStrategy = if (p in 0.001f..0.999f) {
+                                CompositingStrategy.ModulateAlpha
+                            } else {
+                                CompositingStrategy.Auto
+                            }
+                        },
+                    content = background,
+                )
+            }
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
                         val p = state.progress.coerceIn(0f, 1f)
                         alpha = ((p - SHEET_FADE_LEAD) / (1f - SHEET_FADE_LEAD)).coerceIn(0f, 1f)
-                        compositingStrategy = CompositingStrategy.ModulateAlpha
+                        compositingStrategy = CompositingStrategy.Auto
                     },
                 content = content
             )

@@ -20,29 +20,11 @@ object HomeAlgorithm {
     fun isOfficialQuickPickTitle(title: String): Boolean =
         !NON_OFFICIAL_QUICK_PICK_REGEX.containsMatchIn(title)
 
-    fun seasonalQuickPickQueries(month: Int, year: Int): List<String> = when (month) {
-        12 -> listOf(
-            "christmas hits $year official",
-            "latest christmas songs",
-            "new music friday $year",
-        )
-        10 -> listOf(
-            "halloween hits $year",
-            "new music friday $year",
-        )
-        6, 7, 8 -> listOf(
-            "summer hits $year",
-            "new music friday $year",
-        )
-        2 -> listOf(
-            "love songs hits $year",
-            "new music friday $year",
-        )
-        else -> listOf(
-            "new music friday $year",
-            "latest hit songs $year",
-        )
-    }
+    fun seasonalQuickPickQueries(month: Int, year: Int): List<String> = listOf(
+        "latest hit songs $year",
+        "trending songs $year",
+        "new music friday $year",
+    )
 
     /**
      * Weighted Quick Picks blender shared across Android & Desktop:

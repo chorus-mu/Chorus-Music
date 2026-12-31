@@ -61,7 +61,7 @@ class SpatialReverbAudioProcessor : BaseAudioProcessor() {
         settings = next
     }
 
-    override fun isActive(): Boolean = super.isActive()
+    override fun isActive(): Boolean = super.isActive() && (settings.enabled || wetMix > 0.0001f)
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         if ((inputAudioFormat.encoding != C.ENCODING_PCM_16BIT && inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT) ||

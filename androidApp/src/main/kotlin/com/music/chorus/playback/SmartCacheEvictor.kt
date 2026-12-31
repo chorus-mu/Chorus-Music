@@ -47,7 +47,7 @@ class SmartCacheEvictor(
         const val MIN_DEVICE_FREE_BYTES = 1_536L * 1024L * 1024L // 1.5 GB guardrail
         private const val REPLAY_BONUS_MS = 180_000L // 3 min per replay hit, capped
         private const val MAX_REPLAY_BONUS_HITS = 10
-        private const val STAT_CHECK_INTERVAL_MS = 2_000L
+        private const val STAT_CHECK_INTERVAL_MS = 15_000L
         private const val MIN_COMPLETE_FALLBACK_BYTES = 256L * 1024L
     }
 
@@ -85,8 +85,12 @@ class SmartCacheEvictor(
     @Synchronized
     override fun onSpanTouched(cache: Cache, oldSpan: CacheSpan, newSpan: CacheSpan) {
         attachedCache = cache
-        onSpanRemoved(cache, oldSpan)
-        onSpanAdded(cache, newSpan)
+        if (spans.remove(oldSpan)) {
+            currentBytes = (currentBytes - oldSpan.length).coerceAtLeast(0L)
+        }
+        if (spans.add(newSpan)) {
+            currentBytes += newSpan.length
+        }
         hitCounts[newSpan.key] = (hitCounts[newSpan.key] ?: 0) + 1
     }
 

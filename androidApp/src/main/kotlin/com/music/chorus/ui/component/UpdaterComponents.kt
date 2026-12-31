@@ -1,4 +1,3 @@
-@file:Suppress("DEPRECATION")
 package pushkar.chorus.music.ui.component
 
 import androidx.compose.foundation.background
@@ -39,7 +38,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Alignment
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.foundation.text.ClickableText
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -278,14 +278,30 @@ fun ChangelogItem(
                     .background(dotColor, RoundedCornerShape(50))
             )
             androidx.compose.foundation.layout.Spacer(modifier = Modifier.size(16.dp))
-            ClickableText(
-                text = annotatedText,
-                onClick = { offset ->
-                    annotatedText.getStringAnnotations("URL", offset, offset).firstOrNull()?.let {
-                        ContextCompat.startActivity(context, Intent(Intent.ACTION_VIEW, Uri.parse(it.item)), null)
+            val linkColor = MaterialTheme.colorScheme.primary
+            val linkedText = remember(annotatedText, linkColor) {
+                buildAnnotatedString {
+                    append(annotatedText)
+                    annotatedText.getStringAnnotations("URL", 0, annotatedText.length).forEach { ann ->
+                        addLink(
+                            url = LinkAnnotation.Url(
+                                url = ann.item,
+                                styles = TextLinkStyles(
+                                    style = SpanStyle(
+                                        color = linkColor,
+                                        textDecoration = TextDecoration.Underline,
+                                    ),
+                                ),
+                            ),
+                            start = ann.start,
+                            end = ann.end,
+                        )
                     }
-                },
-                style = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface)
+                }
+            }
+            Text(
+                text = linkedText,
+                style = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
             )
         }
     }

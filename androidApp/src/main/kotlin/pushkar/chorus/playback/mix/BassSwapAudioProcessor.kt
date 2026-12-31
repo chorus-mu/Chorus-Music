@@ -21,7 +21,7 @@ class BassSwapAudioProcessor : BaseAudioProcessor() {
         bassGain = gain.coerceIn(0f, 1f)
     }
 
-    override fun isActive(): Boolean = super.isActive()
+    override fun isActive(): Boolean = super.isActive() && bassGain < 0.99f
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         if (inputAudioFormat.encoding != androidx.media3.common.C.ENCODING_PCM_16BIT &&

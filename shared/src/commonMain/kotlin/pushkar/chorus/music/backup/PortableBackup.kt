@@ -68,7 +68,6 @@ data class PortableSettings(
     val hideYoutubeShorts: Boolean = false,
     val syncDisplayName: String? = null,
     val syncServerUrl: String? = null,
-    val immersiveMotionMorph: Boolean = false,
     val jammingVoiceNoiseCancel: Boolean = true,
     val jammingVoiceDuckMusic: Boolean = true,
     val jammingVoiceStartMuted: Boolean = false,

@@ -91,6 +91,12 @@ fun JammingRoomPlayerCard(
     onSeek: (Long) -> Unit,
     onTrackTitleClick: (SyncTrack) -> Unit,
     onArtistClick: (SyncTrack) -> Unit,
+    livePositionProvider: (() -> Long)? = null,
+    liveDurationProvider: (() -> Long)? = null,
+    latencyMs: Long = 0L,
+    isConnected: Boolean = true,
+    isHostOnline: Boolean = true,
+    onSyncTap: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val isNothing = MaterialTheme.isNothingTheme
@@ -101,19 +107,42 @@ fun JammingRoomPlayerCard(
     val cardBorder = if (isNothing) BorderStroke(tokens.borderWidth, tokens.border) else null
     val accentColor = if (isNothing) NothingRed else colors.primary
 
-    var displayPositionMs by remember(currentTrack?.id, positionMs) {
-        mutableLongStateOf(positionMs.coerceAtLeast(0L))
+    var displayPositionMs by remember(currentTrack?.id) {
+        mutableLongStateOf((livePositionProvider?.invoke() ?: positionMs).coerceAtLeast(0L))
+    }
+    var displayDurationMs by remember(currentTrack?.id) {
+        mutableLongStateOf(
+            (liveDurationProvider?.invoke()?.takeIf { it > 0L } ?: currentTrack?.durationMs ?: 0L).coerceAtLeast(0L)
+        )
     }
     var isDraggingSlider by remember { mutableStateOf(false) }
 
     LaunchedEffect(currentTrack?.id, positionMs, isPlaying, isDraggingSlider) {
         if (isDraggingSlider) return@LaunchedEffect
-        displayPositionMs = positionMs.coerceAtLeast(0L)
-        if (!isPlaying || currentTrack == null) return@LaunchedEffect
-        val maxMs = currentTrack.durationMs.takeIf { it > 0L } ?: Long.MAX_VALUE
-        while (displayPositionMs < maxMs) {
-            delay(1_000L)
-            displayPositionMs = (displayPositionMs + 1_000L).coerceAtMost(maxMs)
+        val livePos = livePositionProvider?.invoke()?.takeIf { it >= 0L }
+        displayPositionMs = (livePos ?: positionMs).coerceAtLeast(0L)
+        val liveDur = liveDurationProvider?.invoke()?.takeIf { it > 0L }
+        if (liveDur != null) {
+            displayDurationMs = liveDur
+        } else if ((currentTrack?.durationMs ?: 0L) > 0L) {
+            displayDurationMs = currentTrack!!.durationMs
+        }
+        if (currentTrack == null) return@LaunchedEffect
+        if (livePositionProvider != null) {
+            while (true) {
+                val p = livePositionProvider.invoke()
+                if (p >= 0L) displayPositionMs = p
+                val d = liveDurationProvider?.invoke()
+                if (d != null && d > 0L) displayDurationMs = d
+                if (!isPlaying) break
+                delay(300L)
+            }
+        } else if (isPlaying) {
+            val maxMs = displayDurationMs.takeIf { it > 0L } ?: Long.MAX_VALUE
+            while (displayPositionMs < maxMs) {
+                delay(1_000L)
+                displayPositionMs = (displayPositionMs + 1_000L).coerceAtMost(maxMs)
+            }
         }
     }
 
@@ -205,10 +234,10 @@ fun JammingRoomPlayerCard(
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    // Status header
+                    // Status header + Tiny Live Sync Pill
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Surface(
@@ -220,26 +249,70 @@ fun JammingRoomPlayerCard(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                             ) {
+                                val waitingForHost = !isHost && !isHostOnline
                                 Box(
                                     modifier = Modifier
                                         .size(7.dp)
                                         .clip(CircleShape)
                                         .background(
-                                            if (isPlaying) {
-                                                if (isNothing) NothingRed else Color(0xFF22C55E)
-                                            } else {
-                                                colors.outline
+                                            when {
+                                                waitingForHost -> Color(0xFFF59E0B)
+                                                isPlaying -> if (isNothing) NothingRed else Color(0xFF22C55E)
+                                                else -> colors.outline
                                             },
                                         ),
                                 )
                                 Text(
-                                    text = if (isPlaying) "Playing in Room" else "Paused in Room",
+                                    text = when {
+                                        waitingForHost -> "Waiting for host…"
+                                        isPlaying -> "Playing in Room"
+                                        else -> "Paused in Room"
+                                    },
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Medium,
                                     color = colors.onSurface,
                                 )
                             }
                         }
+                        val syncDotColor = when {
+                            !isConnected -> Color(0xFFF59E0B)
+                            latencyMs <= 0L -> Color(0xFF22C55E)
+                            latencyMs < 80L -> Color(0xFF22C55E)
+                            latencyMs < 250L -> Color(0xFFF59E0B)
+                            else -> Color(0xFFEF4444)
+                        }
+                        val syncText = when {
+                            !isConnected -> "Reconnecting…"
+                            latencyMs <= 0L -> "In Sync"
+                            latencyMs < 80L -> "${latencyMs}ms · In Sync"
+                            latencyMs < 250L -> "${latencyMs}ms"
+                            else -> "${latencyMs}ms · Sync"
+                        }
+                        Surface(
+                            onClick = onSyncTap,
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (isNothing) tokens.surface2 else colors.surfaceContainerHigh.copy(alpha = 0.72f),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(syncDotColor),
+                                )
+                                Text(
+                                    text = syncText,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.onSurfaceVariant,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                        Spacer(Modifier.weight(1f))
                         Text(
                             text = "$listenerCount listening",
                             style = MaterialTheme.typography.labelSmall,
@@ -317,7 +390,7 @@ fun JammingRoomPlayerCard(
                     }
 
                     // Progress bar (interactive for host, read-only for guests)
-                    val durationMs = track.durationMs.coerceAtLeast(1L)
+                    val durationMs = displayDurationMs.takeIf { it > 0L } ?: track.durationMs.coerceAtLeast(1L)
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         if (isHost || canChangeSong) {
                             ChorusSlider(

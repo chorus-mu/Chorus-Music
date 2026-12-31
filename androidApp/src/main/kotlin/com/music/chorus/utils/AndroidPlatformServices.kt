@@ -7,7 +7,7 @@ class AndroidConnectivityCheck(
     private val context: Context,
 ) : ConnectivityCheck {
 
-    override fun isCurrentlyConnected(): Boolean = NetworkConnectivityObserver(context).isCurrentlyConnected()
+    override fun isCurrentlyConnected(): Boolean = NetworkConnectivityObserver.isCurrentlyConnected(context)
 }
 
 class AndroidAppDirectories(

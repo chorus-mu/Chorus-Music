@@ -38,7 +38,7 @@ object ChorusMotion {
 
     val SheetSpring: AnimationSpec<Dp> = spring(
         dampingRatio = Spring.DampingRatioNoBouncy,
-        stiffness = 140f,
+        stiffness = 260f,
         visibilityThreshold = 0.5.dp,
     )
 
@@ -104,7 +104,7 @@ object ChorusMotion {
     fun jammingRoomEnterMs(): Int = if (isThermalSafe) 150 else 260
     fun jammingRoomExitMs(): Int = if (isThermalSafe) 110 else 200
 
-    // Playful quick damped spring for Discord-style voice icon wobble on tap.
+    // Playful quick damped spring for Jamming icon wobble on tap.
     fun voiceIconWiggleSpec(): AnimationSpec<Float> =
         if (isThermalSafe) tween(durationMillis = 120, easing = EaseGlide)
         else spring(dampingRatio = 0.42f, stiffness = 520f, visibilityThreshold = 0.01f)

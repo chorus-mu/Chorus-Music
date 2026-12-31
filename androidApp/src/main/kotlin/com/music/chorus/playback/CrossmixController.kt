@@ -15,6 +15,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
@@ -114,6 +115,7 @@ class CrossmixController(
     val isTransitioning: StateFlow<Boolean> = _isTransitioning.asStateFlow()
     private val _activeBlendDurationMs = MutableStateFlow(0L)
     val activeBlendDurationMs: StateFlow<Long> = _activeBlendDurationMs.asStateFlow()
+    private val mixEnabledFlow = MutableStateFlow(false)
 
     private data class MixPrefSnapshot(
         val settings: CrossmixSettings,
@@ -149,6 +151,7 @@ class CrossmixController(
                 val wasEnabled = settings.enabled
                 val wasMlEnabled = mlSuiteEnabled
                 settings = snap.settings
+                mixEnabledFlow.value = snap.settings.enabled
                 pickBestNext = snap.pickBest
                 mlSuiteEnabled = snap.mlEnabled
                 _analysisProgress.value = _analysisProgress.value.copy(dualDeckActive = isDualDeckEffective)
@@ -173,27 +176,33 @@ class CrossmixController(
         }
 
         monitorJob = scope.launch {
-            while (isActive) {
-                if (!settings.enabled || isMuted.value) {
+            mixEnabledFlow.collectLatest { enabled ->
+                if (!enabled) {
                     if (phase != Phase.IDLE) abortDualDeckBlend()
                     if (isRampingOut) resetVolume()
-                    delay(400L)
-                    continue
+                    return@collectLatest
                 }
+                while (isActive) {
+                    if (!settings.enabled || isMuted.value) {
+                        if (phase != Phase.IDLE) abortDualDeckBlend()
+                        if (isRampingOut) resetVolume()
+                        delay(400L)
+                        continue
+                    }
 
-                // Drive active dual-deck fade tick at ~40 ms.
-                if (phase == Phase.FADING) {
-                    tickDualDeckFade()
-                    delay(40L)
-                    continue
-                }
+                    // Drive active dual-deck fade tick at ~40 ms.
+                    if (phase == Phase.FADING) {
+                        tickDualDeckFade()
+                        delay(40L)
+                        continue
+                    }
 
-                val currentPlayer = player
-                if (!currentPlayer.isPlaying) {
-                    if (isRampingOut) resetVolume()
-                    delay(400L)
-                    continue
-                }
+                    val currentPlayer = player
+                    if (!currentPlayer.isPlaying) {
+                        if (isRampingOut) resetVolume()
+                        delay(400L)
+                        continue
+                    }
 
                 if (analysisJob?.isActive != true && hasUnanalyzedUpcomingTracks()) {
                     scheduleQueueAnalysis()
@@ -259,6 +268,7 @@ class CrossmixController(
                 } else {
                     if (isRampingOut) resetVolume()
                     delay((remainingMs - windowMs).coerceIn(80L, 450L))
+                }
                 }
             }
         }

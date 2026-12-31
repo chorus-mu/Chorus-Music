@@ -47,7 +47,7 @@ import com.music.chorus.auth.ChorusAccountManager
 import pushkar.chorus.music.blend.BlendEventBus
 import pushkar.chorus.music.blend.BlendResult
 import pushkar.chorus.music.blend.BlendStore
-import pushkar.chorus.music.ui.screens.auth.ChorusAuthSheet
+import pushkar.chorus.music.ui.screens.auth.ChorusAuthPage
 import pushkar.chorus.music.ui.theme.isNothingTheme
 import pushkar.chorus.music.ui.theme.nothing
 
@@ -308,7 +308,7 @@ fun ChorusBlendCard(
     }
 
     if (showAuthSheet) {
-        ChorusAuthSheet(
+        ChorusAuthPage(
             onDismiss = { showAuthSheet = false },
             onAuthenticated = { showAuthSheet = false },
         )

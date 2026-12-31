@@ -1,10 +1,10 @@
 package pushkar.chorus.music.ChorusCues
 
-/**
- * Clean-room ChorusCues candidate ranking & greedy artist-spacing engine.
- * Scores candidates by source affinity, liked-artist boost, and "less like this" penalties,
- * then interleaves items so the same primary artist stays spaced across page boundaries.
- */
+import com.music.innertube.models.SongItem
+import com.music.innertube.models.WatchEndpoint.WatchEndpointMusicSupportedConfigs.WatchEndpointMusicConfig.Companion.MUSIC_VIDEO_TYPE_ATV
+import com.music.innertube.models.WatchEndpoint.WatchEndpointMusicSupportedConfigs.WatchEndpointMusicConfig.Companion.MUSIC_VIDEO_TYPE_OMV
+import java.util.Locale
+
 object ChorusCuesRanking {
     private val defaultWeights = mapOf(
         ChorusCuesSource.NOW_PLAYING to 1.0f,
@@ -14,6 +14,55 @@ object ChorusCuesRanking {
         ChorusCuesSource.OFFLINE to 0.4f,
         ChorusCuesSource.CATALOG to 0.2f,
     )
+
+    private val BLOCKED_MARKERS = listOf(
+        Regex("\\blyrics?\\b"),
+        Regex("\\blyrical\\b"),
+        Regex("\\blyric\\s*video\\b"),
+        Regex("\\bcolor\\s*coded\\b"),
+        Regex("\\bvisualizers?\\b"),
+        Regex("\\bslideshow\\b"),
+        Regex("\\bstatus\\b"),
+        Regex("\\bwhatsapp\\b"),
+        Regex("\\bnews\\b"),
+        Regex("\\bofficial audio\\b"),
+        Regex("\\baudio only\\b"),
+        Regex("\\bkaraoke\\b"),
+        Regex("\\bcovers?\\b"),
+        Regex("\\breactions?\\b"),
+        Regex("\\bamv\\b"),
+        Regex("\\bfan\\s*made\\b"),
+        Regex("\\bfanmade\\b"),
+        Regex("\\b1\\s*hour\\b"),
+        Regex("\\bloop\\b"),
+        Regex("\\blofi\\b"),
+        Regex("\\breverb\\b"),
+        Regex("\\bslowed\\b"),
+        Regex("\\bsped up\\b"),
+        Regex("\\bteasers?\\b"),
+        Regex("\\btrailers?\\b"),
+        Regex("\\bbehind the scenes\\b"),
+        Regex("\\bmaking of\\b"),
+        Regex("\\binterviews?\\b"),
+        Regex("\\btutorials?\\b"),
+    )
+
+    fun isOfficialAlbumAudio(song: SongItem): Boolean {
+        if (song.musicVideoType != MUSIC_VIDEO_TYPE_ATV) return false
+        val t = song.title.lowercase(Locale.ROOT)
+        return BLOCKED_MARKERS.none { it.containsMatchIn(t) }
+    }
+
+    fun isOfficialMusicVideo(song: SongItem): Boolean {
+        if (song.musicVideoType != MUSIC_VIDEO_TYPE_OMV) return false
+        val t = song.title.lowercase(Locale.ROOT)
+        return BLOCKED_MARKERS.none { it.containsMatchIn(t) }
+    }
+
+    fun isAllowedCandidate(item: ChorusCuesItem): Boolean {
+        if (item.source == ChorusCuesSource.NOW_PLAYING) return true
+        return isOfficialAlbumAudio(item.song) || isOfficialMusicVideo(item.song)
+    }
 
     fun trackKey(item: ChorusCuesItem): String {
         val title = item.song.title.trim().lowercase()

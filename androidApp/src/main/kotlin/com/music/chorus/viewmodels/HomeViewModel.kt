@@ -9,8 +9,10 @@ import com.music.innertube.models.AlbumItem
 import com.music.innertube.models.Artist
 import com.music.innertube.models.PlaylistItem
 import com.music.innertube.models.SongItem
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
@@ -103,7 +105,12 @@ class HomeViewModel @Inject constructor(
     val quickPicks: StateFlow<List<Song>?> =
         combine(quickPicksSource, homeFilterPrefs) { songs, (hideExplicit, _) ->
             songs?.filter { song ->
-                (!hideExplicit || !song.song.explicit) &&
+                val songAlbum = song.album
+                val hasProperAlbum =
+                    (!song.song.albumId.isNullOrBlank() && !song.song.albumName.isNullOrBlank()) ||
+                        (songAlbum != null && songAlbum.title.isNotBlank())
+                hasProperAlbum &&
+                    (!hideExplicit || !song.song.explicit) &&
                     !song.song.isVideo &&
                     song.song.thumbnailUrl?.contains("ytimg.com", ignoreCase = true) != true
             }?.distinctBy { it.id }
@@ -213,14 +220,17 @@ class HomeViewModel @Inject constructor(
     }
 
     init {
+        @OptIn(FlowPreview::class)
         viewModelScope.launch(Dispatchers.IO) {
             refreshCachedSongs()
-            cacheChangeBus.events.collect {
-                refreshCachedSongs()
-                if (!networkConnectivity.isCurrentlyConnected()) {
-                    buildOfflineHomeMirror()
+            cacheChangeBus.events
+                .debounce(300L)
+                .collect {
+                    refreshCachedSongs()
+                    if (!networkConnectivity.isCurrentlyConnected()) {
+                        buildOfflineHomeMirror()
+                    }
                 }
-            }
         }
 
         viewModelScope.launch(Dispatchers.IO) {
@@ -601,7 +611,10 @@ class HomeViewModel @Inject constructor(
 
     private fun SongItem.isAudioOnlyQuickPick(): Boolean {
         val dur = duration
-        return !isVideoSong &&
+        val itemAlbum = album
+        val hasProperAlbum = itemAlbum != null && itemAlbum.id.isNotBlank() && itemAlbum.name.isNotBlank()
+        return hasProperAlbum &&
+            !isVideoSong &&
             !thumbnail.contains("ytimg.com", ignoreCase = true) &&
             (dur == null || dur <= 0 || dur >= HomeAlgorithm.MIN_QUICK_PICK_SECONDS) &&
             HomeAlgorithm.isOfficialQuickPickTitle(title)
@@ -1087,7 +1100,7 @@ class HomeViewModel @Inject constructor(
 
     private suspend fun load() {
         seenContinuations.clear()
-        val isConnected = pushkar.chorus.music.utils.NetworkConnectivityObserver(context).isCurrentlyConnected()
+        val isConnected = pushkar.chorus.music.utils.NetworkConnectivityObserver.isCurrentlyConnected(context)
         isLoading.value = true
         try {
             coroutineScope {

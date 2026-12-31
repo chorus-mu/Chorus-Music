@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
@@ -260,7 +261,9 @@ fun AppTopBar(
                         }
                     }
                 }
-                Spacer(Modifier.width(48.dp))
+                if (!showRail) {
+                    Spacer(Modifier.width(48.dp))
+                }
             }
         },
         scrollBehavior = scrollBehavior,
@@ -275,8 +278,12 @@ fun AppTopBar(
         modifier = Modifier
             .windowInsetsPadding(
                 if (showRail) {
-                    WindowInsets(left = NavigationBarHeight)
-                        .add(cutoutInsets.only(WindowInsetsSides.Start))
+                    WindowInsets(left = FloatingRailSlotWidth)
+                        .add(
+                            WindowInsets.systemBars
+                                .only(WindowInsetsSides.Horizontal)
+                                .union(cutoutInsets.only(WindowInsetsSides.Start + WindowInsetsSides.End))
+                        )
                 } else {
                     cutoutInsets.only(WindowInsetsSides.Start + WindowInsetsSides.End)
                 }

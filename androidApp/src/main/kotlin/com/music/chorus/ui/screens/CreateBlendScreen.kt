@@ -59,7 +59,7 @@ import pushkar.chorus.music.blend.BlendApi
 import pushkar.chorus.music.blend.BlendEventBus
 import pushkar.chorus.music.blend.BlendStore
 import pushkar.chorus.music.ui.component.BlendNameDialog
-import pushkar.chorus.music.ui.screens.auth.ChorusAuthSheet
+import pushkar.chorus.music.ui.screens.auth.ChorusAuthPage
 import pushkar.chorus.music.ui.theme.isNothingTheme
 import pushkar.chorus.music.ui.theme.nothing
 
@@ -422,7 +422,7 @@ fun CreateBlendScreen(
     }
 
     if (showAuthSheet) {
-        ChorusAuthSheet(
+        ChorusAuthPage(
             onDismiss = { showAuthSheet = false },
             onAuthenticated = { showAuthSheet = false },
         )

@@ -64,12 +64,16 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.add
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -330,6 +334,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        pushkar.chorus.music.ui.components.JammingUnreadState.isAppForeground = true
+        pushkar.chorus.music.ui.components.JammingFloatingBubbleService.dismiss(this)
+        com.music.chorus.sync.ChorusSyncManager.ensureInitialized(this)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
@@ -351,17 +358,44 @@ class MainActivity : ComponentActivity() {
             )
         }
 
-        lifecycleScope.launch {
-            IconUtils.refreshSeasonalConfig(applicationContext)
+        if (!hasRefreshedSeasonalConfig) {
+            hasRefreshedSeasonalConfig = true
+            lifecycleScope.launch {
+                IconUtils.refreshSeasonalConfig(applicationContext)
+            }
+        }
+        // Refresh live Jamming room snapshot whenever returning from background so member
+        // joins/leaves and room state are always up to date immediately.
+        if (com.music.chorus.sync.ChorusSyncManager.ltState.value.role != pushkar.chorus.music.sync.LtRole.NONE) {
+            com.music.chorus.sync.ChorusSyncManager.lt.requestSync()
         }
     }
 
     override fun onStop() {
+        pushkar.chorus.music.ui.components.JammingUnreadState.isAppForeground = false
+        if (isServiceBound) {
+            try {
+                unbindService(serviceConnection)
+            } catch (_: Exception) {}
+            isServiceBound = false
+        }
+        val appCtx = applicationContext
+        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val isDynamic = runCatching {
+                appCtx.dataStore.data.first()[pushkar.chorus.music.constants.EnableDynamicIconKey] ?: true
+            }.getOrDefault(true)
+            pushkar.chorus.music.utils.IconUtils.syncSeasonalIconIfNeeded(
+                context = appCtx,
+                isDynamic = isDynamic,
+                isLegacy = false,
+            )
+        }
         super.onStop()
     }
 
     @Volatile
     private var stopMusicOnTaskClear = true
+    private var hasRefreshedSeasonalConfig = false
 
     override fun onDestroy() {
         super.onDestroy()
@@ -371,13 +405,6 @@ class MainActivity : ComponentActivity() {
                 val nm = getSystemService(android.app.NotificationManager::class.java)
                 nm?.cancel(pushkar.chorus.music.playback.LockscreenPlayerManager.LOCKSCREEN_NOTIFICATION_ID)
             } catch (_: Exception) {}
-        }
-        if (isFinishing && stopMusicOnTaskClear) {
-            try {
-                stopService(Intent(this, MusicService::class.java))
-            } catch (e: Exception) {
-                Timber.e(e, "Failed to stop MusicService on onDestroy")
-            }
         }
         if (isServiceBound) {
             try {
@@ -394,7 +421,6 @@ class MainActivity : ComponentActivity() {
         if (::navController.isInitialized) {
             handleDeepLinkIntent(intent, navController)
             handleAssistantSearchIntent(intent, navController)
-            handleWidgetIntent(intent, navController)
             handleUpdateIntent(intent, navController)
         } else {
             pendingIntent = intent
@@ -473,7 +499,8 @@ class MainActivity : ComponentActivity() {
                     syncUtils = syncUtils,
                 )
                 DynamicSplashOverlay(
-                    initialVisible = savedInstanceState == null,
+                    initialVisible = savedInstanceState == null &&
+                        runCatching { IconUtils.resolveActiveSeason(this@MainActivity) != null }.getOrDefault(false),
                 )
             }
         }
@@ -569,6 +596,9 @@ class MainActivity : ComponentActivity() {
         var whatsNewInfo by remember { mutableStateOf<pushkar.chorus.music.chorusmusic.updater.WhatsNewInfo?>(null) }
 
         val networkObserver = remember(context) { pushkar.chorus.music.utils.NetworkConnectivityObserver(context) }
+        DisposableEffect(networkObserver) {
+            onDispose { networkObserver.unregister() }
+        }
         val isOnline by networkObserver.networkStatus.collectAsState(initial = networkObserver.isCurrentlyConnected())
         val isOffline = !isOnline
 
@@ -655,8 +685,7 @@ class MainActivity : ComponentActivity() {
                 window.attributes = layoutParams
             } else {
                 val params = window.attributes
-                @Suppress("DEPRECATION")
-                val modes = window.windowManager.defaultDisplay.supportedModes
+                val modes = window.decorView.display?.supportedModes ?: return@LaunchedEffect
                 params.preferredRefreshRate = modes.maxOfOrNull { it.refreshRate } ?: 0f
                 window.attributes = params
             }
@@ -936,15 +965,17 @@ class MainActivity : ComponentActivity() {
                         !inAuthOrWebViewRoute &&
                         !inUpdateScreen
 
+                val jamRoomState by com.music.chorus.sync.ChorusSyncManager.ltState.collectAsState()
                 val shouldShowMiniPlayer =
                     !inAmbientMode &&
                         !inAuthOrWebViewRoute &&
-                        !inUpdateScreen
+                        !inUpdateScreen &&
+                        jamRoomState.role != pushkar.chorus.music.sync.LtRole.GUEST
 
                 val isLandscape = configuration.containerDpSize.width > configuration.containerDpSize.height
 
                 val showRail =
-                    isLandscape && !inSearchScreen && !inAmbientMode && !inAuthOrWebViewRoute
+                    isLandscape && !inAmbientMode && !inAuthOrWebViewRoute
 
                 val navPadding = if (shouldShowNavigationBar && !showRail) {
                     NavigationBarHeight + FloatingToolbarBottomPadding
@@ -1131,7 +1162,6 @@ class MainActivity : ComponentActivity() {
                     if (pendingIntent != null) {
                         handleDeepLinkIntent(pendingIntent!!, navController)
                         handleAssistantSearchIntent(pendingIntent!!, navController)
-                        handleWidgetIntent(pendingIntent!!, navController)
                         pendingIntent = null
                     } else if (intent != null && (intent.action == Intent.ACTION_VIEW || intent.action == Intent.ACTION_SEND)) {
                         handleDeepLinkIntent(intent, navController)
@@ -1139,8 +1169,6 @@ class MainActivity : ComponentActivity() {
                     } else if (intent != null && intent.action == android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH) {
                         handleAssistantSearchIntent(intent, navController)
 
-                    } else if (intent != null && intent.action == "pushkar.chorus.music.action.OPEN_WIDGET_TARGET") {
-                        handleWidgetIntent(intent, navController)
                     } else if (intent != null && intent.action == "pushkar.chorus.music.action.OPEN_UPDATE") {
                         handleUpdateIntent(intent, navController)
                     }
@@ -1154,8 +1182,6 @@ class MainActivity : ComponentActivity() {
                         } else if (intent.action == android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH) {
                             handleAssistantSearchIntent(intent, navController)
 
-                        } else if (intent.action == "pushkar.chorus.music.action.OPEN_WIDGET_TARGET") {
-                            handleWidgetIntent(intent, navController)
                         } else if (intent.action == "pushkar.chorus.music.action.OPEN_UPDATE") {
                             handleUpdateIntent(intent, navController)
                         }
@@ -1247,7 +1273,7 @@ class MainActivity : ComponentActivity() {
                         }
                 }
                 if (showBlendAuthSheet) {
-                    pushkar.chorus.music.ui.screens.auth.ChorusAuthSheet(
+                    pushkar.chorus.music.ui.screens.auth.ChorusAuthPage(
                         onDismiss = {
                             showBlendAuthSheet = false
                             if (!isBlendAccountSignedIn) {
@@ -1317,13 +1343,27 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
+                val sharedChorusAccount by remember(context) {
+                    com.music.chorus.auth.ChorusAccountManager.observeActiveAccount(context)
+                }.collectAsState(initial = null)
+                val sharedChorusAvatar = remember(sharedChorusAccount?.avatarUrl) {
+                    com.music.chorus.sync.AvatarSync.resolveAvatarUrl(sharedChorusAccount?.avatarUrl)
+                }
+                val sharedEffectiveAvatar = when {
+                    isOffline -> null
+                    !sharedChorusAvatar.isNullOrBlank() -> sharedChorusAvatar
+                    else -> accountImageUrl
+                }
+
                 CompositionLocalProvider(
                     LocalRingtoneViewModel provides ringtoneViewModel,
                     LocalDatabase provides database,
                     pushkar.chorus.music.ui.screens.LocalNothingMoodCards provides nothingTheme,
                     LocalContentColor provides if (pureBlack) Color.White else contentColorFor(MaterialTheme.colorScheme.surface),
                     LocalPlayerConnection provides playerConnection,
-                    LocalPlayerController provides playerConnection?.let(::PlayerConnectionController),
+                    LocalPlayerController provides remember(playerConnection) {
+                        playerConnection?.let(::PlayerConnectionController)
+                    },
                     LocalPlayerAwareWindowInsets provides playerAwareWindowInsets,
                     LocalDownloadUtil provides downloadUtil,
                     LocalShimmerTheme provides getShimmerTheme(),
@@ -1404,20 +1444,6 @@ class MainActivity : ComponentActivity() {
                                     pushkar.chorus.music.ui.components.JammingUnreadState.bubbleSurfaceColor =
                                         jamSurfaceColor.toArgb()
                                 }
-                                DisposableEffect(jamLifecycle) {
-                                    val obs = androidx.lifecycle.LifecycleEventObserver { _, _ ->
-                                        val isFg = jamLifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
-                                        pushkar.chorus.music.ui.components.JammingUnreadState.isAppForeground = isFg
-                                        if (isFg) {
-                                            pushkar.chorus.music.ui.components.JammingFloatingBubbleService.dismiss(jamCtx)
-                                        }
-                                    }
-                                    jamLifecycle.addObserver(obs)
-                                    onDispose {
-                                        jamLifecycle.removeObserver(obs)
-                                        pushkar.chorus.music.ui.components.JammingUnreadState.isAppForeground = false
-                                    }
-                                }
                             }
                         },
                         bottomBar = {
@@ -1453,6 +1479,7 @@ class MainActivity : ComponentActivity() {
                                     onShuffleClick = onShuffleClick,
                                     isNavBarHidden = collapseNavBarOnScroll && floatingNavBarScrollConnection.isNavBarHidden,
                                     onExpandNavBar = { floatingNavBarScrollConnection.expand() },
+                                    railOffsetWidth = if (showRail) pushkar.chorus.music.ui.component.FloatingRailSlotWidth else 0.dp,
                                 )
                             }
                         },
@@ -1503,20 +1530,16 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
 
-                            AnimatedVisibility(
-                                visible = showRail && !inLockscreenSettings && !inUpdateScreen,
-                                enter = fadeIn(
-                                    animationSpec = pushkar.chorus.music.ui.theme.ChorusMotion.TabFadeSpec
-                                ),
-                                exit = fadeOut(
-                                    animationSpec = pushkar.chorus.music.ui.theme.ChorusMotion.TabFadeSpec
-                                ),
-                            ) {
-                                AppNavigationRail(
-                                    navigationItems = navigationItems,
-                                    currentRoute = currentRoute,
-                                    onItemClick = onRailItemClick,
-                                    pureBlack = pureBlack
+                            if (showRail && !inLockscreenSettings && !inUpdateScreen) {
+                                Spacer(
+                                    modifier = Modifier
+                                        .fillMaxHeight()
+                                        .windowInsetsPadding(
+                                            WindowInsets.systemBars
+                                                .only(WindowInsetsSides.Start)
+                                                .union(cutoutInsets.only(WindowInsetsSides.Start))
+                                        )
+                                        .width(pushkar.chorus.music.ui.component.FloatingRailSlotWidth)
                                 )
                             }
                             Box(Modifier.weight(1f)) {
@@ -1537,6 +1560,64 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
+                    // Render floating landscape sidebar above Scaffold/BottomSheetPlayer so the bottom
+                    // account avatar receives taps unobstructed when the player is collapsed.
+                    val isSheetNearCollapsed by remember(playerBottomSheetState) {
+                        derivedStateOf { playerBottomSheetState.progress < 0.35f }
+                    }
+                    val showLandscapeRail = showRail && !inLockscreenSettings && !inUpdateScreen && isSheetNearCollapsed
+                    if (showLandscapeRail) {
+                        val onOverlayRailItemClick: (Screens, Boolean) -> Unit = remember(navController, coroutineScope, topAppBarScrollBehavior, playerBottomSheetState) {
+                            { screen: Screens, isSelected: Boolean ->
+                                if (playerBottomSheetState.isExpanded) {
+                                    playerBottomSheetState.collapseSoft()
+                                }
+                                if (isSelected && navController.currentDestination?.route == screen.route) {
+                                    navController.currentBackStackEntry?.savedStateHandle?.set("scrollToTop", true)
+                                    coroutineScope.launch {
+                                        topAppBarScrollBehavior.state.resetHeightOffset()
+                                    }
+                                } else {
+                                    val popped = navController.popBackStack(screen.route, inclusive = false)
+                                    if (!popped) {
+                                        navController.navigate(screen.route) {
+                                            popUpTo(navController.graph.startDestinationId) {
+                                                saveState = true
+                                            }
+                                            launchSingleTop = true
+                                            restoreState = true
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.CenterStart)
+                                .fillMaxHeight()
+                                .graphicsLayer {
+                                    val fade = (1f - playerBottomSheetState.progress * 3f).coerceIn(0f, 1f)
+                                    alpha = fade
+                                }
+                        ) {
+                            AppNavigationRail(
+                                navigationItems = navigationItems,
+                                currentRoute = currentRoute,
+                                onItemClick = onOverlayRailItemClick,
+                                pureBlack = pureBlack,
+                                cutoutInsets = cutoutInsets,
+                                accountImageUrl = sharedEffectiveAvatar,
+                                onAccountClick = {
+                                    if (currentRoute == "settings") {
+                                        navController.navigate("settings/account")
+                                    } else {
+                                        showSettingDialoge = true
+                                    }
+                                },
+                            )
+                        }
+                    }
+
                     val isMainTabRoute = currentRoute in listOf(
                         Screens.Home.route,
                         Screens.Explore.route,
@@ -1544,18 +1625,7 @@ class MainActivity : ComponentActivity() {
                         Screens.Library.route,
                     )
 
-                    val sharedChorusAccount by remember(context) {
-                        com.music.chorus.auth.ChorusAccountManager.observeActiveAccount(context)
-                    }.collectAsState(initial = null)
-                    val sharedChorusAvatar = remember(sharedChorusAccount?.avatarUrl) {
-                        com.music.chorus.sync.AvatarSync.resolveAvatarUrl(sharedChorusAccount?.avatarUrl)
-                    }
-                    val sharedEffectiveAvatar = when {
-                        isOffline -> null
-                        !sharedChorusAvatar.isNullOrBlank() -> sharedChorusAvatar
-                        else -> accountImageUrl
-                    }
-                    val showSharedAccountRoute = isMainTabRoute || currentRoute == "settings"
+                    val showSharedAccountRoute = !showRail && (isMainTabRoute || currentRoute == "settings")
                     Box(
                         contentAlignment = Alignment.CenterEnd,
                         modifier = Modifier
@@ -1776,144 +1846,21 @@ class MainActivity : ComponentActivity() {
 
                     val activePlayerConnection = playerConnection
                     if (activePlayerConnection != null) {
-                        val fsMeta by activePlayerConnection.mediaMetadata.collectAsState()
-                        val fsIsPlaying by activePlayerConnection.isPlaying.collectAsState()
-                        val fsPlaybackState by activePlayerConnection.playbackState.collectAsState()
-                        val fsCanPrev by activePlayerConnection.canSkipPrevious.collectAsState()
-                        val fsCanNext by activePlayerConnection.canSkipNext.collectAsState()
-                        val fsShuffle by activePlayerConnection.shuffleModeEnabled.collectAsState()
-                        val fsRepeat by activePlayerConnection.repeatMode.collectAsState()
-                        val fsCurrentSong by activePlayerConnection.currentSong.collectAsState(initial = null)
-                        val fsCurrentLyrics by activePlayerConnection.currentLyrics.collectAsState(initial = null)
-                        val fsSubtitleLines = remember(fsCurrentLyrics?.lyrics) {
-                            val raw = fsCurrentLyrics?.lyrics
-                            if (raw.isNullOrBlank() || raw == LyricsEntity.LYRICS_NOT_FOUND) {
-                                emptyList()
-                            } else {
-                                val entries = LyricsUtils.parseLyrics(raw)
-                                entries.mapIndexedNotNull { index, entry ->
-                                    val text = entry.text.trim()
-                                    if (text.isEmpty()) null
-                                    else VideoSubtitleLine(
-                                        startMs = entry.time,
-                                        endMs = entries.getOrNull(index + 1)?.time,
-                                        text = text,
+                        FullscreenVideoHost(
+                            activePlayerConnection = activePlayerConnection,
+                            isLandscape = isLandscape,
+                            isPlayerExpanded = playerBottomSheetState.isExpanded,
+                            onShareVideo = { videoId ->
+                                val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(
+                                        android.content.Intent.EXTRA_TEXT,
+                                        "https://music.youtube.com/watch?v=$videoId",
                                     )
                                 }
-                            }
-                        }
-                        val fsShowFullscreen by MusicVideoEngine.isFullscreen.collectAsState()
-                        val fsHasVideo by MusicVideoEngine.hasVideo.collectAsState()
-                        val fsManualVideoIds by MusicVideoEngine.manualVideoIds.collectAsState()
-                        val fsManualAudioIds by MusicVideoEngine.manualAudioIds.collectAsState()
-                        val fsEnableMusicVideo by rememberPreference(EnableMusicVideoKey, true)
-                        val fsDataSaver by rememberPreference(DataSaverEnabledKey, false)
-                        val fsMediaId = fsMeta?.id
-                        val fsVideoEnabled = !fsDataSaver &&
-                            fsMediaId != null &&
-                            fsMediaId !in fsManualAudioIds &&
-                            (fsEnableMusicVideo || fsMediaId in fsManualVideoIds)
-                        var suppressLandscapeFullscreen by remember { mutableStateOf(false) }
-                        LaunchedEffect(isLandscape, fsMediaId, fsShowFullscreen) {
-                            if (!isLandscape || fsShowFullscreen) {
-                                suppressLandscapeFullscreen = false
-                            }
-                        }
-                        LaunchedEffect(fsMediaId) {
-                            suppressLandscapeFullscreen = false
-                        }
-                        val fsLandscapeVideo =
-                            isLandscape &&
-                                !suppressLandscapeFullscreen &&
-                                fsVideoEnabled &&
-                                fsHasVideo &&
-                                playerBottomSheetState.isExpanded
-                        val isFullscreenActive = (fsShowFullscreen || fsLandscapeVideo) && fsMeta != null && fsVideoEnabled
-
-                        var fsQualityOpen by remember { mutableStateOf(false) }
-                        var fsPositionMs by remember { mutableStateOf(0L) }
-                        var fsDurationMs by remember { mutableStateOf(0L) }
-
-                        LaunchedEffect(isFullscreenActive, fsIsPlaying, fsMediaId) {
-                            if (!isFullscreenActive) return@LaunchedEffect
-                            while (true) {
-                                fsPositionMs = activePlayerConnection.player.currentPosition.coerceAtLeast(0L)
-                                fsDurationMs = activePlayerConnection.player.duration.coerceAtLeast(0L)
-                                kotlinx.coroutines.delay(250L)
-                            }
-                        }
-
-                        if (isFullscreenActive) {
-                            val meta = fsMeta!!
-                            val onDismissFullscreen = {
-                                suppressLandscapeFullscreen = true
-                                if (fsShowFullscreen) {
-                                    MusicVideoEngine.setFullscreen(false)
-                                }
-                            }
-                            FullscreenVideoPlayer(
-                                videoId = meta.id,
-                                title = meta.title,
-                                artist = meta.artists.joinToString { it.name },
-                                isPlaying = fsIsPlaying,
-                                isBuffering = fsPlaybackState == Player.STATE_BUFFERING,
-                                canSkipPrevious = fsCanPrev,
-                                canSkipNext = fsCanNext,
-                                positionMs = fsPositionMs,
-                                durationMs = fsDurationMs,
-                                onTogglePlayPause = { activePlayerConnection.player.togglePlayPause() },
-                                onPrevious = { activePlayerConnection.seekToPrevious() },
-                                onNext = { activePlayerConnection.seekToNext() },
-                                onSeek = {
-                                    fsPositionMs = it
-                                    activePlayerConnection.player.seekTo(it)
-                                },
-                                onExitFullscreen = onDismissFullscreen,
-                                onOpenQuality = { fsQualityOpen = true },
-                                manageOrientation = fsShowFullscreen,
-                                subtitleLines = fsSubtitleLines,
-                                isLiked = fsCurrentSong?.song?.liked == true,
-                                onToggleLike = { activePlayerConnection.toggleLike() },
-                                onShare = {
-                                    val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                                        type = "text/plain"
-                                        putExtra(
-                                            android.content.Intent.EXTRA_TEXT,
-                                            "https://music.youtube.com/watch?v=${meta.id}",
-                                        )
-                                    }
-                                    startActivity(android.content.Intent.createChooser(intent, null))
-                                },
-                                isShuffled = fsShuffle,
-                                onToggleShuffle = {
-                                    activePlayerConnection.player.shuffleModeEnabled = !fsShuffle
-                                },
-                                repeatMode = when (fsRepeat) {
-                                    Player.REPEAT_MODE_ONE -> 1
-                                    Player.REPEAT_MODE_ALL -> 2
-                                    else -> 0
-                                },
-                                onCycleRepeat = {
-                                    val nextMode = when (fsRepeat) {
-                                        Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
-                                        Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
-                                        else -> Player.REPEAT_MODE_OFF
-                                    }
-                                    activePlayerConnection.player.repeatMode = nextMode
-                                },
-                                onSwitchToAudio = {
-                                    MusicVideoEngine.disallowVideo(meta.id)
-                                    MusicVideoEngine.setFullscreen(false)
-                                },
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                        }
-
-                        if (fsQualityOpen) {
-                            VideoQualitySheet(
-                                onDismiss = { fsQualityOpen = false }
-                            )
-                        }
+                                startActivity(android.content.Intent.createChooser(intent, null))
+                            },
+                        )
                     }
 
                 }
@@ -2124,55 +2071,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun handleWidgetIntent(
-        intent: Intent,
-        navController: NavHostController,
-    ) {
-        if (intent.action == "pushkar.chorus.music.action.OPEN_WIDGET_TARGET") {
-            val targetType = intent.getStringExtra("extra_widget_target_type") ?: return
-            val targetId = intent.getStringExtra("extra_widget_target_id") ?: return
-
-            val route = when (targetType) {
-                "liked" -> "auto_playlist/Liked"
-                "downloaded" -> "auto_playlist/downloaded"
-                "offline" -> "cache_playlist/cached"
-                "top" -> "top_playlist"
-                "local" -> "my_playlist/$targetId"
-                "online" -> "online_playlist/$targetId"
-                else -> ""
-            }
-
-            if (route.isNotEmpty()) {
-                navController.navigate(route) {
-                    launchSingleTop = true
-                }
-            }
-
-            lifecycleScope.launch(Dispatchers.IO) {
-                val items = when (targetType) {
-                    "liked" -> database.likedSongsByCreateDateAsc().firstOrNull()?.map { it.toMediaItem() }
-                    "downloaded" -> database.downloadedSongsByCreateDateAsc().firstOrNull()?.map { it.toMediaItem() }
-                    "offline" -> null
-                    "top" -> database.mostPlayedSongs(0L, limit = 50).firstOrNull()?.map { it.toMediaItem() }
-                    "local" -> database.playlistSongs(targetId).firstOrNull()?.map { it.song.toMediaItem() }
-                    else -> null
-                }
-
-                if (!items.isNullOrEmpty()) {
-                    withContext(Dispatchers.Main) {
-                        playerConnection?.playQueue(
-                            pushkar.chorus.music.playback.queues.ListQueue(
-                                title = "",
-                                items = items,
-                                startIndex = 0
-                            )
-                        )
-                    }
-                }
-            }
-        }
-    }
-
     private fun handleUpdateIntent(
         intent: Intent,
         navController: NavHostController,
@@ -2182,6 +2080,146 @@ class MainActivity : ComponentActivity() {
                 launchSingleTop = true
             }
         }
+    }
+}
+
+@Composable
+private fun FullscreenVideoHost(
+    activePlayerConnection: PlayerConnection,
+    isLandscape: Boolean,
+    isPlayerExpanded: Boolean,
+    onShareVideo: (String) -> Unit,
+) {
+    val fsShowFullscreen by MusicVideoEngine.isFullscreen.collectAsState()
+    val fsHasVideo by MusicVideoEngine.hasVideo.collectAsState()
+    val fsDataSaver by rememberPreference(DataSaverEnabledKey, false)
+    if (!fsShowFullscreen && !(isLandscape && isPlayerExpanded && fsHasVideo && !fsDataSaver)) return
+
+    val fsMeta by activePlayerConnection.mediaMetadata.collectAsState()
+    val fsIsPlaying by activePlayerConnection.isPlaying.collectAsState()
+    val fsPlaybackState by activePlayerConnection.playbackState.collectAsState()
+    val fsCanPrev by activePlayerConnection.canSkipPrevious.collectAsState()
+    val fsCanNext by activePlayerConnection.canSkipNext.collectAsState()
+    val fsShuffle by activePlayerConnection.shuffleModeEnabled.collectAsState()
+    val fsRepeat by activePlayerConnection.repeatMode.collectAsState()
+    val fsCurrentSong by activePlayerConnection.currentSong.collectAsState(initial = null)
+    val fsCurrentLyrics by activePlayerConnection.currentLyrics.collectAsState(initial = null)
+    val fsSubtitleLines = remember(fsCurrentLyrics?.lyrics) {
+        val raw = fsCurrentLyrics?.lyrics
+        if (raw.isNullOrBlank() || raw == LyricsEntity.LYRICS_NOT_FOUND) {
+            emptyList()
+        } else {
+            val entries = LyricsUtils.parseLyrics(raw)
+            entries.mapIndexedNotNull { index, entry ->
+                val text = entry.text.trim()
+                if (text.isEmpty()) null
+                else VideoSubtitleLine(
+                    startMs = entry.time,
+                    endMs = entries.getOrNull(index + 1)?.time,
+                    text = text,
+                )
+            }
+        }
+    }
+    val fsManualVideoIds by MusicVideoEngine.manualVideoIds.collectAsState()
+    val fsManualAudioIds by MusicVideoEngine.manualAudioIds.collectAsState()
+    val fsEnableMusicVideo by rememberPreference(EnableMusicVideoKey, true)
+    val fsMediaId = fsMeta?.id
+    val fsVideoEnabled = !fsDataSaver &&
+        fsMediaId != null &&
+        fsMediaId !in fsManualAudioIds &&
+        (fsEnableMusicVideo || fsMediaId in fsManualVideoIds)
+    var suppressLandscapeFullscreen by remember { mutableStateOf(false) }
+    LaunchedEffect(isLandscape, fsMediaId, fsShowFullscreen) {
+        if (!isLandscape || fsShowFullscreen) {
+            suppressLandscapeFullscreen = false
+        }
+    }
+    LaunchedEffect(fsMediaId) {
+        suppressLandscapeFullscreen = false
+    }
+    val fsLandscapeVideo =
+        isLandscape &&
+            !suppressLandscapeFullscreen &&
+            fsVideoEnabled &&
+            fsHasVideo &&
+            isPlayerExpanded
+    val isFullscreenActive = (fsShowFullscreen || fsLandscapeVideo) && fsMeta != null && fsVideoEnabled
+
+    var fsQualityOpen by remember { mutableStateOf(false) }
+    var fsPositionMs by remember { mutableStateOf(0L) }
+    var fsDurationMs by remember { mutableStateOf(0L) }
+
+    LaunchedEffect(isFullscreenActive, fsIsPlaying, fsMediaId) {
+        if (!isFullscreenActive) return@LaunchedEffect
+        while (true) {
+            fsPositionMs = activePlayerConnection.player.currentPosition.coerceAtLeast(0L)
+            fsDurationMs = activePlayerConnection.player.duration.coerceAtLeast(0L)
+            kotlinx.coroutines.delay(250L)
+        }
+    }
+
+    if (isFullscreenActive) {
+        val meta = fsMeta!!
+        val onDismissFullscreen = {
+            suppressLandscapeFullscreen = true
+            if (fsShowFullscreen) {
+                MusicVideoEngine.setFullscreen(false)
+            }
+        }
+        FullscreenVideoPlayer(
+            videoId = meta.id,
+            title = meta.title,
+            artist = meta.artists.joinToString { it.name },
+            isPlaying = fsIsPlaying,
+            isBuffering = fsPlaybackState == Player.STATE_BUFFERING,
+            canSkipPrevious = fsCanPrev,
+            canSkipNext = fsCanNext,
+            positionMs = fsPositionMs,
+            durationMs = fsDurationMs,
+            onTogglePlayPause = { activePlayerConnection.player.togglePlayPause() },
+            onPrevious = { activePlayerConnection.seekToPrevious() },
+            onNext = { activePlayerConnection.seekToNext() },
+            onSeek = {
+                fsPositionMs = it
+                activePlayerConnection.player.seekTo(it)
+            },
+            onExitFullscreen = onDismissFullscreen,
+            onOpenQuality = { fsQualityOpen = true },
+            manageOrientation = fsShowFullscreen,
+            subtitleLines = fsSubtitleLines,
+            isLiked = fsCurrentSong?.song?.liked == true,
+            onToggleLike = { activePlayerConnection.toggleLike() },
+            onShare = { onShareVideo(meta.id) },
+            isShuffled = fsShuffle,
+            onToggleShuffle = {
+                activePlayerConnection.player.shuffleModeEnabled = !fsShuffle
+            },
+            repeatMode = when (fsRepeat) {
+                Player.REPEAT_MODE_ONE -> 1
+                Player.REPEAT_MODE_ALL -> 2
+                else -> 0
+            },
+            onCycleRepeat = {
+                val nextMode = when (fsRepeat) {
+                    Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                    Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                    else -> Player.REPEAT_MODE_OFF
+                }
+                activePlayerConnection.player.repeatMode = nextMode
+            },
+            onSwitchToAudio = {
+                MusicVideoEngine.disallowVideo(meta.id)
+                MusicVideoEngine.setFullscreen(false)
+            },
+            modifier = Modifier.fillMaxSize(),
+        )
+    }
+
+    if (fsQualityOpen) {
+        VideoQualitySheet(
+            onDismiss = { fsQualityOpen = false }
+        )
     }
 }
 

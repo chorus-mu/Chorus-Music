@@ -67,7 +67,7 @@ private const val LIVING_BLUR_PASSES = 4
 private const val LIVING_BLUR_RADIUS = 2
 private const val LIVING_SAMPLE_MAX = 128
 private const val LIVING_FADE_MS = 900
-private const val LIVING_LIVE_FADE_MS = 360
+private const val LIVING_LIVE_FADE_MS = 220
 private const val LIVING_TICK_FULL_MS = 16L
 private const val LIVING_TICK_BALANCED_MS = 33L
 private const val LIVING_PERIOD_SEC = 18f
@@ -83,17 +83,6 @@ private const val LIVING_RETRY_DELAY_MS = 1_500L
 private const val GOLDEN_RATIO = 1.618034f
 private const val SQRT_2 = 1.4142135f
 private const val TWO_PI = (PI * 2.0).toFloat()
-
-/**
- * Full-bleed edge-to-edge 5-stem fluid mesh shader (API 33+):
- * - ZERO center droplet, ZERO circular beat ring, ZERO metaball dots.
- * - Full-frequency Bass (<250 Hz), Drums/Beats, Instruments/Mids (300-900 Hz),
- *   and High/Air (>4 kHz) ALL run at full dynamic range across all 4 corners.
- * - Vocals are strictly excluded (uVocal ignored) per live-wallpaper design.
- * - Soft Reinhard tone rolloff eliminates harsh additive clipping / eyesore flashes.
- * - Pure fast trig/polynomials (zero exp/pow/hash21), zero bitmaps,
- *   zero pixelation, zero boxes, IGN anti-banding dither (±0.5/255).
- */
 private const val LIVING_MESH_AGSL = """
 uniform float2 uResolution;
 uniform float uTime;
@@ -113,7 +102,6 @@ uniform float2 uAnchorB;
 uniform float2 uAnchorC;
 uniform float3 uStrengths;
 
-// Interleaved Gradient Noise (Jimenez 2014) for artifact-free 8-bit anti-banding.
 float ign(float2 fragCoord) {
     return fract(52.9829189 * fract(dot(fragCoord, float2(0.06711056, 0.00583715))));
 }
@@ -123,27 +111,22 @@ half4 main(float2 fragCoord) {
     float2 uv = fragCoord / res;
     float t = uTime;
 
-    // Song-unique phase offsets so every track breathes with a distinct geometry.
     float pA = uAnchorA.x * 6.2831 + uAnchorA.y * 3.1415;
     float pB = uAnchorB.x * 6.2831 + uAnchorB.y * 3.1415;
     float pC = uAnchorC.x * 6.2831 + uAnchorC.y * 3.1415;
 
-    // Smooth corner/edge weights so full-frequency stems reach all 4 corners cleanly.
     float bottomWeight = smoothstep(0.05, 1.0, uv.y);
     float topWeight = smoothstep(0.95, 0.0, uv.y);
     float sideEdge = smoothstep(0.08, 0.50, abs(uv.x - 0.5));
     float cornerField = smoothstep(0.18, 0.78, length(uv - float2(0.5, 0.5)));
 
-    // 1. FULL BASS (<250 Hz): deep full-strength rolling swell from bottom edges & corners.
     float bassWave = sin(uv.x * 1.9 + t * 0.62 + pA) * 0.5 + 0.5;
     float bassShear = sin(uv.x * 1.7 - t * 0.55 + pA) * (0.24 * uBass) * (0.40 + 0.60 * bottomWeight);
     float bassSwell = (0.40 + 0.60 * bassWave) * (0.45 * bottomWeight + 0.55 * cornerField) * uBass;
 
-    // 2. FULL BEATS / DRUMS: smooth whole-canvas rhythmic expansion & soft swell (no harsh laser bar).
     float beatBreath = uBeat * (0.65 + 0.35 * sin(uBeatPhase * 3.14159));
     float beatSpread = 0.18 * beatBreath;
 
-    // 3. FULL INSTRUMENTS / MIDS (300-900 Hz): liquid broad silk folds across the full screen.
     float2 p = float2(uv.x + bassShear, uv.y);
     float midAmp = 0.24 + uMid * 0.34 + uEnergy * 0.20 + beatSpread;
     float2 w1 = float2(
@@ -152,7 +135,6 @@ half4 main(float2 fragCoord) {
     );
     float2 q = p + w1 * midAmp;
 
-    // 4. FULL HIGH / AIR (>4 kHz): smooth silky shimmer across the whole field (no busy 6.8x buzz).
     float highFlow = sin(q.x * 2.3 + q.y * 2.1 + t * 0.92 + pC) * (uHigh * 0.14);
     float2 w2 = float2(
         sin(q.y * 2.1 - t * 0.36 + w1.x * 0.72 + highFlow),
@@ -160,7 +142,6 @@ half4 main(float2 fragCoord) {
     );
     float2 f = q + w2 * (0.20 + uEnergy * 0.16 + uHigh * 0.10);
 
-    // Broad velvet color lobes (vocals strictly excluded).
     float rawA = 0.5 + 0.5 * sin(f.x * 1.75 + f.y * 1.35 + t * 0.30 + pA);
     float rawB = 0.5 + 0.5 * cos(f.x * 1.50 - f.y * 1.85 - t * 0.27 + pB);
     float rawC = 0.5 + 0.5 * sin(f.x * 1.60 - f.y * 1.55 + t * 0.33 + pC);
@@ -172,33 +153,25 @@ half4 main(float2 fragCoord) {
     float sB = max(uStrengths.y, 0.35);
     float sC = max(uStrengths.z, 0.35);
 
-    // Full-range non-vocal color mixing without neon clipping.
     half3 col = uBase.rgb * half(0.56 + uEnergy * 0.12 + beatBreath * 0.10);
     col = mix(col, uColorA.rgb, half(clamp(wA * sA * (0.68 + bassSwell * 0.42 + beatBreath * 0.22), 0.0, 0.92)));
     col = mix(col, uColorB.rgb, half(clamp(wB * sB * (0.64 + uMid * 0.34 + sideEdge * 0.16), 0.0, 0.90)));
     col = mix(col, uColorC.rgb, half(clamp(wC * sC * (0.58 + uHigh * 0.30 + topWeight * 0.18), 0.0, 0.86)));
 
-    // Gentle full-frequency energy lift (Reinhard soft rolloff prevents any harsh white/neon eyesore).
     float lift = 1.0 + bassSwell * 0.26 + beatBreath * 0.24 + uMid * 0.10 + uHigh * (0.4 + 0.6 * w2.x) * 0.14;
     col *= half(lift);
     col = col / (half3(1.0) + col * half(0.32));
     col *= half(1.22);
 
-    // Subtle vertical depth vignette for effortless readability behind lyrics & controls.
     float scrim = mix(0.03, 0.22, smoothstep(0.0, 1.0, uv.y));
     col *= half(1.0 - scrim);
 
-    // IGN anti-banding dither (±0.5/255).
     float dither = (ign(fragCoord) - 0.5) * (1.0 / 255.0);
     col = clamp(col + half3(dither), half3(0.0), half3(1.0));
     return half4(col, 1.0);
 }
 """
 
-/**
- * One dynamic chromatic accent region derived directly from the playing media's own grid.
- * [strength] is 0f for pure monochrome/grayscale covers so zero fake colour is ever invented.
- */
 @Immutable
 data class LivingMeshPocket(
     val color: Color,
@@ -311,14 +284,17 @@ fun LivingMeshBackdrop(
     fadeDurationMs: Int = LIVING_FADE_MS,
     reduceMotion: Boolean = false,
     live: Boolean = false,
+    trackKey: Any? = null,
     alpha: () -> Float = { 1f },
     modifier: Modifier = Modifier,
 ) {
     var shown by remember { mutableStateOf(data) }
     var incoming by remember { mutableStateOf<LivingMeshData?>(null) }
+    var lastTrackKey by remember { mutableStateOf<Any?>(trackKey) }
     val fade = remember { Animatable(0f) }
-    val effectiveFadeMs = if (live) LIVING_LIVE_FADE_MS else fadeDurationMs.coerceIn(240, 8_000)
-    val following by rememberUpdatedState(live)
+    val isTrackChange = trackKey != null && trackKey != lastTrackKey
+    val effectiveFadeMs = if (live && !isTrackChange) LIVING_LIVE_FADE_MS else fadeDurationMs.coerceIn(240, 8_000)
+    val following by rememberUpdatedState(live && !isTrackChange)
 
     val renderTier by pushkar.chorus.music.ui.utils.RenderQualityController.tier.collectAsState()
     val useShaderMesh = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -353,14 +329,13 @@ fun LivingMeshBackdrop(
             return@LaunchedEffect
         }
         if (useShaderMesh) {
-            // Tick at ~36-40 fps (25ms) so slow organic flow stays silky while freeing
-            // GPU fill-rate for 120Hz card, Lyrics & Queue click animations.
+            // Native 60fps flow locked to Choreographer VSync so shader motion matches video playback smoothly.
             var lastNanos = System.nanoTime()
             var lastBeatSeq = VocalEnergyMonitor.beatSequence
             while (isActive) {
                 val nowNanos = withFrameNanos { it }
                 val elapsedMs = (nowNanos - lastNanos) / 1_000_000L
-                if (elapsedMs < 24L) continue
+                if (elapsedMs < 15L) continue
                 val dt = ((nowNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.06f)
                 lastNanos = nowNanos
                 val live = VocalEnergyMonitor.isLive(nowNanos)
@@ -414,12 +389,13 @@ fun LivingMeshBackdrop(
         }
     }
 
-    LaunchedEffect(data, reduceMotion, effectiveFadeMs) {
+    LaunchedEffect(data, reduceMotion, effectiveFadeMs, trackKey) {
         val next = data
-        val interrupted = incoming != null
-        incoming?.let { pending ->
-            val base = shown
-            shown = if (base != null) blendLivingMesh(base, pending, fade.value) else pending
+        val changedTrack = trackKey != null && trackKey != lastTrackKey
+        if (changedTrack) lastTrackKey = trackKey
+        val pending = incoming
+        if (pending != null && fade.value >= 0.35f) {
+            shown = pending
         }
         incoming = null
         fade.snapTo(0f)
@@ -432,7 +408,7 @@ fun LivingMeshBackdrop(
         incoming = next
         fade.animateTo(
             targetValue = 1f,
-            animationSpec = if (interrupted || following) {
+            animationSpec = if (following && !changedTrack) {
                 tween(durationMillis = LIVING_LIVE_FADE_MS, easing = LinearEasing)
             } else {
                 tween(durationMillis = effectiveFadeMs, easing = ArtworkMorphEasing)
@@ -472,8 +448,6 @@ fun LivingMeshBackdrop(
         val h = size.height.roundToInt().coerceAtLeast(1)
         val f = fade.value.coerceIn(0f, 1f)
         val t = phaseRad.floatValue
-
-        // Subtle whole-field drift/breathe (overscanned so edges never reveal gaps)
         val fieldScale = if (reduceMotion) 1f else 1.16f + 0.04f * sin(t * 0.7f)
         val fieldDriftX = if (reduceMotion) 0f else size.width * 0.045f * sin(t * 0.8f)
         val fieldDriftY = if (reduceMotion) 0f else size.height * 0.045f * cos(t * 0.6f)
@@ -716,14 +690,6 @@ private fun blendLivingMesh(from: LivingMeshData, to: LivingMeshData, amount: Fl
     )
 }
 
-/**
- * Extracts a silky, zero-box, zero-banding ambient mesh purely from [source]:
- * 1. Linear-light RGB energy averaging into an upright 6x6 grid.
- * 2. Rec. 709 saliency-weighted extraction of 2 spatially separated colour pockets.
- * 3. C2-continuous quintic smootherStep resampling (6x6 -> 64x64).
- * 4. 4-pass separable box blur (CLT Gaussian approximation, sigma ~= 2.83 texels).
- * 5. Deterministic TPDF dithering (+/-0.5/255) to prevent 8-bit dark contour banding.
- */
 internal fun extractLivingMesh(source: Bitmap, vibrance: Float): LivingMeshData? {
     val width = source.width
     val height = source.height
@@ -781,7 +747,6 @@ internal fun extractLivingMesh(source: Bitmap, vibrance: Float): LivingMeshData?
         cellArgb[i] = ColorUtils.HSLToColor(hsl)
     }
 
-    // Dynamic pocket A: highest saliency cell directly from the cover grid.
     var idxA = 0
     for (i in 1 until cells) {
         if (cellScore[i] > cellScore[idxA]) idxA = i
@@ -789,7 +754,6 @@ internal fun extractLivingMesh(source: Bitmap, vibrance: Float): LivingMeshData?
     val ax = idxA % cols
     val ay = idxA / cols
 
-    // Dynamic pocket B: highest saliency cell at Euclidean grid distance >= 2 from A.
     var idxB = -1
     var bestB = -1f
     for (i in 0 until cells) {
@@ -806,7 +770,6 @@ internal fun extractLivingMesh(source: Bitmap, vibrance: Float): LivingMeshData?
     val bx = idxB % cols
     val by = idxB / cols
 
-    // Dynamic pocket C: highest saliency cell separated from both A and B.
     var idxC = -1
     var bestC = -1f
     for (i in 0 until cells) {
@@ -837,7 +800,6 @@ internal fun extractLivingMesh(source: Bitmap, vibrance: Float): LivingMeshData?
         )
     }
 
-    // C2 quintic smootherStep resampling 6x6 -> 64x64 in linear light.
     val texels = IntArray(LIVING_TEX * LIVING_TEX)
     val workR = DoubleArray(LIVING_TEX * LIVING_TEX)
     val workG = DoubleArray(LIVING_TEX * LIVING_TEX)
@@ -875,8 +837,6 @@ internal fun extractLivingMesh(source: Bitmap, vibrance: Float): LivingMeshData?
         }
     }
 
-    // Quantize to ARGB8888, run 4 separable box passes (CLT Gaussian, sigma ~= 2.83 texels),
-    // then apply TPDF dithering (+/-0.5/255) during final writeback.
     for (i in texels.indices) {
         val r8 = (linearToSrgb(workR[i]) * 255.0).roundToInt().coerceIn(0, 255)
         val g8 = (linearToSrgb(workG[i]) * 255.0).roundToInt().coerceIn(0, 255)
@@ -897,7 +857,6 @@ internal fun extractLivingMesh(source: Bitmap, vibrance: Float): LivingMeshData?
         texels[i] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
     }
 
-    // Weighted dark base color drawn directly from the cover's average linear luminance/hue.
     var avgR = 0.0
     var avgG = 0.0
     var avgB = 0.0
@@ -986,7 +945,6 @@ private fun lerpArgbLinear(from: Int, to: Int, t: Float): Int {
     return (0xFF shl 24) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
 }
 
-/** Deterministic triangular PDF noise in [-0.5, +0.5] to break 8-bit dark contour banding. */
 private fun tpdfHash(index: Int): Float {
     var h1 = index * -1640531535
     h1 = (h1 xor (h1 ushr 16)) * -2048144777

@@ -8,12 +8,15 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
@@ -488,6 +491,7 @@ internal fun MorphingTrackHeaderRow(
     fullBleedSwipeEnabled: Boolean = false,
     canSkipPrevious: Boolean = true,
     canSkipNext: Boolean = true,
+    skipDirectionOverride: Int = 1,
     modifier: Modifier = Modifier,
 ) {
     val playerConnection = LocalPlayerConnection.current ?: return
@@ -497,7 +501,7 @@ internal fun MorphingTrackHeaderRow(
     val isOverlayOpen = collapseProgress() > 0.5f
     val headerScope = rememberCoroutineScope()
     val swipeOffset = remember { Animatable(0f) }
-    var skipDirection by remember { mutableIntStateOf(1) }
+    var skipDirection by remember(skipDirectionOverride) { mutableIntStateOf(skipDirectionOverride) }
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -506,14 +510,26 @@ internal fun MorphingTrackHeaderRow(
             .padding(horizontal = PlayerHorizontalPadding, vertical = 8.dp)
     ) {
         if (showThumbnail) {
-            Crossfade(
-                targetState = mediaMetadata.thumbnailUrl,
-                animationSpec = tween(
-                    durationMillis = if (ChorusMotion.isThermalSafe) 120 else 220,
-                    easing = ChorusMotion.EaseGlide,
-                ),
+            AnimatedContent(
+                targetState = mediaMetadata.id to mediaMetadata.thumbnailUrl,
+                contentKey = { it.first },
+                transitionSpec = {
+                    val dir = skipDirection
+                    val dur = if (ChorusMotion.isThermalSafe) 140 else 240
+                    (slideInHorizontally(
+                        animationSpec = tween(dur, easing = ChorusMotion.EaseGlide),
+                        initialOffsetX = { (it * 0.65f * dir).toInt() },
+                    ) + fadeIn(tween(dur, easing = ChorusMotion.EaseGlide)))
+                        .togetherWith(
+                            slideOutHorizontally(
+                                animationSpec = tween(dur, easing = ChorusMotion.EaseGlide),
+                                targetOffsetX = { (-it * 0.65f * dir).toInt() },
+                            ) + fadeOut(tween((dur * 0.85f).toInt(), easing = ChorusMotion.EaseGlide)),
+                        )
+                        .using(SizeTransform(clip = true))
+                },
                 label = "morphHeaderThumb",
-            ) { thumbUrl ->
+            ) { (_, thumbUrl) ->
                 AsyncImage(
                     model = thumbUrl,
                     contentDescription = null,
@@ -625,7 +641,7 @@ internal fun MorphingTrackHeaderRow(
                                 targetOffsetX = { (-it * 0.45f * dir).toInt() },
                             ) + fadeOut(tween(durationMillis = if (ChorusMotion.isThermalSafe) 100 else 180, easing = ChorusMotion.EaseGlide))
                         )
-                        .using(SizeTransform(clip = false))
+                        .using(SizeTransform(clip = true))
                 },
                 label = "groupedTitleArtistSlide",
             ) { trackMeta ->
@@ -807,10 +823,15 @@ internal fun MorphingTrackHeaderRow(
             if (isClassic) {
                 val isNothing = MaterialTheme.isNothingTheme
                 val nothingTokens = MaterialTheme.nothing
+                val cuesBtnContext = LocalContext.current
+                val jamStateCues by com.music.chorus.sync.ChorusSyncManager.ltState.collectAsState()
+                val inJamRoomCues = jamStateCues.role != pushkar.chorus.music.sync.LtRole.NONE &&
+                    !jamStateCues.roomCode.isNullOrBlank()
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .size(40.dp)
+                        .graphicsLayer { alpha = if (inJamRoomCues) 0.4f else 1f }
                         .clip(CircleShape)
                         .background(if (isNothing) nothingTokens.surface1 else buttonBg)
                         .then(
@@ -818,9 +839,17 @@ internal fun MorphingTrackHeaderRow(
                             else Modifier
                         )
                         .clickable {
-                            pushkar.chorus.music.ChorusCues.ChorusCuesSession.startFromCurrentTrack()
-                            state.collapseSoft()
-                            navController.navigate("chorus_cues")
+                            if (inJamRoomCues) {
+                                android.widget.Toast.makeText(
+                                    cuesBtnContext,
+                                    "Leave the Jamming room first to switch to Chorus Cues",
+                                    android.widget.Toast.LENGTH_SHORT,
+                                ).show()
+                            } else {
+                                pushkar.chorus.music.ChorusCues.ChorusCuesSession.startFromCurrentTrack()
+                                state.collapseSoft()
+                                navController.navigate("chorus_cues")
+                            }
                         },
                 ) {
                     Icon(
@@ -832,15 +861,28 @@ internal fun MorphingTrackHeaderRow(
                 }
             } else {
                 val useChrome = LocalDefaultChrome.current
+                val cuesBtnContext = LocalContext.current
+                val jamStateCues by com.music.chorus.sync.ChorusSyncManager.ltState.collectAsState()
+                val inJamRoomCues = jamStateCues.role != pushkar.chorus.music.sync.LtRole.NONE &&
+                    !jamStateCues.roomCode.isNullOrBlank()
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .size(40.dp)
+                        .graphicsLayer { alpha = if (inJamRoomCues) 0.4f else 1f }
                         .clip(CircleShape)
                         .clickable {
-                            pushkar.chorus.music.ChorusCues.ChorusCuesSession.startFromCurrentTrack()
-                            state.collapseSoft()
-                            navController.navigate("chorus_cues")
+                            if (inJamRoomCues) {
+                                android.widget.Toast.makeText(
+                                    cuesBtnContext,
+                                    "Leave the Jamming room first to switch to Chorus Cues",
+                                    android.widget.Toast.LENGTH_SHORT,
+                                ).show()
+                            } else {
+                                pushkar.chorus.music.ChorusCues.ChorusCuesSession.startFromCurrentTrack()
+                                state.collapseSoft()
+                                navController.navigate("chorus_cues")
+                            }
                         },
                 ) {
                     Box(
@@ -909,11 +951,27 @@ internal fun MorphingTrackHeaderRow(
 private val previewIntroCache = android.util.LruCache<String, String>(64)
 private val previewLoadingCache = android.util.LruCache<String, String>(64)
 
+private data class PreviewStripState(
+    val songId: String?,
+    val phase: Int,
+    val lineIndex: Int,
+    val displayText: String,
+    val isInstrumental: Boolean,
+)
+
+private const val PREVIEW_PHASE_CHECKING = 0
+private const val PREVIEW_PHASE_UNAVAILABLE = 1
+private const val PREVIEW_PHASE_INTRO = 2
+private const val PREVIEW_PHASE_INSTRUMENTAL = 3
+private const val PREVIEW_PHASE_UNSYNCED = 4
+private const val PREVIEW_PHASE_SYNCED_LINE = 5
+
 @Composable
 internal fun DefaultLyricPreviewStrip(
     positionProvider: () -> Long,
     textColor: Color,
     onClick: () -> Unit,
+    visible: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val playerConnection = LocalPlayerConnection.current ?: return
@@ -973,8 +1031,8 @@ internal fun DefaultLyricPreviewStrip(
     val latestIsPlaying by rememberUpdatedState(isPlaying)
 
     val isForeground = rememberIsForeground()
-    LaunchedEffect(parsedLines, isSynced, isForeground) {
-        if (!isSynced || !isForeground) return@LaunchedEffect
+    LaunchedEffect(parsedLines, isSynced, isForeground, visible) {
+        if (!isSynced || !isForeground || !visible) return@LaunchedEffect
         lastSampledAt = 0.0
         while (isActive) {
             withFrameNanos { frameNanos ->
@@ -1103,16 +1161,23 @@ internal fun DefaultLyricPreviewStrip(
     var translatedMap by remember(previewSlots, translationActive, targetLanguage) {
         mutableStateOf(cachedTranslatedMap ?: emptyMap())
     }
+    var translationResolved by remember(previewSlots, translationActive, targetLanguage) {
+        mutableStateOf(!translationActive || previewSlots.isEmpty() || cachedTranslatedMap != null)
+    }
     LaunchedEffect(previewSlots, translationActive, targetLanguage) {
         if (!translationActive || previewSlots.isEmpty()) {
             translatedMap = emptyMap()
+            translationResolved = true
             return@LaunchedEffect
         }
         if (cachedTranslatedMap != null) {
             translatedMap = cachedTranslatedMap
+            translationResolved = true
             return@LaunchedEffect
         }
+        translationResolved = false
         translatedMap = LyricsUtils.translateBatch(previewSlots, targetLanguage)?.mainLines ?: emptyMap()
+        translationResolved = true
     }
 
     val cachedRomanizedMap = remember(previewSlots, effectiveRomanization, translationActive) {
@@ -1125,29 +1190,83 @@ internal fun DefaultLyricPreviewStrip(
     var romanizedMap by remember(previewSlots, effectiveRomanization, translationActive) {
         mutableStateOf(cachedRomanizedMap ?: emptyMap())
     }
+    var romanizationResolved by remember(previewSlots, effectiveRomanization, translationActive) {
+        mutableStateOf(translationActive || !effectiveRomanization || previewSlots.isEmpty() || cachedRomanizedMap != null)
+    }
     LaunchedEffect(previewSlots, effectiveRomanization, translationActive) {
         if (translationActive || !effectiveRomanization || previewSlots.isEmpty()) {
             romanizedMap = emptyMap()
+            romanizationResolved = true
             return@LaunchedEffect
         }
         if (cachedRomanizedMap != null) {
             romanizedMap = cachedRomanizedMap
+            romanizationResolved = true
             return@LaunchedEffect
         }
+        romanizationResolved = false
         romanizedMap = LyricsUtils.romanizeBatch(previewSlots)?.mainLines ?: emptyMap()
+        romanizationResolved = true
     }
+
+    val activeTranslatedMap = cachedTranslatedMap ?: translatedMap
+    val activeRomanizedMap = cachedRomanizedMap ?: romanizedMap
 
     val fallbackText = when {
         targetLineIndex < 0 -> rawFallbackText
-        translationActive -> translatedMap[targetLineIndex]?.takeIf { it.isNotBlank() } ?: rawFallbackText
-        effectiveRomanization -> romanizedMap[targetLineIndex]?.takeIf { it.isNotBlank() } ?: rawFallbackText
+        translationActive -> activeTranslatedMap[targetLineIndex]?.takeIf { it.isNotBlank() } ?: rawFallbackText
+        effectiveRomanization -> activeRomanizedMap[targetLineIndex]?.takeIf { it.isNotBlank() } ?: rawFallbackText
         else -> rawFallbackText
     }
-    val showNoteIcon = instrumental || !isSynced || parsedLines.isEmpty()
-    val stripRtl = remember(fallbackText) {
+    val unsyncedLabel = if (!isSynced && parsedLines.isNotEmpty()) "Open lyrics" else fallbackText
+    val previewLine = parsedLines.getOrNull(previewIndex)
+    val previewBg = previewLine?.background?.takeIf { it.text.isNotBlank() }
+    val previewIsInstrumental = isSynced && (previewLine == null || (previewLine.isGap && previewBg == null))
+    val previewIsIntro = previewIsInstrumental && firstSungIndex >= 0 && previewIndex < firstSungIndex
+    val previewBaseText = if (previewLine?.isGap == true && previewBg != null) {
+        previewBg.text
+    } else {
+        previewLine?.text ?: fallbackText
+    }
+    val waitingForTranslation = translationActive &&
+        !translationResolved &&
+        isSynced &&
+        !previewIsInstrumental
+    val waitingForRomanization = !translationActive &&
+        effectiveRomanization &&
+        !romanizationResolved &&
+        isSynced &&
+        !previewIsInstrumental &&
+        previewBaseText.any { ch -> ch.code > 0x024F }
+    val waitingForTransform = waitingForTranslation || waitingForRomanization
+    val previewPhase = when {
+        isCheckingLyrics -> PREVIEW_PHASE_CHECKING
+        isUnavailable -> PREVIEW_PHASE_UNAVAILABLE
+        !isSynced -> PREVIEW_PHASE_UNSYNCED
+        previewIsIntro -> PREVIEW_PHASE_INTRO
+        previewIsInstrumental -> PREVIEW_PHASE_INSTRUMENTAL
+        waitingForTransform -> PREVIEW_PHASE_CHECKING
+        else -> PREVIEW_PHASE_SYNCED_LINE
+    }
+    val previewDisplayText = when (previewPhase) {
+        PREVIEW_PHASE_CHECKING -> loadingLine
+        PREVIEW_PHASE_UNAVAILABLE -> stringResource(R.string.no_lyrics_for_track)
+        PREVIEW_PHASE_UNSYNCED -> unsyncedLabel
+        PREVIEW_PHASE_INTRO -> introLine
+        PREVIEW_PHASE_INSTRUMENTAL -> "Instrumental"
+        else -> {
+            when {
+                translationActive -> activeTranslatedMap[previewIndex]?.takeIf { it.isNotBlank() } ?: previewBaseText
+                effectiveRomanization -> activeRomanizedMap[previewIndex]?.takeIf { it.isNotBlank() } ?: previewBaseText
+                else -> previewBaseText
+            }
+        }
+    }
+    val showNoteIcon = previewPhase != PREVIEW_PHASE_SYNCED_LINE
+    val stripRtl = remember(previewDisplayText) {
         var rtl = 0
         var ltr = 0
-        for (ch in fallbackText) {
+        for (ch in previewDisplayText) {
             if (ch.code in 0xFB1D..0xFB4F) {
                 rtl = 1; ltr = 0; break
             }
@@ -1159,7 +1278,26 @@ internal fun DefaultLyricPreviewStrip(
         }
         rtl > ltr
     }
-    val unsyncedLabel = if (!isSynced && parsedLines.isNotEmpty()) "Open lyrics" else fallbackText
+    val targetPreviewState = PreviewStripState(
+        songId = songId,
+        phase = previewPhase,
+        lineIndex = if (previewPhase == PREVIEW_PHASE_SYNCED_LINE) previewIndex else -1,
+        displayText = previewDisplayText,
+        isInstrumental = previewPhase == PREVIEW_PHASE_INTRO || previewPhase == PREVIEW_PHASE_INSTRUMENTAL,
+    )
+    val transitionDuration = if (ChorusMotion.isThermalSafe) 160 else 340
+
+    val visibilityProgress by animateFloatAsState(
+        targetValue = if (visible) 1f else 0f,
+        animationSpec = tween(
+            durationMillis = if (ChorusMotion.isThermalSafe) 140 else 240,
+            easing = ChorusMotion.EaseGlide,
+        ),
+        label = "previewStripVisibility",
+    )
+    if (visibilityProgress <= 0.001f && !visible) {
+        return
+    }
 
     androidx.compose.runtime.CompositionLocalProvider(
         androidx.compose.ui.platform.LocalLayoutDirection provides
@@ -1171,70 +1309,88 @@ internal fun DefaultLyricPreviewStrip(
         horizontalArrangement = if (stripRtl) Arrangement.End else Arrangement.Start,
         modifier = modifier
             .fillMaxWidth()
-            .height(32.dp)
+            .height(32.dp * visibilityProgress)
             .clipToBounds()
             .padding(horizontal = PlayerHorizontalPadding)
-            .graphicsLayer { alpha = unavailableAlpha }
+            .graphicsLayer { alpha = unavailableAlpha * visibilityProgress }
             .additiveChrome(LocalDefaultChrome.current)
-            .clickable(enabled = unavailableAlpha > 0.1f, onClick = onClick)
+            .clickable(enabled = visible && unavailableAlpha > 0.1f, onClick = onClick)
     ) {
-        if (showNoteIcon) {
-            Icon(
-                imageVector = Icons.Rounded.MusicNote,
-                contentDescription = null,
-                tint = textColor.copy(alpha = 0.85f),
-                modifier = Modifier.size(16.dp),
-            )
-            Spacer(Modifier.width(6.dp))
+        AnimatedVisibility(
+            visible = showNoteIcon,
+            enter = expandHorizontally(
+                animationSpec = tween(transitionDuration, easing = ChorusMotion.EaseGlide),
+                expandFrom = Alignment.Start,
+            ) + fadeIn(animationSpec = tween(transitionDuration, easing = ChorusMotion.EaseGlide)),
+            exit = shrinkHorizontally(
+                animationSpec = tween(transitionDuration, easing = ChorusMotion.EaseGlide),
+                shrinkTowards = Alignment.Start,
+            ) + fadeOut(animationSpec = tween(if (ChorusMotion.isThermalSafe) 120 else 220, easing = ChorusMotion.EaseGlide)),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Rounded.MusicNote,
+                    contentDescription = null,
+                    tint = textColor.copy(alpha = 0.85f),
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+            }
         }
         AnimatedContent(
-            targetState = songId to previewIndex,
+            targetState = targetPreviewState,
+            contentKey = { Triple(it.songId, it.phase, it.lineIndex) },
             contentAlignment = Alignment.CenterStart,
             transitionSpec = {
-                val trackChanged = initialState.first != targetState.first
+                val trackChanged = initialState.songId != targetState.songId
                 if (trackChanged) {
                     fadeIn(animationSpec = tween(if (ChorusMotion.isThermalSafe) 100 else 180, easing = ChorusMotion.EaseGlide))
                         .togetherWith(fadeOut(animationSpec = tween(if (ChorusMotion.isThermalSafe) 80 else 100, easing = ChorusMotion.EaseGlide)))
                         .using(SizeTransform(clip = true))
                 } else {
-                    val duration = if (ChorusMotion.isThermalSafe) 160 else 340
-                    (fadeIn(animationSpec = tween(duration, easing = ChorusMotion.EaseGlide)) +
+                    (fadeIn(animationSpec = tween(transitionDuration, easing = ChorusMotion.EaseGlide)) +
                         slideInVertically(
-                            animationSpec = tween(duration, easing = ChorusMotion.EaseGlide)
+                            animationSpec = tween(transitionDuration, easing = ChorusMotion.EaseGlide)
                         ) { height -> (height * 0.35f).toInt() })
                         .togetherWith(
                             fadeOut(animationSpec = tween(if (ChorusMotion.isThermalSafe) 120 else 220, easing = ChorusMotion.EaseGlide)) +
                                 slideOutVertically(
-                                    animationSpec = tween(duration, easing = ChorusMotion.EaseGlide)
+                                    animationSpec = tween(transitionDuration, easing = ChorusMotion.EaseGlide)
                                 ) { height -> -(height * 0.35f).toInt() }
                         )
                         .using(
                             SizeTransform(
                                 clip = true,
-                                sizeAnimationSpec = { _, _ -> tween(duration, easing = ChorusMotion.EaseGlide) }
+                                sizeAnimationSpec = { _, _ -> tween(transitionDuration, easing = ChorusMotion.EaseGlide) }
                             )
                         )
                 }
             },
             modifier = Modifier.weight(1f, fill = false),
             label = "DefaultLyricPreviewStrip"
-        ) { (_, itemIndex) ->
-            val lineItem = parsedLines.getOrNull(itemIndex)
+        ) { itemState ->
+            val isCurrentItem = itemState.songId == targetPreviewState.songId &&
+                itemState.phase == targetPreviewState.phase &&
+                itemState.lineIndex == targetPreviewState.lineIndex
+            val itemIndex = itemState.lineIndex
+            val lineItem = if (itemState.phase == PREVIEW_PHASE_SYNCED_LINE) parsedLines.getOrNull(itemIndex) else null
             val itemBg = lineItem?.background?.takeIf { it.text.isNotBlank() }
-            val itemInstrumental = isSynced && (lineItem == null || (lineItem.isGap && itemBg == null))
-            val itemIsIntro = itemInstrumental && firstSungIndex >= 0 && itemIndex < firstSungIndex
             val activeLineForDisplay = if (lineItem?.isGap == true && itemBg != null) itemBg else lineItem
-            val lineText = when {
-                parsedLines.isEmpty() -> fallbackText
-                !isSynced -> unsyncedLabel
-                itemIsIntro -> introLine
-                itemInstrumental -> "Instrumental"
-                lineItem?.isGap == true && itemBg != null -> itemBg.text
-                translationActive -> translatedMap[itemIndex]?.takeIf { it.isNotBlank() } ?: lineItem?.text ?: fallbackText
-                effectiveRomanization -> romanizedMap[itemIndex]?.takeIf { it.isNotBlank() } ?: lineItem?.text ?: fallbackText
-                else -> lineItem?.text ?: fallbackText
+            val lineText = if (itemState.phase == PREVIEW_PHASE_SYNCED_LINE && isCurrentItem) {
+                targetPreviewState.displayText
+            } else {
+                // Keep outgoing placeholder/intro/instrumental/lyric text frozen during exit
+                // so "Warming up..." never flashes into "Instrumental" mid-transition.
+                itemState.displayText
             }
-            val swept = if (isSynced && !itemInstrumental && activeLineForDisplay?.isWordSynced == true) {
+            val itemInstrumental = itemState.isInstrumental
+            val itemIsPlaceholder = itemState.phase == PREVIEW_PHASE_CHECKING || itemState.phase == PREVIEW_PHASE_UNAVAILABLE
+            val swept = if (
+                isCurrentItem &&
+                itemState.phase == PREVIEW_PHASE_SYNCED_LINE &&
+                isSynced &&
+                activeLineForDisplay?.isWordSynced == true
+            ) {
                 if (lineText == activeLineForDisplay.text) {
                     activeLineForDisplay
                 } else {
@@ -1301,11 +1457,11 @@ internal fun DefaultLyricPreviewStrip(
                 Text(
                     text = lineText,
                     style = stripStyle,
-                    color = if (itemInstrumental) textColor.copy(alpha = 0.55f) else textColor,
+                    color = if (itemInstrumental || itemIsPlaceholder) textColor.copy(alpha = 0.55f) else textColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.graphicsLayer {
-                        if (!itemInstrumental) alpha = lineAlpha()
+                        if (!itemInstrumental && !itemIsPlaceholder) alpha = lineAlpha()
                     },
                 )
             }

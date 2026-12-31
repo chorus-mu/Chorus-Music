@@ -336,8 +336,6 @@ internal fun ColumnScope.PlayerControls(
                     enabled = showBestPart,
                 )
 
-                // Fixed-height slot right under the album card in landscape so appearing/vanishing
-                // never shifts the title, progress bar, or playback controls.
                 if (showHeaderRow) {
                     Box(
                         contentAlignment = Alignment.Center,
@@ -676,15 +674,28 @@ internal fun ColumnScope.PlayerControls(
                             val isFlowVideoActive = mediaMetadata.id !in flowManualAudioIds &&
                                 ((flowHasVideo && flowShownVideoId == mediaMetadata.id) || mediaMetadata.id in flowManualVideoIds)
                             if (!isFlowVideoActive) {
+                                val cuesBtnContext = LocalContext.current
+                                val jamStateCues by com.music.chorus.sync.ChorusSyncManager.ltState.collectAsState()
+                                val inJamRoomCues = jamStateCues.role != pushkar.chorus.music.sync.LtRole.NONE &&
+                                    !jamStateCues.roomCode.isNullOrBlank()
                                 Box(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
                                         .size(40.dp)
+                                        .graphicsLayer { alpha = if (inJamRoomCues) 0.4f else 1f }
                                         .clip(CircleShape)
                                         .clickable {
-                                            pushkar.chorus.music.ChorusCues.ChorusCuesSession.startFromCurrentTrack()
-                                            state.collapseSoft()
-                                            navController.navigate("chorus_cues")
+                                            if (inJamRoomCues) {
+                                                android.widget.Toast.makeText(
+                                                    cuesBtnContext,
+                                                    "Leave the Jamming room first to switch to Chorus Cues",
+                                                    android.widget.Toast.LENGTH_SHORT,
+                                                ).show()
+                                            } else {
+                                                pushkar.chorus.music.ChorusCues.ChorusCuesSession.startFromCurrentTrack()
+                                                state.collapseSoft()
+                                                navController.navigate("chorus_cues")
+                                            }
                                         },
                                 ) {
                                     Box(
@@ -761,15 +772,28 @@ internal fun ColumnScope.PlayerControls(
                             val isFlowVideoActive = mediaMetadata.id !in flowManualAudioIds &&
                                 ((flowHasVideo && flowShownVideoId == mediaMetadata.id) || mediaMetadata.id in flowManualVideoIds)
                             if (!isFlowVideoActive) {
+                                val cuesBtnContext = LocalContext.current
+                                val jamStateCues by com.music.chorus.sync.ChorusSyncManager.ltState.collectAsState()
+                                val inJamRoomCues = jamStateCues.role != pushkar.chorus.music.sync.LtRole.NONE &&
+                                    !jamStateCues.roomCode.isNullOrBlank()
                                 Box(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
                                         .size(40.dp)
+                                        .graphicsLayer { alpha = if (inJamRoomCues) 0.4f else 1f }
                                         .clip(CircleShape)
                                         .clickable {
-                                            pushkar.chorus.music.ChorusCues.ChorusCuesSession.startFromCurrentTrack()
-                                            state.collapseSoft()
-                                            navController.navigate("chorus_cues")
+                                            if (inJamRoomCues) {
+                                                android.widget.Toast.makeText(
+                                                    cuesBtnContext,
+                                                    "Leave the Jamming room first to switch to Chorus Cues",
+                                                    android.widget.Toast.LENGTH_SHORT,
+                                                ).show()
+                                            } else {
+                                                pushkar.chorus.music.ChorusCues.ChorusCuesSession.startFromCurrentTrack()
+                                                state.collapseSoft()
+                                                navController.navigate("chorus_cues")
+                                            }
                                         },
                                 ) {
                                     Box(
@@ -838,17 +862,31 @@ internal fun ColumnScope.PlayerControls(
                 }
 
                 if (playerStyle == PlayerStyle.DEFAULT) {
-                    if (showInlineLyrics || showInlineQueue) {
-                        Spacer(Modifier.height(4.dp))
-                    } else {
-                        Spacer(Modifier.height(14.dp))
-                        DefaultLyricPreviewStrip(
-                            positionProvider = { effectivePosition },
-                            textColor = TextBackgroundColor,
-                            onClick = onToggleInlineLyrics,
-                        )
-                        Spacer(Modifier.height(10.dp))
-                    }
+                    val stripShown = !showInlineLyrics && !showInlineQueue
+                    val stripTopGap by androidx.compose.animation.core.animateDpAsState(
+                        targetValue = if (stripShown) 14.dp else 4.dp,
+                        animationSpec = androidx.compose.animation.core.tween(
+                            durationMillis = if (pushkar.chorus.music.ui.theme.ChorusMotion.isThermalSafe) 140 else 240,
+                            easing = pushkar.chorus.music.ui.theme.ChorusMotion.EaseGlide,
+                        ),
+                        label = "previewStripTopGap",
+                    )
+                    val stripBottomGap by androidx.compose.animation.core.animateDpAsState(
+                        targetValue = if (stripShown) 10.dp else 0.dp,
+                        animationSpec = androidx.compose.animation.core.tween(
+                            durationMillis = if (pushkar.chorus.music.ui.theme.ChorusMotion.isThermalSafe) 140 else 240,
+                            easing = pushkar.chorus.music.ui.theme.ChorusMotion.EaseGlide,
+                        ),
+                        label = "previewStripBottomGap",
+                    )
+                    Spacer(Modifier.height(stripTopGap))
+                    DefaultLyricPreviewStrip(
+                        positionProvider = { effectivePosition },
+                        textColor = TextBackgroundColor,
+                        onClick = onToggleInlineLyrics,
+                        visible = stripShown,
+                    )
+                    Spacer(Modifier.height(stripBottomGap))
                 } else {
                     Spacer(Modifier.height(if (showInlineLyrics) 4.dp else 16.dp))
                 }
@@ -916,7 +954,6 @@ internal fun ColumnScope.PlayerControls(
 
                     Box(modifier = Modifier.vibrantChrome(useChrome)) {
                     if (MaterialTheme.isNothingTheme) {
-                        // Exclusive hardware-style dotted seekbar — ONLY active when Nothing OS is ON
                         NothingDottedSeekbar(
                             value = seekValue,
                             valueRange = seekRange,
@@ -1236,6 +1273,59 @@ internal fun ColumnScope.PlayerControls(
 
                 Spacer(Modifier.height(24.dp))
 
+                PlayerTransportControls(
+                    playerStyle = playerStyle,
+                    playbackState = playbackState,
+                    effectiveIsPlaying = effectiveIsPlaying,
+                    isCasting = isCasting,
+                    castIsPlaying = castIsPlaying,
+                    castHandler = castHandler,
+                    canSkipPrevious = canSkipPrevious,
+                    canSkipNext = canSkipNext,
+                    repeatMode = repeatMode,
+                    textButtonColor = textButtonColor,
+                    iconButtonColor = iconButtonColor,
+                    sideButtonContainerColor = sideButtonContainerColor,
+                    sideButtonContentColor = sideButtonContentColor,
+                    isFullScreen = isFullScreen,
+                    showInlineLyrics = showInlineLyrics,
+                    showInlineQueue = showInlineQueue,
+                    sleepTimerEnabled = sleepTimerEnabled,
+                    sleepTimerTimeLeft = sleepTimerTimeLeft,
+                    onToggleInlineLyrics = onToggleInlineLyrics,
+                    onToggleInlineQueue = onToggleInlineQueue,
+                    onOpenAudioOutput = onOpenAudioOutput,
+                    onOpenSleepTimer = onOpenSleepTimer,
+                )
+}
+
+@Composable
+private fun PlayerTransportControls(
+    playerStyle: PlayerStyle,
+    playbackState: Int,
+    effectiveIsPlaying: Boolean,
+    isCasting: Boolean,
+    castIsPlaying: Boolean,
+    castHandler: pushkar.chorus.music.playback.CastConnectionHandler?,
+    canSkipPrevious: Boolean,
+    canSkipNext: Boolean,
+    repeatMode: Int,
+    textButtonColor: Color,
+    iconButtonColor: Color,
+    sideButtonContainerColor: Color,
+    sideButtonContentColor: Color,
+    isFullScreen: Boolean,
+    showInlineLyrics: Boolean,
+    showInlineQueue: Boolean,
+    sleepTimerEnabled: Boolean,
+    sleepTimerTimeLeft: Long,
+    onToggleInlineLyrics: () -> Unit,
+    onToggleInlineQueue: () -> Unit,
+    onOpenAudioOutput: () -> Unit,
+    onOpenSleepTimer: () -> Unit,
+) {
+                val playerConnection = LocalPlayerConnection.current ?: return
+
                 AnimatedVisibility(
                     visible = !isFullScreen,
                     enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
@@ -1330,21 +1420,6 @@ internal fun ColumnScope.PlayerControls(
                                 label = "cookieIndent",
                             )
 
-                            val rotation = if (effectiveIsPlaying) {
-                                val infiniteTransition = rememberInfiniteTransition(label = "rotation")
-                                infiniteTransition.animateFloat(
-                                    initialValue = 0f,
-                                    targetValue = 360f,
-                                    animationSpec = infiniteRepeatable(
-                                        animation = tween(8000, easing = LinearEasing),
-                                        repeatMode = RepeatMode.Restart
-                                    ),
-                                    label = "rotation"
-                                ).value
-                            } else {
-                                0f
-                            }
-
                             val playPauseAction: () -> Unit = {
                                 if (isCasting) {
                                     if (castIsPlaying) {
@@ -1368,6 +1443,20 @@ internal fun ColumnScope.PlayerControls(
                                     onClick = playPauseAction
                                 )
                             } else {
+                                val rotation = if (effectiveIsPlaying) {
+                                    val infiniteTransition = rememberInfiniteTransition(label = "rotation")
+                                    infiniteTransition.animateFloat(
+                                        initialValue = 0f,
+                                        targetValue = 360f,
+                                        animationSpec = infiniteRepeatable(
+                                            animation = tween(8000, easing = LinearEasing),
+                                            repeatMode = RepeatMode.Restart
+                                        ),
+                                        label = "rotation"
+                                    ).value
+                                } else {
+                                    0f
+                                }
                                 val cookieShape = remember(cookieIndent, rotation) {
                                     if (cookieIndent > 0f) WavyShape(9, cookieIndent, rotation) else null
                                 }

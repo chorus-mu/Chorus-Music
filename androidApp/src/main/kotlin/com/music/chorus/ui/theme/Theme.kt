@@ -281,25 +281,9 @@ fun chorusmusicTheme(
 
 @Composable
 private fun rememberAnimatedColorScheme(target: ColorScheme): ColorScheme {
-    var fromScheme by remember { mutableStateOf(target) }
-    var toScheme by remember { mutableStateOf(target) }
-    val progress = remember { Animatable(1f) }
-
-    LaunchedEffect(target) {
-        if (target == toScheme) return@LaunchedEffect
-        fromScheme = lerpColorScheme(fromScheme, toScheme, progress.value)
-        toScheme = target
-        progress.snapTo(0f)
-        progress.animateTo(
-            targetValue = 1f,
-            animationSpec = tween(durationMillis = THEME_FADE_DURATION_MS, easing = ThemeFadeEasing),
-        )
-    }
-
-    val fraction = progress.value
-    return remember(fromScheme, toScheme, fraction) {
-        if (fraction >= 1f) toScheme else lerpColorScheme(fromScheme, toScheme, fraction)
-    }
+    // Snap root MaterialTheme colorScheme immediately on track change to avoid ~50 full-tree
+    // recompositions over 420 ms at 120 Hz on every song transition.
+    return target
 }
 
 private fun lerpColorScheme(from: ColorScheme, to: ColorScheme, fraction: Float): ColorScheme {

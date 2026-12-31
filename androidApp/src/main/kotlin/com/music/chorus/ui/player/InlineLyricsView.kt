@@ -59,6 +59,7 @@ fun InlineLyricsView(
     controlsOpen: Boolean = true,
     onSetControlsOpen: ((Boolean) -> Unit)? = null,
     showActionButtons: Boolean = true,
+    showFullscreenButton: Boolean = true,
     allowSeekOnTap: Boolean = true,
     lyricColorOverride: Color? = null,
 ) {
@@ -217,6 +218,7 @@ fun InlineLyricsView(
                         onSetControlsOpen = onSetControlsOpen,
                         expectedVideoExtraMs = expectedVideoExtraMs,
                         showActionButtons = showActionButtons,
+                        showFullscreenButton = showFullscreenButton,
                         allowSeekOnTap = allowSeekOnTap,
                         lyricColorOverride = lyricColorOverride,
                         modifier = Modifier.fillMaxSize()

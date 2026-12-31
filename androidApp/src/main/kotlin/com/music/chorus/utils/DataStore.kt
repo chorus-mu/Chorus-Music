@@ -73,6 +73,10 @@ inline fun <reified T : Enum<T>> enumPreference(
     defaultValue: T,
 ) = ReadOnlyProperty<Any?, T> { _, _ -> context.dataStore[key].toEnum(defaultValue) }
 
+@Volatile
+@PublishedApi
+internal var cachedPreferences: Preferences? = null
+
 @Composable
 fun <T> rememberPreference(
     key: Preferences.Key<T>,
@@ -81,12 +85,19 @@ fun <T> rememberPreference(
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
 
+    val initialValue = remember(key) {
+        val prefs = cachedPreferences
+        if (prefs != null) prefs[key] ?: defaultValue else context.dataStore[key] ?: defaultValue
+    }
     val state =
-        remember {
+        remember(key) {
             context.dataStore.data
-                .map { it[key] ?: defaultValue }
+                .map { prefs ->
+                    cachedPreferences = prefs
+                    prefs[key] ?: defaultValue
+                }
                 .distinctUntilChanged()
-        }.collectAsState(context.dataStore[key] ?: defaultValue)
+        }.collectAsState(initialValue)
 
     return remember {
         object : MutableState<T> {
@@ -115,11 +126,18 @@ inline fun <reified T : Enum<T>> rememberEnumPreference(
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
 
-    val initialValue = context.dataStore[key].toEnum(defaultValue = defaultValue)
+    val initialValue = remember(key) {
+        val prefs = cachedPreferences
+        if (prefs != null) prefs[key].toEnum(defaultValue = defaultValue)
+        else context.dataStore[key].toEnum(defaultValue = defaultValue)
+    }
     val state =
-        remember {
+        remember(key) {
             context.dataStore.data
-                .map { it[key].toEnum(defaultValue = defaultValue) }
+                .map { prefs ->
+                    cachedPreferences = prefs
+                    prefs[key].toEnum(defaultValue = defaultValue)
+                }
                 .distinctUntilChanged()
         }.collectAsState(initialValue)
 

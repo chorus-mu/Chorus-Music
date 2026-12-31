@@ -128,9 +128,6 @@ class LockscreenActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0)
             overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, android.R.anim.fade_in, android.R.anim.fade_out)
-        } else {
-            @Suppress("DEPRECATION")
-            overridePendingTransition(0, 0)
         }
 
         if (finishImmediatelyIfUnlocked()) {
@@ -143,9 +140,6 @@ class LockscreenActivity : ComponentActivity() {
         // Show over keyguard (do NOT force screen on automatically so sleep and lock work properly)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true)
-        } else {
-            @Suppress("DEPRECATION")
-            window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -354,9 +348,6 @@ class LockscreenActivity : ComponentActivity() {
         if (isDismissing || isFinishing || isDestroyed) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(false)
-        } else {
-            @Suppress("DEPRECATION")
-            window.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
         }
         dismissWithFade()
     }
@@ -382,10 +373,6 @@ class LockscreenActivity : ComponentActivity() {
             if (!isFinishing && !isDestroyed) {
                 finish()
             }
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                @Suppress("DEPRECATION")
-                overridePendingTransition(0, android.R.anim.fade_out)
-            }
         }
     }
 
@@ -397,10 +384,6 @@ class LockscreenActivity : ComponentActivity() {
             ?.cancel(LockscreenPlayerManager.LOCKSCREEN_NOTIFICATION_ID)
         if (!isFinishing && !isDestroyed) {
             finish()
-        }
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            @Suppress("DEPRECATION")
-            overridePendingTransition(0, android.R.anim.fade_out)
         }
     }
 
@@ -442,10 +425,6 @@ class LockscreenActivity : ComponentActivity() {
 
     override fun finish() {
         super.finish()
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            @Suppress("DEPRECATION")
-            overridePendingTransition(0, android.R.anim.fade_out)
-        }
     }
 
     override fun onDestroy() {

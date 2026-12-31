@@ -20,7 +20,6 @@ class ChorusNotificationProvider(
     private val channelId: String,
     channelNameResourceId: Int,
     private val isLockscreenPlayerEnabled: () -> Boolean = { true },
-    private val onNotificationBuilt: (Notification) -> Unit = {},
 ) : MediaNotification.Provider {
 
     private val defaultProvider = DefaultMediaNotificationProvider(
@@ -60,9 +59,10 @@ class ChorusNotificationProvider(
         )
 
         val player = mediaSession.player
-        val shouldBeOngoing = player.mediaItemCount > 0 &&
-            player.playbackState != Player.STATE_IDLE &&
-            player.playbackState != Player.STATE_ENDED
+        val shouldBeOngoing =
+            player.playWhenReady &&
+                player.playbackState != Player.STATE_IDLE &&
+                player.playbackState != Player.STATE_ENDED
 
         val notification = mediaNotification.notification
         if (isGuest) {
@@ -79,10 +79,8 @@ class ChorusNotificationProvider(
             notification.flags = notification.flags and Notification.FLAG_ONGOING_EVENT.inv()
         }
 
-        // Keep the media notification visible in the shade/lockscreen even when
-        // the custom Lockscreen Player is enabled so playback controls stay accessible.
+        notification.flags = notification.flags or Notification.FLAG_ONLY_ALERT_ONCE
         notification.visibility = Notification.VISIBILITY_PUBLIC
-        onNotificationBuilt(notification)
 
         return MediaNotification(mediaNotification.notificationId, notification)
     }

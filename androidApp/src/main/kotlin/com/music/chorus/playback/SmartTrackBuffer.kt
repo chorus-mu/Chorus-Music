@@ -58,11 +58,13 @@ object SmartTrackBuffer {
 
     fun init(context: Context) {
         val dir = File(context.cacheDir, DIR_NAME)
-        val _ = runCatching {
-            if (dir.exists()) dir.deleteRecursively()
-            dir.mkdirs()
+        scope.launch {
+            val _ = runCatching {
+                if (dir.exists()) dir.deleteRecursively()
+                dir.mkdirs()
+            }
+            root = dir
         }
-        root = dir
     }
 
     fun setHolding(value: Boolean) {
@@ -96,6 +98,12 @@ object SmartTrackBuffer {
         )
 
         synchronized(lock) {
+            val existing = recordsByKey[mediaId]
+            if (existing != null && !existing.retired && existing.streamUrl == streamUrl &&
+                (existing.complete || existing.job?.isActive == true)
+            ) {
+                return
+            }
             val previous = recordsByKey.put(mediaId, record)
             if (previous != null) retireLocked(previous)
         }
@@ -176,6 +184,7 @@ object SmartTrackBuffer {
                 val total = record.totalBytes
                 if (record.complete && total > 0L && position >= total) return -1
 
+                val prefixToRead: Long
                 synchronized(lock) {
                     for ((start, bytes) in record.segments) {
                         val end = start + bytes.size
@@ -186,13 +195,13 @@ object SmartTrackBuffer {
                             return count
                         }
                     }
-                    val prefix = record.availablePrefix
-                    if (position < prefix && raf != null) {
-                        val want = minOf(length.toLong(), prefix - position).toInt()
-                        synchronized(raf) {
-                            raf.seek(position)
-                            return raf.read(buffer, offset, want)
-                        }
+                    prefixToRead = record.availablePrefix
+                }
+                if (position < prefixToRead && raf != null) {
+                    val want = minOf(length.toLong(), prefixToRead - position).toInt()
+                    synchronized(raf) {
+                        raf.seek(position)
+                        return raf.read(buffer, offset, want)
                     }
                 }
                 return 0

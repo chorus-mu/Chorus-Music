@@ -96,7 +96,7 @@ import pushkar.chorus.music.ui.component.Material3SettingsGroup
 import pushkar.chorus.music.ui.component.Material3SettingsItem
 import pushkar.chorus.music.ui.component.TopBarBackButton
 import pushkar.chorus.music.ui.component.TopBarHazeOverlay
-import pushkar.chorus.music.ui.screens.auth.ChorusAuthSheet
+import pushkar.chorus.music.ui.screens.auth.ChorusAuthPage
 import pushkar.chorus.music.ui.theme.NothingRed
 import pushkar.chorus.music.ui.theme.isNothingTheme
 import pushkar.chorus.music.ui.theme.nothing
@@ -148,7 +148,7 @@ fun AccountSettingsScreen(
         ChorusAccountManager.observeActiveAccount(context)
     }.collectAsState(initial = null)
 
-    var showChorusAuthSheet by remember { mutableStateOf(false) }
+    var showChorusAuthPage by remember { mutableStateOf(false) }
     var showEditChorusNameDialog by remember { mutableStateOf(false) }
     var showChorusLogoutDialog by remember { mutableStateOf(false) }
     var showLogoutDialog by remember { mutableStateOf(false) }
@@ -300,7 +300,7 @@ fun AccountSettingsScreen(
                                 }
                             } else {
                                 Surface(
-                                    onClick = { showChorusAuthSheet = true },
+                                    onClick = { showChorusAuthPage = true },
                                     shape = RoundedCornerShape(50),
                                     color = actionBg,
                                     border = actionBorder,
@@ -317,7 +317,7 @@ fun AccountSettingsScreen(
                         onClick = if (isChorusSignedIn) {
                             { navController.navigate("chorus_profile") { launchSingleTop = true } }
                         } else {
-                            { showChorusAuthSheet = true }
+                            { showChorusAuthPage = true }
                         },
                     ),
                     Material3SettingsItem(
@@ -666,10 +666,10 @@ fun AccountSettingsScreen(
             )
         }
 
-        if (showChorusAuthSheet) {
-            ChorusAuthSheet(
-                onDismiss = { showChorusAuthSheet = false },
-                onAuthenticated = { showChorusAuthSheet = false },
+        if (showChorusAuthPage) {
+            ChorusAuthPage(
+                onDismiss = { showChorusAuthPage = false },
+                onAuthenticated = { showChorusAuthPage = false },
             )
         }
 

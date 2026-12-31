@@ -62,7 +62,6 @@ import kotlinx.coroutines.launch
 import pushkar.chorus.music.LocalPlayerAwareWindowInsets
 import pushkar.chorus.music.R
 import pushkar.chorus.music.constants.ArtworkMorphEnabledKey
-import pushkar.chorus.music.constants.ImmersiveMotionMorphKey
 import pushkar.chorus.music.constants.MotionArtSource
 import pushkar.chorus.music.constants.MotionArtSourceKey
 import pushkar.chorus.music.constants.MotionArtEnabledKey
@@ -157,10 +156,6 @@ fun PlayerAppearanceSettings(
     )
     val (artworkMorphEnabled, onArtworkMorphEnabledChange) = rememberPreference(
         ArtworkMorphEnabledKey,
-        defaultValue = false,
-    )
-    val (immersiveMotionMorph, onImmersiveMotionMorphChange) = rememberPreference(
-        ImmersiveMotionMorphKey,
         defaultValue = false,
     )
     val (vinylTonearm, onVinylTonearmChange) = rememberPreference(
@@ -768,33 +763,6 @@ fun PlayerAppearanceSettings(
                             )
                         },
                         onClick = { onArtworkMorphEnabledChange(!artworkMorphEnabled) },
-                    ),
-                    Material3SettingsItem(
-                        icon = painterResource(R.drawable.gradient),
-                        title = { Text("Immersive Motion Art morph") },
-                        description = {
-                            Text(
-                                "Long-press Full Player artwork to morph Static Card ↔ Full-Bleed Motion Art (songs with Motion Art only)",
-                            )
-                        },
-                        trailingContent = {
-                            Switch(
-                                checked = immersiveMotionMorph,
-                                onCheckedChange = onImmersiveMotionMorphChange,
-                                thumbContent = {
-                                    Icon(
-                                        painter = painterResource(
-                                            id = if (immersiveMotionMorph) R.drawable.check else R.drawable.close,
-                                        ),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(SwitchDefaults.IconSize),
-                                    )
-                                },
-                            )
-                        },
-                        onClick = {
-                            onImmersiveMotionMorphChange(!immersiveMotionMorph)
-                        },
                     ),
                     Material3SettingsItem(
                         isHighlighted = (highlightKey == "Show codec on player"),

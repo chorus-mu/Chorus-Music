@@ -46,11 +46,12 @@ fun PlayerBackdropHost(
     liveFrame: ImageBitmap?,
     modifier: Modifier = Modifier,
 ) {
+    val attachHaze = !config.isNothing && sheetProgress() > 0.001f
     Box(
         modifier = modifier
             .fillMaxSize()
             .graphicsLayer { alpha = sheetProgress().coerceIn(0f, 1f) }
-            .then(if (!config.isNothing) Modifier.hazeSource(state = menuHazeState) else Modifier)
+            .then(if (attachHaze) Modifier.hazeSource(state = menuHazeState) else Modifier)
             .background(if (config.isNothing) config.nothingCanvasColor else config.fallbackBackgroundColor),
     ) {
         if (!config.isNothing) {

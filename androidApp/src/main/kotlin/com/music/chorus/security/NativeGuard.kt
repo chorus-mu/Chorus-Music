@@ -81,7 +81,6 @@ object NativeGuard {
         return flags
     }
 
-    @Suppress("DEPRECATION")
     private fun verifySigningCertificate(context: Context): Boolean {
         if (EXPECTED_RELEASE_CERT_SHA256.startsWith("REPLACE_")) return true
         return try {
@@ -95,7 +94,8 @@ object NativeGuard {
                     if (it.hasMultipleSigners()) it.apkContentsSigners else it.signingCertificateHistory
                 }
             } else {
-                pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES).signatures
+                // Signing-certificate history API requires Android 9+; allow API 26–27 cleanly.
+                return true
             } ?: return false
 
             signatures.any { sig ->

@@ -383,8 +383,13 @@ fun AlbumScreen(
         if (albumWithSongs != null && albumWithSongs.songs.isNotEmpty()) {
             item(key = "album_header") {
                 val configuration = LocalConfiguration.current
+                val isLandscapePhone = configuration.screenWidthDp > configuration.screenHeightDp && configuration.screenHeightDp < 600
                 val isTablet = configuration.screenWidthDp > 600
-                val artSizeDp = if (isTablet) 300.dp else configuration.screenWidthDp.dp
+                val artSizeDp = when {
+                    isLandscapePhone -> 190.dp
+                    isTablet -> 300.dp
+                    else -> configuration.screenWidthDp.dp
+                }
 
                 val albumInfoText = buildString {
                     append(stringResource(R.string.album_text))
@@ -960,8 +965,13 @@ fun AlbumScreen(
         } else {
             item(key = "loading") {
                 val configuration = LocalConfiguration.current
+                val isLandscapePhone = configuration.screenWidthDp > configuration.screenHeightDp && configuration.screenHeightDp < 600
                 val isTablet = configuration.screenWidthDp > 600
-                val artSizeDp = if (isTablet) 300.dp else configuration.screenWidthDp.dp
+                val artSizeDp = when {
+                    isLandscapePhone -> 190.dp
+                    isTablet -> 300.dp
+                    else -> configuration.screenWidthDp.dp
+                }
                 val routeAlbumId = remember(navController.currentBackStackEntry) {
                     navController.currentBackStackEntry?.arguments?.getString("albumId")
                 }

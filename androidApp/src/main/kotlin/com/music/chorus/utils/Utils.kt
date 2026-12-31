@@ -33,10 +33,9 @@ fun setAppLocale(context: Context, locale: Locale) {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         context.getSystemService(LocaleManager::class.java)?.applicationLocales = LocaleList(locale)
     } else {
-        val config = Configuration(context.resources.configuration)
-        config.setLocale(locale)
-        @Suppress("DEPRECATION")
-        context.resources.updateConfiguration(config, context.resources.displayMetrics)
+        androidx.appcompat.app.AppCompatDelegate.setApplicationLocales(
+            androidx.core.os.LocaleListCompat.create(locale),
+        )
     }
 }
 

@@ -34,8 +34,8 @@ internal class DensityConfiguration(
         val newDensityDpi = (originalDensityDpi * densityScale).roundToInt()
         config.densityDpi = newDensityDpi
         Timber.tag(TAG).i("Updated densityDpi to: $newDensityDpi")
-        @Suppress("DEPRECATION")
-        resources.updateConfiguration(config, resources.displayMetrics)
+        resources.displayMetrics.densityDpi = newDensityDpi
+        resources.displayMetrics.density = newDensityDpi / 160f
     }
 
     override fun onActivityCreated(activity: Activity) {

@@ -1,5 +1,3 @@
-@file:Suppress("DEPRECATION")
-
 package pushkar.chorus.music.ui.screens.lockscreen
 
 import android.app.KeyguardManager
@@ -43,14 +41,6 @@ object LockscreenBiometricHelper {
                         android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG or
                         android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK
                     )
-                    hasEnrolledBiometric = (canAuth == android.hardware.biometrics.BiometricManager.BIOMETRIC_SUCCESS)
-                }
-            } catch (_: Exception) {}
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            try {
-                val biometricManager = context.getSystemService(android.hardware.biometrics.BiometricManager::class.java)
-                if (biometricManager != null) {
-                    val canAuth = biometricManager.canAuthenticate()
                     hasEnrolledBiometric = (canAuth == android.hardware.biometrics.BiometricManager.BIOMETRIC_SUCCESS)
                 }
             } catch (_: Exception) {}

@@ -185,11 +185,11 @@ import kotlin.random.Random
 import java.util.Locale
 
 private const val UNSUNG_ALPHA = 0.45f
-private const val GLOW_ALPHA = 0.62f
-private val GLOW_RADIUS = 6.dp
-private val GLOW_ROOM = 10.dp
+private const val GLOW_ALPHA = 0.88f
+private val GLOW_RADIUS = 10.dp
+private val GLOW_ROOM = 14.dp
 private val WIPE_FEATHER = 18.dp
-private val WORD_RISE = 2.dp
+private val WORD_RISE = 3.5.dp
 private const val GROW_HEADROOM = 3f
 private val DUET_LANE = 44.dp
 
@@ -454,6 +454,7 @@ fun SyncedLyricsView(
     onSetControlsOpen: ((Boolean) -> Unit)? = null,
     expectedVideoExtraMs: Long = 0L,
     showActionButtons: Boolean = true,
+    showFullscreenButton: Boolean = true,
     allowSeekOnTap: Boolean = true,
     lyricColorOverride: Color? = null,
 ) {
@@ -752,6 +753,20 @@ fun SyncedLyricsView(
     var pendingSeekTargetMs by remember(currentSong?.song?.id, rawLyrics) { mutableStateOf<Long?>(null) }
     var pendingSeekSetAtMs by remember(currentSong?.song?.id, rawLyrics) { mutableStateOf(0.0) }
 
+    val lyricsCacheHash = remember(
+        rawLyrics,
+        neuralForcedAlignment,
+        mmsForcedAlignment,
+        vocalSeparationEnabled,
+        beatTrackerEnabled,
+    ) {
+        val modelSignature = (if (neuralForcedAlignment) 1 else 0) or
+            (if (vocalSeparationEnabled) 2 else 0) or
+            (if (beatTrackerEnabled) 4 else 0) or
+            (if (mmsForcedAlignment) 8 else 0)
+        ((rawLyrics.hashCode() * 31) xor modelSignature) xor (MmsForcedAligner.ALIGNMENT_VERSION * 997)
+    }
+
     LaunchedEffect(
         currentSong?.song?.id,
         rawLyrics,
@@ -761,19 +776,14 @@ fun SyncedLyricsView(
         beatTrackerEnabled,
         convertedSyllable,
         convertedSynced,
+        lyricsCacheHash,
     ) {
         VocalEnergyMonitor.resetTrackState()
         val songId = currentSong?.song?.id
         // Never overwrite native synced/TTML provider lyrics with forced alignment or stale caches.
         val shouldAlign = isPlainSource && (convertedSyllable || convertedSynced)
 
-        val modelSignature = (if (neuralForcedAlignment) 1 else 0) or
-            (if (vocalSeparationEnabled) 2 else 0) or
-            (if (beatTrackerEnabled) 4 else 0) or
-            (if (mmsForcedAlignment) 8 else 0)
-        val lyricsCacheHash = (rawLyrics.hashCode() * 31) xor modelSignature
-
-        if (isPlainSource && convertedSyllable && !songId.isNullOrBlank()) {
+        if (isPlainSource && (convertedSyllable || convertedSynced) && !songId.isNullOrBlank()) {
             val cached = withContext(Dispatchers.IO) {
                 LrcToTtmlConverter.loadCachedTtml(
                     cacheDir = context.cacheDir,
@@ -909,6 +919,17 @@ fun SyncedLyricsView(
                 beatAnchorsMs = beatResult?.beatTimesMs ?: LongArray(0),
                 downbeatAnchorsMs = beatResult?.downbeatTimesMs ?: LongArray(0),
             )
+        } else if (mmsForcedAlignment && MmsForcedAligner.isModelDownloaded(context.filesDir)) {
+            MmsForcedAligner.alignSyncedLines(
+                filesDir = context.filesDir,
+                mono16k = pcm16k,
+                lines = lines,
+                vocalGuideProbs32ms = probs,
+            ).ifEmpty {
+                withContext(Dispatchers.Default) {
+                    NeuralVocalAligner.alignLinesWithProbs(lines, probs)
+                }
+            }
         } else {
             withContext(Dispatchers.Default) {
                 NeuralVocalAligner.alignLinesWithProbs(lines, probs)
@@ -935,13 +956,13 @@ fun SyncedLyricsView(
         }
     }
 
-    DisposableEffect(currentSong?.song?.id, rawLyrics, convertedSyllable, convertedSynced, isPlainSource) {
+    DisposableEffect(currentSong?.song?.id, rawLyrics, convertedSyllable, convertedSynced, isPlainSource, lyricsCacheHash) {
         onDispose {
             if (isPlainSource && (convertedSyllable || convertedSynced) && alignedFromAudio && lines.any { !it.isGap && it.timeMs > 0L }) {
                 LrcToTtmlConverter.saveCachedTtml(
                     cacheDir = context.cacheDir,
                     songId = currentSong?.song?.id,
-                    rawHash = rawLyrics.hashCode(),
+                    rawHash = lyricsCacheHash,
                     lines = lines,
                     wordByWord = convertedSyllable,
                 )
@@ -1347,9 +1368,9 @@ fun SyncedLyricsView(
                 },
                 label = "syncedLyricScale"
             )
-            // Scale glow strictly by real vocal pressure: quiet/spoken lines (<= 0.28) stay crisp (0f),
-            // belted/sustained vocal peaks ramp smoothly up to GLOW_ALPHA.
-            val vocalGlowFraction = ((liveVocalPressure - 0.28f) / 0.42f).coerceIn(0f, 1f)
+            // Scale glow strictly by real vocal pressure: quiet/spoken lines (<= 0.22) stay crisp (0f),
+            // belted/sustained vocal peaks ramp smoothly and generously up to GLOW_ALPHA.
+            val vocalGlowFraction = ((liveVocalPressure - 0.22f) / 0.40f).coerceIn(0f, 1f)
             val glowTarget = if (isActive && renderEffectSupported && !isThermalSafe && !isNothing) {
                 GLOW_ALPHA * vocalGlowFraction
             } else {
@@ -1357,7 +1378,7 @@ fun SyncedLyricsView(
             }
             val glow by animateFloatAsState(
                 targetValue = glowTarget,
-                animationSpec = tween(220, easing = LYRIC_EASING),
+                animationSpec = tween(320, easing = LYRIC_EASING),
                 label = "syncedLyricGlow"
             )
             val alignEnd = duet && line.alignment == LyricAlignment.End
@@ -1494,6 +1515,7 @@ fun SyncedLyricsView(
                                     glowAlpha = glow,
                                     style = voiceStyle(style, line.text, alignEnd, duet),
                                     glowRoom = GLOW_ROOM,
+                                    glowLayerOutset = 16.dp,
                                     feather = isActive,
                                     alignEnd = alignEnd,
                                     laneLocked = duet,
@@ -1528,6 +1550,7 @@ fun SyncedLyricsView(
                             glowAlpha = glow,
                             style = voiceStyle(style, line.text, alignEnd, duet),
                             glowRoom = GLOW_ROOM,
+                            glowLayerOutset = 16.dp,
                             feather = isActive,
                             alignEnd = alignEnd,
                             laneLocked = duet,
@@ -1567,7 +1590,6 @@ fun SyncedLyricsView(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .revealBelow(subRevealProgress.asState())
-                                .padding(horizontal = GLOW_ROOM)
                                 .offset(y = -SUB_LYRIC_TUCK)
                                 .graphicsLayer { alpha = SUB_LYRIC_ALPHA },
                         ) {
@@ -1583,11 +1605,12 @@ fun SyncedLyricsView(
                                     clock = clock,
                                     color = lyricColor,
                                     dimAlpha = subTail,
-                                    glowAlpha = 0f,
+                                    glowAlpha = glow,
                                     style = voiceStyle(subStyle, subText, alignEnd, laneLocked = true),
-                                    glowRoom = 0.dp,
-                                    feather = false,
-                                    rise = false,
+                                    glowRoom = GLOW_ROOM,
+                                    glowLayerOutset = 16.dp,
+                                    feather = isActive,
+                                    rise = true,
                                     alignEnd = alignEnd,
                                     laneLocked = true,
                                     particleProgress = rowParticles,
@@ -1602,6 +1625,7 @@ fun SyncedLyricsView(
                                     onTextLayout = { subLayout = it },
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .padding(horizontal = GLOW_ROOM)
                                         .lyricParticles(subLayout, rowParticles, 0.dp),
                                 )
                             }
@@ -1666,8 +1690,12 @@ fun SyncedLyricsView(
                                 horizontalAlignment = if (alignEnd) Alignment.End else Alignment.Start,
                             ) {
                                 if (backing.isWordSynced && isSynced) {
+                                    val backingSung by remember(backing, clock) {
+                                        derivedStateOf { clock.longValue >= backing.endMs }
+                                    }
                                     val bgTail by animateFloatAsState(
-                                        targetValue = if (sung) 1f else UNSUNG_ALPHA,
+                                        targetValue = if (backingSung) 1f else UNSUNG_ALPHA,
+                                        animationSpec = tween(if (isThermalSafe) 140 else 280, easing = LYRIC_EASING),
                                         label = "bgLyricTail"
                                     )
                                     SweptLyricLine(
@@ -1675,16 +1703,15 @@ fun SyncedLyricsView(
                                         clock = clock,
                                         color = lyricColor,
                                         dimAlpha = bgTail,
-                                        glowAlpha = 0f,
+                                        glowAlpha = if (wanted) glow else 0f,
                                         style = voiceStyle(bStyle, backing.text, alignEnd, duet),
-                                        glowRoom = 0.dp,
+                                        glowRoom = GLOW_ROOM,
+                                        glowLayerOutset = 16.dp,
                                         feather = isActive || wanted,
-                                        rise = false,
+                                        rise = true,
                                         alignEnd = alignEnd,
                                         laneLocked = duet,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(start = GLOW_ROOM, end = GLOW_ROOM, bottom = GLOW_ROOM),
+                                        modifier = Modifier.fillMaxWidth(),
                                     )
                                 } else {
                                     Text(
@@ -1763,7 +1790,7 @@ fun SyncedLyricsView(
             .padding(end = 16.dp, bottom = 14.dp)
     ) {
         val inLyricsFullscreen = !controlsOpen
-        if (inLyricsFullscreen || !fullScreenLyrics) {
+        if (showFullscreenButton && (inLyricsFullscreen || !fullScreenLyrics)) {
             SyncedDiscToggleButton(
                 active = inLyricsFullscreen,
                 isLoading = false,
@@ -1985,14 +2012,27 @@ private fun LyricLine.romanizedSubLine(romaji: String): LyricLine {
                 LyricWord(src.startMs, src.endMs.coerceAtLeast(src.startMs + 1L), match.value)
             }
         } else {
-            // Piecewise alignment against real source word timestamps so pauses and stretched
-            // syllables stay locked to the vocal instead of drifting across a flat linear span.
+            // Character-length weighted projection against real source word timestamps so pauses,
+            // stretched syllables, and different word counts sweep smoothly in lockstep with the
+            // main line instead of jumping abruptly.
             val totalLen = romaji.length.coerceAtLeast(1).toFloat()
-            val lastIdx = words.lastIndex
+            val weights = FloatArray(words.size) { words[it].text.length.coerceAtLeast(1).toFloat() }
+            val totalWeight = weights.sum().coerceAtLeast(1f)
+            val cumulative = FloatArray(words.size)
+            var running = 0f
+            for (i in words.indices) {
+                running += weights[i] / totalWeight
+                cumulative[i] = running
+            }
             fun mapPosToMs(charPos: Int): Long {
-                val f = (charPos / totalLen).coerceIn(0f, 1f) * words.size
-                val wordIdx = f.toInt().coerceIn(0, lastIdx)
-                val localFrac = (f - wordIdx).coerceIn(0f, 1f)
+                val frac = (charPos / totalLen).coerceIn(0f, 1f)
+                var wordIdx = 0
+                while (wordIdx < words.lastIndex && frac > cumulative[wordIdx]) {
+                    wordIdx++
+                }
+                val prevCum = if (wordIdx == 0) 0f else cumulative[wordIdx - 1]
+                val span = (cumulative[wordIdx] - prevCum).coerceAtLeast(1e-4f)
+                val localFrac = ((frac - prevCum) / span).coerceIn(0f, 1f)
                 val src = words[wordIdx]
                 return src.startMs + ((src.endMs - src.startMs).coerceAtLeast(0L) * localFrac).toLong()
             }
@@ -2006,7 +2046,8 @@ private fun LyricLine.romanizedSubLine(romaji: String): LyricLine {
     return copy(
         text = romaji,
         words = projectedWords,
-        timingSource = takeIf { it.isWordSynced },
+        // Use the projected word timings directly so revealedChars() never mismatches romaji length.
+        timingSource = null,
     )
 }
 

@@ -251,12 +251,30 @@ private fun AboutAppCard() {
                 contentAlignment = Alignment.Center
             ) {
                 if (rotation <= 90f) {
-                    Image(
-                        painter = painterResource(R.drawable.ic_launcher_nobg),
-                        contentDescription = null,
-                        colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onSurface),
-                        modifier = Modifier.fillMaxSize()
-                    )
+                    val aboutCtx = LocalContext.current
+                    val activeSeason = remember(aboutCtx) {
+                        runCatching { pushkar.chorus.music.utils.IconUtils.resolveActiveSeason(aboutCtx) }.getOrNull()
+                    }
+                    when (activeSeason) {
+                        pushkar.chorus.music.utils.SeasonalIcon.NEW_YEAR -> Image(
+                            painter = painterResource(R.drawable.ic_launcher_new_year_src),
+                            contentDescription = null,
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        pushkar.chorus.music.utils.SeasonalIcon.CHRISTMAS -> Image(
+                            painter = painterResource(R.drawable.ic_launcher_christmas_src),
+                            contentDescription = null,
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        null -> Image(
+                            painter = painterResource(R.drawable.ic_launcher_nobg),
+                            contentDescription = null,
+                            colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onSurface),
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                 } else {
                     coil3.compose.AsyncImage(
                         model = "https://github.com/pushkarverse.png",

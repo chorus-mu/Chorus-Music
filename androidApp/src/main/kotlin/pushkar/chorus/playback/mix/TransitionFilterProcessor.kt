@@ -161,7 +161,7 @@ class TransitionFilterProcessor : BaseAudioProcessor() {
         isFilterOpen() && isEqFlat() && !echoEngaged &&
             abs(targetHeadroomGain - 1f) < 0.005f && abs(currentHeadroomGain - 1f) < 0.005f
 
-    override fun isActive(): Boolean = super.isActive()
+    override fun isActive(): Boolean = super.isActive() && !isBypassed()
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT &&

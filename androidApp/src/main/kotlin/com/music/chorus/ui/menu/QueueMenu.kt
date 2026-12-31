@@ -543,7 +543,7 @@ fun QueueMenu(
                                         action = "pushkar.chorus.music.ACTION_CLEAR_SONG_CACHE"
                                         putExtra("songId", mediaMetadata.id)
                                     }
-                                    pushkar.chorus.music.widget.MusicWidgetReceiver.startMusicServiceSafely(
+                                    pushkar.chorus.music.playback.MusicService.startMusicServiceSafely(
                                         context,
                                         intent,
                                         allowForeground = false,

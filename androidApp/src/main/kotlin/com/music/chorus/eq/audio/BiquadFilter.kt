@@ -153,7 +153,12 @@ class BiquadFilter(
         return output
     }
 
-    fun processStereo(inputLeft: Double, inputRight: Double): Pair<Double, Double> {
+    var stereoOutL: Double = 0.0
+        private set
+    var stereoOutR: Double = 0.0
+        private set
+
+    fun processStereoInPlace(inputLeft: Double, inputRight: Double) {
         val c = coeffs
         var outL = c.b0 * inputLeft + z1L
         if (!outL.isFinite()) {
@@ -174,7 +179,13 @@ class BiquadFilter(
             z1R = c.b1 * inputRight - c.a1 * outR + z2R
             z2R = c.b2 * inputRight - c.a2 * outR
         }
-        return outL to outR
+        stereoOutL = outL
+        stereoOutR = outR
+    }
+
+    fun processStereo(inputLeft: Double, inputRight: Double): Pair<Double, Double> {
+        processStereoInPlace(inputLeft, inputRight)
+        return stereoOutL to stereoOutR
     }
 
     fun reset() {

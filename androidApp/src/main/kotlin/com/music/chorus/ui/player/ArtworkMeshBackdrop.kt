@@ -54,9 +54,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
+import kotlin.math.cbrt
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.random.Random
@@ -64,14 +66,13 @@ import kotlin.random.Random
 internal val FallbackBackdropColor = Color(0xFF121212)
 
 private const val MESH_PX = 120
-private const val MESH_GRID = 6
+private const val MESH_GRID = 4
 private const val MESH_SAMPLE = 120
-private const val MESH_TEX = 32
-private const val MESH_BLUR_PASSES = 3
-private const val MESH_BLUR_RADIUS = 1
+private const val MESH_TEX = 192
+private const val MESH_CACHE_VERSION = "v2"
 private const val MESH_FADE_MS = 900
-private const val MESH_LIVE_FADE_MS = 100
-private const val MESH_DEFAULT_VIBRANCE = 1.12f
+private const val MESH_LIVE_FADE_MS = 200
+private const val MESH_DEFAULT_VIBRANCE = 1.18f
 private const val MESH_FLOOR = 0.045f
 private const val MESH_ATTEMPTS = 4
 private const val MESH_RETRY_DELAY_MS = 1_500L
@@ -86,7 +87,7 @@ fun cachedArtworkMesh(
 ): ImageBitmap? {
     if (artworkUrl.isNullOrBlank()) return null
     val vibrance = (MESH_DEFAULT_VIBRANCE * vibranceMultiplier).coerceIn(0.5f, 1.8f)
-    return meshCache.get("$artworkUrl|$vibrance")
+    return meshCache.get("$MESH_CACHE_VERSION|$artworkUrl|$vibrance")
 }
 
 @Composable
@@ -98,7 +99,7 @@ fun rememberArtworkMesh(
     val context = LocalContext.current
     val vibrance = (MESH_DEFAULT_VIBRANCE * vibranceMultiplier).coerceIn(0.5f, 1.8f)
     val cacheKey = remember(artworkUrl, vibrance) {
-        artworkUrl?.let { "$it|$vibrance" }
+        artworkUrl?.let { "$MESH_CACHE_VERSION|$it|$vibrance" }
     }
     var stillMesh by remember(cacheKey) {
         mutableStateOf(cacheKey?.let { meshCache.get(it) })
@@ -199,14 +200,6 @@ private fun isLikelyBlackFrame(bitmap: Bitmap): Boolean {
     return (sumLuma.toFloat() / count) < 8f
 }
 
-/**
- * Renders the artwork mesh backdrop anchored cleanly to the sleeve's bottom edge:
- * - Row 0 (the artwork's bottom edge) is held from `y = 0` down to [seamY]
- *   with zero horizontal or vertical drift so the join stays invisible.
- * - Below [seamY], the pre-blurred 32x32 mesh stretches via hardware bilinear sampling.
- * - Rapid track skips and motion art updates bake the in-flight blend before fading,
- *   preventing flicker or black flashes.
- */
 @Composable
 fun ArtworkMeshBackdrop(
     mesh: ImageBitmap?,
@@ -214,29 +207,30 @@ fun ArtworkMeshBackdrop(
     fadeDurationMs: Int = MESH_FADE_MS,
     reduceMotion: Boolean = false,
     live: Boolean = false,
+    trackKey: Any? = null,
     alpha: () -> Float = { 1f },
     modifier: Modifier = Modifier,
 ) {
     var shown by remember { mutableStateOf<ImageBitmap?>(mesh) }
     var incoming by remember { mutableStateOf<ImageBitmap?>(null) }
+    var lastTrackKey by remember { mutableStateOf<Any?>(trackKey) }
     val fade = remember { Animatable(0f) }
-    val effectiveFadeMs = if (live) MESH_LIVE_FADE_MS else fadeDurationMs.coerceIn(240, 8_000)
-    val following by rememberUpdatedState(live)
+    val isTrackChange = trackKey != null && trackKey != lastTrackKey
+    val effectiveFadeMs = if (live && !isTrackChange) MESH_LIVE_FADE_MS else fadeDurationMs.coerceIn(240, 8_000)
+    val following by rememberUpdatedState(live && !isTrackChange)
 
-    LaunchedEffect(mesh, reduceMotion, effectiveFadeMs) {
+    LaunchedEffect(mesh, reduceMotion, effectiveFadeMs, trackKey) {
         val next = mesh
-        val interrupted = incoming != null
-        incoming?.let { pending ->
-            val base = shown
-            shown = if (base != null) blendedMesh(base, pending, fade.value) else pending
+        val changedTrack = trackKey != null && trackKey != lastTrackKey
+        if (changedTrack) lastTrackKey = trackKey
+        val pending = incoming
+        if (pending != null && fade.value >= 0.35f) {
+            shown = pending
         }
         incoming = null
         fade.snapTo(0f)
 
-        if (next == null) {
-            return@LaunchedEffect
-        }
-        if (next === shown) return@LaunchedEffect
+        if (next == null || next === shown) return@LaunchedEffect
         if (shown == null || reduceMotion || effectiveFadeMs <= 0) {
             shown = next
             return@LaunchedEffect
@@ -244,7 +238,7 @@ fun ArtworkMeshBackdrop(
         incoming = next
         fade.animateTo(
             targetValue = 1f,
-            animationSpec = if (interrupted || following) {
+            animationSpec = if (following && !changedTrack) {
                 tween(durationMillis = MESH_LIVE_FADE_MS, easing = androidx.compose.animation.core.LinearEasing)
             } else {
                 tween(durationMillis = effectiveFadeMs, easing = ArtworkMorphEasing)
@@ -307,36 +301,22 @@ private fun DrawScope.drawMeshImage(
     if (alpha <= 0.001f) return
     val w = size.width.roundToInt().coerceAtLeast(1)
     val h = size.height.roundToInt().coerceAtLeast(1)
-    val seamPx = seamY.roundToInt().coerceIn(0, h)
-    if (seamY > 0.5f && seamPx > 0) {
-        drawImage(
-            image = image,
-            srcOffset = IntOffset.Zero,
-            srcSize = IntSize(image.width, 1),
-            dstOffset = IntOffset.Zero,
-            dstSize = IntSize(w, seamPx),
-            alpha = alpha,
-            filterQuality = FilterQuality.Low,
-        )
-    }
-    val bodyH = (h - seamPx).coerceAtLeast(0)
-    if (bodyH > 0) {
-        drawImage(
-            image = image,
-            srcOffset = IntOffset.Zero,
-            srcSize = IntSize(image.width, image.height),
-            dstOffset = IntOffset(0, seamPx),
-            dstSize = IntSize(w, bodyH),
-            alpha = alpha,
-            filterQuality = FilterQuality.Low,
-        )
-    }
+    drawImage(
+        image = image,
+        srcOffset = IntOffset.Zero,
+        srcSize = IntSize(image.width, image.height),
+        dstOffset = IntOffset.Zero,
+        dstSize = IntSize(w, h),
+        alpha = alpha,
+        filterQuality = FilterQuality.Medium,
+    )
 }
 
 @Composable
 fun FullArtworkBlurBackdrop(
     blurredCover: ImageBitmap?,
     reduceMotion: Boolean = false,
+    fadeDurationMs: Int = 520,
     alpha: () -> Float = { 1f },
     modifier: Modifier = Modifier,
 ) {
@@ -344,7 +324,7 @@ fun FullArtworkBlurBackdrop(
     var incoming by remember { mutableStateOf<ImageBitmap?>(null) }
     val fade = remember { Animatable(0f) }
 
-    LaunchedEffect(blurredCover, reduceMotion) {
+    LaunchedEffect(blurredCover, reduceMotion, fadeDurationMs) {
         if (blurredCover == null) {
             if (shown == null) return@LaunchedEffect
             incoming = null
@@ -358,17 +338,16 @@ fun FullArtworkBlurBackdrop(
             return@LaunchedEffect
         }
         if (blurredCover === shown) return@LaunchedEffect
-        if (incoming != null) {
+        if (incoming != null && fade.value >= 0.35f) {
             shown = incoming
-            fade.snapTo(0f)
         }
         incoming = blurredCover
         fade.snapTo(0f)
         fade.animateTo(
             targetValue = 1f,
             animationSpec = tween(
-                durationMillis = if (ChorusMotion.isThermalSafe) 160 else 320,
-                easing = ChorusMotion.EaseGlide,
+                durationMillis = if (ChorusMotion.isThermalSafe) 180 else fadeDurationMs.coerceIn(260, 1_400),
+                easing = ArtworkMorphEasing,
             ),
         )
         shown = blurredCover
@@ -530,13 +509,112 @@ internal fun meshOfPixels(
     }
 
     val orderedGrid = if (scrambleRows) rotateBelowSeam(grid, rows, cols, seed) else grid
-    val resampled = resampleSmoothstep(orderedGrid, rows, cols, MESH_TEX)
-    repeat(MESH_BLUR_PASSES) {
-        boxBlurInts(resampled, MESH_TEX, MESH_TEX, MESH_BLUR_RADIUS, horizontal = true)
-        boxBlurInts(resampled, MESH_TEX, MESH_TEX, MESH_BLUR_RADIUS, horizontal = false)
-    }
+    val resampled = resampleOklabC2Dithered(orderedGrid, rows, cols, MESH_TEX)
     return resampled to MESH_TEX
 }
+
+private fun resampleOklabC2Dithered(
+    grid: IntArray,
+    rows: Int,
+    cols: Int,
+    texSize: Int,
+): IntArray {
+
+    val labL = FloatArray(rows * cols)
+    val labA = FloatArray(rows * cols)
+    val labB = FloatArray(rows * cols)
+    val lab = FloatArray(3)
+    for (i in grid.indices) {
+        val c = grid[i]
+        rgbToOklab((c shr 16) and 0xFF, (c shr 8) and 0xFF, c and 0xFF, lab)
+        labL[i] = lab[0]
+        labA[i] = lab[1]
+        labB[i] = lab[2]
+    }
+
+    val out = IntArray(texSize * texSize)
+    val maxIdx = (texSize - 1).coerceAtLeast(1).toFloat()
+    for (ty in 0 until texSize) {
+        val gy = (ty / maxIdx) * (rows - 1)
+        val y0 = gy.toInt().coerceIn(0, rows - 1)
+        val y1 = (y0 + 1).coerceIn(0, rows - 1)
+        val fy = smootherStep(gy - y0)
+        for (tx in 0 until texSize) {
+            val gx = (tx / maxIdx) * (cols - 1)
+            val x0 = gx.toInt().coerceIn(0, cols - 1)
+            val x1 = (x0 + 1).coerceIn(0, cols - 1)
+            val fx = smootherStep(gx - x0)
+
+            val i00 = y0 * cols + x0
+            val i10 = y0 * cols + x1
+            val i01 = y1 * cols + x0
+            val i11 = y1 * cols + x1
+
+            val l = bilerpF(labL[i00], labL[i10], labL[i01], labL[i11], fx, fy)
+            val a = bilerpF(labA[i00], labA[i10], labA[i01], labA[i11], fx, fy)
+            val b = bilerpF(labB[i00], labB[i10], labB[i01], labB[i11], fx, fy)
+
+            val dither = triangularDither(tx, ty)
+            out[ty * texSize + tx] = oklabToArgbDithered(l, a, b, dither)
+        }
+    }
+    return out
+}
+
+private fun bilerpF(v00: Float, v10: Float, v01: Float, v11: Float, fx: Float, fy: Float): Float {
+    val top = v00 + (v10 - v00) * fx
+    val bot = v01 + (v11 - v01) * fx
+    return top + (bot - top) * fy
+}
+
+private fun srgbToLinear(v: Float): Float =
+    if (v <= 0.04045f) v / 12.92f else ((v + 0.055f) / 1.055f).toDouble().pow(2.4).toFloat()
+
+private fun linearToSrgb(v: Float): Float {
+    val c = v.coerceIn(0f, 1f)
+    return if (c <= 0.0031308f) c * 12.92f else (1.055 * c.toDouble().pow(1.0 / 2.4) - 0.055).toFloat()
+}
+
+private fun cbrtF(x: Float): Float =
+    if (x == 0f) 0f else cbrt(x.toDouble()).toFloat()
+
+private fun rgbToOklab(rInt: Int, gInt: Int, bInt: Int, out: FloatArray) {
+    val r = srgbToLinear(rInt / 255f)
+    val g = srgbToLinear(gInt / 255f)
+    val b = srgbToLinear(bInt / 255f)
+    val l = cbrtF(0.4122214708f * r + 0.5363325363f * g + 0.0514459929f * b)
+    val m = cbrtF(0.2119034982f * r + 0.6806995451f * g + 0.1073969566f * b)
+    val s = cbrtF(0.0883024619f * r + 0.2817188376f * g + 0.6299787005f * b)
+    out[0] = 0.2104542553f * l + 0.7936177850f * m - 0.0040720468f * s
+    out[1] = 1.9779984951f * l - 2.4285922050f * m + 0.4505937099f * s
+    out[2] = 0.0259040371f * l + 0.7827717662f * m - 0.8086757660f * s
+}
+
+private fun oklabToArgbDithered(L: Float, a: Float, b: Float, dither: Float): Int {
+    val l_ = L + 0.3963377774f * a + 0.2158037573f * b
+    val m_ = L - 0.1055613458f * a - 0.0638541728f * b
+    val s_ = L - 0.0894841775f * a - 1.2914855480f * b
+    val l = l_ * l_ * l_
+    val m = m_ * m_ * m_
+    val s = s_ * s_ * s_
+    val lr = +4.0767416621f * l - 3.3077115913f * m + 0.2309699292f * s
+    val lg = -1.2684380046f * l + 2.6097574011f * m - 0.3413193965f * s
+    val lb = -0.0041960863f * l - 0.7034186147f * m + 1.7076147010f * s
+    val r = (linearToSrgb(lr) * 255f + dither).roundToInt().coerceIn(0, 255)
+    val g = (linearToSrgb(lg) * 255f + dither).roundToInt().coerceIn(0, 255)
+    val bb = (linearToSrgb(lb) * 255f + dither).roundToInt().coerceIn(0, 255)
+    return (0xFF shl 24) or (r shl 16) or (g shl 8) or bb
+}
+
+private fun hash01(x: Int, y: Int, seed: Int): Float {
+    var h = x * 374761393 + y * 668265263 + seed * 1442695041
+    h = (h xor (h ushr 13)) * 1274126177
+    h = h xor (h ushr 16)
+    return (h and 0xFFFFFF) / 16777215f
+}
+
+private fun triangularDither(x: Int, y: Int): Float =
+    (hash01(x, y, 1) + hash01(x, y, 2) - 1f) * 1.1f
 
 private fun liftColor(argb: Int, vibrance: Float, hsl: FloatArray): Int {
     rgbToHsl((argb shr 16) and 0xFF, (argb shr 8) and 0xFF, argb and 0xFF, hsl)

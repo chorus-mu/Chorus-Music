@@ -154,7 +154,7 @@ fun UpdateScreen(navController: NavHostController) {
         val liveData = WorkManager.getInstance(context)
             .getWorkInfosForUniqueWorkLiveData("update_download")
         val observer = androidx.lifecycle.Observer<List<WorkInfo>> { workInfos ->
-            val workInfo = workInfos?.firstOrNull() ?: return@Observer
+            val workInfo = workInfos.firstOrNull() ?: return@Observer
 
             when (workInfo.state) {
                 WorkInfo.State.RUNNING -> {
@@ -359,7 +359,7 @@ fun UpdateScreen(navController: NavHostController) {
                     AnimatedActionButton(
                         text = "Download from site",
                         onClick = {
-                            runCatching {
+                            val _ = runCatching {
                                 context.startActivity(
                                     Intent(Intent.ACTION_VIEW, Uri.parse("https://chorusmusic.fun"))
                                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),

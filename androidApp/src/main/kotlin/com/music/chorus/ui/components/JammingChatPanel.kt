@@ -134,6 +134,7 @@ fun JammingChatPanel(
     isConnected: Boolean,
     chatInput: String,
     typingUsers: List<String> = emptyList(),
+    mentionMembers: List<String> = emptyList(),
     replyLookup: Map<String, ChatMessage> = emptyMap(),
     currentTrackTitle: String? = null,
     nextTrackTitle: String? = null,
@@ -1462,6 +1463,78 @@ fun JammingChatPanel(
             }
 
             if (!showingLyricsTab) {
+                val mentionMatch = remember(chatInput) {
+                    Regex("(^|\\s)@([A-Za-z0-9_.-]*)$").find(chatInput)
+                }
+                val mentionQuery = mentionMatch?.groupValues?.getOrNull(2)?.lowercase()
+                val mentionSuggestions = remember(mentionQuery, mentionMembers) {
+                    if (mentionQuery == null) {
+                        emptyList()
+                    } else {
+                        buildList {
+                            if ("all".startsWith(mentionQuery)) {
+                                add("all" to "Notify everyone in the room")
+                            }
+                            mentionMembers
+                                .map { it.trim() }
+                                .filter { it.isNotEmpty() && !it.equals("all", ignoreCase = true) }
+                                .distinctBy { it.lowercase() }
+                                .filter { it.lowercase().startsWith(mentionQuery) || mentionQuery.isEmpty() }
+                                .take(5)
+                                .forEach { name ->
+                                    add(name to "Mention member")
+                                }
+                        }
+                    }
+                }
+                AnimatedVisibility(visible = mentionSuggestions.isNotEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = if (isNothing) tokens.surface2 else colors.surfaceContainerHigh,
+                        border = if (isNothing) BorderStroke(1.dp, tokens.border) else null,
+                        tonalElevation = 4.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp),
+                    ) {
+                        Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                            mentionSuggestions.forEach { (handle, subtitle) ->
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            val match = mentionMatch ?: return@clickable
+                                            val prefixEnd = match.range.first + match.groupValues[1].length
+                                            val updated = chatInput.substring(0, prefixEnd) + "@$handle "
+                                            onInputChange(updated)
+                                        }
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                ) {
+                                    Text(
+                                        text = "@$handle",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (handle == "all") {
+                                            if (isNothing) NothingRed else colors.primary
+                                        } else {
+                                            colors.onSurface
+                                        },
+                                    )
+                                    Text(
+                                        text = subtitle,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 Spacer(Modifier.height(10.dp))
 
                 // Multi-line rounded message composer

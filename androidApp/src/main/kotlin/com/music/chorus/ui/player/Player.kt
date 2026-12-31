@@ -82,6 +82,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.add
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -96,6 +98,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularWavyProgressIndicator
@@ -194,7 +198,6 @@ import pushkar.chorus.music.LocalDownloadUtil
 import pushkar.chorus.music.LocalPlayerConnection
 import pushkar.chorus.music.R
 import pushkar.chorus.music.constants.ArtworkMorphEnabledKey
-import pushkar.chorus.music.constants.ImmersiveMotionMorphKey
 import pushkar.chorus.music.constants.AudioQuality
 import pushkar.chorus.music.constants.AudioQualityKey
 import pushkar.chorus.music.constants.DarkModeKey
@@ -298,6 +301,7 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.geometry.Size
 
@@ -341,6 +345,7 @@ fun BottomSheetPlayer(
     pureBlack: Boolean,
     navBarCollapseFraction: Float = 0f,
     pinnedCollapsedOffsetY: Density.() -> Float = { 0f },
+    collapsedStartPadding: Dp = 0.dp,
 ) {
     val context = LocalContext.current
     val database = LocalDatabase.current
@@ -353,7 +358,6 @@ fun BottomSheetPlayer(
     val showCodecOnPlayer by rememberPreference(pushkar.chorus.music.constants.ShowCodecOnPlayerKey, false)
     val hidePlayerSlider by rememberPreference(pushkar.chorus.music.constants.HidePlayerSliderKey, false)
     val artworkMorphEnabled by rememberPreference(ArtworkMorphEnabledKey, defaultValue = false)
-    val immersiveMotionMorph by rememberPreference(ImmersiveMotionMorphKey, defaultValue = false)
     val activeBlendDurationMs by playerConnection.activeBlendDurationMs.collectAsState()
     val isAutomixBlending = activeBlendDurationMs > 0L
     val artworkCrossfadeMillis = remember(activeBlendDurationMs) {
@@ -370,7 +374,7 @@ fun BottomSheetPlayer(
         trackChoreography.artwork.value ?: mediaMetadata
     }
     val detailMetadata = trackChoreography.detail.value ?: mediaMetadata
-    val ambientMetadata = if (isAutomixBlending) mediaMetadata else (trackChoreography.ambient.value ?: mediaMetadata)
+    val ambientMetadata = mediaMetadata
 
     val isLocalMedia = mediaMetadata?.id?.isLocalMediaId() == true
 
@@ -451,8 +455,7 @@ fun BottomSheetPlayer(
         albumArtistName = prewarmedAlbumArtist,
     )
     val isPlayerExpandedForArbiter = !state.isCollapsed && !state.isDismissed
-    val isFullBleedForArbiter = artworkStyle == pushkar.chorus.music.constants.PlayerArtworkStyle.FULL_BLEED ||
-        (immersiveMotionMorph && artworkStyle == pushkar.chorus.music.constants.PlayerArtworkStyle.CARD)
+    val isFullBleedForArbiter = artworkStyle == pushkar.chorus.music.constants.PlayerArtworkStyle.FULL_BLEED
     val isCanvasStyleForArbiter = artworkStyle == pushkar.chorus.music.constants.PlayerArtworkStyle.CARD ||
         artworkStyle == pushkar.chorus.music.constants.PlayerArtworkStyle.FULL_BLEED
     LaunchedEffect(isPlayerExpandedForArbiter, isFullBleedForArbiter, isCanvasStyleForArbiter) {
@@ -997,22 +1000,14 @@ fun BottomSheetPlayer(
         derivedStateOf { !state.isCollapsed && !state.isDismissed }
     }
     LaunchedEffect(isPlaying, isCasting, isForeground, isSheetExpandedForPoll) {
-        if (!isCasting && isForeground) {
+        if (!isCasting && isForeground && isSheetExpandedForPoll) {
             if (sliderPosition == null) {
                 position = playerConnection.player.currentPosition
                 duration = playerConnection.player.duration
             }
-            if (isPlaying && isSheetExpandedForPoll) {
+            if (isPlaying) {
                 while (isActive) {
-                    delay(100)
-                    if (sliderPosition == null) {
-                        position = playerConnection.player.currentPosition
-                        duration = playerConnection.player.duration
-                    }
-                }
-            } else if (isPlaying) {
-                while (isActive) {
-                    delay(500)
+                    delay(200)
                     if (sliderPosition == null) {
                         position = playerConnection.player.currentPosition
                         duration = playerConnection.player.duration
@@ -1196,48 +1191,8 @@ fun BottomSheetPlayer(
         ?: playerConnection.player.currentMediaItem?.mediaMetadata?.artworkUri?.toString()
     val heroDensity = LocalDensity.current
     val isBgLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val songHasMotionArt = enableCanvas && prewarmedCanvas != null
-    val canImmersiveMorph = immersiveMotionMorph && songHasMotionArt && !isBgLandscape && !videoMode && !isNothing
-    val activeFullBleedArt = artworkStyle == pushkar.chorus.music.constants.PlayerArtworkStyle.FULL_BLEED ||
-        (canImmersiveMorph && artworkStyle == pushkar.chorus.music.constants.PlayerArtworkStyle.CARD)
+    val activeFullBleedArt = artworkStyle == pushkar.chorus.music.constants.PlayerArtworkStyle.FULL_BLEED
     val songFullBleedMode = activeFullBleedArt && !isBgLandscape && !videoMode
-    var isHeroCardMorphed by remember(mediaMetadata?.id, artworkStyle) {
-        mutableStateOf(artworkStyle == pushkar.chorus.music.constants.PlayerArtworkStyle.CARD)
-    }
-    LaunchedEffect(canImmersiveMorph, songFullBleedMode, artworkStyle) {
-        if (!canImmersiveMorph || !songFullBleedMode) {
-            isHeroCardMorphed = artworkStyle == pushkar.chorus.music.constants.PlayerArtworkStyle.CARD
-        }
-    }
-    val cardMorphProgress by animateFloatAsState(
-        targetValue = if (canImmersiveMorph && !isDefaultOverlayOpen && isHeroCardMorphed) 1f else 0f,
-        animationSpec = if (ChorusMotion.isThermalSafe) {
-            tween(durationMillis = 1_000, easing = androidx.compose.animation.core.CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f))
-        } else {
-            tween(durationMillis = 3_600, easing = androidx.compose.animation.core.CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f))
-        },
-        label = "heroCardMorphProgress",
-    )
-    // Fire PaperBurnMorphOverlay ONLY on an actual Immersive <-> Card long-press toggle —
-    // never when opening, closing, or switching between Lyrics and Queue.
-    var burnTransitionActive by remember(mediaMetadata?.id) { mutableStateOf(false) }
-    var lastMorphedState by remember(mediaMetadata?.id) { mutableStateOf(isHeroCardMorphed) }
-    LaunchedEffect(isHeroCardMorphed) {
-        if (isHeroCardMorphed != lastMorphedState) {
-            lastMorphedState = isHeroCardMorphed
-            burnTransitionActive = canImmersiveMorph && !isDefaultOverlayOpen
-        }
-    }
-    LaunchedEffect(cardMorphProgress, isDefaultOverlayOpen, isHeroCardMorphed) {
-        if (isDefaultOverlayOpen) {
-            burnTransitionActive = false
-        } else if (isHeroCardMorphed && cardMorphProgress >= 0.998f) {
-            burnTransitionActive = false
-        } else if (!isHeroCardMorphed && cardMorphProgress <= 0.002f) {
-            burnTransitionActive = false
-        }
-    }
-    val heroLongPressHaptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val fullBleedCardProgress = if (songFullBleedMode) {
         defaultCollapseProgress().coerceIn(0f, 1f)
     } else {
@@ -1251,7 +1206,6 @@ fun BottomSheetPlayer(
     val useFullBleedDockTarget =
         songFullBleedMode &&
             fullBleedCardProgress < 0.5f &&
-            (!canImmersiveMorph || cardMorphProgress < 0.5f) &&
             !backgroundThumbnailUrl.isNullOrBlank()
     val artworkDock = remember(state, heroDensity) {
         PlayerArtworkDock(
@@ -1266,12 +1220,7 @@ fun BottomSheetPlayer(
         artworkDock.updateFullBleedTarget(useFullBleedDockTarget)
     }
 
-    var burnRootSize by remember { mutableStateOf(androidx.compose.ui.geometry.Size.Zero) }
-    var thumbOriginInRoot by remember { mutableStateOf(Offset.Zero) }
-    val burnProgress = if (isHeroCardMorphed) cardMorphProgress else (1f - cardMorphProgress)
-    val isBurnRendering = burnTransitionActive && canImmersiveMorph && !isDefaultOverlayOpen && !queueDragging &&
-        burnProgress < 0.998f
-    val precomputedMesh = if (!isNothing && (defaultPlayerTheme == pushkar.chorus.music.constants.DefaultPlayerTheme.MESH || canImmersiveMorph)) {
+    val precomputedMesh = if (!isNothing && defaultPlayerTheme == pushkar.chorus.music.constants.DefaultPlayerTheme.MESH) {
         rememberArtworkMesh(
             artworkUrl = ambientMetadata?.thumbnailUrl,
             vibranceMultiplier = defaultMeshIntensity,
@@ -1338,19 +1287,13 @@ fun BottomSheetPlayer(
         state = state,
         modifier = modifier,
         background = {
-            val isMorphImmersiveState = canImmersiveMorph && !isHeroCardMorphed
-            val effectiveBackdropTheme = if (isMorphImmersiveState) {
-                pushkar.chorus.music.constants.DefaultPlayerTheme.MESH
-            } else {
-                defaultPlayerTheme
-            }
             val backdropConfig = remember(
                 isNothing,
                 nothingTokens.canvas,
                 bottomSheetBackgroundColor,
                 ambientMetadata?.thumbnailUrl,
                 gradientColors,
-                effectiveBackdropTheme,
+                defaultPlayerTheme,
                 overlayActiveForVisuals,
                 defaultLyricsQueueBlur,
                 defaultMeshIntensity,
@@ -1361,9 +1304,8 @@ fun BottomSheetPlayer(
                 mediaMetadata?.id,
                 enableCanvas,
                 prewarmedCanvas,
-                canImmersiveMorph,
+                motionArtFrame,
                 songFullBleedMode,
-                isHeroCardMorphed,
                 playerStyle,
             ) {
                 PlayerBackdropConfig(
@@ -1372,19 +1314,18 @@ fun BottomSheetPlayer(
                     fallbackBackgroundColor = bottomSheetBackgroundColor,
                     artworkUrl = ambientMetadata?.thumbnailUrl,
                     gradientColors = gradientColors,
-                    theme = effectiveBackdropTheme,
+                    theme = defaultPlayerTheme,
                     overlayOpen = overlayActiveForVisuals,
                     blurOnOverlay = defaultLyricsQueueBlur,
                     vibranceMultiplier = defaultMeshIntensity,
                     fadeDurationMs = when {
                         videoMode -> minOf(defaultBackdropCrossfadeMs, 260)
-                        canImmersiveMorph -> 1_200
                         activeBlendDurationMs > 0L -> activeBlendDurationMs.coerceIn(900L, 8_000L).toInt()
-                        else -> defaultBackdropCrossfadeMs
+                        else -> maxOf(defaultBackdropCrossfadeMs, 650)
                     },
                     reduceMotion = state.isCollapsed,
                     trackKey = mediaMetadata?.id,
-                    canvasActive = true,
+                    canvasActive = enableCanvas && prewarmedCanvas != null && motionArtFrame != null,
                     isDefaultStyle = playerStyle == PlayerStyle.DEFAULT,
                 )
             }
@@ -1404,67 +1345,15 @@ fun BottomSheetPlayer(
                     0f
                 }
             }
-            if (isBurnRendering) {
-                val outgoingTheme = if (isHeroCardMorphed) {
-                    pushkar.chorus.music.constants.DefaultPlayerTheme.MESH
-                } else {
-                    defaultPlayerTheme
-                }
-                val incomingTheme = if (isHeroCardMorphed) {
-                    defaultPlayerTheme
-                } else {
-                    pushkar.chorus.music.constants.DefaultPlayerTheme.MESH
-                }
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .onGloballyPositioned { coords ->
-                            burnRootSize = androidx.compose.ui.geometry.Size(
-                                coords.size.width.toFloat(),
-                                coords.size.height.toFloat(),
-                            )
-                        },
-                ) {
-                    PlayerBackdropHost(
-                        config = backdropConfig.copy(theme = outgoingTheme, fadeDurationMs = 0),
-                        menuHazeState = playerMenuHaze,
-                        sheetProgress = { state.progress },
-                        collapseProgress = defaultCollapseProgress,
-                        seamY = seamYProvider,
-                        precomputedMesh = precomputedMesh,
-                        liveFrame = if (outgoingTheme == defaultPlayerTheme) liveFrameForBackdrop else null,
-                    )
-                    PlayerBackdropHost(
-                        config = backdropConfig.copy(theme = incomingTheme, fadeDurationMs = 0),
-                        menuHazeState = playerMenuHaze,
-                        sheetProgress = { state.progress },
-                        collapseProgress = defaultCollapseProgress,
-                        seamY = seamYProvider,
-                        precomputedMesh = precomputedMesh,
-                        liveFrame = if (incomingTheme == defaultPlayerTheme) liveFrameForBackdrop else null,
-                        modifier = Modifier.paperBurnRevealClip(
-                            active = true,
-                            progress = { burnProgress },
-                        ),
-                    )
-                }
-            } else {
-                PlayerBackdropHost(
-                    config = backdropConfig,
-                    menuHazeState = playerMenuHaze,
-                    sheetProgress = { state.progress },
-                    collapseProgress = defaultCollapseProgress,
-                    seamY = seamYProvider,
-                    precomputedMesh = precomputedMesh,
-                    liveFrame = liveFrameForBackdrop,
-                    modifier = Modifier.onGloballyPositioned { coords ->
-                        burnRootSize = androidx.compose.ui.geometry.Size(
-                            coords.size.width.toFloat(),
-                            coords.size.height.toFloat(),
-                        )
-                    },
-                )
-            }
+            PlayerBackdropHost(
+                config = backdropConfig,
+                menuHazeState = playerMenuHaze,
+                sheetProgress = { state.progress },
+                collapseProgress = defaultCollapseProgress,
+                seamY = seamYProvider,
+                precomputedMesh = precomputedMesh,
+                liveFrame = liveFrameForBackdrop,
+            )
         },
         onDismiss = {
             playerConnection.service.clearAutomix()
@@ -1475,11 +1364,30 @@ fun BottomSheetPlayer(
         collapsedContent = {
         },
         pinnedCollapsedContent = {
-            MiniPlayer(
-                positionState = positionState,
-                durationState = durationState,
-                navBarCollapseFraction = navBarCollapseFraction,
-            )
+            if (collapsedStartPadding > 0.dp) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .windowInsetsPadding(
+                            WindowInsets.systemBars
+                                .only(WindowInsetsSides.Horizontal)
+                                .union(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+                        )
+                        .padding(start = collapsedStartPadding)
+                ) {
+                    MiniPlayer(
+                        positionState = positionState,
+                        durationState = durationState,
+                        navBarCollapseFraction = navBarCollapseFraction,
+                    )
+                }
+            } else {
+                MiniPlayer(
+                    positionState = positionState,
+                    durationState = durationState,
+                    navBarCollapseFraction = navBarCollapseFraction,
+                )
+            }
         },
         pinnedCollapsedOffsetY = pinnedCollapsedOffsetY,
         overlayContent = {
@@ -1613,7 +1521,7 @@ fun BottomSheetPlayer(
 
                     val landscapeCurve = remember { androidx.compose.animation.core.CubicBezierEasing(0.41f, 0f, 0.12f, 0.99f) }
                     val controlsWeight by animateFloatAsState(
-                        targetValue = if (showInlineLyrics) 0.65f else 1f,
+                        targetValue = if (showInlineLyrics || showInlineQueue) 0.65f else 1f,
                         animationSpec = tween(durationMillis = 320, easing = landscapeCurve),
                         label = "landscapeControlsWeight"
                     )
@@ -1621,11 +1529,27 @@ fun BottomSheetPlayer(
                     Row(
                         modifier = Modifier
                             .windowInsetsPadding(
-                                WindowInsets.systemBars.only(WindowInsetsSides.Horizontal).add(verticalWindowInsets)
+                                WindowInsets.systemBars
+                                    .union(WindowInsets.displayCutout)
+                                    .only(WindowInsetsSides.Horizontal)
+                                    .add(verticalWindowInsets)
                             )
-                            .padding(bottom = 24.dp)
+                            .padding(bottom = 8.dp)
                             .fillMaxSize()
                     ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                            modifier = Modifier
+                                .weight(controlsWeight, false)
+                                .fillMaxHeight()
+                                .verticalScroll(rememberScrollState())
+                        ) {
+                            mediaMetadata?.let {
+                                controlsContent(it)
+                            }
+                        }
+
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
@@ -1649,27 +1573,28 @@ fun BottomSheetPlayer(
                             }
                             Box(modifier = Modifier.fillMaxSize()) {
                                 val density = LocalDensity.current
-                                val statusBarTopPx = WindowInsets.systemBars.asPaddingValues().calculateTopPadding().let { with(density) { it.toPx() } }
+                                // Parent Row already applies verticalWindowInsets, so MorphingTrackHeaderRow's
+                                // thumbnail sits strictly at (PlayerHorizontalPadding, 8.dp) inside this pane.
                                 val targetCenterX = with(density) { (PlayerHorizontalPadding + if (videoMode) 32.dp else 24.dp).toPx() }
-                                val targetCenterY = statusBarTopPx + with(density) { (8.dp + if (videoMode) 18.dp else 24.dp).toPx() }
+                                val targetCenterY = with(density) { (8.dp + if (videoMode) 18.dp else 24.dp).toPx() }
                                 val targetThumbPx = with(density) { (if (videoMode) 64.dp else 48.dp).toPx() }
-                                var artCenterFractionY by remember { mutableFloatStateOf(0.34f) }
+                                var artCenterFractionY by remember { mutableFloatStateOf(0.50f) }
                                 Box(
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .graphicsLayer {
-                                            val p = defaultCollapseProgress()
-                                            val artSide = minOf(size.width, size.height).coerceAtLeast(1f) * 0.88f
-                                            val targetScale = (targetThumbPx / artSide).coerceIn(0.12f, 0.35f)
+                                            val p = defaultCollapseProgress().coerceIn(0f, 1f)
+                                            val artSide = (minOf(size.width, size.height) - with(density) { (PlayerHorizontalPadding * 2).toPx() }).coerceAtLeast(1f)
+                                            val targetScale = (targetThumbPx / artSide).coerceIn(0.10f, 0.40f)
                                             val s = 1f - (1f - targetScale) * p
-                                            val originY = artCenterFractionY.coerceIn(0.20f, 0.55f)
+                                            val originY = artCenterFractionY.coerceIn(0.20f, 0.80f)
                                             val srcCenterY = size.height * originY
                                             transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, originY)
                                             scaleX = s
                                             scaleY = s
                                             translationX = (targetCenterX - size.width / 2f) * p
                                             translationY = (targetCenterY - srcCenterY) * p
-                                            alpha = if (p < 0.50f) 1f else (1f - ((p - 0.50f) / 0.35f)).coerceIn(0f, 1f)
+                                            alpha = if (p < 0.82f) 1f else (1f - ((p - 0.82f) / 0.18f)).coerceIn(0f, 1f)
                                         }
                                 ) {
                                     Thumbnail(
@@ -1679,7 +1604,7 @@ fun BottomSheetPlayer(
                                             .onGloballyPositioned { coords ->
                                                 val h = coords.size.height
                                                 if (h > 0 && defaultCollapseProgress() < 0.02f) {
-                                                    val nextOrigin = (coords.boundsInParent().center.y / h).coerceIn(0.20f, 0.55f)
+                                                    val nextOrigin = (coords.boundsInParent().center.y / h).coerceIn(0.20f, 0.80f)
                                                     if (kotlin.math.abs(nextOrigin - artCenterFractionY) > 0.01f) {
                                                         artCenterFractionY = nextOrigin
                                                     }
@@ -1687,11 +1612,11 @@ fun BottomSheetPlayer(
                                             },
                                         isPlayerExpanded = isExpandedProvider,
                                         isLandscape = true,
-                                        enableMusicVideoSurface = musicVideoEnabled && !state.isDismissed,
+                                        enableMusicVideoSurface = musicVideoEnabled && !state.isCollapsed && !state.isDismissed,
                                         onToggleVideoFullscreen = { MusicVideoEngine.setFullscreen(true) },
                                         onOpenVideoQuality = { showVideoQualitySheet = true },
                                         artScale = artScale,
-                                        artworkMorphEnabled = artworkMorphEnabled && (!songFullBleedMode || fullBleedCardProgress > 0.5f || (canImmersiveMorph && cardMorphProgress >= 0.5f)),
+                                        artworkMorphEnabled = artworkMorphEnabled && (!songFullBleedMode || fullBleedCardProgress > 0.5f),
                                         crossfadeMillis = artworkCrossfadeMillis,
                                         artworkMetadataOverride = artworkMetadata,
                                         onMorphActiveChange = { isArtworkMorphActive = it },
@@ -1738,6 +1663,7 @@ fun BottomSheetPlayer(
                                                         showInlineLyrics = false
                                                         showInlineQueue = false
                                                     },
+                                                    collapseProgress = defaultCollapseProgress,
                                                     showThumbnail = true,
                                                     isVideo = videoMode,
                                                     isClassic = isClassicStyle,
@@ -1842,21 +1768,6 @@ fun BottomSheetPlayer(
                                     }
                                 }
                             }
-                            }
-
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier
-                                .weight(controlsWeight, false)
-                                .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Top))
-                        ) {
-                            Spacer(Modifier.weight(1f))
-
-                            mediaMetadata?.let {
-                                controlsContent(it)
-                            }
-
-                            Spacer(Modifier.weight(1f))
                         }
                     }
                 }
@@ -1868,8 +1779,6 @@ fun BottomSheetPlayer(
                     LaunchedEffect(deckVisible, isDefaultOverlayOpen) {
                         kotlinx.coroutines.coroutineScope {
                             if (deckVisible) {
-                                // Animate reveal & alpha together on the same spring as the returning card
-                                // so the upper artwork Box never snaps height on frame 0.
                                 launch {
                                     deckReveal.animateTo(
                                         targetValue = 1f,
@@ -1909,27 +1818,14 @@ fun BottomSheetPlayer(
                             showInlineLyrics = false
                             showInlineQueue = false
                         }
-                        val heroHaptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-                        val heroBottomFadeFraction = 0.52f * (1f - defaultCollapseProgress()) * (1f - cardMorphProgress)
+                        val heroBottomFadeFraction = 0.52f * (1f - defaultCollapseProgress())
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .layout { measurable, constraints ->
                                     val p = defaultCollapseProgress()
-                                    val cm = cardMorphProgress.coerceIn(0f, 1f)
-                                    val rawFullW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
-                                    val rawFullH = heroHeightPx.coerceAtLeast(1f)
-                                    val cardSizePx = (rawFullW - (pushkar.chorus.music.constants.PlayerCardHorizontalPadding * 2).toPx()).coerceAtLeast(180.dp.toPx())
-                                    val cardLeftPx = (rawFullW - cardSizePx) / 2f
-                                    val cardTopPx = statusTopPx + 56.dp.toPx()
-
-                                    // Zero-resize morph: keep the hero bounds fixed at full-bleed so PaperBurnMorphOverlay
-                                    // drives the entire transition cleanly without resizing the card.
-                                    val geomCm = if (canImmersiveMorph) 0f else cm
-                                    val baseW = androidx.compose.ui.util.lerp(rawFullW, cardSizePx, geomCm)
-                                    val baseH = androidx.compose.ui.util.lerp(rawFullH, cardSizePx, geomCm)
-                                    val baseX = androidx.compose.ui.util.lerp(0f, cardLeftPx, geomCm)
-                                    val baseY = androidx.compose.ui.util.lerp(0f, cardTopPx, geomCm)
+                                    val baseW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
+                                    val baseH = heroHeightPx.coerceAtLeast(1f)
 
                                     val thumbSizePx = 48.dp.toPx()
                                     val targetLeft = 30.dp.toPx()
@@ -1937,8 +1833,8 @@ fun BottomSheetPlayer(
 
                                     val w = androidx.compose.ui.util.lerp(baseW, thumbSizePx, p).roundToInt().coerceAtLeast(1)
                                     val h = androidx.compose.ui.util.lerp(baseH, thumbSizePx, p).roundToInt().coerceAtLeast(1)
-                                    val x = androidx.compose.ui.util.lerp(baseX, targetLeft, p).roundToInt()
-                                    val y = androidx.compose.ui.util.lerp(baseY, targetTop, p).roundToInt()
+                                    val x = androidx.compose.ui.util.lerp(0f, targetLeft, p).roundToInt()
+                                    val y = androidx.compose.ui.util.lerp(0f, targetTop, p).roundToInt()
 
                                     val placeable = measurable.measure(
                                         constraints.copy(minWidth = w, maxWidth = w, minHeight = h, maxHeight = h)
@@ -1953,29 +1849,17 @@ fun BottomSheetPlayer(
                                     .fillMaxSize()
                                     .graphicsLayer {
                                         val p = defaultCollapseProgress().coerceIn(0f, 1f)
-                                        val cm = cardMorphProgress.coerceIn(0f, 1f)
-                                        // Real-time per-dot reveal: Hero stays 100% visible underneath during the burn
-                                        // while Thumbnail above clips to dots (Immersive -> Card) or punches holes
-                                        // (Card -> Immersive). Zero 50% midpoint pop!
-                                        val heroVisible = if (canImmersiveMorph && !isBurnRendering && isHeroCardMorphed) 0f else 1f
-                                        alpha = state.progress.coerceIn(0f, 1f) * heroVisible
+                                        alpha = state.progress.coerceIn(0f, 1f)
                                         val swipeCorner = androidx.compose.ui.unit.lerp(
                                             0.dp,
                                             pushkar.chorus.music.constants.PlayerCardCornerRadius,
                                             ((1f - state.progress.coerceIn(0f, 1f)) * 2.5f).coerceIn(0f, 1f),
                                         )
-                                        val baseCorner = androidx.compose.ui.unit.lerp(
-                                            swipeCorner,
-                                            pushkar.chorus.music.constants.PlayerCardCornerRadius,
-                                            cm,
-                                        )
-                                        val corner = androidx.compose.ui.unit.lerp(baseCorner, 10.dp, p).toPx().coerceAtLeast(0f)
+                                        val corner = androidx.compose.ui.unit.lerp(swipeCorner, 10.dp, p).toPx().coerceAtLeast(0f)
                                         shape = RoundedCornerShape(corner)
                                         clip = true
                                     }
                                     .then(
-                                        // Avoid CompositingStrategy.Offscreen + BlendMode.DstIn over TextureView:
-                                        // hardware video surfaces can render blank/stale inside offscreen mask layers.
                                         if (heroCanvas != null) {
                                             Modifier.clipToBounds()
                                         } else {
@@ -1989,28 +1873,14 @@ fun BottomSheetPlayer(
                                                 indication = null,
                                                 onClick = heroReturnToArtwork,
                                             )
-                                        } else if (canImmersiveMorph) {
-                                            Modifier.pointerInput(mediaMetadata?.id, canImmersiveMorph) {
-                                                detectTapGestures(
-                                                    onLongPress = {
-                                                        heroHaptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                                                        burnTransitionActive = true
-                                                        isHeroCardMorphed = !isHeroCardMorphed
-                                                    },
-                                                )
-                                            }
                                         } else {
                                             Modifier
                                         }
                                     )
                                     .playerArtworkDockTarget(
                                         dock = artworkDock,
-                                        fullBleed = cardMorphProgress < 0.5f,
-                                        cornerRadius = androidx.compose.ui.unit.lerp(
-                                            0.dp,
-                                            pushkar.chorus.music.constants.PlayerCardCornerRadius,
-                                            cardMorphProgress.coerceIn(0f, 1f),
-                                        ),
+                                        fullBleed = true,
+                                        cornerRadius = 0.dp,
                                     )
                             ) {
                             val heroArtRequest = remember(backgroundThumbnailUrl, context) {
@@ -2043,7 +1913,7 @@ fun BottomSheetPlayer(
                                 }
                             }
                             val heroStaticArtAlpha by animateFloatAsState(
-                                targetValue = if (showHeroCanvas && isHeroCanvasReady && (!canImmersiveMorph || isBurnRendering || !isHeroCardMorphed)) 0f else 1f,
+                                targetValue = if (showHeroCanvas && isHeroCanvasReady) 0f else 1f,
                                 animationSpec = tween(
                                     durationMillis = if (ChorusMotion.isThermalSafe) 120 else 360,
                                     easing = ChorusMotion.EaseGlide,
@@ -2051,7 +1921,8 @@ fun BottomSheetPlayer(
                                 label = "heroStaticArtAlpha",
                             )
                             val heroTier = pushkar.chorus.music.ui.utils.RenderQualityController.tier.value
-                            val useHeroTrackMorph = artworkMorphEnabled
+                            val isHeroDocked = defaultCollapseProgress() > 0.5f
+                            val useHeroTrackMorph = artworkMorphEnabled && !isHeroDocked
                             val heroMeltAnim = remember { Animatable(0f) }
                             LaunchedEffect(mediaMetadata?.id, useHeroTrackMorph, artworkCrossfadeMillis) {
                                 if (useHeroTrackMorph && !state.isCollapsed && !state.isDismissed) {
@@ -2074,6 +1945,50 @@ fun BottomSheetPlayer(
                             val meltZoom = if (useHeroTrackMorph) 1f + meltWave * 0.08f else 1f
                             val meltBlurPx = if (useHeroTrackMorph) meltWave * 12f else 0f
 
+                            if (isHeroDocked) {
+                                val dockSlideDir = remember(mediaMetadata?.id) {
+                                    val idx = playerConnection.player.currentMediaItemIndex
+                                    idx
+                                }
+                                var lastDockIdx by remember { mutableStateOf(dockSlideDir) }
+                                var heroDockDir by remember { mutableStateOf(1) }
+                                if (dockSlideDir != lastDockIdx) {
+                                    heroDockDir = if (dockSlideDir >= lastDockIdx) 1 else -1
+                                    lastDockIdx = dockSlideDir
+                                }
+                                AnimatedContent(
+                                    targetState = mediaMetadata?.id to backgroundThumbnailUrl,
+                                    contentKey = { it.first },
+                                    transitionSpec = {
+                                        val dir = heroDockDir
+                                        val dur = if (ChorusMotion.isThermalSafe) 140 else 240
+                                        (androidx.compose.animation.slideInHorizontally(
+                                            animationSpec = tween(dur, easing = ChorusMotion.EaseGlide),
+                                            initialOffsetX = { (it * 0.65f * dir).toInt() },
+                                        ) + fadeIn(tween(dur, easing = ChorusMotion.EaseGlide)))
+                                            .togetherWith(
+                                                androidx.compose.animation.slideOutHorizontally(
+                                                    animationSpec = tween(dur, easing = ChorusMotion.EaseGlide),
+                                                    targetOffsetX = { (-it * 0.65f * dir).toInt() },
+                                                ) + fadeOut(tween((dur * 0.85f).toInt(), easing = ChorusMotion.EaseGlide)),
+                                            )
+                                            .using(androidx.compose.animation.SizeTransform(clip = true))
+                                    },
+                                    label = "dockedHeroThumbSlide",
+                                    modifier = Modifier.fillMaxSize(),
+                                ) { (_, thumbUrl) ->
+                                    AsyncImage(
+                                        model = ImageRequest.Builder(context)
+                                            .data(thumbUrl)
+                                            .size(160)
+                                            .crossfade(false)
+                                            .build(),
+                                        contentDescription = null,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                }
+                            } else {
                             AsyncImage(
                                 model = heroArtRequest,
                                 contentDescription = null,
@@ -2102,22 +2017,25 @@ fun BottomSheetPlayer(
                                         }
                                     )
                             )
+                            }
                             val playHeroCanvas by remember(isPlaying, state, queueDragging) {
                                 derivedStateOf {
                                     isPlaying && !state.isCollapsed && !queueDragging
                                 }
                             }
-                            val showMotionInHero = showHeroCanvas && heroCanvas != null && (!canImmersiveMorph || isBurnRendering || !isHeroCardMorphed)
-                            if (showMotionInHero) {
+                            if (showHeroCanvas && heroCanvas != null) {
                                 MotionArtPlayer(
                                     primaryUrl = heroCanvas.animated,
                                     fallbackUrl = heroCanvas.videoUrl,
-                                    isPlaying = playHeroCanvas && (!canImmersiveMorph || isBurnRendering || !isHeroCardMorphed),
+                                    isPlaying = playHeroCanvas,
                                     surfaceTag = "player_hero",
                                     fadeBottomFraction = heroBottomFadeFraction,
                                     onReadyChanged = { isHeroCanvasReady = it },
                                     modifier = Modifier.fillMaxSize().graphicsLayer {
-                                        alpha = if (canImmersiveMorph && !isBurnRendering && isHeroCardMorphed) 0f else 1f
+                                        // Hide live video layer cleanly while docked so the directional
+                                        // 48x48 AnimatedContent thumbnail slides smoothly without releasing
+                                        // the underlying video decoder.
+                                        alpha = if (isHeroDocked) 0f else 1f
                                         if (useHeroTrackMorph && meltWave > 0.01f) {
                                             scaleX = meltZoom
                                             scaleY = meltZoom
@@ -2130,14 +2048,9 @@ fun BottomSheetPlayer(
                                 ) {
                                         { bmp ->
                                             val img = bmp.asImageBitmap()
-                                            val sampled = computeImageLuminance(img)
                                             val pixel = bmp.getPixel(bmp.width / 2, bmp.height / 2)
-                                            if (sampled != null) {
-                                                motionArtColor = Color(pixel)
-                                                motionArtFrame = img
-                                            } else {
-                                                bmp.recycle()
-                                            }
+                                            motionArtColor = Color(pixel)
+                                            motionArtFrame = img
                                         }
                                     } else {
                                         null
@@ -2186,16 +2099,6 @@ fun BottomSheetPlayer(
                             }
                         }
                     }
-                    }
-
-                    // Full-screen Paper Burn Morph behind all player controls (title, buttons, seek bar stay crisp on top)
-                    // and covering the entire mesh + full-bleed hero edge-to-edge. Strictly disabled in Queue/Lyrics.
-                    if (isBurnRendering && burnProgress > 0.002f) {
-                        PaperBurnMorphOverlay(
-                            progress = { burnProgress },
-                            reverse = false,
-                            modifier = Modifier.fillMaxSize(),
-                        )
                     }
 
                     val bottomPadding by animateDpAsState(
@@ -2492,16 +2395,6 @@ fun BottomSheetPlayer(
                                             top = 8.dp,
                                             bottom = reservedBottomDp,
                                         )
-                                        .onGloballyPositioned { coords ->
-                                            thumbOriginInRoot = coords.localToRoot(Offset.Zero)
-                                        }
-                                        .paperBurnRevealClip(
-                                            active = isBurnRendering && songFullBleedMode && canImmersiveMorph,
-                                            progress = { burnProgress },
-                                            invert = !isHeroCardMorphed,
-                                            rootSize = { burnRootSize },
-                                            offsetInRoot = { thumbOriginInRoot },
-                                        )
                                         .graphicsLayer {
                                             val p = defaultCollapseProgress()
                                             val baseH = if (restingUpperBoxHeightPx > 0) {
@@ -2520,14 +2413,7 @@ fun BottomSheetPlayer(
                                             scaleY = s
                                             translationX = (targetCenterX - size.width / 2f) * p
                                             translationY = restingDeltaY * (1f - p) + (targetCenterY - curCenterY) * p
-                                            alpha = if (songFullBleedMode && !canImmersiveMorph) {
-                                                0f
-                                            } else if (songFullBleedMode && canImmersiveMorph) {
-                                                // During burn, PaperBurnRevealShape clips Thumbnail in real time from Frame 1.
-                                                if (isBurnRendering || isHeroCardMorphed) 1f else 0f
-                                            } else {
-                                                1f
-                                            }
+                                            alpha = if (songFullBleedMode) 0f else 1f
                                         }
                                         .then(
                                             if (isDefaultOverlayOpen && !songFullBleedMode) {
@@ -2536,18 +2422,6 @@ fun BottomSheetPlayer(
                                                     indication = null,
                                                     onClick = returnToArtwork,
                                                 )
-                                            } else if (songFullBleedMode && canImmersiveMorph && !isDefaultOverlayOpen) {
-                                                Modifier.pointerInput(mediaMetadata?.id, canImmersiveMorph) {
-                                                    detectTapGestures(
-                                                        onLongPress = {
-                                                            heroLongPressHaptic.performHapticFeedback(
-                                                                androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress,
-                                                            )
-                                                            burnTransitionActive = true
-                                                            isHeroCardMorphed = !isHeroCardMorphed
-                                                        },
-                                                    )
-                                                }
                                             } else {
                                                 Modifier
                                             }
@@ -2557,7 +2431,7 @@ fun BottomSheetPlayer(
                                         sliderPositionProvider = sliderPositionProvider,
                                         modifier = Modifier.nestedScroll(state.preUpPostDownNestedScrollConnection),
                                         isPlayerExpanded = isExpandedProvider,
-                                        enableMusicVideoSurface = musicVideoEnabled && !state.isDismissed,
+                                        enableMusicVideoSurface = musicVideoEnabled && !state.isCollapsed && !state.isDismissed,
                                         onToggleVideoFullscreen = { MusicVideoEngine.setFullscreen(true) },
                                         onOpenVideoQuality = { showVideoQualitySheet = true },
                                         artScale = 1f,
@@ -2566,7 +2440,7 @@ fun BottomSheetPlayer(
                                         canvasArtworkOverride = if (enableCanvas) prewarmedCanvas else null,
                                         swipeEnabled = !songFullBleedMode && !overlayActiveForVisuals,
                                         collapseCornerRadiusDp = liveHeaderCornerDp,
-                                        artworkMorphEnabled = artworkMorphEnabled && (!songFullBleedMode || fullBleedCardProgress > 0.5f || (canImmersiveMorph && cardMorphProgress >= 0.5f)),
+                                        artworkMorphEnabled = artworkMorphEnabled && (!songFullBleedMode || fullBleedCardProgress > 0.5f),
                                         crossfadeMillis = artworkCrossfadeMillis,
                                         artworkMetadataOverride = artworkMetadata,
                                         onMorphActiveChange = { isArtworkMorphActive = it },
@@ -2577,14 +2451,9 @@ fun BottomSheetPlayer(
                                 ) {
                                             { bmp ->
                                                 val img = bmp.asImageBitmap()
-                                                val sampled = computeImageLuminance(img)
                                                 val pixel = bmp.getPixel(bmp.width / 2, bmp.height / 2)
-                                                if (sampled != null) {
-                                                    motionArtColor = Color(pixel)
-                                                    motionArtFrame = img
-                                                } else {
-                                                    bmp.recycle()
-                                                }
+                                                motionArtColor = Color(pixel)
+                                                motionArtFrame = img
                                             }
                                         } else {
                                             null
@@ -2600,8 +2469,8 @@ fun BottomSheetPlayer(
                                 ) {
                                     PlayerLyricsOverlayHost(
                                         mounted = lyricsMounted,
-                                        showInlineLyrics = showInlineLyrics,
-                                        lyricsVisible = lyricsVisible,
+                                        showInlineLyrics = showInlineLyrics && !state.isCollapsed,
+                                        lyricsVisible = lyricsVisible && !state.isCollapsed,
                                         lyricsFade = { lyricsFade },
                                         mediaMetadata = mediaMetadata,
                                         positionProvider = { effectivePosition },
@@ -2724,6 +2593,13 @@ fun BottomSheetPlayer(
                                                 }
                                             }
                                     ) {
+                                        val currentQueueIndex = playerConnection.player.currentMediaItemIndex
+                                        var lastHeaderIdx by remember { mutableStateOf(currentQueueIndex) }
+                                        var headerSkipDir by remember { mutableStateOf(1) }
+                                        if (currentQueueIndex != lastHeaderIdx) {
+                                            headerSkipDir = if (currentQueueIndex >= lastHeaderIdx) 1 else -1
+                                            lastHeaderIdx = currentQueueIndex
+                                        }
                                         MorphingTrackHeaderRow(
                                             mediaMetadata = meta,
                                             currentSong = currentSong,
@@ -2744,6 +2620,7 @@ fun BottomSheetPlayer(
                                             fullBleedSwipeEnabled = songFullBleedMode,
                                             canSkipPrevious = canSkipPrevious,
                                             canSkipNext = canSkipNext,
+                                            skipDirectionOverride = headerSkipDir,
                                         )
                                     }
                                 }

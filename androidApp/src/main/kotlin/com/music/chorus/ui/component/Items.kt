@@ -52,6 +52,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -1209,19 +1210,16 @@ fun ItemThumbnail(
             if (!thumbnailUrl.isNullOrBlank() && !loadFailed) {
                 AsyncImage(
                     model = ImageRequest.Builder(LocalContext.current)
-                        .data(thumbnailUrl.resize(544, 544))
+                        .data(if (retryAttempt >= 2) thumbnailUrl else thumbnailUrl.resize(544, 544))
                         .memoryCachePolicy(
                             if (retryAttempt == 0) coil3.request.CachePolicy.ENABLED
-                            else coil3.request.CachePolicy.DISABLED
+                            else coil3.request.CachePolicy.WRITE_ONLY
                         )
                         .diskCachePolicy(
                             if (retryAttempt == 0) coil3.request.CachePolicy.ENABLED
-                            else coil3.request.CachePolicy.DISABLED
+                            else coil3.request.CachePolicy.WRITE_ONLY
                         )
-                        .networkCachePolicy(
-                            if (retryAttempt == 0) coil3.request.CachePolicy.ENABLED
-                            else coil3.request.CachePolicy.DISABLED
-                        )
+                        .networkCachePolicy(coil3.request.CachePolicy.ENABLED)
                         .build(),
                     contentDescription = null,
                     contentScale = if (cropAlbumArt) androidx.compose.ui.layout.ContentScale.Crop else androidx.compose.ui.layout.ContentScale.Fit,
@@ -1248,11 +1246,14 @@ fun ItemThumbnail(
             }
         }
 
-        if (albumIndex == null && loadFailed && !thumbnailUrl.isNullOrBlank()) {
-            ArtworkRetryButton(
-                onRetry = { retryAttempt++ },
-                modifier = Modifier.align(Alignment.Center)
-            )
+        if (albumIndex == null && !thumbnailUrl.isNullOrBlank()) {
+            LaunchedEffect(loadFailed, retryAttempt, thumbnailUrl) {
+                if (loadFailed && retryAttempt < 4) {
+                    val delayMs = (1_500L shl retryAttempt).coerceAtMost(12_000L)
+                    kotlinx.coroutines.delay(delayMs)
+                    retryAttempt++
+                }
+            }
         }
 
         if (albumIndex != null) {
@@ -1356,16 +1357,13 @@ fun LocalThumbnail(
                     .data(thumbnailUrl)
                     .memoryCachePolicy(
                         if (retryAttempt == 0) coil3.request.CachePolicy.ENABLED
-                        else coil3.request.CachePolicy.DISABLED
+                        else coil3.request.CachePolicy.WRITE_ONLY
                     )
                     .diskCachePolicy(
                         if (retryAttempt == 0) coil3.request.CachePolicy.ENABLED
-                        else coil3.request.CachePolicy.DISABLED
+                        else coil3.request.CachePolicy.WRITE_ONLY
                     )
-                    .networkCachePolicy(
-                        if (retryAttempt == 0) coil3.request.CachePolicy.ENABLED
-                        else coil3.request.CachePolicy.DISABLED
-                    )
+                    .networkCachePolicy(coil3.request.CachePolicy.ENABLED)
                     .build(),
                 contentDescription = null,
                 contentScale = if (cropAlbumArt) ContentScale.Crop else ContentScale.Fit,
@@ -1380,11 +1378,14 @@ fun LocalThumbnail(
             )
         }
 
-        if (loadFailed && !thumbnailUrl.isNullOrBlank()) {
-            ArtworkRetryButton(
-                onRetry = { retryAttempt++ },
-                modifier = Modifier.align(Alignment.Center)
-            )
+        if (!thumbnailUrl.isNullOrBlank()) {
+            LaunchedEffect(loadFailed, retryAttempt, thumbnailUrl) {
+                if (loadFailed && retryAttempt < 4) {
+                    val delayMs = (1_500L shl retryAttempt).coerceAtMost(12_000L)
+                    kotlinx.coroutines.delay(delayMs)
+                    retryAttempt++
+                }
+            }
         }
 
         AnimatedVisibility(
@@ -1488,20 +1489,26 @@ fun PlaylistThumbnail(
     }
     val context = LocalContext.current
 
+    // Silently auto-retry failed artwork with exponential backoff (up to 4 attempts).
+    LaunchedEffect(failedThumbnailIndexes, retryAttempt, thumbnails) {
+        if (failedThumbnailIndexes.isNotEmpty() && retryAttempt < 4) {
+            val delayMs = (1_500L shl retryAttempt).coerceAtMost(12_000L)
+            kotlinx.coroutines.delay(delayMs)
+            retryAttempt++
+        }
+    }
+
     fun imageRequest(url: String?) = ImageRequest.Builder(context)
         .data(url?.resize(544, 544))
         .memoryCachePolicy(
             if (retryAttempt == 0) coil3.request.CachePolicy.ENABLED
-            else coil3.request.CachePolicy.DISABLED
+            else coil3.request.CachePolicy.WRITE_ONLY
         )
         .diskCachePolicy(
             if (retryAttempt == 0) coil3.request.CachePolicy.ENABLED
-            else coil3.request.CachePolicy.DISABLED
+            else coil3.request.CachePolicy.WRITE_ONLY
         )
-        .networkCachePolicy(
-            if (retryAttempt == 0) coil3.request.CachePolicy.ENABLED
-            else coil3.request.CachePolicy.DISABLED
-        )
+        .networkCachePolicy(coil3.request.CachePolicy.ENABLED)
         .build()
 
     when (thumbnails.size) {
@@ -1535,12 +1542,6 @@ fun PlaylistThumbnail(
                 },
                 modifier = Modifier.fillMaxSize()
             )
-            if (failedThumbnailIndexes.isNotEmpty()) {
-                ArtworkRetryButton(
-                    onRetry = { retryAttempt++ },
-                    modifier = Modifier.align(Alignment.Center)
-                )
-            }
         }
 
         else -> Box(
@@ -1571,32 +1572,7 @@ fun PlaylistThumbnail(
                         .size(size / 2)
                 )
             }
-            if (failedThumbnailIndexes.isNotEmpty()) {
-                ArtworkRetryButton(
-                    onRetry = { retryAttempt++ },
-                    modifier = Modifier.align(Alignment.Center)
-                )
-            }
         }
-    }
-}
-
-@Composable
-private fun BoxScope.ArtworkRetryButton(
-    onRetry: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    IconButton(
-        onClick = onRetry,
-        modifier = modifier
-            .size(48.dp)
-            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f), CircleShape)
-    ) {
-        Icon(
-            painter = painterResource(R.drawable.sync),
-            contentDescription = stringResource(R.string.retry),
-            tint = MaterialTheme.colorScheme.onSurface,
-        )
     }
 }
 

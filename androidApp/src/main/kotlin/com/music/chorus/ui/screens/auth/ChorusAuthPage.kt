@@ -1,5 +1,15 @@
 package pushkar.chorus.music.ui.screens.auth
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -7,11 +17,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -60,6 +73,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import pushkar.chorus.music.ui.component.PillSegmentedControl
 import com.music.chorus.auth.ChorusAccountManager
 import com.music.chorus.auth.ChorusUser
 import kotlinx.coroutines.delay
@@ -69,7 +83,7 @@ import pushkar.chorus.music.ui.theme.NothingRed
 import pushkar.chorus.music.ui.theme.isNothingTheme
 import pushkar.chorus.music.ui.theme.nothing
 
-private enum class AuthSheetMode {
+private enum class AuthPageMode {
     SIGN_IN,
     SIGN_UP,
     FORGOT_REQUEST,
@@ -79,16 +93,15 @@ private enum class AuthSheetMode {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChorusAuthSheet(
+fun ChorusAuthPage(
     onDismiss: () -> Unit,
     onAuthenticated: (ChorusUser) -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
-    val sheetState = rememberExpandedSheetState()
 
-    var mode by remember { mutableStateOf(AuthSheetMode.SIGN_IN) }
+    var mode by remember { mutableStateOf(AuthPageMode.SIGN_IN) }
     var username by remember { mutableStateOf("") }
     var turnstileEnabled by remember { mutableStateOf(false) }
     var turnstileToken by remember { mutableStateOf("") }
@@ -127,7 +140,7 @@ fun ChorusAuthSheet(
 
     LaunchedEffect(mode, normalizedUsername) {
         usernameAvailable = null
-        if (mode != AuthSheetMode.SIGN_UP || !usernameValid) {
+        if (mode != AuthPageMode.SIGN_UP || !usernameValid) {
             checkingUsername = false
             return@LaunchedEffect
         }
@@ -159,8 +172,8 @@ fun ChorusAuthSheet(
             errorMessage = null
             infoMessage = null
             when (mode) {
-                AuthSheetMode.SIGN_IN, AuthSheetMode.SIGN_UP -> {
-                    val isSignUp = mode == AuthSheetMode.SIGN_UP
+                AuthPageMode.SIGN_IN, AuthPageMode.SIGN_UP -> {
+                    val isSignUp = mode == AuthPageMode.SIGN_UP
                     when {
                         !usernameValid -> errorMessage = "Username must be 3–24 characters (a–z, 0–9, . or _)."
                         password.length < (if (isSignUp) 8 else 1) -> errorMessage = "Password must be at least 8 characters."
@@ -202,7 +215,7 @@ fun ChorusAuthSheet(
                         }
                     }
                 }
-                AuthSheetMode.FORGOT_USERNAME -> {
+                AuthPageMode.FORGOT_USERNAME -> {
                     val trimmedEmail = email.trim().lowercase()
                     if (trimmedEmail.length < 5 || !trimmedEmail.contains("@")) {
                         errorMessage = "Enter the recovery email linked to your account."
@@ -229,7 +242,7 @@ fun ChorusAuthSheet(
                         }
                     }
                 }
-                AuthSheetMode.FORGOT_REQUEST -> {
+                AuthPageMode.FORGOT_REQUEST -> {
                     if (!usernameValid) {
                         errorMessage = "Enter your valid username first."
                     } else {
@@ -247,7 +260,7 @@ fun ChorusAuthSheet(
                                     passwordState.clearText()
                                     resetOtp = ""
                                     resendCooldownSec = 60
-                                    mode = AuthSheetMode.FORGOT_CONFIRM
+                                    mode = AuthPageMode.FORGOT_CONFIRM
                                 }
                                 .onFailure { err ->
                                     errorMessage = err.message ?: "Could not request reset code."
@@ -255,7 +268,7 @@ fun ChorusAuthSheet(
                         }
                     }
                 }
-                AuthSheetMode.FORGOT_CONFIRM -> {
+                AuthPageMode.FORGOT_CONFIRM -> {
                     val cleanCode = resetOtp.trim()
                     val isSixDigit = Regex("^\\d{6}$").matches(cleanCode)
                     val isBackup = Regex("^[A-Za-z0-9]{8}$").matches(cleanCode.replace("-", ""))
@@ -291,42 +304,68 @@ fun ChorusAuthSheet(
         }
     }
 
-    ModalBottomSheet(
+    androidx.compose.ui.window.Dialog(
         onDismissRequest = { if (!isSubmitting) onDismiss() },
-        sheetState = sheetState,
-        containerColor = if (isNothing) tokens.surface1 else MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        properties = androidx.compose.ui.window.DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .imePadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+        androidx.compose.material3.Surface(
+            color = if (isNothing) tokens.canvas else MaterialTheme.colorScheme.background,
+            modifier = Modifier.fillMaxSize(),
         ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .imePadding(),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                ) {
+                    androidx.compose.material3.IconButton(
+                        onClick = { if (!isSubmitting) onDismiss() },
+                    ) {
+                        androidx.compose.material3.Icon(
+                            painter = androidx.compose.ui.res.painterResource(pushkar.chorus.music.R.drawable.arrow_back),
+                            contentDescription = "Back",
+                        )
+                    }
+                    Text(
+                        text = when (mode) {
+                            AuthPageMode.SIGN_IN -> "Sign in to Chorus"
+                            AuthPageMode.SIGN_UP -> "Create Chorus Account"
+                            AuthPageMode.FORGOT_REQUEST -> "Reset Password"
+                            AuthPageMode.FORGOT_CONFIRM -> "Enter Reset Code"
+                            AuthPageMode.FORGOT_USERNAME -> "Find Your Account"
+                        },
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 24.dp)
+                        .padding(top = 8.dp, bottom = 28.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
             Text(
                 text = when (mode) {
-                    AuthSheetMode.SIGN_IN -> "Sign in to Chorus"
-                    AuthSheetMode.SIGN_UP -> "Create Chorus Account"
-                    AuthSheetMode.FORGOT_REQUEST -> "Reset Password"
-                    AuthSheetMode.FORGOT_CONFIRM -> "Enter Reset Code"
-                    AuthSheetMode.FORGOT_USERNAME -> "Find Your Account"
-                },
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-            )
-            Text(
-                text = when (mode) {
-                    AuthSheetMode.SIGN_IN, AuthSheetMode.SIGN_UP ->
+                    AuthPageMode.SIGN_IN, AuthPageMode.SIGN_UP ->
                         "Sign in to save your library, sync across devices, and personalize your experience."
-                    AuthSheetMode.FORGOT_REQUEST ->
+                    AuthPageMode.FORGOT_REQUEST ->
                         "Enter your username and choose where to receive your 6-digit recovery code."
-                    AuthSheetMode.FORGOT_USERNAME ->
+                    AuthPageMode.FORGOT_USERNAME ->
                         "Enter your linked recovery email and we'll send your username to it. From there you can sign in or reset your password."
-                    AuthSheetMode.FORGOT_CONFIRM ->
+                    AuthPageMode.FORGOT_CONFIRM ->
                         when (resetChannel) {
                             "device" -> "Open Chorus on your signed-in device to view the 6-digit code."
                             "email" -> "Check your email for the 6-digit code and choose a new password."
@@ -337,54 +376,22 @@ fun ChorusAuthSheet(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
-            // Smooth pill switcher for Sign in / Create account
-            if (mode == AuthSheetMode.SIGN_IN || mode == AuthSheetMode.SIGN_UP) {
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = fieldBg,
+            // Reuse Chorus's official PillSegmentedControl (sliding/draggable pill + multicolor gradient wash)
+            if (mode == AuthPageMode.SIGN_IN || mode == AuthPageMode.SIGN_UP) {
+                PillSegmentedControl(
+                    options = listOf("Sign in", "Create account"),
+                    selectedIndex = if (mode == AuthPageMode.SIGN_UP) 1 else 0,
+                    onSelect = { idx ->
+                        mode = if (idx == 1) AuthPageMode.SIGN_UP else AuthPageMode.SIGN_IN
+                        errorMessage = null
+                        infoMessage = null
+                    },
+                    enabled = !isSubmitting,
                     modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        listOf(
-                            AuthSheetMode.SIGN_IN to "Sign in",
-                            AuthSheetMode.SIGN_UP to "Create account",
-                        ).forEach { (tabMode, label) ->
-                            val selected = mode == tabMode
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(50))
-                                    .background(if (selected) accent else Color.Transparent)
-                                    .clickable {
-                                        mode = tabMode
-                                        errorMessage = null
-                                        infoMessage = null
-                                    }
-                                    .padding(vertical = 10.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (selected) {
-                                        if (isNothing) Color.White else MaterialTheme.colorScheme.onPrimary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
-                                )
-                            }
-                        }
-                    }
-                }
+                )
             }
 
-            if (mode != AuthSheetMode.FORGOT_CONFIRM && mode != AuthSheetMode.FORGOT_USERNAME) {
+            if (mode != AuthPageMode.FORGOT_CONFIRM && mode != AuthPageMode.FORGOT_USERNAME) {
                 TextField(
                     value = username,
                     onValueChange = {
@@ -400,13 +407,13 @@ fun ChorusAuthSheet(
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Ascii,
                         autoCorrectEnabled = false,
-                        imeAction = if (mode == AuthSheetMode.FORGOT_REQUEST) ImeAction.Done else ImeAction.Next,
+                        imeAction = if (mode == AuthPageMode.FORGOT_REQUEST) ImeAction.Done else ImeAction.Next,
                     ),
                     keyboardActions = KeyboardActions(
                         onNext = { focusManager.moveFocus(FocusDirection.Down) },
                         onDone = { submit() },
                     ),
-                    supportingText = if (mode == AuthSheetMode.SIGN_UP) {
+                    supportingText = if (mode == AuthPageMode.SIGN_UP) {
                         {
                             val msg = when {
                                 normalizedUsername.isEmpty() -> "3–24 chars: lowercase letters, numbers, . or _"
@@ -433,44 +440,70 @@ fun ChorusAuthSheet(
                 )
             }
 
-            if (mode == AuthSheetMode.SIGN_UP) {
-                TextField(
-                    value = displayName,
-                    onValueChange = { if (it.length <= 48) displayName = it },
-                    label = { Text("Display name (optional)") },
-                    leadingIcon = { Icon(Icons.Rounded.Badge, contentDescription = null) },
-                    singleLine = true,
-                    enabled = !isSubmitting,
-                    shape = fieldShape,
-                    colors = fieldColors,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                    keyboardActions = KeyboardActions(
-                        onNext = { focusManager.moveFocus(FocusDirection.Down) },
-                    ),
-                    modifier = Modifier.fillMaxWidth(),
-                )
+            // Smooth horizontal slide transition for Create account fields
+            AnimatedContent(
+                targetState = mode == AuthPageMode.SIGN_UP,
+                transitionSpec = {
+                    val forward = targetState
+                    (slideInHorizontally(
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMediumLow,
+                        ),
+                    ) { if (forward) it / 3 else -it / 3 } + fadeIn(tween(180)))
+                        .togetherWith(
+                            slideOutHorizontally(tween(160)) { if (forward) -it / 3 else it / 3 } +
+                                fadeOut(tween(140)),
+                        )
+                        .using(SizeTransform(clip = true))
+                },
+                label = "authSignUpFieldsSlide",
+                modifier = Modifier.fillMaxWidth(),
+            ) { showSignUpFields ->
+                if (showSignUpFields) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        TextField(
+                            value = displayName,
+                            onValueChange = { if (it.length <= 48) displayName = it },
+                            label = { Text("Display name (optional)") },
+                            leadingIcon = { Icon(Icons.Rounded.Badge, contentDescription = null) },
+                            singleLine = true,
+                            enabled = !isSubmitting,
+                            shape = fieldShape,
+                            colors = fieldColors,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                            keyboardActions = KeyboardActions(
+                                onNext = { focusManager.moveFocus(FocusDirection.Down) },
+                            ),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
 
-                TextField(
-                    value = email,
-                    onValueChange = { if (it.length <= 254) email = it },
-                    label = { Text("Email (for account recovery)") },
-                    leadingIcon = { Icon(Icons.Rounded.Email, contentDescription = null) },
-                    singleLine = true,
-                    enabled = !isSubmitting,
-                    shape = fieldShape,
-                    colors = fieldColors,
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Email,
-                        imeAction = ImeAction.Next,
-                    ),
-                    keyboardActions = KeyboardActions(
-                        onNext = { focusManager.moveFocus(FocusDirection.Down) },
-                    ),
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                        TextField(
+                            value = email,
+                            onValueChange = { if (it.length <= 254) email = it },
+                            label = { Text("Email (for account recovery)") },
+                            leadingIcon = { Icon(Icons.Rounded.Email, contentDescription = null) },
+                            singleLine = true,
+                            enabled = !isSubmitting,
+                            shape = fieldShape,
+                            colors = fieldColors,
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Email,
+                                imeAction = ImeAction.Next,
+                            ),
+                            keyboardActions = KeyboardActions(
+                                onNext = { focusManager.moveFocus(FocusDirection.Down) },
+                            ),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
             }
 
-            if (mode == AuthSheetMode.FORGOT_USERNAME) {
+            if (mode == AuthPageMode.FORGOT_USERNAME) {
                 OutlinedTextField(
                     value = email,
                     onValueChange = { if (it.length <= 254) email = it },
@@ -485,7 +518,7 @@ fun ChorusAuthSheet(
                 )
             }
 
-            if (mode == AuthSheetMode.FORGOT_REQUEST) {
+            if (mode == AuthPageMode.FORGOT_REQUEST) {
                 Surface(
                     shape = RoundedCornerShape(50),
                     color = fieldBg,
@@ -530,7 +563,7 @@ fun ChorusAuthSheet(
                 }
             }
 
-            if (mode == AuthSheetMode.FORGOT_CONFIRM) {
+            if (mode == AuthPageMode.FORGOT_CONFIRM) {
                 TextField(
                     value = resetOtp,
                     onValueChange = { next ->
@@ -555,11 +588,11 @@ fun ChorusAuthSheet(
                 )
             }
 
-            if (mode != AuthSheetMode.FORGOT_REQUEST && mode != AuthSheetMode.FORGOT_USERNAME) {
+            if (mode != AuthPageMode.FORGOT_REQUEST && mode != AuthPageMode.FORGOT_USERNAME) {
                 SecureTextField(
                     state = passwordState,
                     label = {
-                        Text(if (mode == AuthSheetMode.FORGOT_CONFIRM) "New password" else "Password")
+                        Text(if (mode == AuthPageMode.FORGOT_CONFIRM) "New password" else "Password")
                     },
                     leadingIcon = { Icon(Icons.Rounded.Lock, contentDescription = null) },
                     enabled = !isSubmitting,
@@ -581,14 +614,14 @@ fun ChorusAuthSheet(
                         imeAction = ImeAction.Done,
                     ),
                     onKeyboardAction = { submit() },
-                    supportingText = if (mode == AuthSheetMode.SIGN_UP || mode == AuthSheetMode.FORGOT_CONFIRM) {
+                    supportingText = if (mode == AuthPageMode.SIGN_UP || mode == AuthPageMode.FORGOT_CONFIRM) {
                         { Text("At least 8 characters") }
                     } else null,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
 
-            if (mode == AuthSheetMode.FORGOT_CONFIRM) {
+            if (mode == AuthPageMode.FORGOT_CONFIRM) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End,
@@ -625,14 +658,14 @@ fun ChorusAuthSheet(
                 }
             }
 
-            if (mode == AuthSheetMode.SIGN_IN) {
+            if (mode == AuthPageMode.SIGN_IN) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     TextButton(
                         onClick = {
-                            mode = AuthSheetMode.FORGOT_USERNAME
+                            mode = AuthPageMode.FORGOT_USERNAME
                             errorMessage = null
                             infoMessage = null
                         },
@@ -641,7 +674,7 @@ fun ChorusAuthSheet(
                     }
                     TextButton(
                         onClick = {
-                            mode = AuthSheetMode.FORGOT_REQUEST
+                            mode = AuthPageMode.FORGOT_REQUEST
                             errorMessage = null
                             infoMessage = null
                         },
@@ -681,7 +714,7 @@ fun ChorusAuthSheet(
                 }
             }
 
-            val needsTurnstile = turnstileEnabled && (mode == AuthSheetMode.SIGN_IN || mode == AuthSheetMode.FORGOT_USERNAME)
+            val needsTurnstile = turnstileEnabled && (mode == AuthPageMode.SIGN_IN || mode == AuthPageMode.FORGOT_USERNAME)
             if (needsTurnstile) {
                 val isDarkSheet = androidx.core.graphics.ColorUtils.calculateLuminance(
                     MaterialTheme.colorScheme.surface.let {
@@ -689,32 +722,38 @@ fun ChorusAuthSheet(
                     },
                 ) < 0.5
                 androidx.compose.material3.Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = if (isDarkSheet) androidx.compose.ui.graphics.Color(0xFF1E1E21)
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (isDarkSheet) androidx.compose.ui.graphics.Color(0xFF141414)
                     else MaterialTheme.colorScheme.surfaceContainerLow,
                     border = androidx.compose.foundation.BorderStroke(
                         1.dp,
-                        if (isDarkSheet) androidx.compose.ui.graphics.Color.White.copy(alpha = 0.10f)
-                        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                        if (isDarkSheet) androidx.compose.ui.graphics.Color.White.copy(alpha = 0.14f)
+                        else MaterialTheme.colorScheme.outlineVariant,
                     ),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    TurnstileWebView(
-                        url = ChorusAccountManager.turnstileWidgetUrl(isDarkSheet),
-                        resetKey = turnstileResetKey,
-                        onToken = { tok -> turnstileToken = tok },
+                    Box(
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(66.dp)
-                            .clip(RoundedCornerShape(16.dp)),
-                    )
+                            .padding(horizontal = 8.dp, vertical = 10.dp),
+                    ) {
+                        TurnstileWebView(
+                            url = ChorusAccountManager.turnstileWidgetUrl(isDarkSheet),
+                            resetKey = turnstileResetKey,
+                            onToken = { tok -> turnstileToken = tok },
+                            modifier = Modifier
+                                .width(300.dp)
+                                .height(72.dp),
+                        )
+                    }
                 }
             }
 
             Button(
                 onClick = submit,
                 enabled = !isSubmitting &&
-                    (mode != AuthSheetMode.SIGN_UP || usernameAvailable != false) &&
+                    (mode != AuthPageMode.SIGN_UP || usernameAvailable != false) &&
                     (!needsTurnstile || turnstileToken.isNotBlank()),
                 shape = RoundedCornerShape(18.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = accent),
@@ -732,32 +771,32 @@ fun ChorusAuthSheet(
                         Spacer(Modifier.width(10.dp))
                         Text(
                             when (mode) {
-                                AuthSheetMode.SIGN_IN -> "Signing in…"
-                                AuthSheetMode.SIGN_UP -> "Creating account…"
-                                AuthSheetMode.FORGOT_REQUEST -> "Sending code…"
-                                AuthSheetMode.FORGOT_CONFIRM -> "Resetting…"
-                                AuthSheetMode.FORGOT_USERNAME -> "Searching…"
+                                AuthPageMode.SIGN_IN -> "Signing in…"
+                                AuthPageMode.SIGN_UP -> "Creating account…"
+                                AuthPageMode.FORGOT_REQUEST -> "Sending code…"
+                                AuthPageMode.FORGOT_CONFIRM -> "Resetting…"
+                                AuthPageMode.FORGOT_USERNAME -> "Searching…"
                             },
                         )
                     }
                 } else {
                     Text(
                         when (mode) {
-                            AuthSheetMode.SIGN_IN -> "Sign in"
-                            AuthSheetMode.SIGN_UP -> "Create account"
-                            AuthSheetMode.FORGOT_REQUEST -> "Send reset code"
-                            AuthSheetMode.FORGOT_CONFIRM -> "Reset password"
-                            AuthSheetMode.FORGOT_USERNAME -> "Send my username"
+                            AuthPageMode.SIGN_IN -> "Sign in"
+                            AuthPageMode.SIGN_UP -> "Create account"
+                            AuthPageMode.FORGOT_REQUEST -> "Send reset code"
+                            AuthPageMode.FORGOT_CONFIRM -> "Reset password"
+                            AuthPageMode.FORGOT_USERNAME -> "Send my username"
                         },
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
             }
 
-            if (mode == AuthSheetMode.FORGOT_REQUEST) {
+            if (mode == AuthPageMode.FORGOT_REQUEST) {
                 TextButton(
                     onClick = {
-                        mode = AuthSheetMode.FORGOT_USERNAME
+                        mode = AuthPageMode.FORGOT_USERNAME
                         errorMessage = null
                         infoMessage = null
                     },
@@ -767,16 +806,18 @@ fun ChorusAuthSheet(
                 }
             }
 
-            if (mode == AuthSheetMode.FORGOT_REQUEST || mode == AuthSheetMode.FORGOT_CONFIRM || mode == AuthSheetMode.FORGOT_USERNAME) {
+            if (mode == AuthPageMode.FORGOT_REQUEST || mode == AuthPageMode.FORGOT_CONFIRM || mode == AuthPageMode.FORGOT_USERNAME) {
                 TextButton(
                     onClick = {
-                        mode = AuthSheetMode.SIGN_IN
+                        mode = AuthPageMode.SIGN_IN
                         errorMessage = null
                         infoMessage = null
                     },
                     modifier = Modifier.align(Alignment.CenterHorizontally),
                 ) {
                     Text("Back to sign in")
+                }
+            }
                 }
             }
         }

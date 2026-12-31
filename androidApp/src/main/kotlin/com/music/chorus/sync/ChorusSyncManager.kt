@@ -1,6 +1,9 @@
 package com.music.chorus.sync
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.SystemClock
 import android.util.Base64
 import androidx.media3.common.Player
@@ -9,9 +12,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.music.innertube.YouTube
+import java.util.UUID
 import pushkar.chorus.music.playback.PlayerConnection
 import pushkar.chorus.music.playback.queues.YouTubeQueue
 import pushkar.chorus.music.models.MediaMetadata
@@ -45,41 +53,171 @@ object ChorusSyncManager {
 
     val ltState: StateFlow<LtUiState> get() = lt.state
     val linkState: StateFlow<LinkUiState> get() = link.state
+    val latencyMs: StateFlow<Long> get() = lt.latencyMs
+
+    val isInJammingRoom: Boolean
+        get() = ltState.value.let { it.role != LtRole.NONE && !it.roomCode.isNullOrBlank() }
+
+    /** Ephemeral live reaction signal for Zoom-style floating emojis & combo bursts (never saved in chat). */
+    data class LiveReactionEvent(
+        val id: String,
+        val emoji: String,
+        val userId: String,
+        val isBurst: Boolean,
+        val burstCount: Int,
+        val receivedAtMs: Long = System.currentTimeMillis(),
+    )
+
+    const val REACTION_PREFIX: String = "__REACT__:"
+
+    private val _liveReactions = MutableSharedFlow<LiveReactionEvent>(extraBufferCapacity = 64)
+    val liveReactions: SharedFlow<LiveReactionEvent> = _liveReactions.asSharedFlow()
+
+    @Volatile
+    private var lastHandledReactionId: String? = null
+    @Volatile
+    private var lastPrebufferedTrackId: String? = null
+    private var networkCallbackRegistered = false
+    private var scheduledPlayJob: Job? = null
+
+    fun sendReaction(emoji: String, burstCount: Int = 1, isBurst: Boolean = false) {
+        val clean = emoji.trim().take(8)
+        if (clean.isEmpty()) return
+        val myId = ltState.value.myId.orEmpty()
+        // Optimistic instant local spawn (0ms latency for the sender).
+        _liveReactions.tryEmit(
+            LiveReactionEvent(
+                id = "local_${UUID.randomUUID()}",
+                emoji = clean,
+                userId = myId,
+                isBurst = isBurst,
+                burstCount = burstCount.coerceIn(1, 18),
+            ),
+        )
+        if (ltState.value.status == pushkar.chorus.music.sync.LtStatus.CONNECTED) {
+            lt.sendChat("${REACTION_PREFIX}$clean:${burstCount.coerceIn(1, 18)}:${if (isBurst) 1 else 0}")
+        }
+    }
+
+    /** Called by MusicService when a Guest regains audio focus (e.g. phone call ends). */
+    fun catchUpGuestToLiveRoom() {
+        val conn = activeConnection ?: return
+        val st = lt.state.value
+        if (st.role != LtRole.GUEST || !st.isPlaying) return
+        val targetPos = st.positionMs + lt.latencyMs.value.coerceIn(0L, 1_000L)
+        scope.launch {
+            applyRemotePlayPause(
+                connection = conn,
+                shouldPlay = true,
+                targetPositionMs = targetPos.coerceAtLeast(0L),
+            )
+        }
+    }
 
     @Volatile
     private var initialized = false
     private var playerBridgeJob: Job? = null
+    private var driftNudgeJob: Job? = null
     @Volatile
     private var activeConnection: PlayerConnection? = null
+    private var activePlayerListener: Player.Listener? = null
     @Volatile
     private var applyingRemoteUntilElapsedMs: Long = 0L
+
+    // Object-scoped so MainActivity stop/start rebinds never swallow the first play/pause change.
+    @Volatile
+    private var lastPublishedPlayingIntent: Boolean? = null
+    @Volatile
+    private var lastPublishedTrackId: String? = null
 
     private fun markApplyingRemote(durationMs: Long = 1_500L) {
         applyingRemoteUntilElapsedMs = SystemClock.elapsedRealtime() + durationMs
     }
 
     private fun isApplyingRemote(): Boolean =
-        SystemClock.elapsedRealtime() < applyingRemoteUntilElapsedMs
+        lt.state.value.role != LtRole.HOST && SystemClock.elapsedRealtime() < applyingRemoteUntilElapsedMs
 
     private fun compensatedPositionMs(positionMs: Long, serverTimeMs: Long, playing: Boolean): Long {
         if (!playing || serverTimeMs <= 0L) return positionMs.coerceAtLeast(0L)
         val elapsed = System.currentTimeMillis() - serverTimeMs
-        val adjusted = if (elapsed in 1..60_000L) positionMs + elapsed else positionMs
+        val halfRtt = lt.latencyMs.value.coerceIn(0L, 1_000L)
+        val adjusted = if (elapsed in 1..60_000L) positionMs + elapsed + halfRtt else positionMs + halfRtt
         return adjusted.coerceAtLeast(0L)
+    }
+
+    /**
+     * Tight low-latency drift correction:
+     * - |drift| > 450ms -> immediate seekTo
+     * - 80ms < |drift| <= 450ms while playing -> smooth 1.03x / 0.97x catch-up nudge (zero click/pop)
+     */
+    private fun correctDrift(connection: PlayerConnection, targetPositionMs: Long, shouldPlay: Boolean) {
+        val player = connection.player
+        val currentPos = player.currentPosition.coerceAtLeast(0L)
+        val drift = targetPositionMs - currentPos // positive = guest is behind host
+        if (abs(drift) > 450L) {
+            driftNudgeJob?.cancel()
+            runCatching { player.setPlaybackSpeed(1.0f) }
+                .onFailure { timber.log.Timber.tag("ChorusSync").w(it, "Failed to reset playback speed") }
+            player.seekTo(targetPositionMs)
+        } else if (shouldPlay && abs(drift) > 80L) {
+            driftNudgeJob?.cancel()
+            val speed = if (drift > 0L) 1.03f else 0.97f
+            val holdMs = (abs(drift) / 0.03f).toLong().coerceIn(200L, 1_500L)
+            runCatching { player.setPlaybackSpeed(speed) }
+                .onFailure { timber.log.Timber.tag("ChorusSync").w(it, "Failed to apply drift nudge speed %s", speed) }
+            driftNudgeJob = scope.launch {
+                delay(holdMs)
+                withContext(Dispatchers.Main) {
+                    runCatching { connection.player.setPlaybackSpeed(1.0f) }
+                        .onFailure { timber.log.Timber.tag("ChorusSync").w(it, "Failed to restore playback speed after drift nudge") }
+                }
+            }
+        }
     }
 
     private suspend fun applyRemotePlayPause(
         connection: PlayerConnection,
         shouldPlay: Boolean,
         targetPositionMs: Long,
+        playAtMs: Long = 0L,
     ) {
         markApplyingRemote(1_200L)
+        scheduledPlayJob?.cancel()
+        if (shouldPlay && playAtMs > 0L) {
+            val halfRtt = lt.latencyMs.value.coerceIn(0L, 500L)
+            val waitMs = (playAtMs - halfRtt) - System.currentTimeMillis()
+            if (waitMs in 20L..2_000L) {
+                scheduledPlayJob = scope.launch {
+                    // Pre-seek while waiting so audio fires on the exact target millisecond.
+                    withContext(Dispatchers.Main) {
+                        runCatching {
+                            val player = connection.player
+                            if (targetPositionMs >= 0L) {
+                                correctDrift(connection, targetPositionMs, shouldPlay = false)
+                            }
+                            if (player.playbackState == Player.STATE_IDLE || player.playbackState == Player.STATE_ENDED) {
+                                player.prepare()
+                            }
+                        }
+                    }
+                    delay(waitMs)
+                    withContext(Dispatchers.Main) {
+                        runCatching {
+                            connection.player.playWhenReady = true
+                            connection.player.play()
+                        }.onFailure {
+                            timber.log.Timber.tag("ChorusSync").w(it, "Failed to start scheduled remote playback")
+                        }
+                    }
+                }
+                return
+            }
+        }
         withContext(Dispatchers.Main) {
             runCatching {
                 val player = connection.player
-                val currentPos = player.currentPosition.coerceAtLeast(0L)
-                if (targetPositionMs >= 0L && abs(currentPos - targetPositionMs) > 1_200L) {
-                    player.seekTo(targetPositionMs)
+                if (targetPositionMs >= 0L) {
+                    correctDrift(connection, targetPositionMs, shouldPlay)
                 }
                 if (shouldPlay) {
                     if (player.playbackState == Player.STATE_IDLE || player.playbackState == Player.STATE_ENDED) {
@@ -88,9 +226,14 @@ object ChorusSyncManager {
                     player.playWhenReady = true
                     player.play()
                 } else {
+                    driftNudgeJob?.cancel()
+                    runCatching { player.setPlaybackSpeed(1.0f) }
+                        .onFailure { timber.log.Timber.tag("ChorusSync").w(it, "Failed to reset playback speed on pause") }
                     player.playWhenReady = false
                     player.pause()
                 }
+            }.onFailure { e ->
+                timber.log.Timber.tag("ChorusSync").e(e, "applyRemotePlayPause failed")
             }
         }
     }
@@ -117,15 +260,22 @@ object ChorusSyncManager {
                     duration = (track.durationMs / 1000L).toInt().coerceAtLeast(0),
                     thumbnailUrl = track.thumbnail,
                 )
-                connection.playQueue(YouTubeQueue(WatchEndpoint(videoId = track.id), meta))
-                if (!shouldPlay) {
-                    connection.player.playWhenReady = false
-                    connection.player.pause()
+                connection.allowInternalSync = true
+                try {
+                    connection.playQueue(YouTubeQueue(WatchEndpoint(videoId = track.id), meta))
+                    if (!shouldPlay) {
+                        connection.player.playWhenReady = false
+                        connection.player.pause()
+                    }
+                } finally {
+                    connection.allowInternalSync = false
                 }
+            }.onFailure { e ->
+                timber.log.Timber.tag("ChorusSync").e(e, "applyRemoteTrack failed for %s", track.id)
             }
         }
         // Wait briefly for the new track to load, then enforce target position & play/pause state.
-        if (targetPositionMs > 1_200L || !shouldPlay) {
+        if (targetPositionMs > 450L || !shouldPlay) {
             for (i in 0 until 20) {
                 delay(150L)
                 val ready = withContext(Dispatchers.Main) {
@@ -133,8 +283,8 @@ object ChorusSyncManager {
                         val player = connection.player
                         if (connection.mediaMetadata.value?.id == track.id && player.playbackState != Player.STATE_IDLE) {
                             markApplyingRemote(1_200L)
-                            if (targetPositionMs > 1_200L && abs(player.currentPosition - targetPositionMs) > 1_200L) {
-                                player.seekTo(targetPositionMs)
+                            if (targetPositionMs > 450L) {
+                                correctDrift(connection, targetPositionMs, shouldPlay)
                             }
                             if (shouldPlay) {
                                 player.playWhenReady = true
@@ -177,8 +327,41 @@ object ChorusSyncManager {
             track = track,
             playing = playing,
         )
+        lastPublishedTrackId = id
+        lastPublishedPlayingIntent = playing
         lt.broadcastPlayback(pb)
         link.publishPlayback(pb)
+    }
+
+    private fun publishPlayPauseIntent(connection: PlayerConnection, playingIntent: Boolean) {
+        if (isApplyingRemote()) return
+        if (lastPublishedPlayingIntent == playingIntent) return
+        lastPublishedPlayingIntent = playingIntent
+        scope.launch {
+            val posMs = withContext(Dispatchers.Main) {
+                runCatching { connection.player.currentPosition.coerceAtLeast(0L) }.getOrDefault(0L)
+            }
+            val meta = connection.mediaMetadata.value
+            val track = meta?.takeIf { it.id.isNotBlank() }?.let {
+                SyncTrack(
+                    id = it.id,
+                    title = it.title,
+                    artist = it.artists.joinToString(", ") { a -> a.name },
+                    thumbnail = it.thumbnailUrl,
+                    durationMs = it.duration.toLong().coerceAtLeast(0L) * 1000L,
+                )
+            }
+            val playAtMs = if (playingIntent) System.currentTimeMillis() + 250L else 0L
+            val pb = ClientMessage.Playback(
+                kind = if (playingIntent) PlaybackKind.PLAY else PlaybackKind.PAUSE,
+                positionMs = posMs,
+                playAtMs = playAtMs,
+                track = track,
+                playing = playingIntent,
+            )
+            lt.broadcastPlayback(pb)
+            link.publishPlayback(pb)
+        }
     }
 
     /**
@@ -187,8 +370,10 @@ object ChorusSyncManager {
      */
     fun notifyHostClearedPlayer() {
         if (ltState.value.role != LtRole.HOST) return
+        lastPublishedPlayingIntent = false
+        lastPublishedTrackId = null
         val pb = ClientMessage.Playback(
-            kind = PlaybackKind.PAUSE,
+            kind = PlaybackKind.CHANGE_TRACK,
             positionMs = 0L,
             track = null,
             playing = false,
@@ -198,46 +383,44 @@ object ChorusSyncManager {
     }
 
     fun attachPlayer(connection: PlayerConnection) {
+        val prevConnection = activeConnection
+        val prevListener = activePlayerListener
+        if (prevConnection != null && prevListener != null) {
+            runCatching { prevConnection.player.removeListener(prevListener) }
+                .onFailure { timber.log.Timber.tag("ChorusSync").w(it, "Failed to remove previous player listener") }
+        }
         activeConnection = connection
+        val listener = object : Player.Listener {
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (lt.state.value.role == LtRole.HOST) {
+                    publishPlayPauseIntent(connection, playWhenReady)
+                }
+            }
+        }
+        activePlayerListener = listener
+        runCatching { connection.player.addListener(listener) }
+            .onFailure { timber.log.Timber.tag("ChorusSync").w(it, "Failed to add player listener") }
+
         playerBridgeJob?.cancel()
         playerBridgeJob = scope.launch {
-            // Immediately share whatever is already loaded/playing on attach
-            publishCurrentState(connection)
+            // Immediately share whatever is already loaded/playing on attach (Host only).
+            if (lt.state.value.role == LtRole.HOST) {
+                publishCurrentState(connection)
+            }
 
             launch {
-                var lastPlayingIntent: Boolean? = null
                 connection.isPlayWhenReady.collect { playingIntent ->
-                    if (!isApplyingRemote() && lastPlayingIntent != null && lastPlayingIntent != playingIntent) {
-                        val posMs = withContext(Dispatchers.Main) {
-                            runCatching { connection.player.currentPosition.coerceAtLeast(0L) }.getOrDefault(0L)
-                        }
-                        val meta = connection.mediaMetadata.value
-                        val track = meta?.takeIf { it.id.isNotBlank() }?.let {
-                            SyncTrack(
-                                id = it.id,
-                                title = it.title,
-                                artist = it.artists.joinToString(", ") { a -> a.name },
-                                thumbnail = it.thumbnailUrl,
-                                durationMs = it.duration.toLong().coerceAtLeast(0L) * 1000L,
-                            )
-                        }
-                        val pb = ClientMessage.Playback(
-                            kind = if (playingIntent) PlaybackKind.PLAY else PlaybackKind.PAUSE,
-                            positionMs = posMs,
-                            track = track,
-                            playing = playingIntent,
-                        )
-                        lt.broadcastPlayback(pb)
-                        link.publishPlayback(pb)
+                    if (lt.state.value.role == LtRole.HOST) {
+                        publishPlayPauseIntent(connection, playingIntent)
+                    } else {
+                        lastPublishedPlayingIntent = playingIntent
                     }
-                    lastPlayingIntent = playingIntent
                 }
             }
             launch {
-                var lastTrackId: String? = null
                 connection.mediaMetadata.collect { meta ->
                     val id = meta?.id?.takeIf { it.isNotBlank() } ?: return@collect
-                    if (!isApplyingRemote() && lastTrackId != id) {
+                    if (!isApplyingRemote() && lastPublishedTrackId != id) {
                         val (posMs, playingIntent) = withContext(Dispatchers.Main) {
                             val pos = runCatching { connection.player.currentPosition.coerceAtLeast(0L) }.getOrDefault(0L)
                             val intent = runCatching {
@@ -261,7 +444,70 @@ object ChorusSyncManager {
                         lt.broadcastPlayback(pb)
                         link.publishPlayback(pb)
                     }
-                    lastTrackId = id
+                    lastPublishedTrackId = id
+                }
+            }
+            // Next-track pre-buffer: 15s before the current track ends, warm up queue[0] so transitions feel gapless.
+            launch {
+                while (true) {
+                    delay(5_000L)
+                    val st = lt.state.value
+                    if (st.role == LtRole.NONE || !st.isPlaying) continue
+                    val nextTrack = st.queue.firstOrNull { it.id != st.currentTrack?.id } ?: continue
+                    if (nextTrack.id.isBlank() || nextTrack.id == lastPrebufferedTrackId) continue
+                    val (pos, dur) = withContext(Dispatchers.Main) {
+                        val p = runCatching { connection.player.currentPosition.coerceAtLeast(0L) }.getOrDefault(0L)
+                        val d = runCatching { connection.player.duration.coerceAtLeast(0L) }.getOrDefault(0L)
+                        p to d
+                    }
+                    if (dur > 20_000L && (dur - pos) in 1..15_000L) {
+                        lastPrebufferedTrackId = nextTrack.id
+                        try {
+                            YouTube.player(
+                                nextTrack.id,
+                                client = com.music.innertube.models.YouTubeClient.WEB_REMIX,
+                            ).onFailure {
+                                timber.log.Timber.tag("ChorusSync").w(it, "Next-track pre-buffer failed for %s", nextTrack.id)
+                            }
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Throwable) {
+                            timber.log.Timber.tag("ChorusSync").w(e, "Next-track pre-buffer threw for %s", nextTrack.id)
+                        }
+                    }
+                }
+            }
+            // Route incoming ephemeral __REACT__: signals to the floating reaction overlay without touching chat.
+            launch {
+                lt.state.collect { st ->
+                    val reactMsgs = st.controlMessages.filter { it.text.startsWith(REACTION_PREFIX) }
+                    val startIdx = if (lastHandledReactionId == null) {
+                        lastHandledReactionId = reactMsgs.lastOrNull()?.id
+                        return@collect
+                    } else {
+                        reactMsgs.indexOfLast { it.id == lastHandledReactionId } + 1
+                    }
+                    if (startIdx in reactMsgs.indices) {
+                        for (i in startIdx until reactMsgs.size) {
+                            val msg = reactMsgs[i]
+                            lastHandledReactionId = msg.id
+                            if (msg.userId == st.myId) continue // Already spawned optimistically for sender.
+                            val parts = msg.text.removePrefix(REACTION_PREFIX).split(":")
+                            val emoji = parts.getOrNull(0)?.trim().orEmpty()
+                            if (emoji.isEmpty()) continue
+                            val count = parts.getOrNull(1)?.toIntOrNull()?.coerceIn(1, 18) ?: 1
+                            val isBurst = parts.getOrNull(2) == "1"
+                            _liveReactions.tryEmit(
+                                LiveReactionEvent(
+                                    id = msg.id.ifBlank { "${msg.userId}_${msg.sentAtMs}" },
+                                    emoji = emoji,
+                                    userId = msg.userId,
+                                    isBurst = isBurst,
+                                    burstCount = count,
+                                ),
+                            )
+                        }
+                    }
                 }
             }
             launch {
@@ -287,7 +533,12 @@ object ChorusSyncManager {
                                 }
                                 PlaybackKind.PLAY -> {
                                     val targetPos = compensatedPositionMs(p.positionMs, p.serverTimeMs, true)
-                                    applyRemotePlayPause(connection, shouldPlay = true, targetPositionMs = targetPos)
+                                    applyRemotePlayPause(
+                                        connection = connection,
+                                        shouldPlay = true,
+                                        targetPositionMs = targetPos,
+                                        playAtMs = p.playAtMs,
+                                    )
                                 }
                                 PlaybackKind.PAUSE -> {
                                     applyRemotePlayPause(connection, shouldPlay = false, targetPositionMs = p.positionMs.coerceAtLeast(0L))
@@ -407,8 +658,54 @@ object ChorusSyncManager {
             if (initialized) return
             initialized = true
             val app = context.applicationContext
+            if (!networkCallbackRegistered) {
+                networkCallbackRegistered = true
+                runCatching {
+                    val cm = app.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                    cm?.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+                        override fun onAvailable(network: Network) {
+                            if (isInJammingRoom) lt.triggerImmediateReconnect()
+                        }
+
+                        override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                            if (isInJammingRoom && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+                                lt.triggerImmediateReconnect()
+                            }
+                        }
+                    })
+                }.onFailure {
+                    networkCallbackRegistered = false
+                    timber.log.Timber.tag("ChorusSync").w(it, "Failed to register network callback")
+                }
+            }
+            lt.onSessionTokenChanged = { token, roomCode, serverUrl, role ->
+                scope.launch {
+                    if (token.isNullOrBlank() || roomCode.isNullOrBlank()) {
+                        SyncPreferences.clearActiveJamSession(app)
+                    } else {
+                        SyncPreferences.saveActiveJamSession(
+                            context = app,
+                            sessionToken = token,
+                            roomCode = roomCode,
+                            serverUrl = serverUrl,
+                            role = role.name,
+                        )
+                    }
+                }
+            }
             scope.launch {
                 val cfg = SyncPreferences.getOrCreate(app)
+                // Automatically restore active Jamming room after app kill / OS reclaim.
+                val savedJam = SyncPreferences.loadActiveJamSession(app)
+                if (savedJam != null && lt.state.value.role == LtRole.NONE) {
+                    val savedRole = runCatching { LtRole.valueOf(savedJam.role) }.getOrDefault(LtRole.GUEST)
+                    lt.restoreSession(
+                        serverUrl = savedJam.serverUrl,
+                        sessionToken = savedJam.sessionToken,
+                        roomCode = savedJam.roomCode,
+                        role = savedRole,
+                    )
+                }
                 if (cfg.linkSecret.length >= 16 && cfg.serverUrl.isNotBlank()) {
                     link.connectWithSecret(
                         serverUrl = cfg.serverUrl,

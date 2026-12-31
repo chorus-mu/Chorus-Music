@@ -403,7 +403,6 @@ constructor(
             .flatMap { chunk -> database.getAlbumEntitiesByIds(chunk) }
             .associateBy { item -> item.id }
 
-    @Suppress("DEPRECATION")
     private fun queryTracks(scanConfig: LocalSongScanConfig): LocalScanSnapshot {
         val sanitizedMinimumDurationMs = scanConfig.sanitizedMinimumDurationSeconds.toLong() * 1000L
         val sanitizedExcludedFolders = scanConfig.sanitizedExcludedFolders

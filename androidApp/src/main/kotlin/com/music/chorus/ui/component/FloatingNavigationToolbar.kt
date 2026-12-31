@@ -679,7 +679,7 @@ private fun FloatingNavigationToolbarItem(
 }
 
 @Composable
-private fun floatingToolbarContainerColor(pureBlack: Boolean): Color {
+internal fun floatingToolbarContainerColor(pureBlack: Boolean): Color {
     return if (pureBlack) {
         Color.Black
     } else {
@@ -698,7 +698,7 @@ private fun floatingToolbarFabContentColor(pureBlack: Boolean): Color {
 }
 
 @Composable
-private fun floatingToolbarSelectedItemContainerColor(pureBlack: Boolean): Color {
+internal fun floatingToolbarSelectedItemContainerColor(pureBlack: Boolean): Color {
     return if (MaterialTheme.isNothingTheme) {
         MaterialTheme.colorScheme.secondary
     } else {

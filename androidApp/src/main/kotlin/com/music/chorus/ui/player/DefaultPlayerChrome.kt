@@ -201,7 +201,6 @@ fun rememberPreBlurredArtworkBackdrop(
         key1 = artworkUrl,
     ) {
         if (artworkUrl.isNullOrBlank()) {
-            value = null
             return@produceState
         }
         fullBlurCache.get(artworkUrl)?.let {
@@ -227,8 +226,8 @@ fun rememberPreBlurredArtworkBackdrop(
         }
         if (blurred != null) {
             fullBlurCache.put(artworkUrl, blurred)
+            value = blurred
         }
-        value = blurred
     }
     return bitmap
 }
@@ -276,7 +275,7 @@ fun DefaultPlayerBackdrop(
             .fillMaxSize()
             .background(FallbackBackdropColor),
     ) {
-        if (legacyMeshBackdrop && canvasActive) {
+        if (legacyMeshBackdrop) {
             LegacyMeshGradientBackdrop(
                 paletteColors = gradientColors,
                 trackKey = trackKey,
@@ -305,8 +304,9 @@ fun DefaultPlayerBackdrop(
                 fadeDurationMs = fadeDurationMs,
                 reduceMotion = reduceMotion,
                 live = canvasActive,
+                trackKey = trackKey,
                 alpha = {
-                    if (fullArtworkBackdropAlpha >= 1f) 0f else 1f
+                    (1f - fullArtworkBackdropAlpha).coerceIn(0f, 1f)
                 },
                 modifier = Modifier
                     .fillMaxSize()
@@ -327,6 +327,7 @@ fun DefaultPlayerBackdrop(
                 fadeDurationMs = fadeDurationMs,
                 reduceMotion = reduceMotion,
                 live = canvasActive,
+                trackKey = trackKey,
                 alpha = { 1f },
                 modifier = Modifier
                     .fillMaxSize()
@@ -340,6 +341,7 @@ fun DefaultPlayerBackdrop(
             FullArtworkBlurBackdrop(
                 blurredCover = blurredCover,
                 reduceMotion = reduceMotion,
+                fadeDurationMs = fadeDurationMs,
                 alpha = {
                     if (livingMeshBackdrop) fullArtworkBackdropAlpha * 0.35f else fullArtworkBackdropAlpha
                 },

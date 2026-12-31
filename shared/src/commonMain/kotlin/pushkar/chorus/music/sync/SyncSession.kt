@@ -5,6 +5,7 @@ import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
 import io.ktor.client.plugins.websocket.webSocket
 import io.ktor.websocket.Frame
 import io.ktor.websocket.readText
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -50,7 +51,11 @@ data class LtUiState(
     val chatMessages: List<ServerMessage.ChatMessage> = emptyList(),
     // Ephemeral room signals (__RTC__:, __TYPING__:, __EVENT__:) kept separate so they never evict real chat history.
     val controlMessages: List<ServerMessage.ChatMessage> = emptyList(),
-)
+) {
+    /** True while the room host is connected (or before the initial user snapshot arrives). */
+    val isHostOnline: Boolean
+        get() = users.firstOrNull { it.isHost }?.isConnected != false
+}
 
 sealed interface LtSyncCommand {
     data class ApplyState(val state: SyncRoomState) : LtSyncCommand
@@ -122,9 +127,33 @@ class ListenTogetherSession(
     private val _commands = MutableSharedFlow<LtSyncCommand>(extraBufferCapacity = 32)
     val commands: SharedFlow<LtSyncCommand> = _commands.asSharedFlow()
 
+    /** Fires ONLY when a brand-new userId enters the room (never on reconnect / isConnected flicker). */
+    private val _memberJoinEvents = MutableSharedFlow<SyncUser>(extraBufferCapacity = 16)
+    val memberJoinEvents: SharedFlow<SyncUser> = _memberJoinEvents.asSharedFlow()
+
+    /** Rolling smoothed half-RTT latency in milliseconds measured from Ping/Pong heartbeats. */
+    private val _latencyMs = MutableStateFlow(0L)
+    val latencyMs: StateFlow<Long> = _latencyMs.asStateFlow()
+
+    /** Callback invoked whenever the persistent room session token changes (save on non-null, clear on null). */
+    var onSessionTokenChanged: ((token: String?, roomCode: String?, serverUrl: String, role: LtRole) -> Unit)? = null
+
     private var socketJob: Job? = null
+    private var backoffJob: Job? = null
     private var activeSession: DefaultClientWebSocketSession? = null
     private var sessionToken: String? = null
+    private var lastPingSentMs: Long = 0L
+    private var lastPendingPlayback: ClientMessage.Playback? = null
+    private val knownMemberIds = mutableSetOf<String>()
+    private var hasReceivedInitialRoomSnapshot = false
+    private val recentRttSamples = ArrayDeque<Long>()
+
+    /** Immediately interrupts any reconnect backoff wait (e.g., on Wi-Fi <-> 5G switch). */
+    fun triggerImmediateReconnect() {
+        if (_state.value.status == LtStatus.CONNECTED && activeSession != null) return
+        if (sessionToken == null && _state.value.role == LtRole.NONE) return
+        backoffJob?.cancel()
+    }
 
     fun createRoom(
         serverUrl: String,
@@ -196,12 +225,50 @@ class ListenTogetherSession(
         )
     }
 
+    /** Restores a persisted Jamming room session after app kill / process restart. */
+    fun restoreSession(
+        serverUrl: String,
+        sessionToken: String,
+        roomCode: String,
+        role: LtRole,
+    ) {
+        val url = normalizeWsUrl(serverUrl)
+        if (url.isEmpty() || sessionToken.isBlank() || roomCode.isBlank()) return
+        if (this.sessionToken == sessionToken && _state.value.status != LtStatus.DISCONNECTED) return
+        socketJob?.cancel()
+        socketJob = null
+        activeSession = null
+        this.sessionToken = sessionToken
+        hasReceivedInitialRoomSnapshot = false
+        knownMemberIds.clear()
+        _state.update {
+            it.copy(
+                status = LtStatus.CONNECTING,
+                role = if (role == LtRole.NONE) LtRole.GUEST else role,
+                requesting = false,
+                error = null,
+                roomCode = roomCode,
+                serverUrl = url,
+            )
+        }
+        connect(
+            url = url,
+            initialMessage = ClientMessage.Reconnect(sessionToken),
+        )
+    }
+
     fun leave() {
         val prev = activeSession
         activeSession = null
         sessionToken = null
+        lastPendingPlayback = null
+        hasReceivedInitialRoomSnapshot = false
+        knownMemberIds.clear()
+        recentRttSamples.clear()
+        _latencyMs.value = 0L
         socketJob?.cancel()
         socketJob = null
+        onSessionTokenChanged?.invoke(null, null, _state.value.serverUrl, LtRole.NONE)
         if (prev != null) {
             scope.launch {
                 val _ = runCatching { prev.send(Frame.Text(SyncJson.codec.encodeToString<ClientMessage>(ClientMessage.LeaveRoom))) }
@@ -231,7 +298,9 @@ class ListenTogetherSession(
 
     fun setRequireApproval(on: Boolean) = send(ClientMessage.SetRequireApproval(on))
     fun sendChat(text: String) {
-        val trimmed = text.trim().take(500)
+        val raw = text.trim()
+        val maxLen = if (raw.startsWith("__RTC__:")) 8192 else 500
+        val trimmed = raw.take(maxLen)
         if (trimmed.isEmpty()) return
         if (_state.value.status != LtStatus.CONNECTED || activeSession == null) {
             _state.update { it.copy(error = "Can't send message while disconnected.") }
@@ -260,8 +329,21 @@ class ListenTogetherSession(
     }
     fun requestSync() = send(ClientMessage.RequestSync)
     fun broadcastPlayback(playback: ClientMessage.Playback) {
-        if (_state.value.role == LtRole.HOST && _state.value.status == LtStatus.CONNECTED) {
+        if (_state.value.role != LtRole.HOST) return
+        if (_state.value.status == LtStatus.CONNECTED && activeSession != null) {
+            lastPendingPlayback = null
             send(playback)
+        } else {
+            // Buffer latest playback intent so pressing Play/Pause during a brief pause-reconnect flushes immediately.
+            lastPendingPlayback = playback
+        }
+    }
+
+    private fun flushPendingPlayback() {
+        val pending = lastPendingPlayback ?: return
+        if (_state.value.role == LtRole.HOST && activeSession != null) {
+            lastPendingPlayback = null
+            send(pending)
         }
     }
 
@@ -269,6 +351,7 @@ class ListenTogetherSession(
         socketJob = scope.launch {
             var attempt = 0
             while (isActive) {
+                var heartbeatJob: Job? = null
                 try {
                     _state.update { it.copy(status = LtStatus.CONNECTING) }
                     client.webSocket(url) {
@@ -276,6 +359,22 @@ class ListenTogetherSession(
                         attempt = 0
                         val hello = sessionToken?.let { ClientMessage.Reconnect(it) } ?: initialMessage
                         send(Frame.Text(SyncJson.codec.encodeToString<ClientMessage>(hello)))
+
+                        // Keepalive ping every 20s prevents idle NAT/Cloudflare drops while paused
+                        // and continuously measures half-RTT latency for tight clock sync.
+                        heartbeatJob = launch {
+                            while (isActive) {
+                                lastPingSentMs = currentEpochMillis()
+                                try {
+                                    send(Frame.Text(SyncJson.codec.encodeToString<ClientMessage>(ClientMessage.Ping)))
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (_: Throwable) {
+                                    break
+                                }
+                                delay(20_000L)
+                            }
+                        }
 
                         for (frame in incoming) {
                             if (frame is Frame.Text) {
@@ -287,6 +386,7 @@ class ListenTogetherSession(
                     if (!isActive) break
                     _state.update { it.copy(status = LtStatus.DISCONNECTED, error = e.message) }
                 } finally {
+                    heartbeatJob?.cancel()
                     activeSession = null
                 }
                 if (sessionToken == null && _state.value.requesting.not() && _state.value.role == LtRole.NONE) {
@@ -294,7 +394,9 @@ class ListenTogetherSession(
                 }
                 val waitMs = min(15_000L, 1_000L shl min(attempt, 4))
                 attempt++
-                delay(waitMs)
+                backoffJob = launch { delay(waitMs) }
+                backoffJob?.join()
+                backoffJob = null
             }
         }
     }
@@ -304,19 +406,35 @@ class ListenTogetherSession(
         when (msg) {
             is ServerMessage.RoomCreated -> {
                 sessionToken = msg.sessionToken
+                onSessionTokenChanged?.invoke(msg.sessionToken, msg.roomCode, _state.value.serverUrl, LtRole.HOST)
                 applyRoomState(msg.state, myId = msg.userId, status = LtStatus.CONNECTED, requesting = false)
-                _commands.tryEmit(LtSyncCommand.Republish)
+                if (lastPendingPlayback != null) {
+                    flushPendingPlayback()
+                } else {
+                    _commands.tryEmit(LtSyncCommand.Republish)
+                }
             }
             is ServerMessage.JoinApproved -> {
                 sessionToken = msg.sessionToken
+                val assignedRole = if (msg.state.hostId == msg.userId) LtRole.HOST else LtRole.GUEST
+                onSessionTokenChanged?.invoke(msg.sessionToken, msg.state.roomCode, _state.value.serverUrl, assignedRole)
                 applyRoomState(msg.state, myId = msg.userId, status = LtStatus.CONNECTED, requesting = false)
             }
             is ServerMessage.JoinRejected -> {
+                sessionToken = null
+                onSessionTokenChanged?.invoke(null, null, _state.value.serverUrl, LtRole.NONE)
                 _state.update { it.copy(status = LtStatus.DISCONNECTED, role = LtRole.NONE, requesting = false, error = msg.reason) }
                 socketJob?.cancel()
             }
             is ServerMessage.Reconnected -> {
+                val role = if (msg.isHost) LtRole.HOST else LtRole.GUEST
+                sessionToken?.let { tok ->
+                    onSessionTokenChanged?.invoke(tok, msg.state.roomCode, _state.value.serverUrl, role)
+                }
                 applyRoomState(msg.state, myId = msg.userId, status = LtStatus.CONNECTED, requesting = false)
+                if (msg.isHost && lastPendingPlayback != null) {
+                    flushPendingPlayback()
+                }
             }
             is ServerMessage.JoinRequest -> {
                 _state.update { st ->
@@ -326,14 +444,19 @@ class ListenTogetherSession(
                 }
             }
             is ServerMessage.UserJoined -> {
+                val isBrandNew = knownMemberIds.add(msg.user.userId)
                 _state.update { st ->
                     st.copy(users = st.users.filterNot { it.userId == msg.user.userId } + msg.user)
+                }
+                if (isBrandNew && hasReceivedInitialRoomSnapshot && msg.user.userId != _state.value.myId) {
+                    _memberJoinEvents.tryEmit(msg.user)
                 }
                 if (_state.value.role == LtRole.HOST) {
                     _commands.tryEmit(LtSyncCommand.Republish)
                 }
             }
             is ServerMessage.UserLeft -> {
+                knownMemberIds.remove(msg.userId)
                 _state.update { st ->
                     st.copy(users = st.users.filterNot { it.userId == msg.userId })
                 }
@@ -393,20 +516,48 @@ class ListenTogetherSession(
             is ServerMessage.ChatMessage -> {
                 val isControl = msg.text.startsWith("__RTC__:") ||
                     msg.text.startsWith("__TYPING__:") ||
-                    msg.text.startsWith("__EVENT__:")
+                    msg.text.startsWith("__EVENT__:") ||
+                    msg.text.startsWith("__REACT__:")
                 if (isControl) {
-                    _state.update { st -> st.copy(controlMessages = (st.controlMessages + msg).takeLast(40)) }
+                    _state.update { st -> st.copy(controlMessages = (st.controlMessages + msg).takeLast(60)) }
                 } else {
                     _state.update { st -> st.copy(chatMessages = (st.chatMessages + msg).takeLast(200)) }
                 }
             }
             is ServerMessage.Kicked -> {
                 sessionToken = null
+                lastPendingPlayback = null
+                hasReceivedInitialRoomSnapshot = false
+                knownMemberIds.clear()
+                onSessionTokenChanged?.invoke(null, null, _state.value.serverUrl, LtRole.NONE)
                 _state.update { LtUiState(serverUrl = it.serverUrl, error = msg.reason) }
                 socketJob?.cancel()
             }
             is ServerMessage.Error -> {
-                _state.update { it.copy(error = msg.message) }
+                if (msg.code.contains("session", ignoreCase = true) ||
+                    msg.message.contains("expired", ignoreCase = true) ||
+                    msg.message.contains("room not found", ignoreCase = true)
+                ) {
+                    // Only clear persisted session if server explicitly reports room/session is gone.
+                    sessionToken = null
+                    hasReceivedInitialRoomSnapshot = false
+                    knownMemberIds.clear()
+                    onSessionTokenChanged?.invoke(null, null, _state.value.serverUrl, LtRole.NONE)
+                    _state.update { LtUiState(serverUrl = it.serverUrl, error = msg.message) }
+                    socketJob?.cancel()
+                } else {
+                    _state.update { it.copy(error = msg.message) }
+                }
+            }
+            is ServerMessage.Pong -> {
+                val sent = lastPingSentMs
+                if (sent > 0L) {
+                    val halfRtt = ((currentEpochMillis() - sent) / 2L).coerceIn(0L, 5_000L)
+                    recentRttSamples.addLast(halfRtt)
+                    while (recentRttSamples.size > 5) recentRttSamples.removeFirst()
+                    val sorted = recentRttSamples.sorted()
+                    _latencyMs.value = sorted[sorted.size / 2]
+                }
             }
             else -> Unit
         }
@@ -422,6 +573,16 @@ class ListenTogetherSession(
             myId == null -> LtRole.NONE
             room.hostId == myId -> LtRole.HOST
             else -> LtRole.GUEST
+        }
+        val wasInitialized = hasReceivedInitialRoomSnapshot
+        val incomingIds = room.users.map { it.userId }.toSet()
+        if (!wasInitialized) {
+            knownMemberIds.addAll(incomingIds)
+            hasReceivedInitialRoomSnapshot = true
+        } else {
+            val brandNewUsers = room.users.filter { it.userId !in knownMemberIds && it.userId != myId }
+            knownMemberIds.addAll(incomingIds)
+            brandNewUsers.forEach { _memberJoinEvents.tryEmit(it) }
         }
         _state.update { st ->
             st.copy(
@@ -457,6 +618,7 @@ class DeviceLinkSession(
     val commands: SharedFlow<LinkSyncCommand> = _commands.asSharedFlow()
 
     private var socketJob: Job? = null
+    private var backoffJob: Job? = null
     private var activeSession: DefaultClientWebSocketSession? = null
     private var secret: String? = null
     private var wantPair = false
@@ -626,7 +788,9 @@ class DeviceLinkSession(
                 }
                 val waitMs = min(15_000L, 1_000L shl min(attempt, 4))
                 attempt++
-                delay(waitMs)
+                backoffJob = launch { delay(waitMs) }
+                backoffJob?.join()
+                backoffJob = null
             }
         }
     }

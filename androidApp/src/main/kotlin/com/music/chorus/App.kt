@@ -81,11 +81,18 @@ class App : Application(), SingletonImageLoader.Factory {
         if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
             pushkar.chorus.music.ui.utils.FailsafeCacheHandler.trimMemory()
         }
-        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
-            try {
-                SingletonImageLoader.get(this).memoryCache?.clear()
-            } catch (_: Throwable) {
+        try {
+            val memoryCache = SingletonImageLoader.get(this).memoryCache
+            when {
+                level > android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND || level == 15 -> {
+                    memoryCache?.clear()
+                }
+                level == android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ||
+                    level == android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> {
+                    memoryCache?.trimToSize((memoryCache.maxSize / 4L).coerceAtLeast(0L))
+                }
             }
+        } catch (_: Throwable) {
         }
     }
 
@@ -95,8 +102,11 @@ class App : Application(), SingletonImageLoader.Factory {
             Timber.plant(Timber.DebugTree())
         }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && getProcessName().endsWith(":crash")) {
-            return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val processName = getProcessName()
+            if (processName != packageName || processName.endsWith(":crash")) {
+                return
+            }
         }
 
         LyricsUtils.romanizationCacheDir = cacheDir

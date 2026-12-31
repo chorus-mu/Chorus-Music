@@ -9,7 +9,6 @@ import androidx.datastore.preferences.core.edit
 import pushkar.chorus.music.constants.HideExplicitKey
 import pushkar.chorus.music.constants.HideVideoSongsKey
 import pushkar.chorus.music.constants.HideYoutubeShortsKey
-import pushkar.chorus.music.constants.ImmersiveMotionMorphKey
 import pushkar.chorus.music.constants.JammingVoiceAllowMembersSpeakKey
 import pushkar.chorus.music.constants.JammingVoiceDuckMusicKey
 import pushkar.chorus.music.constants.JammingVoiceNoiseCancelKey
@@ -83,7 +82,6 @@ object PortableBackupIO {
                 hideExplicit = prefs[HideExplicitKey] ?: false,
                 hideVideoSongs = prefs[HideVideoSongsKey] ?: false,
                 hideYoutubeShorts = prefs[HideYoutubeShortsKey] ?: false,
-                immersiveMotionMorph = prefs[ImmersiveMotionMorphKey] ?: false,
                 jammingVoiceNoiseCancel = prefs[JammingVoiceNoiseCancelKey] ?: true,
                 jammingVoiceDuckMusic = prefs[JammingVoiceDuckMusicKey] ?: true,
                 jammingVoiceStartMuted = prefs[JammingVoiceStartMutedKey] ?: false,
@@ -283,7 +281,6 @@ object PortableBackupIO {
                     prefs[HideExplicitKey] = s.hideExplicit
                     prefs[HideVideoSongsKey] = s.hideVideoSongs
                     prefs[HideYoutubeShortsKey] = s.hideYoutubeShorts
-                    prefs[ImmersiveMotionMorphKey] = s.immersiveMotionMorph
                     prefs[JammingVoiceNoiseCancelKey] = s.jammingVoiceNoiseCancel
                     prefs[JammingVoiceDuckMusicKey] = s.jammingVoiceDuckMusic
                     prefs[JammingVoiceStartMutedKey] = s.jammingVoiceStartMuted

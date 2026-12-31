@@ -67,6 +67,7 @@ fun AppBottomBar(
     onShuffleClick: (() -> Unit)?,
     isNavBarHidden: Boolean = false,
     onExpandNavBar: () -> Unit = {},
+    railOffsetWidth: Dp = 0.dp,
     modifier: Modifier = Modifier,
 ) {
     val coroutineScope = rememberCoroutineScope()
@@ -163,10 +164,10 @@ fun AppBottomBar(
                 modifier = Modifier
                     .zIndex(playerZIndex)
                     .graphicsLayer {
-                        val hide = 1f - miniPlayerVisibility
-                        translationY = chromeSlideDistance.toPx() * hide
+                        // Let BottomSheetState own the vertical slide from dismissed -> collapsed
+                        // so two animations never fight each other behind the nav bar.
                         alpha = miniPlayerVisibility
-                        compositingStrategy = CompositingStrategy.ModulateAlpha
+                        compositingStrategy = CompositingStrategy.Auto
                     }
             ) {
                 BottomSheetPlayer(
@@ -243,7 +244,8 @@ fun AppBottomBar(
                 BottomSheetPlayer(
                     state = playerBottomSheetState,
                     navController = navController,
-                    pureBlack = pureBlack
+                    pureBlack = pureBlack,
+                    collapsedStartPadding = railOffsetWidth,
                 )
             }
         }

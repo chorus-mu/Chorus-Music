@@ -122,14 +122,15 @@ object ChorusCuesSession {
         likedArtists: Set<String> = emptySet(),
         isOffline: Boolean = false,
     ): List<ChorusCuesItem> {
+        val officialOnly = candidates.filter { ChorusCuesRanking.isAllowedCandidate(it) }
         val filtered = if (_state.value.mode == ChorusCuesMode.DISCOVERY) {
-            candidates.filter { item ->
+            officialOnly.filter { item ->
                 val artKey = pushkar.chorus.music.home.HomeAlgorithm.normalizeArtworkKey(item.song.thumbnail)
                 item.songId !in excludedDiscoveryIds &&
                     (artKey == null || artKey !in excludedDiscoveryArtworkKeys)
             }
         } else {
-            candidates
+            officialOnly
         }
         val tail = _state.value.items.takeLast(2).map { it.primaryArtistKey }
         val ranked = ChorusCuesRanking.rankAndSpace(

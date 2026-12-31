@@ -46,7 +46,7 @@ fun PlayingIndicator(
     cornerRadius: Dp = 999.dp,
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "playingWaveform")
-    val phase by infiniteTransition.animateFloat(
+    val phaseState = infiniteTransition.animateFloat(
         initialValue = 0f,
         targetValue = (2.0 * PI).toFloat(),
         animationSpec = infiniteRepeatable(
@@ -64,13 +64,13 @@ fun PlayingIndicator(
         repeat(bars) { index ->
             val offset = index * 1.15f
             val centerWeight = if (index == 1 || index == 2) 1f else 0.78f
-            val wave = ((sin((phase + offset).toDouble()) + 1.0) * 0.5).toFloat()
-            val fraction = (0.24f + wave * 0.76f * centerWeight).coerceIn(0.22f, 1f)
             Canvas(
                 modifier = Modifier
                     .fillMaxHeight()
                     .width(barWidth),
             ) {
+                val wave = ((sin((phaseState.value + offset).toDouble()) + 1.0) * 0.5).toFloat()
+                val fraction = (0.24f + wave * 0.76f * centerWeight).coerceIn(0.22f, 1f)
                 val barHeight = size.height * fraction
                 val topY = (size.height - barHeight) / 2f
                 val radiusPx = (size.width / 2f).coerceAtMost(cornerRadius.toPx())

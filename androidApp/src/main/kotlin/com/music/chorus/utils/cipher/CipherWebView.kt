@@ -74,8 +74,6 @@ class CipherWebView private constructor(
         @Suppress("SetJavaScriptEnabled")
         settings.javaScriptEnabled = true
         settings.allowFileAccess = true
-        @Suppress("DEPRECATION")
-        settings.allowFileAccessFromFileURLs = true
         settings.blockNetworkLoads = true
 
         webView.addJavascriptInterface(this, JS_INTERFACE)

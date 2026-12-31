@@ -160,7 +160,7 @@ class CustomEqualizerAudioProcessor : AudioProcessor {
         return inputAudioFormat
     }
 
-    override fun isActive(): Boolean = isActive
+    override fun isActive(): Boolean = isActive && equalizerEnabled && filters.isNotEmpty()
 
     override fun queueInput(inputBuffer: ByteBuffer) {
         val remaining = inputBuffer.remaining()
@@ -207,9 +207,10 @@ class CustomEqualizerAudioProcessor : AudioProcessor {
                 var l = (input.getShort().toDouble() / 32768.0) * g
                 var r = (input.getShort().toDouble() / 32768.0) * g
                 for (i in activeFilters.indices) {
-                    val (nl, nr) = activeFilters[i].processStereo(l, r)
-                    l = nl
-                    r = nr
+                    val f = activeFilters[i]
+                    f.processStereoInPlace(l, r)
+                    l = f.stereoOutL
+                    r = f.stereoOutR
                 }
                 val lg = updateLimiterGain(max(abs(l), abs(r)))
                 val outL = (softLimit(l * lg) * 32767.0).coerceIn(-32768.0, 32767.0).toInt().toShort()
@@ -241,9 +242,10 @@ class CustomEqualizerAudioProcessor : AudioProcessor {
                 var l = input.getFloat().toDouble() * g
                 var r = input.getFloat().toDouble() * g
                 for (i in activeFilters.indices) {
-                    val (nl, nr) = activeFilters[i].processStereo(l, r)
-                    l = nl
-                    r = nr
+                    val f = activeFilters[i]
+                    f.processStereoInPlace(l, r)
+                    l = f.stereoOutL
+                    r = f.stereoOutR
                 }
                 val lg = updateLimiterGain(max(abs(l), abs(r)))
                 output.putFloat(softLimit(l * lg).toFloat())

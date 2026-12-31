@@ -2,6 +2,7 @@ package pushkar.chorus.music.ui.screens
 
 import androidx.compose.foundation.clickable
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.DisposableEffect
 import pushkar.chorus.music.ui.utils.navigateToArtist
 import pushkar.chorus.music.ui.utils.navigateToAlbum
 import androidx.compose.foundation.rememberScrollState
@@ -390,7 +391,7 @@ fun CommunityPlaylistCard(
                         .background(MaterialTheme.colorScheme.primaryContainer, CircleShape)
                 ) {
                     Icon(
-                        painter = painterResource(R.drawable.ic_widget_play),
+                        painter = painterResource(R.drawable.play),
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.size(24.dp)
@@ -646,6 +647,9 @@ fun HomeScreen(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val networkObserver = remember(context) { pushkar.chorus.music.utils.NetworkConnectivityObserver(context) }
+    DisposableEffect(networkObserver) {
+        onDispose { networkObserver.unregister() }
+    }
     val isOnline by networkObserver.networkStatus.collectAsState(initial = networkObserver.isCurrentlyConnected())
     val isOffline = !isOnline
     LaunchedEffect(isOffline, speedDialItems, quickPicks, homePage) {
@@ -903,6 +907,8 @@ fun HomeScreen(
     val homeSections = remember(
         randomizeHomeOrder,
         randomSeed,
+        showSpeedDial,
+        isOffline,
         speedDialItems,
         quickPicks,
         dailyDiscover,
@@ -1188,7 +1194,7 @@ fun HomeScreen(
                     }
                 }
                 if (!isOffline) {
-                item {
+                item(key = "home_chips", contentType = "chips") {
                     val isNothingHome = MaterialTheme.isNothingTheme
                     val nothingHomeTokens = MaterialTheme.nothing
                     ChipsRow(
@@ -1276,8 +1282,8 @@ fun HomeScreen(
                 }
 
                 if (isLoading && homePage?.chips.isNullOrEmpty()) {
-                    item(key = "chips_shimmer") {
-                        ShimmerHost {
+                    item(key = "chips_shimmer", contentType = "shimmer") {
+                        ShimmerHost(modifier = Modifier.animateItem()) {
                             Row(
                                 modifier = Modifier
                                     .padding(horizontal = 16.dp, vertical = 8.dp)
@@ -1295,9 +1301,9 @@ fun HomeScreen(
                         }
                     }
                 }
-                if (isLoading && quickPicks.isNullOrEmpty() && selectedChip == null) {
-                    item(key = "quick_picks_shimmer") {
-                        ShimmerHost {
+                if (isLoading && (quickPicks?.size ?: 0) < 3 && selectedChip == null) {
+                    item(key = "quick_picks_shimmer", contentType = "shimmer") {
+                        ShimmerHost(modifier = Modifier.animateItem()) {
                             Row(
                                 modifier = Modifier
                                     .horizontalScroll(rememberScrollState())
@@ -1339,6 +1345,7 @@ fun HomeScreen(
                                 item(key = "speed_dial_title", contentType = "section_title") {
                                     NavigationTitle(
                                         title = stringResource(R.string.speed_dial),
+                                        modifier = Modifier.animateItem(),
                                     )
                                 }
 
@@ -1535,7 +1542,9 @@ fun HomeScreen(
                         HomeSection.ChorusCues -> {
                             item(key = "home_chorus_cues_shelf", contentType = "horizontal_shelf") {
                                 val hasAlgorithmTaste = (keepListening?.isNotEmpty() == true) ||
-                                    (forgottenFavorites?.isNotEmpty() == true)
+                                    (forgottenFavorites?.isNotEmpty() == true) ||
+                                    (similarRecommendations?.isNotEmpty() == true) ||
+                                    (dailyDiscover?.isNotEmpty() == true)
                                 val flowHeader = if (hasAlgorithmTaste) "Your Cues" else "Fresh Cues"
                                 val isNothing = MaterialTheme.isNothingTheme
                                 val nothingTokens = MaterialTheme.nothing
@@ -1556,81 +1565,124 @@ fun HomeScreen(
                                         }
                                     }
                                 }
-                                val cueCandidates = remember(homePage, similarRecommendations, quickPicks, dailyDiscover, excludedIds, excludedArtKeys) {
+                                val cueCandidates = remember(
+                                    homePage,
+                                    similarRecommendations,
+                                    dailyDiscover,
+                                    forgottenFavorites,
+                                    keepListening,
+                                    quickPicks,
+                                    excludedIds,
+                                    excludedArtKeys,
+                                ) {
+                                    fun pushkar.chorus.music.db.entities.Song.toCueSongItem(): SongItem = SongItem(
+                                        id = id,
+                                        title = title,
+                                        artists = artists.map {
+                                            com.music.innertube.models.Artist(name = it.name, id = it.id)
+                                        },
+                                        album = album?.let {
+                                            com.music.innertube.models.Album(name = it.title, id = it.id)
+                                        },
+                                        duration = song.duration,
+                                        thumbnail = thumbnailUrl.orEmpty(),
+                                        explicit = song.explicit,
+                                    )
+
+                                    val isCueEligible: (SongItem) -> Boolean = { item ->
+                                        val artKey = pushkar.chorus.music.home.HomeAlgorithm.normalizeArtworkKey(item.thumbnail)
+                                        val itemAlbum = item.album
+                                        val hasProperAlbum = itemAlbum != null && itemAlbum.id.isNotBlank() && itemAlbum.name.isNotBlank()
+                                        val validMedia = item.isVideoSong || (hasProperAlbum && !item.thumbnail.contains("ytimg.com", ignoreCase = true))
+                                        validMedia &&
+                                            item.id !in excludedIds &&
+                                            (artKey == null || artKey !in excludedArtKeys) &&
+                                            pushkar.chorus.music.home.HomeAlgorithm.isOfficialQuickPickTitle(item.title)
+                                    }
+
+                                    // Algorithm-first pool combining personalized history + live recommendations + Home.
                                     val pool = buildList {
                                         similarRecommendations.orEmpty()
                                             .flatMap { it.items }
                                             .filterIsInstance<SongItem>()
                                             .forEach(::add)
+                                        dailyDiscover.orEmpty()
+                                            .mapNotNull { it.recommendation as? SongItem }
+                                            .forEach(::add)
                                         homePage?.sections.orEmpty()
                                             .flatMap { it.items }
                                             .filterIsInstance<SongItem>()
                                             .forEach(::add)
+                                        forgottenFavorites.orEmpty()
+                                            .map { it.toCueSongItem() }
+                                            .forEach(::add)
+                                        keepListening.orEmpty()
+                                            .filterIsInstance<pushkar.chorus.music.db.entities.Song>()
+                                            .map { it.toCueSongItem() }
+                                            .forEach(::add)
                                     }.distinctBy { it.id }
 
-                                    val strict = pool.filter { item ->
-                                        val artKey = pushkar.chorus.music.home.HomeAlgorithm.normalizeArtworkKey(item.thumbnail)
+                                    val strict = pool.filter(isCueEligible)
+                                    val nonExcludedOfficial = pool.filter { item ->
                                         item.id !in excludedIds &&
-                                            (artKey == null || artKey !in excludedArtKeys) &&
                                             pushkar.chorus.music.home.HomeAlgorithm.isOfficialQuickPickTitle(item.title)
                                     }
+                                    val nonExcludedAny = pool.filter { it.id !in excludedIds }
+
                                     when {
                                         strict.isNotEmpty() -> strict.take(12)
-                                        pool.isNotEmpty() -> pool.filter { it.id !in excludedIds }.ifEmpty { pool }.take(12)
-                                        // Fresh install fallback: YouTube anonymous Home sometimes has zero SongItems
-                                        // in similarRecommendations/sections; synthesize from dailyDiscover / quickPicks.
-                                        else -> {
-                                            val discovered = dailyDiscover.orEmpty()
-                                                .mapNotNull { it.recommendation as? SongItem }
-                                            if (discovered.isNotEmpty()) {
-                                                discovered.distinctBy { it.id }.take(12)
-                                            } else {
-                                                quickPicks.orEmpty().distinctBy { it.id }.take(12).map { song ->
-                                                    SongItem(
-                                                        id = song.id,
-                                                        title = song.title,
-                                                        artists = song.artists.map {
-                                                            com.music.innertube.models.Artist(name = it.name, id = it.id)
-                                                        },
-                                                        album = song.album?.let {
-                                                            com.music.innertube.models.Album(name = it.title, id = it.id)
-                                                        },
-                                                        duration = song.song.duration,
-                                                        thumbnail = song.thumbnailUrl.orEmpty(),
-                                                        explicit = song.song.explicit,
-                                                    )
-                                                }
-                                            }
-                                        }
+                                        nonExcludedOfficial.isNotEmpty() -> nonExcludedOfficial.take(12)
+                                        nonExcludedAny.isNotEmpty() -> nonExcludedAny.take(12)
+                                        pool.isNotEmpty() -> pool.take(12)
+                                        else -> quickPicks.orEmpty()
+                                            .distinctBy { it.id }
+                                            .take(12)
+                                            .map { it.toCueSongItem() }
                                     }
                                 }
 
                                 if (cueCandidates.isNotEmpty()) {
+                                    val homeContext = LocalContext.current
+                                    val jamStateHome by com.music.chorus.sync.ChorusSyncManager.ltState.collectAsState()
+                                    val inJammingRoomHome = jamStateHome.role != pushkar.chorus.music.sync.LtRole.NONE &&
+                                        !jamStateHome.roomCode.isNullOrBlank()
+                                    val blockedCueToast: () -> Unit = {
+                                        android.widget.Toast.makeText(
+                                            homeContext,
+                                            "Leave the Jamming room first to open Chorus Cues",
+                                            android.widget.Toast.LENGTH_SHORT,
+                                        ).show()
+                                    }
                                     val openCuesFrom: (SongItem?) -> Unit = { tappedSong ->
-                                        val orderedSongs = if (tappedSong != null) {
-                                            listOf(tappedSong) + cueCandidates.filterNot { it.id == tappedSong.id }
+                                        if (inJammingRoomHome) {
+                                            blockedCueToast()
                                         } else {
-                                            cueCandidates
-                                        }
-                                        val seededItems = orderedSongs.map { candidate ->
-                                            pushkar.chorus.music.ChorusCues.ChorusCuesItem(
-                                                song = candidate,
-                                                source = pushkar.chorus.music.ChorusCues.ChorusCuesSource.CATALOG,
+                                            val orderedSongs = if (tappedSong != null) {
+                                                listOf(tappedSong) + cueCandidates.filterNot { it.id == tappedSong.id }
+                                            } else {
+                                                cueCandidates
+                                            }
+                                            val seededItems = orderedSongs.map { candidate ->
+                                                pushkar.chorus.music.ChorusCues.ChorusCuesItem(
+                                                    song = candidate,
+                                                    source = pushkar.chorus.music.ChorusCues.ChorusCuesSource.CATALOG,
+                                                )
+                                            }
+                                            pushkar.chorus.music.ChorusCues.ChorusCuesSession.startDiscovery(
+                                                header = flowHeader,
+                                                excludedIds = excludedIds,
+                                                excludedArtworkKeys = excludedArtKeys,
+                                                initialItems = seededItems,
                                             )
+                                            navController.navigate("chorus_cues")
                                         }
-                                        pushkar.chorus.music.ChorusCues.ChorusCuesSession.startDiscovery(
-                                            header = flowHeader,
-                                            excludedIds = excludedIds,
-                                            excludedArtworkKeys = excludedArtKeys,
-                                            initialItems = seededItems,
-                                        )
-                                        navController.navigate("chorus_cues")
                                     }
                                     val openCues: () -> Unit = { openCuesFrom(null) }
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(vertical = 8.dp),
+                                            .padding(vertical = 8.dp)
+                                            .graphicsLayer { alpha = if (inJammingRoomHome) 0.45f else 1f },
                                         verticalArrangement = Arrangement.spacedBy(10.dp),
                                     ) {
                                         Row(
@@ -1646,18 +1698,29 @@ fun HomeScreen(
                                                 tint = if (isNothing) nothingTokens.accentRed else MaterialTheme.colorScheme.primary,
                                                 modifier = Modifier.size(22.dp),
                                             )
-                                            Text(
-                                                text = if (isNothing) flowHeader.uppercase() else flowHeader,
-                                                style = MaterialTheme.typography.titleLarge,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                                modifier = Modifier.weight(1f),
-                                            )
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = if (isNothing) flowHeader.uppercase() else flowHeader,
+                                                    style = MaterialTheme.typography.titleLarge,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                )
+                                                if (inJammingRoomHome) {
+                                                    Text(
+                                                        text = "Leave Jam room to use Cues",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    )
+                                                }
+                                            }
                                             Text(
                                                 text = "See all",
                                                 style = MaterialTheme.typography.labelLarge,
                                                 color = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.clickable(onClick = openCues),
+                                                modifier = Modifier.clickable(
+                                                    enabled = !inJammingRoomHome,
+                                                    onClick = openCues,
+                                                ),
                                             )
                                         }
                                         LazyRow(
@@ -1687,7 +1750,7 @@ fun HomeScreen(
                                                             .size(544, 544)
                                                             .memoryCachePolicy(CachePolicy.ENABLED)
                                                             .diskCachePolicy(CachePolicy.ENABLED)
-                                                            .crossfade(false)
+                                                            .crossfade(true)
                                                             .build(),
                                                         contentDescription = null,
                                                         contentScale = ContentScale.Crop,
@@ -1869,7 +1932,7 @@ fun HomeScreen(
                                                     .size(544, 544)
                                                     .memoryCachePolicy(CachePolicy.ENABLED)
                                                     .diskCachePolicy(CachePolicy.ENABLED)
-                                                    .crossfade(false)
+                                                    .crossfade(true)
                                                     .build(),
                                                 contentDescription = null,
                                                 contentScale = ContentScale.Crop,
@@ -1942,6 +2005,7 @@ fun HomeScreen(
                                 item(key = "community_playlists_title", contentType = "section_title") {
                                     NavigationTitle(
                                         title = stringResource(R.string.from_the_community),
+                                        modifier = Modifier.animateItem(),
                                     )
                                 }
 
@@ -1949,6 +2013,7 @@ fun HomeScreen(
                                     LazyRow(
                                         contentPadding = PaddingValues(horizontal = 16.dp),
                                         horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                        modifier = Modifier.animateItem(),
                                     ) {
                                         items(playlists, key = { it.playlist.id }) { item ->
                                             CommunityPlaylistCard(
@@ -1977,6 +2042,7 @@ fun HomeScreen(
                                     val title = stringResource(R.string.your_daily_discover)
                                     NavigationTitle(
                                         title = title,
+                                        modifier = Modifier.animateItem(),
                                         onPlayAllClick = {
                                             val queueItems = discoverList.mapNotNull {
                                                 (it.recommendation as? SongItem)?.toMediaMetadata()
@@ -2038,6 +2104,7 @@ fun HomeScreen(
                                 item(key = "keep_listening_title", contentType = "section_title") {
                                     NavigationTitle(
                                         title = stringResource(R.string.keep_listening),
+                                        modifier = Modifier.animateItem(),
                                     )
                                 }
 
@@ -2069,6 +2136,7 @@ fun HomeScreen(
                                     NavigationTitle(
                                         label = stringResource(R.string.your_youtube_playlists),
                                         title = accountName,
+                                        modifier = Modifier.animateItem(),
                                         thumbnail = {
                                             if (url != null) {
                                                 AsyncImage(
@@ -2123,6 +2191,7 @@ fun HomeScreen(
                                     val forgottenFavoritesTitle = stringResource(R.string.forgotten_favorites)
                                     NavigationTitle(
                                         title = forgottenFavoritesTitle,
+                                        modifier = Modifier.animateItem(),
                                         onPlayAllClick = {
                                             playerConnection.playQueue(
                                                 ListQueue(
@@ -2212,10 +2281,11 @@ fun HomeScreen(
                         is HomeSection.SimilarRecommendation -> {
                             val recommendation = similarRecommendations?.getOrNull(section.index)
                             recommendation?.let {
-                                item(key = "similar_to_title_${section.index}") {
+                                item(key = "similar_to_title_${section.index}", contentType = "section_title") {
                                     NavigationTitle(
                                         label = stringResource(R.string.similar_to),
                                         title = recommendation.title.title,
+                                        modifier = Modifier.animateItem(),
                                         thumbnail = recommendation.title.thumbnailUrl?.let { thumbnailUrl ->
                                             {
                                                 val shape = RoundedCornerShape(ThumbnailCornerRadius)
@@ -2262,10 +2332,11 @@ fun HomeScreen(
                                 val isSongsOnlySection = sectionData.items.isNotEmpty() &&
                                         sectionData.items.all { it is SongItem }
 
-                                item(key = "home_section_title_${section.index}") {
+                                item(key = "home_section_title_${section.index}", contentType = "section_title") {
                                     NavigationTitle(
                                         title = sectionData.title,
                                         label = sectionData.label,
+                                        modifier = Modifier.animateItem(),
                                         thumbnail = sectionData.thumbnail?.let { thumbnailUrl ->
                                             {
                                                 val shape = RoundedCornerShape(ThumbnailCornerRadius)
@@ -2389,19 +2460,21 @@ fun HomeScreen(
                         }
                         HomeSection.MoodAndGenres -> {
                             explorePage?.moodAndGenres?.let { moodAndGenres ->
-                                item(key = "mood_and_genres_title") {
+                                item(key = "mood_and_genres_title", contentType = "section_title") {
                                     NavigationTitle(
                                         title = stringResource(R.string.mood_and_genres),
+                                        modifier = Modifier.animateItem(),
                                         onClick = {
                                             navController.navigate("mood_and_genres")
                                         },
                                     )
                                 }
-                                item(key = "mood_and_genres_list") {
+                                item(key = "mood_and_genres_list", contentType = "horizontal_shelf") {
                                     LazyHorizontalGrid(
                                         rows = GridCells.Fixed(4),
                                         contentPadding = PaddingValues(6.dp),
                                         modifier = Modifier
+                                            .animateItem()
                                             .height((MoodAndGenresButtonHeight + 12.dp) * 4 + 12.dp)
                                     ) {
                                         items(moodAndGenres.distinctBy { it.title }, key = { it.title }) { mood ->
@@ -2511,8 +2584,8 @@ fun HomeScreen(
                 }
 
                 if (isLoading || homePage?.continuation != null && homePage?.sections?.isNotEmpty() == true) {
-                    item(key = "loading_shimmer") {
-                        ShimmerHost {
+                    item(key = "loading_shimmer", contentType = "shimmer") {
+                        ShimmerHost(modifier = Modifier.animateItem()) {
                             // Keep Listening / Album shelf skeleton
                             TextPlaceholder(
                                 height = 22.dp,

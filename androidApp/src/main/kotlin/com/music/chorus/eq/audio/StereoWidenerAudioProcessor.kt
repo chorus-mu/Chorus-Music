@@ -59,7 +59,8 @@ class StereoWidenerAudioProcessor : BaseAudioProcessor() {
     private var itdBufR = FloatArray(1)
     private var itdIdx = 0
 
-    override fun isActive(): Boolean = super.isActive()
+    override fun isActive(): Boolean =
+        super.isActive() && (widenerEnabled || spatial8dEnabled || widenMix > 0.0001f || orbitMix > 0.0001f)
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         if ((inputAudioFormat.encoding != C.ENCODING_PCM_16BIT && inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT) ||

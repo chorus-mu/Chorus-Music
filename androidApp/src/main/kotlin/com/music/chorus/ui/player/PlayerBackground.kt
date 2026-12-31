@@ -40,8 +40,7 @@ internal fun BackgroundVideoView(
     val trackSelector = remember {
         DefaultTrackSelector(context).apply {
             parameters = buildUponParameters()
-                .setMaxVideoSize(4096, 4096)
-                .setForceHighestSupportedBitrate(true)
+                .setMaxVideoSize(1920, 1080)
                 .build()
         }
     }
@@ -51,7 +50,7 @@ internal fun BackgroundVideoView(
             .setTrackSelector(trackSelector)
             .setLoadControl(
                 DefaultLoadControl.Builder()
-                    .setTargetBufferBytes(20 * 1024 * 1024)
+                    .setTargetBufferBytes(4 * 1024 * 1024)
                     .build()
             )
             .build().apply {

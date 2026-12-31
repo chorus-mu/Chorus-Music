@@ -45,6 +45,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -88,6 +89,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -140,6 +142,26 @@ fun JammingScreen(
     val playerConnection = LocalPlayerConnection.current
     val roomScope = rememberCoroutineScope()
     val ltState by ChorusSyncManager.ltState.collectAsState()
+    val liveLatencyMs by ChorusSyncManager.latencyMs.collectAsState()
+    val floatingReactions = remember {
+        androidx.compose.runtime.mutableStateListOf<pushkar.chorus.music.ui.components.FloatingReactionParticle>()
+    }
+    val nextReactionParticleId = remember { java.util.concurrent.atomic.AtomicLong(1L) }
+
+    LaunchedEffect(Unit) {
+        ChorusSyncManager.liveReactions.collect { event ->
+            val spawned = pushkar.chorus.music.ui.components.spawnReactionParticles(
+                nextId = { nextReactionParticleId.getAndIncrement() },
+                emoji = event.emoji,
+                isBurst = event.isBurst,
+                count = event.burstCount,
+            )
+            floatingReactions.addAll(spawned)
+            while (floatingReactions.size > pushkar.chorus.music.ui.components.MAX_ACTIVE_REACTION_PARTICLES) {
+                floatingReactions.removeAt(0)
+            }
+        }
+    }
     val settings by remember { SyncPreferences.observe(context) }.collectAsState(
         initial = SyncSettings("", SyncPreferences.defaultDeviceName(), "", "", ""),
     )
@@ -150,7 +172,7 @@ fun JammingScreen(
         com.music.chorus.auth.ChorusAccountManager.observeActiveAccount(context)
     }.collectAsState(initial = null)
     val isChorusSignedIn = !chorusAccount?.username.isNullOrBlank()
-    var showChorusAuthSheet by remember { mutableStateOf(false) }
+    var showChorusAuthPage by remember { mutableStateOf(false) }
 
     var nameInput by remember(settings.displayName, identity?.displayName) {
         mutableStateOf(identity?.displayName?.takeIf { it.isNotBlank() } ?: settings.displayName)
@@ -240,75 +262,40 @@ fun JammingScreen(
         pushkar.chorus.music.constants.JammingVoiceAllowMembersSpeakKey,
         defaultValue = true,
     )
-    val voiceConnected by pushkar.chorus.music.ui.components.JammingVoiceEngine.isVoiceConnected.collectAsState()
-    val voiceMuted by pushkar.chorus.music.ui.components.JammingVoiceEngine.isMuted.collectAsState()
-    val voiceDeafened by pushkar.chorus.music.ui.components.JammingVoiceEngine.isDeafened.collectAsState()
-    val voiceNoiseCancel by pushkar.chorus.music.ui.components.JammingVoiceEngine.noiseCancelEnabled.collectAsState()
-    val voiceUsePhoneMic by pushkar.chorus.music.ui.components.JammingVoiceEngine.usePhoneMic.collectAsState()
-    val voiceSpeakingIds by pushkar.chorus.music.ui.components.JammingVoiceEngine.speakingUserIds.collectAsState()
-    val anyRemoteSpeaking by pushkar.chorus.music.ui.components.JammingVoiceEngine.anyRemoteSpeaking.collectAsState()
-    val voiceOutputs by pushkar.chorus.music.ui.components.JammingVoiceEngine.availableOutputs.collectAsState()
-    val activeVoiceOutput by pushkar.chorus.music.ui.components.JammingVoiceEngine.activeOutput.collectAsState()
-    val allowMembersToSpeak by pushkar.chorus.music.ui.components.JammingVoiceEngine.allowMembersToSpeak.collectAsState()
-    val hostMutedPeerIds by pushkar.chorus.music.ui.components.JammingVoiceEngine.hostMutedPeerIds.collectAsState()
-    val allowMembersPlayPause by pushkar.chorus.music.ui.components.JammingVoiceEngine.allowMembersPlayPause.collectAsState()
-    val allowMembersDj by pushkar.chorus.music.ui.components.JammingVoiceEngine.allowMembersDj.collectAsState()
-    val djPeerIds by pushkar.chorus.music.ui.components.JammingVoiceEngine.djPeerIds.collectAsState()
-    val iAmDj by pushkar.chorus.music.ui.components.JammingVoiceEngine.iAmDj.collectAsState()
-    val shareHostAudioFx by pushkar.chorus.music.ui.components.JammingVoiceEngine.shareHostAudioFx.collectAsState()
-    val followHostAudioFx by pushkar.chorus.music.ui.components.JammingVoiceEngine.followHostAudioFx.collectAsState()
+    val voiceConnected = false
+    val voiceMuted = false
+    val voiceDeafened = false
+    val voiceNoiseCancel = false
+    val voiceSpeakingIds = emptySet<String>()
+    val allowMembersToSpeak = false
+    val hostMutedPeerIds = emptySet<String>()
+    val allowMembersPlayPause by pushkar.chorus.music.ui.components.JammingRoomPermissions.allowMembersPlayPause.collectAsState()
+    val allowMembersDj by pushkar.chorus.music.ui.components.JammingRoomPermissions.allowMembersDj.collectAsState()
+    val djPeerIds by pushkar.chorus.music.ui.components.JammingRoomPermissions.djPeerIds.collectAsState()
+    val iAmDj by pushkar.chorus.music.ui.components.JammingRoomPermissions.iAmDj.collectAsState()
+    val shareHostAudioFx by pushkar.chorus.music.ui.components.JammingRoomPermissions.shareHostAudioFx.collectAsState()
+    val followHostAudioFx by pushkar.chorus.music.ui.components.JammingRoomPermissions.followHostAudioFx.collectAsState()
+    val customRoomName by pushkar.chorus.music.ui.components.JammingRoomPermissions.roomName.collectAsState()
+    val customRoomAvatar by pushkar.chorus.music.ui.components.JammingRoomPermissions.roomAvatar.collectAsState()
+    var showEditRoomMetaDialog by remember { mutableStateOf(false) }
     val hostAudioLabSettings by pushkar.chorus.music.eq.AudioLabController.settings.collectAsState()
 
     LaunchedEffect(ltState.role, shareHostAudioFx, hostAudioLabSettings, ltState.status) {
         if (ltState.role == LtRole.HOST && shareHostAudioFx && ltState.status == LtStatus.CONNECTED) {
             kotlinx.coroutines.delay(150L)
-            pushkar.chorus.music.ui.components.JammingVoiceEngine.sendHostAudioFx(
+            pushkar.chorus.music.ui.components.JammingRoomPermissions.sendHostAudioFx(
                 enabled = true,
                 settingsJson = pushkar.chorus.music.eq.AudioLabController.encodeSettingsJson(hostAudioLabSettings),
             )
         }
     }
-    val hostDeafenedPeerIds by pushkar.chorus.music.ui.components.JammingVoiceEngine.hostDeafenedPeerIds.collectAsState()
+    val hostDeafenedPeerIds = emptySet<String>()
     var showAudioOutputSheet by remember { mutableStateOf(false) }
     var showVoiceSettingsSheet by remember { mutableStateOf(false) }
     var voiceOnlySettings by remember { mutableStateOf(false) }
     var hostModTarget by remember { mutableStateOf<SyncUser?>(null) }
 
-    val micPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission(),
-    ) { granted ->
-        if (granted) {
-            val myId = ltState.myId ?: return@rememberLauncherForActivityResult
-            val peerIds = ltState.users.filter { it.isConnected }.map { it.userId }
-            pushkar.chorus.music.ui.components.JammingVoiceEngine.join(
-                context = context,
-                myUserId = myId,
-                peerIds = peerIds,
-                noiseCancel = voiceNoiseCancelPref,
-                startMuted = voiceStartMutedPref,
-                sendSignal = { payload -> ChorusSyncManager.lt.sendChat(payload) },
-            )
-            pushkar.chorus.music.ui.components.JammingSoundEngine.play(
-                context,
-                pushkar.chorus.music.ui.components.JammingSoundEngine.Cue.VOICE_JOIN,
-                roomSoundsEnabled,
-            )
-        } else {
-            Toast.makeText(context, "Microphone permission is needed for Voice Chat", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    LaunchedEffect(anyRemoteSpeaking, voiceConnected, voiceDuckMusicPref) {
-        playerConnection?.service?.setVoiceDucking(voiceConnected && voiceDuckMusicPref && anyRemoteSpeaking)
-    }
-
-    LaunchedEffect(ltState.users, voiceConnected) {
-        if (voiceConnected) {
-            pushkar.chorus.music.ui.components.JammingVoiceEngine.syncPeers(
-                ltState.users.filter { it.isConnected }.map { it.userId },
-            )
-        }
-    }
+    val micPermissionLauncher = Unit // Voice Chat removed
 
     var lastHandledRtcId by remember { mutableStateOf<String?>(null) }
     var lastTypingSentMs by remember { mutableStateOf(0L) }
@@ -350,40 +337,22 @@ fun JammingScreen(
 
     LaunchedEffect(ltState.role) {
         if (lastRole == LtRole.NONE && ltState.role != LtRole.NONE) {
-            val hasMic = androidx.core.content.ContextCompat.checkSelfPermission(
-                context,
-                android.Manifest.permission.RECORD_AUDIO,
-            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-            val myId = ltState.myId
-            if (hasMic && myId != null && !voiceConnected) {
-                // Unified room + voice join: one crisp Discord-style chime
-                val peerIds = ltState.users.filter { it.isConnected }.map { it.userId }
-                pushkar.chorus.music.ui.components.JammingVoiceEngine.join(
-                    context = context,
+            ltState.myId?.let { myId ->
+                pushkar.chorus.music.ui.components.JammingRoomPermissions.attachSignalContext(
                     myUserId = myId,
-                    peerIds = peerIds,
-                    noiseCancel = voiceNoiseCancelPref,
-                    startMuted = voiceStartMutedPref,
                     sendSignal = { payload -> ChorusSyncManager.lt.sendChat(payload) },
                 )
-                pushkar.chorus.music.ui.components.JammingSoundEngine.play(
-                    context,
-                    pushkar.chorus.music.ui.components.JammingSoundEngine.Cue.VOICE_JOIN,
-                    roomSoundsEnabled,
-                )
-            } else {
-                pushkar.chorus.music.ui.components.JammingSoundEngine.play(
-                    context,
-                    pushkar.chorus.music.ui.components.JammingSoundEngine.Cue.ROOM,
-                    roomSoundsEnabled,
-                )
             }
+            pushkar.chorus.music.ui.components.JammingSoundEngine.play(
+                context,
+                pushkar.chorus.music.ui.components.JammingSoundEngine.Cue.ROOM,
+                roomSoundsEnabled,
+            )
             prevConnectedIds = null
         } else if (lastRole != LtRole.NONE && ltState.role == LtRole.NONE) {
             prevConnectedIds = null
             typingMap.clear()
-            pushkar.chorus.music.ui.components.JammingVoiceEngine.leave()
-            pushkar.chorus.music.ui.components.JammingVoiceEngine.resetRoomPermissions()
+            pushkar.chorus.music.ui.components.JammingRoomPermissions.resetRoomPermissions()
             playerConnection?.service?.setVoiceDucking(false)
         }
         lastRole = ltState.role
@@ -391,7 +360,9 @@ fun JammingScreen(
 
     LaunchedEffect(ltState.users, ltState.role) {
         if (ltState.role == LtRole.NONE) return@LaunchedEffect
-        val currentIds = ltState.users.filter { it.isConnected }.map { it.userId }.toSet()
+        // Track ALL member IDs (ignoring temporary isConnected flicker) so phone wake / reconnect
+        // never replays the JOIN chime or spams join alerts.
+        val currentIds = ltState.users.map { it.userId }.toSet()
         val prev = prevConnectedIds
         if (prev == null) {
             // Skip initial room snapshot so entering a populated room plays ONE Room chime.
@@ -406,6 +377,19 @@ fun JammingScreen(
                 pushkar.chorus.music.ui.components.JammingSoundEngine.Cue.JOIN,
                 roomSoundsEnabled,
             )
+            // Automatically push current room name, avatar & DJ permissions to newly joined members.
+            if (ltState.role == LtRole.HOST) {
+                if (customRoomName.isNotBlank() || customRoomAvatar.isNotBlank()) {
+                    pushkar.chorus.music.ui.components.JammingRoomPermissions.sendRoomMeta(
+                        customRoomName,
+                        customRoomAvatar,
+                    )
+                }
+                pushkar.chorus.music.ui.components.JammingRoomPermissions.sendRoomPlaybackPermissions(allowMembersDj)
+                djPeerIds.forEach { djId ->
+                    pushkar.chorus.music.ui.components.JammingRoomPermissions.sendHostDj(djId, true)
+                }
+            }
         } else if (left.isNotEmpty()) {
             pushkar.chorus.music.ui.components.JammingSoundEngine.play(
                 context,
@@ -443,7 +427,7 @@ fun JammingScreen(
                 }
             }
         val rtcMsgs = ltState.controlMessages.filter {
-            it.text.startsWith(pushkar.chorus.music.ui.components.JammingVoiceEngine.SIGNAL_PREFIX)
+            it.text.startsWith(pushkar.chorus.music.ui.components.JammingRoomPermissions.SIGNAL_PREFIX)
         }
         val startIdx = if (lastHandledRtcId == null) 0 else {
             rtcMsgs.indexOfLast { it.id == lastHandledRtcId } + 1
@@ -451,7 +435,7 @@ fun JammingScreen(
         if (startIdx in rtcMsgs.indices) {
             for (i in startIdx until rtcMsgs.size) {
                 val msg = rtcMsgs[i]
-                pushkar.chorus.music.ui.components.JammingVoiceEngine.handleSignal(msg.userId, msg.text)
+                pushkar.chorus.music.ui.components.JammingRoomPermissions.handleSignal(msg.text)
                 lastHandledRtcId = msg.id
             }
         }
@@ -525,7 +509,7 @@ fun JammingScreen(
                                     modifier = Modifier.weight(1f),
                                 )
                                 Button(
-                                    onClick = { showChorusAuthSheet = true },
+                                    onClick = { showChorusAuthPage = true },
                                     shape = RoundedCornerShape(999.dp),
                                 ) {
                                     Text("Sign in")
@@ -552,7 +536,7 @@ fun JammingScreen(
                         isConnecting = ltState.status == LtStatus.CONNECTING,
                         onCreateRoom = {
                             if (!isChorusSignedIn) {
-                                showChorusAuthSheet = true
+                                showChorusAuthPage = true
                                 return@JoinCreateRoomCard
                             }
                             ChorusSyncManager.createRoom(
@@ -564,7 +548,7 @@ fun JammingScreen(
                         },
                         onJoinRoom = {
                             if (!isChorusSignedIn) {
-                                showChorusAuthSheet = true
+                                showChorusAuthPage = true
                                 return@JoinCreateRoomCard
                             }
                             ChorusSyncManager.joinRoom(
@@ -596,7 +580,7 @@ fun JammingScreen(
                             roomEnded = false,
                             onReEnter = {
                                 if (!isChorusSignedIn) {
-                                    showChorusAuthSheet = true
+                                    showChorusAuthPage = true
                                 } else {
                                     ChorusSyncManager.joinRoom(
                                         context = context,
@@ -723,6 +707,8 @@ fun JammingScreen(
                 item(key = "room_status") {
                     RoomStatusCard(
                         roomCode = roomCode,
+                        roomName = customRoomName,
+                        roomAvatar = customRoomAvatar,
                         isHost = isHost,
                         listenerCount = connectedUsers.size,
                         onCopyCode = {
@@ -734,6 +720,7 @@ fun JammingScreen(
                             ChorusSyncManager.lt.requestSync()
                             emitRoomEvent("🔄 $actorName synced playback")
                         },
+                        onEditRoom = if (isHost) ({ showEditRoomMetaDialog = true }) else null,
                     )
                     roomJoinedAtMs?.let { joinedAt ->
                         val roomElapsedSec = ((sessionNowMs - joinedAt).coerceAtLeast(0L) / 1_000L)
@@ -764,21 +751,6 @@ fun JammingScreen(
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                 )
                             }
-                            voiceJoinedAtMs?.let { vAt ->
-                                val vElapsedSec = ((sessionNowMs - vAt).coerceAtLeast(0L) / 1_000L)
-                                Surface(
-                                    shape = CircleShape,
-                                    color = Color(0xFF23A559).copy(alpha = 0.16f),
-                                ) {
-                                    Text(
-                                        text = "Voice ${formatDur(vElapsedSec)}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color(0xFF4ADE80),
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                    )
-                                }
-                            }
                         }
                     }
                 }
@@ -790,6 +762,26 @@ fun JammingScreen(
                         nextTrack = nextTrack,
                         isPlaying = ltState.isPlaying,
                         positionMs = ltState.positionMs,
+                        livePositionProvider = remember(playerConnection, activeTrack?.id) {
+                            {
+                                val p = playerConnection?.player
+                                if (p != null && p.currentMediaItem?.mediaId == activeTrack?.id) {
+                                    p.currentPosition.coerceAtLeast(0L)
+                                } else {
+                                    -1L
+                                }
+                            }
+                        },
+                        liveDurationProvider = remember(playerConnection, activeTrack?.id) {
+                            {
+                                val p = playerConnection?.player
+                                if (p != null && p.currentMediaItem?.mediaId == activeTrack?.id) {
+                                    p.duration.takeIf { it > 0L } ?: 0L
+                                } else {
+                                    0L
+                                }
+                            }
+                        },
                         listenerCount = connectedUsers.size.coerceAtLeast(1),
                         isHost = isHost,
                         canPlayPause = isHost || allowMembersDj || iAmDj,
@@ -865,6 +857,27 @@ fun JammingScreen(
                             val q = android.net.Uri.encode(track.artist)
                             navController.navigate("search/$q")
                         },
+                        latencyMs = liveLatencyMs,
+                        isConnected = ltState.status == LtStatus.CONNECTED,
+                        isHostOnline = ltState.isHostOnline,
+                        onSyncTap = {
+                            ChorusSyncManager.lt.requestSync()
+                            emitRoomEvent("🔄 $actorName synced playback")
+                            Toast.makeText(context, "Syncing with room…", Toast.LENGTH_SHORT).show()
+                        },
+                    )
+                }
+
+                // 1c. Live Floating Emoji Reactions + Combo Mega Burst Bar
+                item(key = "live_reactions_bar") {
+                    pushkar.chorus.music.ui.components.JammingReactionBar(
+                        onReact = { emoji, burstCount, isBurst ->
+                            ChorusSyncManager.sendReaction(
+                                emoji = emoji,
+                                burstCount = burstCount,
+                                isBurst = isBurst,
+                            )
+                        },
                     )
                 }
 
@@ -882,91 +895,13 @@ fun JammingScreen(
                         hostDeafenedPeerIds = hostDeafenedPeerIds,
                         onUserClick = { user ->
                             if (isHost && user.userId != ltState.myId) {
-                                selectedUser = user
+                                hostModTarget = user
                             }
                         },
                         onUserLongClick = { user ->
                             if (isHost && user.userId != ltState.myId) {
                                 hostModTarget = user
                             }
-                        },
-                    )
-                }
-
-                // 2b. Discord Mobile Voice Pill Bar (Route + Mic + Deafen + NC + Join/Leave)
-                item(key = "voice_bar") {
-                    pushkar.chorus.music.ui.components.JammingVoicePillBar(
-                        isConnected = voiceConnected,
-                        isMuted = voiceMuted,
-                        isDeafened = voiceDeafened,
-                        noiseCancelEnabled = voiceNoiseCancel,
-                        activeOutput = activeVoiceOutput,
-                        onJoinVoice = {
-                            val hasMic = androidx.core.content.ContextCompat.checkSelfPermission(
-                                context,
-                                android.Manifest.permission.RECORD_AUDIO,
-                            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-                            if (hasMic) {
-                                val myId = ltState.myId ?: return@JammingVoicePillBar
-                                val peerIds = ltState.users.filter { it.isConnected }.map { it.userId }
-                                pushkar.chorus.music.ui.components.JammingVoiceEngine.join(
-                                    context = context,
-                                    myUserId = myId,
-                                    peerIds = peerIds,
-                                    noiseCancel = voiceNoiseCancelPref,
-                                    startMuted = voiceStartMutedPref,
-                                    sendSignal = { payload -> ChorusSyncManager.lt.sendChat(payload) },
-                                )
-                                pushkar.chorus.music.ui.components.JammingSoundEngine.play(
-                                    context,
-                                    pushkar.chorus.music.ui.components.JammingSoundEngine.Cue.VOICE_JOIN,
-                                    roomSoundsEnabled,
-                                )
-                            } else {
-                                micPermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
-                            }
-                        },
-                        onLeaveVoice = {
-                            pushkar.chorus.music.ui.components.JammingVoiceEngine.leave()
-                            playerConnection?.service?.setVoiceDucking(false)
-                            pushkar.chorus.music.ui.components.JammingSoundEngine.play(
-                                context,
-                                pushkar.chorus.music.ui.components.JammingSoundEngine.Cue.VOICE_LEAVE,
-                                roomSoundsEnabled,
-                            )
-                        },
-                        onToggleMute = {
-                            val ok = pushkar.chorus.music.ui.components.JammingVoiceEngine.toggleMute(
-                                context,
-                                roomSoundsEnabled,
-                                isHost = isHost,
-                            )
-                            if (!ok) {
-                                Toast.makeText(context, "Host has muted your microphone", Toast.LENGTH_SHORT).show()
-                            }
-                        },
-                        onToggleDeafen = {
-                            val ok = pushkar.chorus.music.ui.components.JammingVoiceEngine.toggleDeafen(
-                                context,
-                                roomSoundsEnabled,
-                                isHost = isHost,
-                            )
-                            if (!ok) {
-                                Toast.makeText(context, "Host has deafened you", Toast.LENGTH_SHORT).show()
-                            }
-                        },
-                        onToggleNoiseCancel = {
-                            val next = !voiceNoiseCancel
-                            setVoiceNoiseCancelPref(next)
-                            pushkar.chorus.music.ui.components.JammingVoiceEngine.setNoiseCancelEnabled(next)
-                        },
-                        onOpenOutputSheet = {
-                            pushkar.chorus.music.ui.components.JammingVoiceEngine.refreshAudioOutputs(context)
-                            showAudioOutputSheet = true
-                        },
-                        onOpenVoiceSettings = {
-                            voiceOnlySettings = true
-                            showVoiceSettingsSheet = true
                         },
                     )
                 }
@@ -1072,6 +1007,10 @@ fun JammingScreen(
                         isConnected = ltState.status == LtStatus.CONNECTED,
                         chatInput = chatInput,
                         typingUsers = activeTypingUsers,
+                        mentionMembers = ltState.users
+                            .filter { it.isConnected && it.userId != ltState.myId }
+                            .map { it.username }
+                            .distinct(),
                         replyLookup = replyLookup,
                         currentTrackTitle = activeTrack?.title,
                         nextTrackTitle = nextTrack?.title,
@@ -1126,7 +1065,7 @@ fun JammingScreen(
                             ltState.roomCode?.let { code ->
                                 JammingRoomMetaStore.lastLeft = LastLeftRoomSnapshot(
                                     code = code,
-                                    roomName = "Room $code",
+                                    roomName = customRoomName.ifBlank { "Room $code" },
                                     memberInitials = others.take(3).map {
                                         it.username.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?"
                                     },
@@ -1139,7 +1078,7 @@ fun JammingScreen(
                                 pushkar.chorus.music.ui.components.JammingSoundEngine.Cue.LEAVE,
                                 roomSoundsEnabled,
                             )
-                            pushkar.chorus.music.ui.components.JammingVoiceEngine.leave()
+                            pushkar.chorus.music.ui.components.JammingRoomPermissions.resetRoomPermissions()
                             playerConnection?.service?.setVoiceDucking(false)
                             ChorusSyncManager.lt.leave()
                         },
@@ -1185,17 +1124,15 @@ fun JammingScreen(
                 scrolledContainerColor = Color.Transparent,
             ),
         )
-    }
 
-    if (showAudioOutputSheet) {
-        pushkar.chorus.music.ui.components.SelectAudioOutputSheet(
-            outputs = voiceOutputs,
-            activeOutput = activeVoiceOutput,
-            usePhoneMic = voiceUsePhoneMic,
-            onSelect = { pushkar.chorus.music.ui.components.JammingVoiceEngine.setAudioOutput(it) },
-            onToggleUsePhoneMic = { pushkar.chorus.music.ui.components.JammingVoiceEngine.toggleUsePhoneMic() },
-            onDismiss = { showAudioOutputSheet = false },
-        )
+        if (ltState.role != LtRole.NONE && floatingReactions.isNotEmpty()) {
+            pushkar.chorus.music.ui.components.JammingReactionOverlay(
+                particles = floatingReactions,
+                onParticleFinished = { id ->
+                    floatingReactions.removeAll { it.id == id }
+                },
+            )
+        }
     }
 
     if (showVoiceSettingsSheet) {
@@ -1232,26 +1169,24 @@ fun JammingScreen(
             },
             onToggleNoiseCancel = { enabled ->
                 setVoiceNoiseCancelPref(enabled)
-                pushkar.chorus.music.ui.components.JammingVoiceEngine.setNoiseCancelEnabled(enabled)
             },
             onToggleAutoDuck = { setVoiceDuckMusicPref(it) },
             onToggleStartMuted = { setVoiceStartMutedPref(it) },
             onToggleRequireApproval = { ChorusSyncManager.lt.setRequireApproval(it) },
             onToggleAllowMembersSpeak = { enabled ->
                 setVoiceAllowMembersSpeakPref(enabled)
-                pushkar.chorus.music.ui.components.JammingVoiceEngine.sendStageMode(enabled)
             },
             onToggleAllowMembersPlayPause = { enabled ->
-                pushkar.chorus.music.ui.components.JammingVoiceEngine.sendRoomPlaybackPermissions(enabled)
+                pushkar.chorus.music.ui.components.JammingRoomPermissions.sendRoomPlaybackPermissions(enabled)
             },
             onToggleAllowMembersDj = { enabled ->
-                pushkar.chorus.music.ui.components.JammingVoiceEngine.sendRoomPlaybackPermissions(enabled)
+                pushkar.chorus.music.ui.components.JammingRoomPermissions.sendRoomPlaybackPermissions(enabled)
             },
             onToggleShareHostAudioFx = { enabled ->
-                pushkar.chorus.music.ui.components.JammingVoiceEngine.sendHostAudioFx(enabled)
+                pushkar.chorus.music.ui.components.JammingRoomPermissions.sendHostAudioFx(enabled)
             },
             onToggleFollowHostAudioFx = { follow ->
-                pushkar.chorus.music.ui.components.JammingVoiceEngine.setFollowHostAudioFx(follow)
+                pushkar.chorus.music.ui.components.JammingRoomPermissions.setFollowHostAudioFx(follow)
             },
             onDismiss = { showVoiceSettingsSheet = false },
             voiceOnly = voiceOnlySettings,
@@ -1259,22 +1194,22 @@ fun JammingScreen(
     }
 
     hostModTarget?.let { target ->
-        val mutedByHost = target.userId in hostMutedPeerIds
-        val deafenedByHost = target.userId in hostDeafenedPeerIds
         val djByHost = target.userId in djPeerIds
         pushkar.chorus.music.ui.components.HostMemberVoiceSheet(
             username = target.username,
-            isMutedByHost = mutedByHost,
-            isDeafenedByHost = deafenedByHost,
+            isMutedByHost = false,
+            isDeafenedByHost = false,
             isDjByHost = djByHost,
-            onToggleMute = {
-                pushkar.chorus.music.ui.components.JammingVoiceEngine.sendHostMute(target.userId, !mutedByHost)
-            },
-            onToggleDeafen = {
-                pushkar.chorus.music.ui.components.JammingVoiceEngine.sendHostDeafen(target.userId, !deafenedByHost)
-            },
+            onToggleMute = {},
+            onToggleDeafen = {},
             onToggleDj = {
-                pushkar.chorus.music.ui.components.JammingVoiceEngine.sendHostDj(target.userId, !djByHost)
+                pushkar.chorus.music.ui.components.JammingRoomPermissions.sendHostDj(target.userId, !djByHost)
+            },
+            onTransferHost = {
+                ChorusSyncManager.lt.transferHost(target.userId)
+            },
+            onKick = {
+                ChorusSyncManager.lt.kick(target.userId)
             },
             onDismiss = { hostModTarget = null },
         )
@@ -1295,10 +1230,152 @@ fun JammingScreen(
         )
     }
 
-    if (showChorusAuthSheet) {
-        pushkar.chorus.music.ui.screens.auth.ChorusAuthSheet(
-            onDismiss = { showChorusAuthSheet = false },
-            onAuthenticated = { showChorusAuthSheet = false },
+    if (showEditRoomMetaDialog) {
+        var nameDraft by remember(customRoomName) { mutableStateOf(customRoomName) }
+        var avatarDraft by remember(customRoomAvatar) { mutableStateOf(customRoomAvatar) }
+        val roomAvatarPicker = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.PickVisualMedia(),
+        ) { uri ->
+            if (uri != null) {
+                roomScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                    val dataUri = runCatching {
+                        context.contentResolver.openInputStream(uri)?.use { stream ->
+                            val original = android.graphics.BitmapFactory.decodeStream(stream) ?: return@use null
+                            val side = minOf(original.width, original.height)
+                            val cropped = android.graphics.Bitmap.createBitmap(
+                                original,
+                                (original.width - side) / 2,
+                                (original.height - side) / 2,
+                                side,
+                                side,
+                            )
+                            val scaled = android.graphics.Bitmap.createScaledBitmap(cropped, 64, 64, true)
+                            val out = java.io.ByteArrayOutputStream()
+                            scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 60, out)
+                            val b64 = android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
+                            "data:image/jpeg;base64,$b64"
+                        }
+                    }.getOrNull()
+                    if (!dataUri.isNullOrBlank() && dataUri.length <= 6000) {
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                            avatarDraft = dataUri
+                        }
+                    } else {
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                            Toast.makeText(context, "Could not load image", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { showEditRoomMetaDialog = false },
+            shape = RoundedCornerShape(24.dp),
+            containerColor = if (isNothing) tokens.canvas else Color(0xFF0A0A0A),
+            title = {
+                Text(
+                    text = "Edit Room",
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                )
+            },
+            text = {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(72.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF1A1A1A))
+                            .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                            .clickable {
+                                roomAvatarPicker.launch(
+                                    androidx.activity.result.PickVisualMediaRequest(
+                                        ActivityResultContracts.PickVisualMedia.ImageOnly,
+                                    ),
+                                )
+                            },
+                    ) {
+                        if (avatarDraft.isNotBlank()) {
+                            AsyncImage(
+                                model = avatarDraft,
+                                contentDescription = "Room avatar",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize().clip(CircleShape),
+                            )
+                        } else {
+                            Text(
+                                text = nameDraft.trim().take(2).uppercase().ifBlank { "RM" },
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White.copy(alpha = 0.7f),
+                            )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilledTonalButton(
+                            onClick = {
+                                roomAvatarPicker.launch(
+                                    androidx.activity.result.PickVisualMediaRequest(
+                                        ActivityResultContracts.PickVisualMedia.ImageOnly,
+                                    ),
+                                )
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                        ) {
+                            Text("Upload Avatar")
+                        }
+                        if (avatarDraft.isNotBlank()) {
+                            TextButton(onClick = { avatarDraft = "" }) {
+                                Text("Remove", color = Color(0xFFEF4444))
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = nameDraft,
+                        onValueChange = { nameDraft = it.take(40) },
+                        label = { Text("Room Name") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = Color(0xFF141414),
+                            unfocusedContainerColor = Color(0xFF141414),
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                            focusedBorderColor = if (isNothing) NothingRed else MaterialTheme.colorScheme.primary,
+                            unfocusedBorderColor = Color.White.copy(alpha = 0.16f),
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    shape = RoundedCornerShape(14.dp),
+                    onClick = {
+                        pushkar.chorus.music.ui.components.JammingRoomPermissions.sendRoomMeta(nameDraft, avatarDraft)
+                        showEditRoomMetaDialog = false
+                    },
+                ) {
+                    Text("Save")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEditRoomMetaDialog = false }) {
+                    Text("Cancel", color = Color.White.copy(alpha = 0.7f))
+                }
+            },
+        )
+    }
+
+    if (showChorusAuthPage) {
+        pushkar.chorus.music.ui.screens.auth.ChorusAuthPage(
+            onDismiss = { showChorusAuthPage = false },
+            onAuthenticated = { showChorusAuthPage = false },
         )
     }
 }
@@ -1694,10 +1771,13 @@ private fun JoinCreateRoomCard(
 @Composable
 private fun RoomStatusCard(
     roomCode: String,
+    roomName: String = "",
+    roomAvatar: String = "",
     isHost: Boolean,
     listenerCount: Int,
     onCopyCode: () -> Unit,
     onSyncNow: () -> Unit,
+    onEditRoom: (() -> Unit)? = null,
 ) {
     val isNothing = MaterialTheme.isNothingTheme
     val tokens = MaterialTheme.nothing
@@ -1714,6 +1794,43 @@ private fun RoomStatusCard(
             modifier = Modifier.fillMaxWidth().padding(22.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            if (roomAvatar.isNotBlank() || roomName.isNotBlank()) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(CircleShape)
+                        .background(if (isNothing) tokens.surface2 else MaterialTheme.colorScheme.primaryContainer),
+                ) {
+                    if (roomAvatar.isNotBlank()) {
+                        AsyncImage(
+                            model = roomAvatar,
+                            contentDescription = roomName.ifBlank { "Room avatar" },
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize().clip(CircleShape),
+                        )
+                    } else {
+                        Text(
+                            text = roomName.trim().take(2).uppercase(),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isNothing) tokens.textPrimary else MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+            }
+            if (roomName.isNotBlank()) {
+                Text(
+                    text = roomName,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(4.dp))
+            }
             Text(
                 text = "ROOM CODE",
                 style = MaterialTheme.typography.labelLarge,
@@ -1744,6 +1861,11 @@ private fun RoomStatusCard(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             ) {
+                if (onEditRoom != null) {
+                    FilledTonalButton(onClick = onEditRoom, colors = actionButtonColors, shape = RoundedCornerShape(12.dp)) {
+                        Text("Edit Room")
+                    }
+                }
                 FilledTonalButton(onClick = onCopyCode, colors = actionButtonColors, shape = RoundedCornerShape(12.dp)) {
                     Icon(painterResource(R.drawable.content_copy), contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))

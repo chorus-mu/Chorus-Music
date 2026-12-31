@@ -375,8 +375,13 @@ fun ArtistScreen(
             if (artistPage == null && !showLocal) {
                 item(key = "shimmer") {
                     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+                    val isLandscapePhone = configuration.screenWidthDp > configuration.screenHeightDp && configuration.screenHeightDp < 600
                     val isTablet = configuration.screenWidthDp > 600
-                    val artSizeDp = if (isTablet) 300.dp else configuration.screenWidthDp.dp
+                    val artSizeDp = when {
+                        isLandscapePhone -> 190.dp
+                        isTablet -> 300.dp
+                        else -> configuration.screenWidthDp.dp
+                    }
                     val heroSeed = remember(viewModel.artistId) {
                         pushkar.chorus.music.ui.utils.PageHeroSeedStore.get(viewModel.artistId)
                     }

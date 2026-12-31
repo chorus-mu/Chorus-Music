@@ -39,9 +39,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import timber.log.Timber
 import pushkar.chorus.music.constants.SponsorBlockEnabledKey
@@ -252,11 +255,13 @@ class PlayerConnection(
     private fun blockIfJamGuest(): Boolean {
         if (allowInternalSync) return false
         val isGuest = com.music.chorus.sync.ChorusSyncManager.ltState.value.role == pushkar.chorus.music.sync.LtRole.GUEST
-        if (isGuest) {
+        val hasDjPerm = pushkar.chorus.music.ui.components.JammingRoomPermissions.allowMembersDj.value ||
+            pushkar.chorus.music.ui.components.JammingRoomPermissions.iAmDj.value
+        if (isGuest && !hasDjPerm) {
             scope.launch(Dispatchers.Main) {
                 Toast.makeText(
                     context,
-                    "🎧 You're vibing in a Jam! Leave the room to spin your own tracks.",
+                    "🎧 You're in a Jam! Ask the host for DJ permissions to play songs.",
                     Toast.LENGTH_SHORT,
                 ).show()
             }
@@ -378,6 +383,7 @@ class PlayerConnection(
     }
 
     fun play() {
+        if (blockIfJamGuest()) return
         try {
             val castHandler = service.castConnectionHandler
             if (castHandler?.isCasting?.value == true) {
@@ -394,6 +400,7 @@ class PlayerConnection(
     }
 
     fun pause() {
+        if (blockIfJamGuest()) return
         try {
             val castHandler = service.castConnectionHandler
             if (castHandler?.isCasting?.value == true) {
@@ -407,6 +414,7 @@ class PlayerConnection(
     }
 
     fun seekTo(position: Long) {
+        if (blockIfJamGuest()) return
         try {
             val castHandler = service.castConnectionHandler
             if (castHandler?.isCasting?.value == true) {
@@ -420,6 +428,7 @@ class PlayerConnection(
     }
 
     fun seekToNext() {
+        if (blockIfJamGuest()) return
         try {
 
             val castHandler = service.castConnectionHandler
@@ -441,6 +450,7 @@ class PlayerConnection(
     var onRestartSong: (() -> Unit)? = null
 
     fun seekToPrevious() {
+        if (blockIfJamGuest()) return
         try {
 
             val castHandler = service.castConnectionHandler
@@ -547,7 +557,9 @@ class PlayerConnection(
     private fun startSponsorBlockPolling() {
         sponsorBlockJob?.cancel()
         sponsorBlockJob = scope.launch {
-            val sponsorBlockEnabledFlow = context.dataStore.data.map { it[SponsorBlockEnabledKey] ?: false }
+            val sponsorBlockEnabledFlow = context.dataStore.data
+                .map { it[SponsorBlockEnabledKey] ?: false }
+                .distinctUntilChanged()
 
             launch {
                 combine(mediaMetadata, sponsorBlockEnabledFlow, MusicVideoEngine.manualVideoIds) { metadata, enabled, manualVideos ->
@@ -569,26 +581,29 @@ class PlayerConnection(
             }
 
             launch {
-                while (true) {
-                    if (player.isPlaying && sponsorBlockAutoSkip) {
-                        val currentSegments = sponsorBlockSegments.value
-                        if (currentSegments.isNotEmpty()) {
-                            val currentPosSec = player.currentPosition / 1000f
-                            for (segment in currentSegments) {
-                                if (segment.segment.size < 2) continue
-                                if (currentPosSec >= segment.segment[0] && currentPosSec < segment.segment[1]) {
-                                    Timber.d("SponsorBlock: skipping segment ${segment.category} from ${segment.segment[0]} to ${segment.segment[1]}")
-                                    val rawTargetMs = (segment.segment[1] * 1000).toLong().coerceAtLeast(0L)
-                                    val dur = player.duration
-                                    val targetMs = if (dur > 0L && dur != androidx.media3.common.C.TIME_UNSET) rawTargetMs.coerceAtMost(dur) else rawTargetMs
-                                    player.seekTo(targetMs)
-                                    break
+                combine(sponsorBlockEnabledFlow, isPlaying) { enabled, playing -> enabled && playing }
+                    .distinctUntilChanged()
+                    .collectLatest { active ->
+                        if (!active) return@collectLatest
+                        while (isActive) {
+                            val currentSegments = sponsorBlockSegments.value
+                            if (currentSegments.isNotEmpty() && sponsorBlockAutoSkip) {
+                                val currentPosSec = player.currentPosition / 1000f
+                                for (segment in currentSegments) {
+                                    if (segment.segment.size < 2) continue
+                                    if (currentPosSec >= segment.segment[0] && currentPosSec < segment.segment[1]) {
+                                        Timber.d("SponsorBlock: skipping segment ${segment.category} from ${segment.segment[0]} to ${segment.segment[1]}")
+                                        val rawTargetMs = (segment.segment[1] * 1000).toLong().coerceAtLeast(0L)
+                                        val dur = player.duration
+                                        val targetMs = if (dur > 0L && dur != androidx.media3.common.C.TIME_UNSET) rawTargetMs.coerceAtMost(dur) else rawTargetMs
+                                        player.seekTo(targetMs)
+                                        break
+                                    }
                                 }
                             }
+                            delay(500)
                         }
                     }
-                    delay(500)
-                }
             }
         }
     }

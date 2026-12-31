@@ -67,6 +67,22 @@ class NetworkConnectivityObserver(context: Context) {
         val _ = runCatching { connectivityManager.unregisterNetworkCallback(networkCallback) }
     }
 
+    companion object {
+        fun isCurrentlyConnected(context: Context): Boolean {
+            return try {
+                val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                    ?: return false
+                val activeNetwork = cm.activeNetwork ?: return false
+                val networkCapabilities = cm.getNetworkCapabilities(activeNetwork) ?: return false
+                val hasInternet = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                val isValidated = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                hasInternet && isValidated
+            } catch (_: Exception) {
+                false
+            }
+        }
+    }
+
     fun isCurrentlyConnected(): Boolean {
         return try {
             val activeNetwork = connectivityManager.activeNetwork ?: return false

@@ -359,7 +359,6 @@ dependencies {
     implementation(libs.media3.ui)
     implementation(libs.media3.okhttp)
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
-    implementation("io.getstream:stream-webrtc-android:1.3.10")
 
     implementation(libs.room.runtime)
     ksp(libs.room.compiler)

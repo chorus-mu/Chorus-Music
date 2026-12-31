@@ -158,6 +158,8 @@
 -keep class androidx.media.app.NotificationCompat$MediaStyle { *; }
 -keep class pushkar.chorus.music.playback.MusicService { *; }
 -keep class pushkar.chorus.music.playback.MediaLibrarySessionCallback { *; }
+-keep class pushkar.chorus.music.playback.ChorusMediaButtonReceiver { *; }
+-keep class pushkar.chorus.music.chorusmusic.updater.downloadmanager.ChorusNotificationProvider { *; }
 
 # Suppress benign third-party warnings
 -dontwarn javax.servlet.ServletContainerInitializer

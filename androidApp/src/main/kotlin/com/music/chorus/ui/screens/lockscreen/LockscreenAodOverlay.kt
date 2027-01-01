@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import pushkar.chorus.music.R
+import pushkar.chorus.music.constants.ClockFaceStyle
 import pushkar.chorus.music.constants.LockscreenAodColorMode
 import pushkar.chorus.music.constants.LockscreenClockAlignment
 import pushkar.chorus.music.constants.LockscreenClockColorMode
@@ -60,7 +61,6 @@ import pushkar.chorus.music.constants.LockscreenClockFontFamily
 import pushkar.chorus.music.constants.LockscreenClockFontStyle
 import pushkar.chorus.music.constants.LockscreenClockStyle
 import kotlin.math.PI
-import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -156,6 +156,9 @@ fun PureAmoledAodOverlay(
     onNext: () -> Unit,
     onWakeFromAod: () -> Unit,
     modifier: Modifier = Modifier,
+    clockFaceEnabled: Boolean = false,
+    clockFaceStyle: ClockFaceStyle = ClockFaceStyle.EDITORIAL_STAGGERED_SERIF,
+    burnInEnabled: Boolean = true,
 ) {
     val isNothing = MaterialTheme.isNothingTheme
     val elementColor = remember(aodColorMode, palette.aodAccent, isNothing) {
@@ -184,7 +187,7 @@ fun PureAmoledAodOverlay(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer { compositingStrategy = CompositingStrategy.Auto }
-                .burnInProtection(enabled = true)
+                .burnInProtection(enabled = burnInEnabled)
                 .displayCutoutPadding()
                 .navigationBarsPadding()
                 .padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 28.dp)
@@ -218,8 +221,15 @@ fun PureAmoledAodOverlay(
                 customVerticalOffsetDp = customVerticalOffsetDp.coerceAtLeast(0f),
                 customShowDate = customShowDate,
                 customShowSeconds = false,
-                colorOverride = elementColor,
+                colorOverride = if (clockFaceEnabled && aodColorMode == LockscreenAodColorMode.ALBUM_COLORED) {
+                    null
+                } else {
+                    elementColor
+                },
                 isAodMode = true,
+                clockFaceEnabled = clockFaceEnabled,
+                clockFaceStyle = clockFaceStyle,
+                applyAodBurnInShift = false,
                 modifier = Modifier.padding(top = 4.dp),
             )
 

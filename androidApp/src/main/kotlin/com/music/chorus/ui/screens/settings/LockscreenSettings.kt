@@ -1,16 +1,12 @@
 package pushkar.chorus.music.ui.screens.settings
 
-import android.content.Intent
-import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.text.format.DateFormat
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -68,7 +64,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import pushkar.chorus.music.ui.component.ChorusSlider
@@ -84,6 +79,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -96,6 +92,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import pushkar.chorus.music.playback.launchOverlayPermissionSetting
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
@@ -104,6 +101,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -124,7 +122,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
-import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.navigation.NavController
 import coil3.compose.AsyncImage
@@ -138,6 +135,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import pushkar.chorus.music.LocalPlayerAwareWindowInsets
 import pushkar.chorus.music.LocalPlayerConnection
 import pushkar.chorus.music.R
+import pushkar.chorus.music.constants.ClockFaceStyle
+import pushkar.chorus.music.constants.ClockFaceStyleKey
 import pushkar.chorus.music.constants.LockscreenAodColorMode
 import pushkar.chorus.music.constants.LockscreenAodColorModeKey
 import pushkar.chorus.music.constants.LockscreenAodEnabledKey
@@ -151,6 +150,7 @@ import pushkar.chorus.music.constants.LockscreenClockAlignmentKey
 import pushkar.chorus.music.constants.LockscreenClockColorMode
 import pushkar.chorus.music.constants.LockscreenClockColorModeKey
 import pushkar.chorus.music.constants.LockscreenClockCustomColorKey
+import pushkar.chorus.music.constants.LockscreenClockFaceEnabledKey
 import pushkar.chorus.music.constants.LockscreenClockFontFamily
 import pushkar.chorus.music.constants.LockscreenClockFontFamilyKey
 import pushkar.chorus.music.constants.LockscreenClockFontStyle
@@ -183,6 +183,8 @@ import pushkar.chorus.music.ui.component.Material3SettingsGroup
 import pushkar.chorus.music.ui.component.Material3SettingsItem
 import pushkar.chorus.music.ui.player.LocalChromeSoftened
 import pushkar.chorus.music.ui.player.LocalDefaultChrome
+import pushkar.chorus.music.ui.screens.lockscreen.ChorusClockFaceRegistry
+import pushkar.chorus.music.ui.screens.lockscreen.ChorusClockFaceRenderer
 import pushkar.chorus.music.ui.screens.lockscreen.ImportedLockscreenFont
 import pushkar.chorus.music.ui.screens.lockscreen.LockscreenArtworkPalette
 import pushkar.chorus.music.ui.screens.lockscreen.LockscreenClock
@@ -223,6 +225,132 @@ private enum class ClockDimensionOption(val label: String) {
 
 private val AodTimeoutOptions = listOf(15, 30, 60, 120, 0)
 
+private val MiuiClockFaceVariants: List<Pair<ClockFaceStyle, String>> = listOf(
+    ClockFaceStyle.EDITORIAL_STAGGERED_SERIF to "MIUI - 1",
+    ClockFaceStyle.GIANT_STACK_SOLID_SPLIT to "MIUI - 2",
+    ClockFaceStyle.GIANT_STACK_HYBRID_SPLIT to "MIUI - 3",
+    ClockFaceStyle.SERIF_SPACED_INLINE to "MIUI - 4",
+    ClockFaceStyle.STACKED_DATE_SPLIT to "MIUI - 5",
+    ClockFaceStyle.TALL_OUTLINE to "MIUI - 6",
+    ClockFaceStyle.TALL_SOLID to "MIUI - 7",
+    ClockFaceStyle.VERTICAL_STACK_CONDENSED to "MIUI - 8",
+    ClockFaceStyle.SPLIT_HALF_FILL to "MIUI - 9",
+    ClockFaceStyle.DUAL_TONE_SOLID to "MIUI - 10",
+    ClockFaceStyle.GIANT_STACK_OUTLINE_SPLIT to "MIUI - 11",
+    ClockFaceStyle.ULTRA_TALL_MONO to "MIUI - 12",
+)
+
+private val MiuiClockFaceLabelByStyle: Map<ClockFaceStyle, String> = MiuiClockFaceVariants.toMap()
+
+private val MiuiClockFaceStyleSet: Set<ClockFaceStyle> = MiuiClockFaceLabelByStyle.keys
+
+private val DefaultMiuiClockFace: ClockFaceStyle = ClockFaceStyle.EDITORIAL_STAGGERED_SERIF
+
+private sealed interface NothingClockVariant {
+    val key: String
+    val label: String
+
+    data object Classic : NothingClockVariant {
+        override val key: String = "NOTHING_CLASSIC"
+        override val label: String = "Nothing - 1"
+    }
+
+    data class Face(val style: ClockFaceStyle, override val label: String) : NothingClockVariant {
+        override val key: String = style.name
+    }
+}
+
+private val NothingClockFaceVariants: List<NothingClockVariant> = listOf(
+    NothingClockVariant.Classic,
+    NothingClockVariant.Face(ClockFaceStyle.NOTHING_DOT_TWO_TONE, "Nothing - 2"),
+    NothingClockVariant.Face(ClockFaceStyle.NOTHING_RADIAL_ANALOG, "Nothing - 3"),
+    NothingClockVariant.Face(ClockFaceStyle.NOTHING_SEGMENT_GRID, "Nothing - 4"),
+    NothingClockVariant.Face(ClockFaceStyle.NOTHING_NDOT_META, "Nothing - 5"),
+    NothingClockVariant.Face(ClockFaceStyle.NOTHING_WIDE_CYBER, "Nothing - 6"),
+    NothingClockVariant.Face(ClockFaceStyle.NOTHING_ANGULAR_WIREFRAME, "Nothing - 7"),
+    NothingClockVariant.Face(ClockFaceStyle.NOTHING_PIXEL_ROUNDED, "Nothing - 8"),
+)
+
+private val NothingClockFaceLabelByStyle: Map<ClockFaceStyle, String> = NothingClockFaceVariants
+    .filterIsInstance<NothingClockVariant.Face>()
+    .associate { it.style to it.label }
+
+private val NothingClockFaceStyleSet: Set<ClockFaceStyle> = NothingClockFaceLabelByStyle.keys
+
+private sealed interface FamilyClockVariant {
+    val key: String
+    val label: String
+
+    data class Classic(
+        override val key: String,
+        override val label: String,
+        val style: LockscreenClockStyle,
+    ) : FamilyClockVariant
+
+    data class Face(
+        val style: ClockFaceStyle,
+        override val label: String,
+    ) : FamilyClockVariant {
+        override val key: String = style.name
+    }
+}
+
+private val PixelClockFaceVariants: List<FamilyClockVariant> = listOf(
+    FamilyClockVariant.Classic("PIXEL_CLASSIC", "Pixel - 1", LockscreenClockStyle.PIXEL),
+    FamilyClockVariant.Face(ClockFaceStyle.PIXEL_SQUIRCLE_DUAL, "Pixel - 2"),
+    FamilyClockVariant.Face(ClockFaceStyle.PIXEL_STICKER_LIME, "Pixel - 3"),
+    FamilyClockVariant.Face(ClockFaceStyle.PIXEL_STACKED_CONDENSED_DAY, "Pixel - 4"),
+    FamilyClockVariant.Face(ClockFaceStyle.PIXEL_FRAMED_AMPM, "Pixel - 5"),
+    FamilyClockVariant.Face(ClockFaceStyle.PIXEL_CAPSULE_PILL, "Pixel - 6"),
+    FamilyClockVariant.Face(ClockFaceStyle.PIXEL_TELEMETRY_PILL, "Pixel - 7"),
+    FamilyClockVariant.Face(ClockFaceStyle.PIXEL_SCALLOPED_CHECK, "Pixel - 8"),
+)
+
+private val PixelClockFaceLabelByStyle: Map<ClockFaceStyle, String> = PixelClockFaceVariants
+    .filterIsInstance<FamilyClockVariant.Face>()
+    .associate { it.style to it.label }
+
+private val PixelClockFaceStyleSet: Set<ClockFaceStyle> = PixelClockFaceLabelByStyle.keys
+
+private val OneUiClockFaceVariants: List<FamilyClockVariant> = listOf(
+    FamilyClockVariant.Classic("ONEUI_CLASSIC", "One UI - 1", LockscreenClockStyle.ONE_UI),
+    FamilyClockVariant.Face(ClockFaceStyle.ONEUI_CONDENSED_VERTICAL, "One UI - 2"),
+    FamilyClockVariant.Face(ClockFaceStyle.ONEUI_OUTLINE_GRADIENT_STACK, "One UI - 3"),
+    FamilyClockVariant.Face(ClockFaceStyle.ONEUI_OUTLINE_GRADIENT_INLINE, "One UI - 4"),
+    FamilyClockVariant.Face(ClockFaceStyle.ONEUI_DOT_CENTER_STACK, "One UI - 5"),
+    FamilyClockVariant.Face(ClockFaceStyle.ONEUI_THIN_CLEAN_STACK, "One UI - 6"),
+    FamilyClockVariant.Face(ClockFaceStyle.ONEUI_FRAMED_SPLIT, "One UI - 7"),
+    FamilyClockVariant.Face(ClockFaceStyle.ONEUI_WORD_CLOCK, "One UI - 8"),
+    FamilyClockVariant.Face(ClockFaceStyle.ONEUI_ROTATED_SIDE_RAIL, "One UI - 9"),
+)
+
+private val OneUiClockFaceLabelByStyle: Map<ClockFaceStyle, String> = OneUiClockFaceVariants
+    .filterIsInstance<FamilyClockVariant.Face>()
+    .associate { it.style to it.label }
+
+private val OneUiClockFaceStyleSet: Set<ClockFaceStyle> = OneUiClockFaceLabelByStyle.keys
+
+private val MoreClockFaceVariants: List<FamilyClockVariant> = listOf(
+    FamilyClockVariant.Face(ClockFaceStyle.EXP_TICK_DIAL_LIME, "More - 1"),
+    FamilyClockVariant.Face(ClockFaceStyle.EXP_RADIAL_CONCENTRIC, "More - 2"),
+    FamilyClockVariant.Face(ClockFaceStyle.EXP_RADIAL_SPIRAL, "More - 3"),
+    FamilyClockVariant.Face(ClockFaceStyle.EXP_ORBITAL_RINGS, "More - 4"),
+    FamilyClockVariant.Face(ClockFaceStyle.EXP_SCRAMBLED_ANALOG, "More - 5"),
+    FamilyClockVariant.Face(ClockFaceStyle.EXP_LINE_AXIS_DATE, "More - 6"),
+    FamilyClockVariant.Face(ClockFaceStyle.EXP_ARC_TICK_RING, "More - 7"),
+    FamilyClockVariant.Face(ClockFaceStyle.EXP_HORIZON_HANDS, "More - 8"),
+    FamilyClockVariant.Face(ClockFaceStyle.EXP_HEART_SEPARATOR, "More - 9"),
+    FamilyClockVariant.Face(ClockFaceStyle.EXP_FLIP_OUTLINE, "More - 10"),
+)
+
+private val MoreClockFaceLabelByStyle: Map<ClockFaceStyle, String> = MoreClockFaceVariants
+    .filterIsInstance<FamilyClockVariant.Face>()
+    .associate { it.style to it.label }
+
+private val MoreClockFaceStyleSet: Set<ClockFaceStyle> = MoreClockFaceLabelByStyle.keys
+
+private val DefaultMoreClockFace: ClockFaceStyle = ClockFaceStyle.EXP_TICK_DIAL_LIME
+
 private val PlayerAodSearchKeys = setOf(
     "Lock screen player",
     "Player Style",
@@ -241,6 +369,8 @@ private val AllLockscreenPreferenceKeys: List<Preferences.Key<*>> = listOf(
     LockscreenPlayerEnabledKey,
     LockscreenPlayerStyleKey,
     LockscreenClockStyleKey,
+    LockscreenClockFaceEnabledKey,
+    ClockFaceStyleKey,
     LockscreenIosClockHeightScaleKey,
     LockscreenIosClockWidthScaleKey,
     LockscreenIosClockSpacingKey,
@@ -326,6 +456,14 @@ fun LockscreenSettings(
         LockscreenClockStyleKey,
         defaultValue = LockscreenClockStyle.IOS,
     )
+    val (clockFaceEnabled, onClockFaceEnabledChange) = rememberPreference(
+        LockscreenClockFaceEnabledKey,
+        defaultValue = false,
+    )
+    val (clockFaceStyle, onClockFaceStyleChange) = rememberEnumPreference(
+        ClockFaceStyleKey,
+        defaultValue = ClockFaceStyle.EDITORIAL_STAGGERED_SERIF,
+    )
     val (iosHeightScale, onIosHeightScaleChange) = rememberPreference(
         LockscreenIosClockHeightScaleKey,
         defaultValue = 1.60f,
@@ -376,7 +514,7 @@ fun LockscreenSettings(
     )
     val (clockColorMode, onClockColorModeChange) = rememberEnumPreference(
         LockscreenClockColorModeKey,
-        defaultValue = LockscreenClockColorMode.ALBUM_ADAPTIVE,
+        defaultValue = LockscreenClockColorMode.ALBUM_ART_DYNAMIC,
     )
     val (clockCustomColorInt, onClockCustomColorChange) = rememberPreference(
         LockscreenClockCustomColorKey,
@@ -403,6 +541,13 @@ fun LockscreenSettings(
         LockscreenArtworkBlurKey,
         defaultValue = 0.04f,
     )
+    var isDraggingArtworkBlur by remember { mutableStateOf(false) }
+    var draftArtworkBlur by remember { mutableFloatStateOf(artworkBlur) }
+    LaunchedEffect(artworkBlur, isDraggingArtworkBlur) {
+        if (!isDraggingArtworkBlur) {
+            draftArtworkBlur = artworkBlur
+        }
+    }
     val (artworkDim, onArtworkDimChange) = rememberPreference(
         LockscreenArtworkDimKey,
         defaultValue = 0.40f,
@@ -491,7 +636,7 @@ fun LockscreenSettings(
     var isFullPreviewHeld by remember { mutableStateOf(false) }
     var showUnsavedDialog by rememberSaveable { mutableStateOf(false) }
     var customiseFontRowExpanded by rememberSaveable {
-        mutableStateOf(clockStyle == LockscreenClockStyle.CUSTOM)
+        mutableStateOf(!clockFaceEnabled && clockStyle == LockscreenClockStyle.CUSTOM)
     }
     var expandedDimension by rememberSaveable {
         mutableStateOf<ClockDimensionOption?>(
@@ -747,6 +892,51 @@ fun LockscreenSettings(
             .fillMaxSize()
             .background(pushkar.chorus.music.ui.theme.pageContainerColor()),
     ) {
+        val isIosClockActive = !clockFaceEnabled && (clockStyle == LockscreenClockStyle.IOS)
+        val persistedHeight = if (isIosClockActive) iosHeightScale else clockHeightScale
+        val persistedWidth = if (isIosClockActive) iosWidthScale else clockWidthScale
+        val persistedSpacing = if (isIosClockActive) iosSpacingSp else clockLetterSpacing
+        val persistedNumberWidth = if (isIosClockActive) iosNumberWidth else clockNumberWidth
+
+        var activeDragDimension by remember { mutableStateOf<ClockDimensionOption?>(null) }
+        var draftHeight by remember(isIosClockActive) { mutableFloatStateOf(persistedHeight) }
+        var draftWidth by remember(isIosClockActive) { mutableFloatStateOf(persistedWidth) }
+        var draftSpacing by remember(isIosClockActive) { mutableFloatStateOf(persistedSpacing) }
+        var draftNumberWidth by remember(isIosClockActive) { mutableFloatStateOf(persistedNumberWidth) }
+
+        LaunchedEffect(persistedHeight, activeDragDimension, isIosClockActive) {
+            if (activeDragDimension != ClockDimensionOption.HEIGHT) {
+                draftHeight = persistedHeight
+            }
+        }
+        LaunchedEffect(persistedWidth, activeDragDimension, isIosClockActive) {
+            if (activeDragDimension != ClockDimensionOption.WIDTH) {
+                draftWidth = persistedWidth
+            }
+        }
+        LaunchedEffect(persistedSpacing, activeDragDimension, isIosClockActive) {
+            if (activeDragDimension != ClockDimensionOption.SPACING) {
+                draftSpacing = persistedSpacing
+            }
+        }
+        LaunchedEffect(persistedNumberWidth, activeDragDimension, isIosClockActive) {
+            if (activeDragDimension != ClockDimensionOption.NUMBER_WIDTH) {
+                draftNumberWidth = persistedNumberWidth
+            }
+        }
+        LaunchedEffect(expandedDimension, isIosClockActive) {
+            activeDragDimension = null
+        }
+
+        val liveIosHeight = if (isIosClockActive) draftHeight else iosHeightScale
+        val liveIosWidth = if (isIosClockActive) draftWidth else iosWidthScale
+        val liveIosSpacing = if (isIosClockActive) draftSpacing else iosSpacingSp
+        val liveIosNumberWidth = if (isIosClockActive) draftNumberWidth else iosNumberWidth
+        val liveClockHeight = if (!isIosClockActive) draftHeight else clockHeightScale
+        val liveClockWidth = if (!isIosClockActive) draftWidth else clockWidthScale
+        val liveClockSpacing = if (!isIosClockActive) draftSpacing else clockLetterSpacing
+        val liveClockNumberWidth = if (!isIosClockActive) draftNumberWidth else clockNumberWidth
+
         val baseSheetFraction = if (focusMode == CustomiserFocusMode.CLOCK) 0.56f else 0.58f
         val canvasHeightFraction by animateFloatAsState(
             targetValue = if (isFullPreviewHeld) 1.0f else (1f - baseSheetFraction),
@@ -834,19 +1024,21 @@ fun LockscreenSettings(
                 artworkUrl = mediaMetadata?.thumbnailUrl,
                 palette = lockscreenPalette,
                 clockStyle = clockStyle,
+                clockFaceEnabled = clockFaceEnabled,
+                clockFaceStyle = clockFaceStyle,
                 iosLiquidGlass = true,
-                iosHeightScale = iosHeightScale,
-                iosWidthScale = iosWidthScale,
-                iosSpacingSp = iosSpacingSp,
+                iosHeightScale = liveIosHeight,
+                iosWidthScale = liveIosWidth,
+                iosSpacingSp = liveIosSpacing,
                 iosScale = iosScale,
-                iosNumberWidth = iosNumberWidth,
+                iosNumberWidth = liveIosNumberWidth,
                 clockFontFamily = clockFontFamily,
                 clockFontStyle = clockFontStyle,
                 clockScale = clockScale,
-                clockHeightScale = clockHeightScale,
-                clockWidthScale = clockWidthScale,
-                clockLetterSpacing = clockLetterSpacing,
-                clockNumberWidth = clockNumberWidth,
+                clockHeightScale = liveClockHeight,
+                clockWidthScale = liveClockWidth,
+                clockLetterSpacing = liveClockSpacing,
+                clockNumberWidth = liveClockNumberWidth,
                 customSelectedFontId = selectedCustomFontId,
                 importedFonts = importedFonts,
                 clockColorMode = clockColorMode,
@@ -861,7 +1053,7 @@ fun LockscreenSettings(
                 clockShowDate = clockShowDate,
                 clockShowSeconds = clockShowSeconds,
                 playerStyle = playerStyle,
-                artworkBlur = artworkBlur,
+                artworkBlur = draftArtworkBlur,
                 artworkDim = artworkDim,
                 aodStyle = aodStyle,
                 aodColorMode = aodColorMode,
@@ -936,6 +1128,14 @@ fun LockscreenSettings(
                                 text = if (focusMode == CustomiserFocusMode.CLOCK) {
                                     if (MaterialTheme.isNothingTheme) {
                                         "Nothing OS"
+                                    } else if (clockFaceEnabled) {
+                                        val faceLabel = MiuiClockFaceLabelByStyle[clockFaceStyle]
+                                            ?: NothingClockFaceLabelByStyle[clockFaceStyle]
+                                            ?: PixelClockFaceLabelByStyle[clockFaceStyle]
+                                            ?: OneUiClockFaceLabelByStyle[clockFaceStyle]
+                                            ?: MoreClockFaceLabelByStyle[clockFaceStyle]
+                                            ?: clockFaceStyle.displayName
+                                        "$faceLabel · ${clockColorMode.displayName}"
                                     } else if (clockStyle == LockscreenClockStyle.CUSTOM) {
                                         val activeFontLabel = importedFonts
                                             .firstOrNull { it.id == selectedCustomFontId }
@@ -1026,19 +1226,345 @@ fun LockscreenSettings(
                             } else {
                             // === CLOCK ADJUSTMENT MODE (ONLY Clock Controls) ===
                             Column(modifier = Modifier.fillMaxWidth()) {
+                            val isMiuiFamilySelected = clockFaceEnabled && clockFaceStyle in MiuiClockFaceStyleSet
+                            val isMoreFamilySelected = clockFaceEnabled && clockFaceStyle in MoreClockFaceStyleSet
+                            val isNothingFamilySelected = (!clockFaceEnabled && clockStyle == LockscreenClockStyle.NOTHING_OS) ||
+                                (clockFaceEnabled && clockFaceStyle in NothingClockFaceStyleSet)
+                            val isPixelFamilySelected = (!clockFaceEnabled && clockStyle == LockscreenClockStyle.PIXEL) ||
+                                (clockFaceEnabled && clockFaceStyle in PixelClockFaceStyleSet)
+                            val isOneUiFamilySelected = (!clockFaceEnabled && clockStyle == LockscreenClockStyle.ONE_UI) ||
+                                (clockFaceEnabled && clockFaceStyle in OneUiClockFaceStyleSet)
+                            val isCustomiseSelected = !clockFaceEnabled && clockStyle == LockscreenClockStyle.CUSTOM
+                            val isAodPreviewMode = (previewMode == LockscreenPreviewMode.AOD)
+
                             ClockThemeThumbnailRow(
-                                selectedStyle = clockStyle,
+                                selectedStyle = if (clockFaceEnabled) null else clockStyle,
+                                isMiuiSelected = isMiuiFamilySelected,
+                                isMoreSelected = isMoreFamilySelected,
+                                isNothingSelected = isNothingFamilySelected,
+                                isPixelSelected = isPixelFamilySelected,
+                                isOneUiSelected = isOneUiFamilySelected,
+                                isCustomiseSelected = isCustomiseSelected,
                                 palette = lockscreenPalette,
                                 iosLiquidGlass = true,
+                                clockColorMode = clockColorMode,
+                                isAodPreview = isAodPreviewMode,
                                 customFontFamily = clockFontFamily,
                                 customSelectedFontId = selectedCustomFontId,
                                 importedFonts = importedFonts,
                                 customAccentColor = Color(clockCustomColorInt),
+                                onSelectMiui = {
+                                    onClockFaceEnabledChange(true)
+                                    if (!isMiuiFamilySelected) {
+                                        onClockFaceStyleChange(DefaultMiuiClockFace)
+                                    }
+                                    customiseFontRowExpanded = false
+                                },
+                                onSelectMore = {
+                                    onClockFaceEnabledChange(true)
+                                    if (!isMoreFamilySelected) {
+                                        onClockFaceStyleChange(DefaultMoreClockFace)
+                                    }
+                                    customiseFontRowExpanded = false
+                                },
                                 onSelectStyle = { selected ->
-                                    onClockStyleChange(selected)
-                                    customiseFontRowExpanded = (selected == LockscreenClockStyle.CUSTOM)
+                                    when (selected) {
+                                        LockscreenClockStyle.NOTHING_OS -> {
+                                            if (!isNothingFamilySelected) {
+                                                onClockFaceEnabledChange(false)
+                                                onClockStyleChange(LockscreenClockStyle.NOTHING_OS)
+                                            }
+                                            customiseFontRowExpanded = false
+                                        }
+                                        LockscreenClockStyle.PIXEL -> {
+                                            if (!isPixelFamilySelected) {
+                                                onClockFaceEnabledChange(false)
+                                                onClockStyleChange(LockscreenClockStyle.PIXEL)
+                                            }
+                                            customiseFontRowExpanded = false
+                                        }
+                                        LockscreenClockStyle.ONE_UI -> {
+                                            if (!isOneUiFamilySelected) {
+                                                onClockFaceEnabledChange(false)
+                                                onClockStyleChange(LockscreenClockStyle.ONE_UI)
+                                            }
+                                            customiseFontRowExpanded = false
+                                        }
+                                        LockscreenClockStyle.CUSTOM -> {
+                                            onClockFaceEnabledChange(false)
+                                            onClockStyleChange(LockscreenClockStyle.CUSTOM)
+                                            customiseFontRowExpanded = true
+                                        }
+                                        LockscreenClockStyle.IOS -> {
+                                            onClockFaceEnabledChange(false)
+                                            onClockStyleChange(LockscreenClockStyle.IOS)
+                                            customiseFontRowExpanded = false
+                                        }
+                                    }
                                 },
                             )
+
+                            // Expandable Nothing OS variant sub-option row (mutually exclusive with other families)
+                            AnimatedVisibility(
+                                visible = isNothingFamilySelected,
+                                enter = expandVertically() + fadeIn(),
+                                exit = shrinkVertically() + fadeOut(),
+                            ) {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    Spacer(Modifier.height(12.dp))
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 20.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = "Nothing styles",
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                        if (isAodPreviewMode) {
+                                            Text(
+                                                text = "AOD preview",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.primary,
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.height(8.dp))
+                                    NothingClockVariantRow(
+                                        selectedClassic = !clockFaceEnabled && clockStyle == LockscreenClockStyle.NOTHING_OS,
+                                        selectedFace = if (clockFaceEnabled && clockFaceStyle in NothingClockFaceStyleSet) clockFaceStyle else null,
+                                        palette = lockscreenPalette,
+                                        colorMode = clockColorMode,
+                                        customAccentColor = Color(clockCustomColorInt),
+                                        isAodPreview = isAodPreviewMode,
+                                        onSelectVariant = { variant ->
+                                            when (variant) {
+                                                NothingClockVariant.Classic -> {
+                                                    onClockFaceEnabledChange(false)
+                                                    onClockStyleChange(LockscreenClockStyle.NOTHING_OS)
+                                                }
+                                                is NothingClockVariant.Face -> {
+                                                    onClockFaceEnabledChange(true)
+                                                    onClockFaceStyleChange(variant.style)
+                                                }
+                                            }
+                                            customiseFontRowExpanded = false
+                                        },
+                                    )
+                                }
+                            }
+
+                            // Expandable Pixel variant sub-option row
+                            AnimatedVisibility(
+                                visible = isPixelFamilySelected,
+                                enter = expandVertically() + fadeIn(),
+                                exit = shrinkVertically() + fadeOut(),
+                            ) {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    Spacer(Modifier.height(12.dp))
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 20.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = "Pixel styles",
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                        if (isAodPreviewMode) {
+                                            Text(
+                                                text = "AOD preview",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.primary,
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.height(8.dp))
+                                    FamilyClockVariantRow(
+                                        variants = PixelClockFaceVariants,
+                                        selectedClassic = !clockFaceEnabled && clockStyle == LockscreenClockStyle.PIXEL,
+                                        selectedFace = if (clockFaceEnabled && clockFaceStyle in PixelClockFaceStyleSet) clockFaceStyle else null,
+                                        palette = lockscreenPalette,
+                                        colorMode = clockColorMode,
+                                        customAccentColor = Color(clockCustomColorInt),
+                                        customFontFamily = clockFontFamily,
+                                        customSelectedFontId = selectedCustomFontId,
+                                        importedFonts = importedFonts,
+                                        isAodPreview = isAodPreviewMode,
+                                        onSelectVariant = { variant ->
+                                            when (variant) {
+                                                is FamilyClockVariant.Classic -> {
+                                                    onClockFaceEnabledChange(false)
+                                                    onClockStyleChange(variant.style)
+                                                }
+                                                is FamilyClockVariant.Face -> {
+                                                    onClockFaceEnabledChange(true)
+                                                    onClockFaceStyleChange(variant.style)
+                                                }
+                                            }
+                                            customiseFontRowExpanded = false
+                                        },
+                                    )
+                                }
+                            }
+
+                            // Expandable One UI variant sub-option row
+                            AnimatedVisibility(
+                                visible = isOneUiFamilySelected,
+                                enter = expandVertically() + fadeIn(),
+                                exit = shrinkVertically() + fadeOut(),
+                            ) {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    Spacer(Modifier.height(12.dp))
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 20.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = "One UI styles",
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                        if (isAodPreviewMode) {
+                                            Text(
+                                                text = "AOD preview",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.primary,
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.height(8.dp))
+                                    FamilyClockVariantRow(
+                                        variants = OneUiClockFaceVariants,
+                                        selectedClassic = !clockFaceEnabled && clockStyle == LockscreenClockStyle.ONE_UI,
+                                        selectedFace = if (clockFaceEnabled && clockFaceStyle in OneUiClockFaceStyleSet) clockFaceStyle else null,
+                                        palette = lockscreenPalette,
+                                        colorMode = clockColorMode,
+                                        customAccentColor = Color(clockCustomColorInt),
+                                        customFontFamily = clockFontFamily,
+                                        customSelectedFontId = selectedCustomFontId,
+                                        importedFonts = importedFonts,
+                                        isAodPreview = isAodPreviewMode,
+                                        onSelectVariant = { variant ->
+                                            when (variant) {
+                                                is FamilyClockVariant.Classic -> {
+                                                    onClockFaceEnabledChange(false)
+                                                    onClockStyleChange(variant.style)
+                                                }
+                                                is FamilyClockVariant.Face -> {
+                                                    onClockFaceEnabledChange(true)
+                                                    onClockFaceStyleChange(variant.style)
+                                                }
+                                            }
+                                            customiseFontRowExpanded = false
+                                        },
+                                    )
+                                }
+                            }
+
+                            // Expandable More (experimental) variant sub-option row (mutually exclusive with other families)
+                            AnimatedVisibility(
+                                visible = isMoreFamilySelected,
+                                enter = expandVertically() + fadeIn(),
+                                exit = shrinkVertically() + fadeOut(),
+                            ) {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    Spacer(Modifier.height(12.dp))
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 20.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = "More styles",
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                        if (isAodPreviewMode) {
+                                            Text(
+                                                text = "AOD preview",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.primary,
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.height(8.dp))
+                                    FamilyClockVariantRow(
+                                        variants = MoreClockFaceVariants,
+                                        selectedClassic = false,
+                                        selectedFace = if (isMoreFamilySelected) clockFaceStyle else null,
+                                        palette = lockscreenPalette,
+                                        colorMode = clockColorMode,
+                                        customAccentColor = Color(clockCustomColorInt),
+                                        customFontFamily = clockFontFamily,
+                                        customSelectedFontId = selectedCustomFontId,
+                                        importedFonts = importedFonts,
+                                        isAodPreview = isAodPreviewMode,
+                                        onSelectVariant = { variant ->
+                                            if (variant is FamilyClockVariant.Face) {
+                                                onClockFaceEnabledChange(true)
+                                                onClockFaceStyleChange(variant.style)
+                                                customiseFontRowExpanded = false
+                                            }
+                                        },
+                                    )
+                                }
+                            }
+
+                            // Expandable MIUI variant sub-option row (auto-expanded when a MIUI face is persisted)
+                            AnimatedVisibility(
+                                visible = isMiuiFamilySelected,
+                                enter = expandVertically() + fadeIn(),
+                                exit = shrinkVertically() + fadeOut(),
+                            ) {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    Spacer(Modifier.height(12.dp))
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 20.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = "MIUI styles",
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                        if (isAodPreviewMode) {
+                                            Text(
+                                                text = "AOD preview",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.primary,
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.height(8.dp))
+                                    MiuiClockVariantRow(
+                                        selectedFace = if (isMiuiFamilySelected) clockFaceStyle else null,
+                                        palette = lockscreenPalette,
+                                        colorMode = clockColorMode,
+                                        customAccentColor = Color(clockCustomColorInt),
+                                        isAodPreview = isAodPreviewMode,
+                                        onSelectFace = { selected ->
+                                            onClockFaceEnabledChange(true)
+                                            onClockFaceStyleChange(selected)
+                                            customiseFontRowExpanded = false
+                                        },
+                                    )
+                                }
+                            }
 
                             // Expandable Secondary Font Row when "Customise" is active
                             AnimatedVisibility(
@@ -1060,7 +1586,7 @@ fun LockscreenSettings(
                                         selectedCustomFontId = selectedCustomFontId,
                                         importedFonts = importedFonts,
                                         accentColor = when (clockColorMode) {
-                                            LockscreenClockColorMode.ALBUM_ADAPTIVE -> lockscreenPalette.lightVibrant
+                                            LockscreenClockColorMode.ALBUM_ART_DYNAMIC -> lockscreenPalette.lightVibrant
                                             LockscreenClockColorMode.WHITE -> Color.White
                                             LockscreenClockColorMode.CUSTOM -> Color(clockCustomColorInt)
                                         },
@@ -1103,22 +1629,26 @@ fun LockscreenSettings(
 
                             Spacer(Modifier.height(14.dp))
 
+                            // Compact universal alignment selector (applies to every clock face & classic style)
+                            ClockAlignmentSelectorRow(
+                                selectedAlignment = clockAlignment,
+                                onSelectAlignment = onClockAlignmentChange,
+                            )
+
+                            Spacer(Modifier.height(10.dp))
+
                             // Exactly 4 Collapsible Dimension Buttons: Height, Width, Spacing, Number Width
-                            val isIos = (clockStyle == LockscreenClockStyle.IOS)
-                            val activeHeight = if (isIos) iosHeightScale else clockHeightScale
-                            val activeWidth = if (isIos) iosWidthScale else clockWidthScale
-                            val activeSpacing = if (isIos) iosSpacingSp else clockLetterSpacing
-                            val activeNumberWidth = if (isIos) iosNumberWidth else clockNumberWidth
+                            val isIos = isIosClockActive
 
                             ClockDimensionSelectorRow(
                                 expandedOption = expandedDimension,
                                 onToggleOption = { tapped ->
                                     expandedDimension = if (expandedDimension == tapped) null else tapped
                                 },
-                                heightValue = activeHeight,
-                                widthValue = activeWidth,
-                                spacingValue = activeSpacing,
-                                numberWidthValue = activeNumberWidth,
+                                heightValue = draftHeight,
+                                widthValue = draftWidth,
+                                spacingValue = draftSpacing,
+                                numberWidthValue = draftNumberWidth,
                             )
 
                             // Collapsible slider directly below the 4 dimension buttons
@@ -1131,52 +1661,96 @@ fun LockscreenSettings(
                                 if (currentDim != null) {
                                     val (sliderVal, sliderRange, valueDisplay, onSliderChange, onResetOne) = when (currentDim) {
                                         ClockDimensionOption.HEIGHT -> DimensionSliderSpec(
-                                            value = activeHeight,
+                                            value = draftHeight,
                                             range = 0.7f..1.6f,
-                                            label = "${String.format("%.2f", activeHeight)}x",
+                                            label = "${String.format("%.2f", draftHeight)}x",
                                             onChange = { v ->
-                                                if (isIos) onIosHeightScaleChange(v) else onClockHeightScaleChange(v)
+                                                activeDragDimension = ClockDimensionOption.HEIGHT
+                                                draftHeight = v
                                             },
                                             onReset = {
-                                                if (isIos) onIosHeightScaleChange(1.60f) else onClockHeightScaleChange(1.0f)
+                                                val def = if (isIos) 1.60f else 1.0f
+                                                activeDragDimension = null
+                                                draftHeight = def
+                                                if (isIos) onIosHeightScaleChange(def) else onClockHeightScaleChange(def)
                                             },
                                         )
 
                                         ClockDimensionOption.WIDTH -> DimensionSliderSpec(
-                                            value = activeWidth.coerceIn(0.7f, 1.25f),
+                                            value = draftWidth.coerceIn(0.7f, 1.25f),
                                             range = 0.7f..1.25f,
-                                            label = "${String.format("%.2f", activeWidth.coerceIn(0.7f, 1.25f))}x",
+                                            label = "${String.format("%.2f", draftWidth.coerceIn(0.7f, 1.25f))}x",
                                             onChange = { v ->
-                                                if (isIos) onIosWidthScaleChange(v) else onClockWidthScaleChange(v)
+                                                activeDragDimension = ClockDimensionOption.WIDTH
+                                                draftWidth = v
                                             },
                                             onReset = {
-                                                if (isIos) onIosWidthScaleChange(1.25f) else onClockWidthScaleChange(1.0f)
+                                                val def = if (isIos) 1.25f else 1.0f
+                                                activeDragDimension = null
+                                                draftWidth = def
+                                                if (isIos) onIosWidthScaleChange(def) else onClockWidthScaleChange(def)
                                             },
                                         )
 
                                         ClockDimensionOption.SPACING -> DimensionSliderSpec(
-                                            value = activeSpacing,
+                                            value = draftSpacing,
                                             range = if (isIos) -6.0f..8.0f else -4.0f..12.0f,
-                                            label = "${String.format("%.1f", activeSpacing)} sp",
+                                            label = "${String.format("%.1f", draftSpacing)} sp",
                                             onChange = { v ->
-                                                if (isIos) onIosSpacingChange(v) else onClockLetterSpacingChange(v)
+                                                activeDragDimension = ClockDimensionOption.SPACING
+                                                draftSpacing = v
                                             },
                                             onReset = {
-                                                if (isIos) onIosSpacingChange(-6.0f) else onClockLetterSpacingChange(0f)
+                                                val def = if (isIos) -6.0f else 0f
+                                                activeDragDimension = null
+                                                draftSpacing = def
+                                                if (isIos) onIosSpacingChange(def) else onClockLetterSpacingChange(def)
                                             },
                                         )
 
                                         ClockDimensionOption.NUMBER_WIDTH -> DimensionSliderSpec(
-                                            value = activeNumberWidth,
+                                            value = draftNumberWidth,
                                             range = 0.65f..1.45f,
-                                            label = "${(activeNumberWidth * 100).roundToInt()}%",
+                                            label = "${(draftNumberWidth * 100).roundToInt()}%",
                                             onChange = { v ->
-                                                if (isIos) onIosNumberWidthChange(v) else onClockNumberWidthChange(v)
+                                                activeDragDimension = ClockDimensionOption.NUMBER_WIDTH
+                                                draftNumberWidth = v
                                             },
                                             onReset = {
-                                                if (isIos) onIosNumberWidthChange(1.45f) else onClockNumberWidthChange(1.0f)
+                                                val def = if (isIos) 1.45f else 1.0f
+                                                activeDragDimension = null
+                                                draftNumberWidth = def
+                                                if (isIos) onIosNumberWidthChange(def) else onClockNumberWidthChange(def)
                                             },
                                         )
+                                    }
+
+                                    val onSliderCommit: () -> Unit = {
+                                        val committedDim = currentDim
+                                        when (committedDim) {
+                                            ClockDimensionOption.HEIGHT -> {
+                                                if (isIos) onIosHeightScaleChange(draftHeight)
+                                                else onClockHeightScaleChange(draftHeight)
+                                            }
+                                            ClockDimensionOption.WIDTH -> {
+                                                if (isIos) onIosWidthScaleChange(draftWidth)
+                                                else onClockWidthScaleChange(draftWidth)
+                                            }
+                                            ClockDimensionOption.SPACING -> {
+                                                if (isIos) onIosSpacingChange(draftSpacing)
+                                                else onClockLetterSpacingChange(draftSpacing)
+                                            }
+                                            ClockDimensionOption.NUMBER_WIDTH -> {
+                                                if (isIos) onIosNumberWidthChange(draftNumberWidth)
+                                                else onClockNumberWidthChange(draftNumberWidth)
+                                            }
+                                        }
+                                        coroutineScope.launch {
+                                            delay(180L)
+                                            if (activeDragDimension == committedDim) {
+                                                activeDragDimension = null
+                                            }
+                                        }
                                     }
 
                                     Surface(
@@ -1218,6 +1792,7 @@ fun LockscreenSettings(
                                             ChorusSlider(
                                                 value = sliderVal,
                                                 onValueChange = onSliderChange,
+                                                onValueChangeFinished = onSliderCommit,
                                                 valueRange = sliderRange,
                                             )
                                         }
@@ -1225,8 +1800,8 @@ fun LockscreenSettings(
                                 }
                             }
 
-                            // Essential non-redundant Clock options only (Customised clock only)
-                            if (clockStyle == LockscreenClockStyle.CUSTOM) {
+                            // Essential non-redundant Clock options only (Customised classic clock only)
+                            if (!clockFaceEnabled && clockStyle == LockscreenClockStyle.CUSTOM) {
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -1352,6 +1927,18 @@ fun LockscreenSettings(
                                     .padding(horizontal = 16.dp),
                             ) {
                                 // Single Lock Screen Player toggle switch (zero duplicate buttons!)
+                                val toggleLockscreenEnabled: (Boolean) -> Unit = { next ->
+                                    onLockscreenEnabledChange(next)
+                                    if (next) {
+                                        val granted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                                            Settings.canDrawOverlays(context)
+                                        } else true
+                                        hasOverlayPermission = granted
+                                        if (!granted) {
+                                            launchOverlayPermissionSetting(context)
+                                        }
+                                    }
+                                }
                                 Material3SettingsGroup(
                                     scrollState = targetScrollState,
                                     title = "Lock Screen Player",
@@ -1365,7 +1952,7 @@ fun LockscreenSettings(
                                                 trailingContent = {
                                                     Switch(
                                                         checked = lockscreenEnabled,
-                                                        onCheckedChange = onLockscreenEnabledChange,
+                                                        onCheckedChange = toggleLockscreenEnabled,
                                                         thumbContent = {
                                                             Icon(
                                                                 painter = painterResource(
@@ -1377,9 +1964,26 @@ fun LockscreenSettings(
                                                         },
                                                     )
                                                 },
-                                                onClick = { onLockscreenEnabledChange(!lockscreenEnabled) },
+                                                onClick = { toggleLockscreenEnabled(!lockscreenEnabled) },
                                             )
                                         )
+                                        if (lockscreenEnabled && !hasOverlayPermission) {
+                                            add(
+                                                Material3SettingsItem(
+                                                    icon = painterResource(R.drawable.warning),
+                                                    title = {
+                                                        Text(
+                                                            text = "Allow Display over other apps",
+                                                            color = MaterialTheme.colorScheme.error,
+                                                        )
+                                                    },
+                                                    description = {
+                                                        Text("Required on Android 14–16 to launch the lock screen player over the keyguard. Tap to open Settings.")
+                                                    },
+                                                    onClick = { launchOverlayPermissionSetting(context) },
+                                                )
+                                            )
+                                        }
                                     },
                                 )
 
@@ -1402,9 +2006,19 @@ fun LockscreenSettings(
                                             clockSliderItem(
                                                 isHighlighted = (highlightKey == "Artwork blur"),
                                                 title = "Artwork blur",
-                                                valueText = "${(artworkBlur * 100).roundToInt()}%",
-                                                value = artworkBlur,
-                                                onValueChange = onArtworkBlurChange,
+                                                valueText = "${(draftArtworkBlur * 100).roundToInt()}%",
+                                                value = draftArtworkBlur,
+                                                onValueChange = { next ->
+                                                    isDraggingArtworkBlur = true
+                                                    draftArtworkBlur = next.coerceIn(0f, 1f)
+                                                },
+                                                onValueChangeFinished = {
+                                                    onArtworkBlurChange(draftArtworkBlur)
+                                                    coroutineScope.launch {
+                                                        delay(180L)
+                                                        isDraggingArtworkBlur = false
+                                                    }
+                                                },
                                                 valueRange = 0f..1f,
                                             )
                                         } else null,
@@ -1718,6 +2332,83 @@ private fun FocusPillTab(
 }
 
 @Composable
+private fun ClockAlignmentSelectorRow(
+    selectedAlignment: LockscreenClockAlignment,
+    onSelectAlignment: (LockscreenClockAlignment) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        LockscreenClockAlignment.entries.forEach { option ->
+            val isSelected = selectedAlignment == option
+            val icon = when (option) {
+                LockscreenClockAlignment.START -> Icons.AutoMirrored.Rounded.FormatAlignLeft
+                LockscreenClockAlignment.CENTER -> Icons.Rounded.FormatAlignCenter
+                LockscreenClockAlignment.END -> Icons.AutoMirrored.Rounded.FormatAlignRight
+            }
+            val shape = RoundedCornerShape(14.dp)
+            Surface(
+                shape = shape,
+                color = if (isSelected) {
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(shape)
+                    .border(
+                        width = if (isSelected) 1.5.dp else 1.dp,
+                        color = if (isSelected) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                        },
+                        shape = shape,
+                    )
+                    .clickable { onSelectAlignment(option) },
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = option.displayName,
+                        tint = if (isSelected) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = option.displayName,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        ),
+                        color = if (isSelected) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun ClockDimensionSelectorRow(
     expandedOption: ClockDimensionOption?,
     onToggleOption: (ClockDimensionOption) -> Unit,
@@ -1822,6 +2513,7 @@ private fun clockSliderItem(
     value: Float,
     onValueChange: (Float) -> Unit,
     valueRange: ClosedFloatingPointRange<Float>,
+    onValueChangeFinished: (() -> Unit)? = null,
 ): Material3SettingsItem = Material3SettingsItem(
     isHighlighted = isHighlighted,
     icon = painterResource(R.drawable.tune),
@@ -1832,6 +2524,7 @@ private fun clockSliderItem(
             ChorusSlider(
                 value = value,
                 onValueChange = onValueChange,
+                onValueChangeFinished = onValueChangeFinished,
                 valueRange = valueRange,
             )
         }
@@ -1866,6 +2559,8 @@ private fun LockscreenCustomiserCanvas(
     artworkUrl: String?,
     palette: LockscreenArtworkPalette,
     clockStyle: LockscreenClockStyle,
+    clockFaceEnabled: Boolean,
+    clockFaceStyle: ClockFaceStyle,
     iosLiquidGlass: Boolean,
     iosHeightScale: Float,
     iosWidthScale: Float,
@@ -2040,9 +2735,23 @@ private fun LockscreenCustomiserCanvas(
                     .fillMaxSize()
                     .hazeSource(previewHaze)
             ) {
+                val previewBlurRadiusDp = remember(artworkBlur) {
+                    (artworkBlur.coerceIn(0f, 1f) * 32f).dp
+                }
                 val bgModifier = Modifier
                     .fillMaxSize()
                     .then(if (isDimmedWallpaperAod) Modifier.alpha(aodImageAlpha) else Modifier)
+                    .clipToBounds()
+                    .then(
+                        if (previewBlurRadiusDp > 0.dp) {
+                            Modifier.blur(
+                                radius = previewBlurRadiusDp,
+                                edgeTreatment = BlurredEdgeTreatment.Rectangle,
+                            )
+                        } else {
+                            Modifier
+                        }
+                    )
                 pushkar.chorus.music.ui.player.DefaultPlayerBackdrop(
                     artworkUrl = artworkUrl,
                     gradientColors = listOf(palette.dominant, palette.muted, palette.darkBase),
@@ -2077,6 +2786,17 @@ private fun LockscreenCustomiserCanvas(
                             colorFilter = previewDimmedFilter,
                             modifier = Modifier
                                 .fillMaxSize()
+                                .clipToBounds()
+                                .then(
+                                    if (previewBlurRadiusDp > 0.dp) {
+                                        Modifier.blur(
+                                            radius = previewBlurRadiusDp,
+                                            edgeTreatment = BlurredEdgeTreatment.Rectangle,
+                                        )
+                                    } else {
+                                        Modifier
+                                    }
+                                )
                                 .artworkBottomFade { HERO_FADE_FRACTION }
                         )
                     }
@@ -2089,10 +2809,15 @@ private fun LockscreenCustomiserCanvas(
                     .fillMaxSize()
                     .background(Color.Black.copy(alpha = effectiveDim))
             )
+            val previewTopBaseAlpha = remember(palette.dominant) {
+                val lum = palette.dominant.luminance()
+                val brightBoost = ((lum - 0.35f).coerceIn(0f, 0.50f) * 0.46f)
+                (0.36f + brightBoost).coerceIn(0.36f, 0.58f)
+            }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(92.dp)
+                    .height(140.dp)
                     .background(
                         Brush.verticalGradient(
                             listOf(
@@ -2100,8 +2825,11 @@ private fun LockscreenCustomiserCanvas(
                                     alpha = if (isDimmedWallpaperAod) {
                                         (aodScrimAlpha * 0.85f).coerceIn(0.25f, 0.82f)
                                     } else {
-                                        0.42f
+                                        previewTopBaseAlpha
                                     }
+                                ),
+                                Color.Black.copy(
+                                    alpha = if (isDimmedWallpaperAod) 0f else previewTopBaseAlpha * 0.42f
                                 ),
                                 Color.Transparent,
                             )
@@ -2266,12 +2994,15 @@ private fun LockscreenCustomiserCanvas(
                     customShowDate = clockShowDate,
                     customShowSeconds = if (isPureAmoledAod) false else clockShowSeconds,
                     colorOverride = when {
-                        isPureAmoledAod -> previewElementTint
-                        isDimmedWallpaperAod -> Color.White.copy(alpha = 0.72f)
+                        isPureAmoledAod && (!clockFaceEnabled || aodColorMode != LockscreenAodColorMode.ALBUM_COLORED) -> previewElementTint
+                        isDimmedWallpaperAod && !clockFaceEnabled -> Color.White.copy(alpha = 0.72f)
                         else -> null
                     },
                     isAodMode = isAod,
                     previewScaleFactor = 1.0f,
+                    clockFaceEnabled = clockFaceEnabled,
+                    clockFaceStyle = clockFaceStyle,
+                    applyAodBurnInShift = false,
                 )
 
                 if (isPureAmoledAod) {
@@ -2452,12 +3183,15 @@ private fun LockscreenCustomiserCanvas(
                         customShowDate = clockShowDate,
                         customShowSeconds = if (isPureAmoledAod) false else clockShowSeconds,
                         colorOverride = when {
-                            isPureAmoledAod -> previewElementTint
-                            isDimmedWallpaperAod -> Color.White.copy(alpha = 0.72f)
+                            isPureAmoledAod && (!clockFaceEnabled || aodColorMode != LockscreenAodColorMode.ALBUM_COLORED) -> previewElementTint
+                            isDimmedWallpaperAod && !clockFaceEnabled -> Color.White.copy(alpha = 0.72f)
                             else -> null
                         },
                         isAodMode = isAod,
                         previewScaleFactor = 1.0f,
+                        clockFaceEnabled = clockFaceEnabled,
+                        clockFaceStyle = clockFaceStyle,
+                        applyAodBurnInShift = false,
                     )
                 }
             } else {
@@ -2495,12 +3229,15 @@ private fun LockscreenCustomiserCanvas(
                         customShowDate = clockShowDate,
                         customShowSeconds = if (isPureAmoledAod) false else clockShowSeconds,
                         colorOverride = when {
-                            isPureAmoledAod -> previewElementTint
-                            isDimmedWallpaperAod -> Color.White.copy(alpha = 0.72f)
+                            isPureAmoledAod && (!clockFaceEnabled || aodColorMode != LockscreenAodColorMode.ALBUM_COLORED) -> previewElementTint
+                            isDimmedWallpaperAod && !clockFaceEnabled -> Color.White.copy(alpha = 0.72f)
                             else -> null
                         },
                         isAodMode = isAod,
                         previewScaleFactor = 0.62f,
+                        clockFaceEnabled = clockFaceEnabled,
+                        clockFaceStyle = clockFaceStyle,
+                        applyAodBurnInShift = false,
                     )
                 }
 
@@ -2632,17 +3369,28 @@ private fun CanvasModeChip(
 
 @Composable
 private fun ClockThemeThumbnailRow(
-    selectedStyle: LockscreenClockStyle,
+    selectedStyle: LockscreenClockStyle?,
+    isMiuiSelected: Boolean,
+    isMoreSelected: Boolean,
+    isNothingSelected: Boolean,
+    isPixelSelected: Boolean,
+    isOneUiSelected: Boolean,
+    isCustomiseSelected: Boolean,
     palette: LockscreenArtworkPalette,
     iosLiquidGlass: Boolean,
+    clockColorMode: LockscreenClockColorMode,
+    isAodPreview: Boolean,
     customFontFamily: LockscreenClockFontFamily,
     customSelectedFontId: String,
     importedFonts: List<ImportedLockscreenFont>,
     customAccentColor: Color,
+    onSelectMiui: () -> Unit,
+    onSelectMore: () -> Unit,
     onSelectStyle: (LockscreenClockStyle) -> Unit,
 ) {
     val context = LocalContext.current
     val is24Hour = DateFormat.is24HourFormat(context)
+    val previewTimeMillis = rememberClockFacePreviewTimeMillis()
     val sampleTime = remember(is24Hour) {
         val pattern = if (is24Hour) "HH:mm" else "h:mm"
         SimpleDateFormat(pattern, Locale.getDefault()).format(Date())
@@ -2661,13 +3409,22 @@ private fun ClockThemeThumbnailRow(
             importedFonts = importedFonts,
         )
     }
+    val baseStylesBeforeCustom = remember {
+        LockscreenClockStyle.entries.filterNot { it == LockscreenClockStyle.CUSTOM }
+    }
 
     LazyRow(
         contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        items(LockscreenClockStyle.entries, key = { it.name }) { style ->
-            val isSelected = selectedStyle == style
+        items(baseStylesBeforeCustom, key = { it.name }) { style ->
+            val isSelected = when (style) {
+                LockscreenClockStyle.NOTHING_OS -> isNothingSelected
+                LockscreenClockStyle.PIXEL -> isPixelSelected
+                LockscreenClockStyle.ONE_UI -> isOneUiSelected
+                LockscreenClockStyle.CUSTOM -> isCustomiseSelected
+                LockscreenClockStyle.IOS -> selectedStyle == style
+            }
             val cardShape = RoundedCornerShape(20.dp)
             val borderColor = if (isSelected) {
                 MaterialTheme.colorScheme.primary
@@ -2827,6 +3584,206 @@ private fun ClockThemeThumbnailRow(
                         LockscreenClockStyle.PIXEL -> "Pixel"
                         LockscreenClockStyle.CUSTOM -> "Customise"
                     },
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                    ),
+                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+
+        // Top-level MIUI family tile (uses MIUI - 1 / EDITORIAL_STAGGERED_SERIF preview)
+        item(key = "MIUI_FAMILY") {
+            val cardShape = RoundedCornerShape(20.dp)
+            val borderColor = if (isMiuiSelected) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+            }
+            val cardBg = if (isMiuiSelected) {
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+            } else {
+                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+            }
+
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .width(92.dp)
+                    .clip(cardShape)
+                    .background(cardBg)
+                    .border(
+                        width = if (isMiuiSelected) 2.dp else 1.dp,
+                        color = borderColor,
+                        shape = cardShape,
+                    )
+                    .clickable(onClick = onSelectMiui)
+                    .padding(horizontal = 6.dp, vertical = 10.dp),
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (isAodPreview) Color.Black else Color(0xFF141418))
+                        .clipToBounds(),
+                ) {
+                    ChorusClockFaceRenderer(
+                        style = DefaultMiuiClockFace,
+                        palette = palette,
+                        colorMode = clockColorMode,
+                        customAccentColor = customAccentColor,
+                        isAodMode = isAodPreview,
+                        applyBurnInShift = false,
+                        previewScaleFactor = 0.16f,
+                        previewTimeMillis = previewTimeMillis,
+                    )
+                }
+
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "MIUI",
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = if (isMiuiSelected) FontWeight.Bold else FontWeight.Medium,
+                    ),
+                    color = if (isMiuiSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+
+        // Top-level More family tile (14 experimental clock faces; uses More - 1 preview)
+        item(key = "MORE_FAMILY") {
+            val cardShape = RoundedCornerShape(20.dp)
+            val borderColor = if (isMoreSelected) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+            }
+            val cardBg = if (isMoreSelected) {
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+            } else {
+                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+            }
+
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .width(92.dp)
+                    .clip(cardShape)
+                    .background(cardBg)
+                    .border(
+                        width = if (isMoreSelected) 2.dp else 1.dp,
+                        color = borderColor,
+                        shape = cardShape,
+                    )
+                    .clickable(onClick = onSelectMore)
+                    .padding(horizontal = 6.dp, vertical = 10.dp),
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (isAodPreview) Color.Black else Color(0xFF141418))
+                        .clipToBounds(),
+                ) {
+                    ChorusClockFaceRenderer(
+                        style = DefaultMoreClockFace,
+                        palette = palette,
+                        colorMode = clockColorMode,
+                        customAccentColor = customAccentColor,
+                        isAodMode = isAodPreview,
+                        applyBurnInShift = false,
+                        previewScaleFactor = 0.16f,
+                        previewTimeMillis = previewTimeMillis,
+                    )
+                }
+
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "More",
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = if (isMoreSelected) FontWeight.Bold else FontWeight.Medium,
+                    ),
+                    color = if (isMoreSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+
+        // Keep "Customise" always as the last top-level option
+        item(key = LockscreenClockStyle.CUSTOM.name) {
+            val style = LockscreenClockStyle.CUSTOM
+            val isSelected = isCustomiseSelected
+            val cardShape = RoundedCornerShape(20.dp)
+            val borderColor = if (isSelected) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+            }
+            val cardBg = if (isSelected) {
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+            } else {
+                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+            }
+
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .width(92.dp)
+                    .clip(cardShape)
+                    .background(cardBg)
+                    .border(
+                        width = if (isSelected) 2.dp else 1.dp,
+                        color = borderColor,
+                        shape = cardShape,
+                    )
+                    .clickable { onSelectStyle(style) }
+                    .padding(horizontal = 6.dp, vertical = 10.dp),
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFF141418)),
+                ) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        Text(
+                            text = sampleTime,
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontFamily = customFont,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            color = customAccentColor,
+                            maxLines = 1,
+                            modifier = Modifier.align(Alignment.Center),
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.Palette,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .size(13.dp)
+                                .align(Alignment.TopEnd),
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "Customise",
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                     ),
@@ -3006,6 +3963,398 @@ private fun CustomFontThumbnailRow(
                     ),
                     color = MaterialTheme.colorScheme.primary,
                     maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun rememberClockFacePreviewTimeMillis(): Long = remember {
+    java.util.Calendar.getInstance().apply {
+        set(java.util.Calendar.YEAR, 2027)
+        set(java.util.Calendar.MONTH, java.util.Calendar.JANUARY)
+        set(java.util.Calendar.DAY_OF_MONTH, 1)
+        set(java.util.Calendar.HOUR_OF_DAY, 1)
+        set(java.util.Calendar.MINUTE, 12)
+        set(java.util.Calendar.SECOND, 0)
+        set(java.util.Calendar.MILLISECOND, 0)
+    }.timeInMillis
+}
+
+@Composable
+private fun NothingClockVariantRow(
+    selectedClassic: Boolean,
+    selectedFace: ClockFaceStyle?,
+    palette: LockscreenArtworkPalette,
+    colorMode: LockscreenClockColorMode,
+    customAccentColor: Color,
+    isAodPreview: Boolean,
+    onSelectVariant: (NothingClockVariant) -> Unit,
+) {
+    val context = LocalContext.current
+    val is24Hour = DateFormat.is24HourFormat(context)
+    val nothingFont = remember { LockscreenFontRegistry.fontFamilyFor(LockscreenClockFontFamily.DOTGOTHIC16) }
+    val previewTimeMillis = rememberClockFacePreviewTimeMillis()
+    val sampleTime = remember(is24Hour) {
+        val pattern = if (is24Hour) "HH:mm" else "h:mm"
+        SimpleDateFormat(pattern, Locale.getDefault()).format(Date(previewTimeMillis))
+    }
+
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        items(NothingClockFaceVariants, key = { it.key }) { variant ->
+            val isSelected = when (variant) {
+                NothingClockVariant.Classic -> selectedClassic
+                is NothingClockVariant.Face -> selectedFace == variant.style
+            }
+            val cardShape = RoundedCornerShape(18.dp)
+            val borderColor = if (isSelected) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+            }
+            val cardBg = if (isSelected) {
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+            } else {
+                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+            }
+
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .width(96.dp)
+                    .clip(cardShape)
+                    .background(cardBg)
+                    .border(
+                        width = if (isSelected) 2.dp else 1.dp,
+                        color = borderColor,
+                        shape = cardShape,
+                    )
+                    .clickable { onSelectVariant(variant) }
+                    .padding(horizontal = 6.dp, vertical = 8.dp),
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(74.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (isAodPreview) Color.Black else Color(0xFF141418))
+                        .clipToBounds(),
+                ) {
+                    when (variant) {
+                        NothingClockVariant.Classic -> {
+                            Row(
+                                verticalAlignment = Alignment.Top,
+                                horizontalArrangement = Arrangement.Center,
+                            ) {
+                                Text(
+                                    text = sampleTime,
+                                    style = MaterialTheme.typography.headlineSmall.copy(
+                                        fontFamily = nothingFont,
+                                        fontWeight = FontWeight.Normal,
+                                        letterSpacing = 1.sp,
+                                    ),
+                                    color = if (isAodPreview) Color.White.copy(alpha = 0.78f) else Color.White,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                                if (!isAodPreview) {
+                                    Box(
+                                        modifier = Modifier
+                                            .padding(top = 4.dp, start = 2.dp)
+                                            .size(5.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0xFFD71921))
+                                    )
+                                }
+                            }
+                        }
+
+                        is NothingClockVariant.Face -> {
+                            val spec = remember(variant.style) { ChorusClockFaceRegistry.specFor(variant.style) }
+                            ChorusClockFaceRenderer(
+                                style = variant.style,
+                                palette = palette,
+                                colorMode = colorMode,
+                                customAccentColor = customAccentColor,
+                                isAodMode = isAodPreview,
+                                applyBurnInShift = false,
+                                previewScaleFactor = spec.previewScaleFactor,
+                                previewTimeMillis = previewTimeMillis,
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = variant.label,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                    ),
+                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiuiClockVariantRow(
+    selectedFace: ClockFaceStyle?,
+    palette: LockscreenArtworkPalette,
+    colorMode: LockscreenClockColorMode,
+    customAccentColor: Color,
+    isAodPreview: Boolean,
+    onSelectFace: (ClockFaceStyle) -> Unit,
+) {
+    val previewTimeMillis = rememberClockFacePreviewTimeMillis()
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        items(MiuiClockFaceVariants, key = { it.first.name }) { (faceStyle, variantLabel) ->
+            val spec = remember(faceStyle) { ChorusClockFaceRegistry.specFor(faceStyle) }
+            val isSelected = selectedFace == faceStyle
+            val cardShape = RoundedCornerShape(18.dp)
+            val borderColor = if (isSelected) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+            }
+            val cardBg = if (isSelected) {
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+            } else {
+                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+            }
+
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .width(96.dp)
+                    .clip(cardShape)
+                    .background(cardBg)
+                    .border(
+                        width = if (isSelected) 2.dp else 1.dp,
+                        color = borderColor,
+                        shape = cardShape,
+                    )
+                    .clickable { onSelectFace(faceStyle) }
+                    .padding(horizontal = 6.dp, vertical = 8.dp),
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(74.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (isAodPreview) Color.Black else Color(0xFF141418))
+                        .clipToBounds(),
+                ) {
+                    ChorusClockFaceRenderer(
+                        style = faceStyle,
+                        palette = palette,
+                        colorMode = colorMode,
+                        customAccentColor = customAccentColor,
+                        isAodMode = isAodPreview,
+                        applyBurnInShift = false,
+                        previewScaleFactor = spec.previewScaleFactor,
+                        previewTimeMillis = previewTimeMillis,
+                    )
+                }
+
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = variantLabel,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                    ),
+                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FamilyClockVariantRow(
+    variants: List<FamilyClockVariant>,
+    selectedClassic: Boolean,
+    selectedFace: ClockFaceStyle?,
+    palette: LockscreenArtworkPalette,
+    colorMode: LockscreenClockColorMode,
+    customAccentColor: Color,
+    customFontFamily: LockscreenClockFontFamily,
+    customSelectedFontId: String,
+    importedFonts: List<ImportedLockscreenFont>,
+    isAodPreview: Boolean,
+    onSelectVariant: (FamilyClockVariant) -> Unit,
+) {
+    val context = LocalContext.current
+    val is24Hour = DateFormat.is24HourFormat(context)
+    val previewTimeMillis = rememberClockFacePreviewTimeMillis()
+    val sampleTime = remember(is24Hour) {
+        val pattern = if (is24Hour) "HH:mm" else "h:mm"
+        SimpleDateFormat(pattern, Locale.getDefault()).format(Date(previewTimeMillis))
+    }
+    val hourStr = remember(sampleTime) { sampleTime.substringBefore(":") }
+    val minStr = remember(sampleTime) { sampleTime.substringAfter(":", "00") }
+    val oneUiFont = remember { LockscreenFontRegistry.fontFamilyFor(LockscreenClockFontFamily.OSWALD) }
+    val pixelFont = remember { LockscreenFontRegistry.fontFamilyFor(LockscreenClockFontFamily.SPACE_GROTESK) }
+    val customFont = remember(customFontFamily, customSelectedFontId, importedFonts) {
+        LockscreenCustomFontStore.resolveClockFontFamily(
+            bundledFamily = customFontFamily,
+            selectedCustomFontId = customSelectedFontId,
+            importedFonts = importedFonts,
+        )
+    }
+
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        items(variants, key = { it.key }) { variant ->
+            val isSelected = when (variant) {
+                is FamilyClockVariant.Classic -> selectedClassic
+                is FamilyClockVariant.Face -> selectedFace == variant.style
+            }
+            val cardShape = RoundedCornerShape(18.dp)
+            val borderColor = if (isSelected) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+            }
+            val cardBg = if (isSelected) {
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+            } else {
+                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+            }
+
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .width(96.dp)
+                    .clip(cardShape)
+                    .background(cardBg)
+                    .border(
+                        width = if (isSelected) 2.dp else 1.dp,
+                        color = borderColor,
+                        shape = cardShape,
+                    )
+                    .clickable { onSelectVariant(variant) }
+                    .padding(horizontal = 6.dp, vertical = 8.dp),
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(74.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (isAodPreview) Color.Black else Color(0xFF141418))
+                        .clipToBounds(),
+                ) {
+                    when (variant) {
+                        is FamilyClockVariant.Classic -> when (variant.style) {
+                            LockscreenClockStyle.ONE_UI -> {
+                                Text(
+                                    text = buildAnnotatedString {
+                                        withStyle(
+                                            SpanStyle(
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (isAodPreview) Color.White.copy(alpha = 0.78f) else palette.lightVibrant,
+                                            )
+                                        ) { append(hourStr) }
+                                        withStyle(
+                                            SpanStyle(
+                                                fontWeight = FontWeight.Light,
+                                                color = if (isAodPreview) Color.White.copy(alpha = 0.56f) else palette.lightVibrant.copy(alpha = 0.75f),
+                                            )
+                                        ) { append(":$minStr") }
+                                    },
+                                    style = MaterialTheme.typography.headlineSmall.copy(fontFamily = oneUiFont),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                            LockscreenClockStyle.PIXEL -> {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center,
+                                ) {
+                                    Text(
+                                        text = hourStr.padStart(2, '0'),
+                                        style = MaterialTheme.typography.titleMedium.copy(
+                                            fontFamily = pixelFont,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            lineHeight = 18.sp,
+                                        ),
+                                        color = if (isAodPreview) Color.White.copy(alpha = 0.78f) else palette.lightVibrant,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                    Text(
+                                        text = minStr.padStart(2, '0'),
+                                        style = MaterialTheme.typography.titleMedium.copy(
+                                            fontFamily = pixelFont,
+                                            fontWeight = FontWeight.Bold,
+                                            lineHeight = 18.sp,
+                                        ),
+                                        color = if (isAodPreview) Color.White.copy(alpha = 0.62f) else Color.White.copy(alpha = 0.90f),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
+                            }
+                            else -> {
+                                Text(
+                                    text = sampleTime,
+                                    style = MaterialTheme.typography.titleLarge.copy(
+                                        fontFamily = customFont,
+                                        fontWeight = FontWeight.Bold,
+                                    ),
+                                    color = if (isAodPreview) Color.White.copy(alpha = 0.78f) else customAccentColor,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+
+                        is FamilyClockVariant.Face -> {
+                            val spec = remember(variant.style) { ChorusClockFaceRegistry.specFor(variant.style) }
+                            ChorusClockFaceRenderer(
+                                style = variant.style,
+                                palette = palette,
+                                colorMode = colorMode,
+                                customAccentColor = customAccentColor,
+                                isAodMode = isAodPreview,
+                                applyBurnInShift = false,
+                                previewScaleFactor = spec.previewScaleFactor,
+                                previewTimeMillis = previewTimeMillis,
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = variant.label,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                    ),
+                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
                 )
             }
         }

@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import pushkar.chorus.music.constants.ClockFaceStyle
 import pushkar.chorus.music.constants.LockscreenClockAlignment
 import pushkar.chorus.music.constants.LockscreenClockColorMode
 import pushkar.chorus.music.constants.LockscreenClockFontFamily
@@ -84,7 +85,7 @@ fun LockscreenClock(
     customNumberWidth: Float = 1.0f,
     customSelectedFontId: String = "",
     importedFonts: List<ImportedLockscreenFont> = emptyList(),
-    customColorMode: LockscreenClockColorMode = LockscreenClockColorMode.ALBUM_ADAPTIVE,
+    customColorMode: LockscreenClockColorMode = LockscreenClockColorMode.ALBUM_ART_DYNAMIC,
     customAccentColor: Color = Color.White,
     customAlignment: LockscreenClockAlignment = LockscreenClockAlignment.CENTER,
     customVerticalOffsetDp: Float = 0f,
@@ -93,10 +94,37 @@ fun LockscreenClock(
     colorOverride: Color? = null,
     isAodMode: Boolean = false,
     previewScaleFactor: Float = 1.0f,
+    clockFaceEnabled: Boolean = false,
+    clockFaceStyle: ClockFaceStyle = ClockFaceStyle.EDITORIAL_STAGGERED_SERIF,
+    applyAodBurnInShift: Boolean = false,
+    clockFaceOptionalLabel: String? = null,
+    aodTransitionProgress: Float = if (isAodMode) 1f else 0f,
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
     val isNothing = MaterialTheme.isNothingTheme
+    val effectiveAlignment = if (previewScaleFactor < 0.45f) LockscreenClockAlignment.CENTER else customAlignment
+    if (clockFaceEnabled && !isNothing) {
+        ChorusClockFaceRenderer(
+            style = clockFaceStyle,
+            palette = palette,
+            colorMode = customColorMode,
+            customAccentColor = customAccentColor,
+            colorOverride = colorOverride,
+            isAodMode = isAodMode,
+            applyBurnInShift = applyAodBurnInShift,
+            previewScaleFactor = previewScaleFactor,
+            heightScale = customHeightScale,
+            widthScale = customWidthScale,
+            letterSpacingSp = customLetterSpacingSp,
+            numberWidth = customNumberWidth,
+            optionalLabel = clockFaceOptionalLabel,
+            alignment = effectiveAlignment,
+            aodTransitionProgress = aodTransitionProgress,
+            modifier = modifier,
+        )
+        return
+    }
     val is24Hour = DateFormat.is24HourFormat(context)
     val effectiveClockStyle = if (isNothing) LockscreenClockStyle.NOTHING_OS else clockStyle
     val effectiveShowSeconds = !isAodMode && effectiveClockStyle == LockscreenClockStyle.CUSTOM && customShowSeconds
@@ -140,21 +168,23 @@ fun LockscreenClock(
         effectiveClockStyle == LockscreenClockStyle.NOTHING_OS -> Color.White
         effectiveClockStyle == LockscreenClockStyle.PIXEL -> palette.lightVibrant
         effectiveClockStyle == LockscreenClockStyle.CUSTOM -> when (customColorMode) {
-            LockscreenClockColorMode.ALBUM_ADAPTIVE -> palette.lightVibrant
+            LockscreenClockColorMode.ALBUM_ART_DYNAMIC -> palette.lightVibrant
             LockscreenClockColorMode.WHITE -> Color.White
             LockscreenClockColorMode.CUSTOM -> customAccentColor
         }
         else -> Color.White
     }
 
-    val columnAlignment = when (effectiveClockStyle) {
-        LockscreenClockStyle.ONE_UI -> Alignment.Start
-        LockscreenClockStyle.CUSTOM -> when (customAlignment) {
-            LockscreenClockAlignment.START -> Alignment.Start
-            LockscreenClockAlignment.CENTER -> Alignment.CenterHorizontally
-            LockscreenClockAlignment.END -> Alignment.End
-        }
-        else -> Alignment.CenterHorizontally
+    val columnAlignment = when (effectiveAlignment) {
+        LockscreenClockAlignment.START -> Alignment.Start
+        LockscreenClockAlignment.CENTER -> Alignment.CenterHorizontally
+        LockscreenClockAlignment.END -> Alignment.End
+    }
+
+    val pivotX = when (effectiveAlignment) {
+        LockscreenClockAlignment.START -> 0f
+        LockscreenClockAlignment.CENTER -> 0.5f
+        LockscreenClockAlignment.END -> 1f
     }
 
     val textAlign = when (columnAlignment) {
@@ -241,6 +271,7 @@ fun LockscreenClock(
                         scaleXFactor = clampedIosWidth,
                         scaleYFactor = clampedIosHeight,
                         numberWidthFactor = clampedIosNumWidth,
+                        pivotX = pivotX,
                     )
                 } else {
                     ClockNumeralText(
@@ -253,7 +284,7 @@ fun LockscreenClock(
                         modifier = Modifier.graphicsLayer {
                             scaleX = clampedIosWidth
                             scaleY = clampedIosHeight
-                            transformOrigin = TransformOrigin(0.5f, 0.5f)
+                            transformOrigin = TransformOrigin(pivotX, 0.5f)
                         },
                     )
                 }
@@ -307,7 +338,7 @@ fun LockscreenClock(
                     modifier = Modifier.graphicsLayer {
                         scaleX = (0.88f * customWidthScale).coerceIn(0.6f, 1.25f)
                         scaleY = (1.18f * customHeightScale).coerceIn(0.75f, 1.75f)
-                        transformOrigin = TransformOrigin(0f, 0.5f)
+                        transformOrigin = TransformOrigin(pivotX, 0.5f)
                     }
                 )
                 Spacer(Modifier.height(((6f + (customHeightScale - 1f).coerceAtLeast(0f) * 14f) * previewScaleFactor).dp))
@@ -372,7 +403,7 @@ fun LockscreenClock(
                     modifier = Modifier.graphicsLayer {
                         scaleX = customWidthScale.coerceIn(0.7f, 1.25f)
                         scaleY = customHeightScale.coerceIn(0.7f, 1.6f)
-                        transformOrigin = TransformOrigin(0.5f, 0.5f)
+                        transformOrigin = TransformOrigin(pivotX, 0.5f)
                     },
                 )
             }
@@ -402,7 +433,7 @@ fun LockscreenClock(
                     modifier = Modifier.graphicsLayer {
                         scaleX = customWidthScale.coerceIn(0.7f, 1.25f)
                         scaleY = customHeightScale.coerceIn(0.7f, 1.6f)
-                        transformOrigin = TransformOrigin(0.5f, 0.5f)
+                        transformOrigin = TransformOrigin(pivotX, 0.5f)
                     },
                 )
                 Spacer(Modifier.height(((6f + (customHeightScale - 1f).coerceAtLeast(0f) * 18f) * previewScaleFactor).dp))
@@ -450,11 +481,6 @@ fun LockscreenClock(
                 val baseTracking = if (isDottedFamily) 2.2f else 0f
                 val effectiveLetterSpacing = ((baseTracking + customLetterSpacingSp) * previewScaleFactor).sp
                 val dateLetterSpacing = ((customLetterSpacingSp * 0.35f) * previewScaleFactor).sp
-                val pivotX = when (customAlignment) {
-                    LockscreenClockAlignment.START -> 0f
-                    LockscreenClockAlignment.CENTER -> 0.5f
-                    LockscreenClockAlignment.END -> 1f
-                }
 
                 ClockNumeralText(
                     text = fullTime,
@@ -615,6 +641,7 @@ private fun IosLiquidGlassClockText(
     scaleXFactor: Float,
     scaleYFactor: Float,
     numberWidthFactor: Float,
+    pivotX: Float = 0.5f,
 ) {
     val clampedIntensity = 0.25f
     val clampedNumWidth = numberWidthFactor.coerceIn(0.65f, 1.45f)
@@ -655,7 +682,12 @@ private fun IosLiquidGlassClockText(
         val effectiveScales = remember(scaleXFactor, scaleYFactor) {
             floatArrayOf(scaleXFactor, scaleYFactor)
         }
-        Box(contentAlignment = Alignment.Center) {
+        val glassAlignment = when (textAlign) {
+            TextAlign.Start -> Alignment.CenterStart
+            TextAlign.End -> Alignment.CenterEnd
+            else -> Alignment.Center
+        }
+        Box(contentAlignment = glassAlignment) {
             // Soft drop shadow rendered behind the shader layer so translucent glass interior stays clear
             Text(
                 text = annotatedShadowText,
@@ -673,7 +705,7 @@ private fun IosLiquidGlassClockText(
                     clip = false
                     scaleX = effectiveScales[0]
                     scaleY = effectiveScales[1]
-                    transformOrigin = TransformOrigin(0.5f, 0.5f)
+                    transformOrigin = TransformOrigin(pivotX, 0.5f)
                 },
             )
 
@@ -779,7 +811,7 @@ private fun IosLiquidGlassClockText(
         modifier = Modifier.graphicsLayer {
             scaleX = scaleXFactor
             scaleY = scaleYFactor
-            transformOrigin = TransformOrigin(0.5f, 0.5f)
+            transformOrigin = TransformOrigin(pivotX, 0.5f)
         },
     ) {
         // 1. Soft refractive depth shadow behind numerals

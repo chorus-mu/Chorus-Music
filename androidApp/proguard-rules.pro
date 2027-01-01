@@ -104,9 +104,11 @@
     private void readObject(java.io.ObjectInputStream);
 }
 
-# Keep DataStore-backed preference enums (e.g., EqBandMode, EqSource, SliderStyle, PlayerStyle, LockscreenClockStyle)
+# Keep DataStore-backed preference enums (e.g., EqBandMode, EqSource, SliderStyle, PlayerStyle, LockscreenClockStyle, ClockFaceStyle)
 # so R8 release optimization/enum unboxing never breaks valueOf/.name serialization.
 -keep enum pushkar.chorus.music.constants.** { *; }
+-keep enum pushkar.chorus.music.constants.ClockFaceStyle { *; }
+-keep enum pushkar.chorus.music.constants.LockscreenClockColorMode { *; }
 -keep enum pushkar.chorus.music.eq.EqFilterKind { *; }
 -keepclassmembers enum * {
     public static **[] values();

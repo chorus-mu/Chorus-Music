@@ -143,20 +143,27 @@ fun ChorusSlider(
 
     val effectiveTrackHeight = if (!isNothing && sliderStyle == SliderStyle.SLIM) 3.dp else trackHeight
 
+    val clampedValue = value.coerceIn(valueRange.start, valueRange.endInclusive)
     val sliderState = remember(valueRange, steps) {
         SliderState(
-            value = value.coerceIn(valueRange.start, valueRange.endInclusive),
+            value = clampedValue,
             steps = steps,
             trackRange = valueRange,
         )
     }
     if (!sliderState.isDragging) {
-        sliderState.value = value.coerceIn(valueRange.start, valueRange.endInclusive)
+        sliderState.value = clampedValue
+    }
+
+    val handleValueChange: (Float) -> Unit = { next ->
+        val nextClamped = next.coerceIn(valueRange.start, valueRange.endInclusive)
+        sliderState.value = nextClamped
+        onValueChange(nextClamped)
     }
 
     Slider(
         state = sliderState,
-        onValueChange = onValueChange,
+        onValueChange = handleValueChange,
         modifier = modifier,
         enabled = enabled,
         onValueChangeFinished = onValueChangeFinished,

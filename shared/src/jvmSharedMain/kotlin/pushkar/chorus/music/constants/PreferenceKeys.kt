@@ -662,6 +662,74 @@ enum class LockscreenClockStyle(val displayName: String) {
     CUSTOM("Customised");
 }
 
+val LockscreenClockFaceEnabledKey = booleanPreferencesKey("lockscreen_clock_face_enabled")
+val ClockFaceStyleKey = stringPreferencesKey("lockscreen_clock_face_style")
+
+/**
+ * Modular clock face styles shared across the Lock Screen and Always-On Display (AOD).
+ * Append new entries here and register a matching [ClockFaceSpec] in ChorusClockFaceRegistry.
+ */
+enum class ClockFaceStyle(val displayName: String) {
+    CLASSIC_CENTER("Classic Center"),
+    SERIF_SPACED_INLINE("Serif Spaced"),
+    STACKED_DATE_SPLIT("Stacked Split"),
+    TALL_OUTLINE("Tall Outline"),
+    TALL_SOLID("Tall Solid"),
+    VERTICAL_STACK_CONDENSED("Vertical Stack"),
+    SPLIT_HALF_FILL("Split Half Fill"),
+    DUAL_TONE_SOLID("Dual Tone"),
+    GIANT_STACK_OUTLINE_SPLIT("Giant Outline Split"),
+    ULTRA_TALL_MONO("Ultra Tall Mono"),
+    GIANT_STACK_SOLID_SPLIT("Giant Solid Split"),
+    GIANT_STACK_HYBRID_SPLIT("Giant Hybrid Split"),
+    COMPACT_LEFT_STACK("Compact Left Stack"),
+    STACKED_SIMPLE_CENTER("Stacked Simple"),
+    CLASSIC_CLEAN_INLINE("Classic Clean"),
+    EDITORIAL_STAGGERED_SERIF("Editorial Serif"),
+    NOTHING_SERIF_INLINE("Nothing Serif"),
+    NOTHING_DOT_TWO_TONE("Nothing Dot Two-Tone"),
+    NOTHING_RADIAL_ANALOG("Nothing Radial Analog"),
+    NOTHING_THIN_SANS_META("Nothing Thin Sans"),
+    NOTHING_SEGMENT_GRID("Nothing Segment Grid"),
+    NOTHING_NDOT_META("Nothing NDot"),
+    NOTHING_WIDE_CYBER("Nothing Wide Cyber"),
+    NOTHING_ANGULAR_WIREFRAME("Nothing Wireframe"),
+    NOTHING_PIXEL_ROUNDED("Nothing Pixel Rounded"),
+    PIXEL_SQUIRCLE_DUAL("Pixel Squircle Dual"),
+    PIXEL_STICKER_LIME("Pixel Sticker"),
+    PIXEL_STACKED_CONDENSED_DAY("Pixel Condensed Day"),
+    PIXEL_FRAMED_AMPM("Pixel Framed AM/PM"),
+    PIXEL_CAPSULE_PILL("Pixel Capsule"),
+    PIXEL_TELEMETRY_PILL("Pixel Telemetry Pill"),
+    PIXEL_SCALLOPED_CHECK("Pixel Scalloped Dial"),
+    PIXEL_BUBBLE_OVERLAP("Pixel Bubble Overlap"),
+    ONEUI_CONDENSED_VERTICAL("One UI Vertical"),
+    ONEUI_OUTLINE_GRADIENT_STACK("One UI Outline Stack"),
+    ONEUI_OUTLINE_GRADIENT_INLINE("One UI Outline Inline"),
+    ONEUI_THIN_GEOMETRIC_STACK("One UI Thin Geometric"),
+    ONEUI_DOT_CENTER_STACK("One UI Dot Center"),
+    ONEUI_THIN_CLEAN_STACK("One UI Thin Clean"),
+    ONEUI_MEDIUM_CLEAN_STACK("One UI Medium Clean"),
+    ONEUI_FRAMED_SPLIT("One UI Framed Split"),
+    ONEUI_WORD_CLOCK("One UI Word Clock"),
+    ONEUI_ROTATED_SIDE_RAIL("One UI Side Rail"),
+    ONEUI_DUAL_ANALOG_CARDS("One UI Dual Analog"),
+    EXP_TICK_DIAL_LIME("Tick Dial"),
+    EXP_RADIAL_MINUTE_ARC("Radial Minute Arc"),
+    EXP_RADIAL_CONCENTRIC("Radial Concentric"),
+    EXP_RADIAL_SPIRAL("Radial Spiral"),
+    EXP_ORBITAL_RINGS("Orbital Rings"),
+    EXP_ECLIPSE_RING("Eclipse Ring"),
+    EXP_MOON_DOT("Moon Dot"),
+    EXP_SCRAMBLED_ANALOG("Scrambled Analog"),
+    EXP_LINE_AXIS_DATE("Vertical Axis"),
+    EXP_ARC_TICK_RING("Arc Tick Ring"),
+    EXP_ACCENT_TWO_TONE("Two-Tone Minimal"),
+    EXP_HORIZON_HANDS("Horizon Hands"),
+    EXP_HEART_SEPARATOR("Heart Separator"),
+    EXP_FLIP_OUTLINE("Flip Outline");
+}
+
 val LockscreenClockFontStyleKey = stringPreferencesKey("lockscreen_clock_font_style")
 
 enum class LockscreenClockFontStyle(val displayName: String) {
@@ -713,9 +781,20 @@ val LockscreenIosClockNumberWidthKey = floatPreferencesKey("lockscreen_ios_clock
 val LockscreenClockColorModeKey = stringPreferencesKey("lockscreen_clock_color_mode")
 
 enum class LockscreenClockColorMode(val displayName: String) {
-    ALBUM_ADAPTIVE("Album Adaptive (Auto)"),
+    ALBUM_ART_DYNAMIC("Album Art Dynamic"),
     WHITE("Pure White"),
     CUSTOM("Custom Accent");
+
+    companion object {
+        val DEFAULT: LockscreenClockColorMode = ALBUM_ART_DYNAMIC
+
+        fun fromPreferenceValue(raw: String?): LockscreenClockColorMode = when (raw) {
+            null, "", "ALBUM_ADAPTIVE", "ALBUM_ART_DYNAMIC" -> ALBUM_ART_DYNAMIC
+            "WHITE" -> WHITE
+            "CUSTOM" -> CUSTOM
+            else -> entries.firstOrNull { it.name == raw } ?: DEFAULT
+        }
+    }
 }
 
 val LockscreenClockCustomColorKey = intPreferencesKey("lockscreen_clock_custom_color")

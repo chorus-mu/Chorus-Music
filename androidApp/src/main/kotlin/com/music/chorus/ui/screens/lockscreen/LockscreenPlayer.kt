@@ -1,10 +1,9 @@
 package pushkar.chorus.music.ui.screens.lockscreen
 
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
@@ -24,7 +23,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.displayCutoutPadding
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -37,11 +35,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material.icons.rounded.StarOutline
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderState
@@ -60,12 +55,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -73,6 +67,7 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerInput
@@ -108,7 +103,6 @@ import pushkar.chorus.music.constants.MotionArtSourceKey
 import pushkar.chorus.music.constants.MotionArtEnabledKey
 import pushkar.chorus.music.constants.CropAlbumArtKey
 import pushkar.chorus.music.constants.DefaultBackdropCrossfadeMsKey
-import pushkar.chorus.music.constants.DefaultFullBleedArtKey
 import pushkar.chorus.music.constants.DefaultMeshIntensityKey
 import pushkar.chorus.music.constants.DefaultPlayerTheme
 import pushkar.chorus.music.constants.DefaultPlayerThemeKey
@@ -128,7 +122,6 @@ import pushkar.chorus.music.ui.component.PlayerSliderTrack
 import pushkar.chorus.music.ui.component.SquigglySlider
 import pushkar.chorus.music.ui.component.WaveformSlider
 import pushkar.chorus.music.ui.component.WavySlider
-import pushkar.chorus.music.ui.player.MotionArtPlaybackCache
 import pushkar.chorus.music.ui.player.MotionArtPlayer
 import pushkar.chorus.music.ui.player.DefaultPlayPauseButton
 import pushkar.chorus.music.ui.player.DefaultPlayerBackdrop
@@ -136,11 +129,9 @@ import pushkar.chorus.music.ui.player.HERO_FADE_FRACTION
 import pushkar.chorus.music.ui.player.LocalChromeSoftened
 import pushkar.chorus.music.ui.player.LocalDefaultChrome
 import pushkar.chorus.music.ui.player.PeekingVinylDisc
-import pushkar.chorus.music.ui.player.additiveChrome
 import pushkar.chorus.music.ui.player.artworkBottomFade
 import pushkar.chorus.music.ui.player.coverStyle
 import pushkar.chorus.music.ui.player.defaultBrightRowInk
-import pushkar.chorus.music.ui.player.defaultChromeWhite
 import pushkar.chorus.music.ui.player.defaultDiscFill
 import pushkar.chorus.music.ui.player.defaultSliderInk
 import pushkar.chorus.music.ui.player.rememberCoverRotation
@@ -151,6 +142,8 @@ import pushkar.chorus.music.ui.theme.NothingFonts
 import pushkar.chorus.music.ui.theme.SFProDisplay
 import pushkar.chorus.music.ui.theme.isNothingTheme
 import pushkar.chorus.music.ui.theme.nothing
+import pushkar.chorus.music.constants.ClockFaceStyle
+import pushkar.chorus.music.constants.ClockFaceStyleKey
 import pushkar.chorus.music.constants.LockscreenAodColorMode
 import pushkar.chorus.music.constants.LockscreenAodColorModeKey
 import pushkar.chorus.music.constants.LockscreenAodEnabledKey
@@ -164,6 +157,7 @@ import pushkar.chorus.music.constants.LockscreenClockAlignmentKey
 import pushkar.chorus.music.constants.LockscreenClockColorMode
 import pushkar.chorus.music.constants.LockscreenClockColorModeKey
 import pushkar.chorus.music.constants.LockscreenClockCustomColorKey
+import pushkar.chorus.music.constants.LockscreenClockFaceEnabledKey
 import pushkar.chorus.music.constants.LockscreenClockFontFamily
 import pushkar.chorus.music.constants.LockscreenClockFontFamilyKey
 import pushkar.chorus.music.constants.LockscreenClockFontStyle
@@ -235,6 +229,11 @@ fun LockscreenPlayer(
         LockscreenClockStyleKey,
         defaultValue = LockscreenClockStyle.IOS
     )
+    val clockFaceEnabled by rememberPreference(LockscreenClockFaceEnabledKey, defaultValue = false)
+    val clockFaceStyle by rememberEnumPreference(
+        ClockFaceStyleKey,
+        defaultValue = ClockFaceStyle.EDITORIAL_STAGGERED_SERIF
+    )
     val iosHeightScale by rememberPreference(LockscreenIosClockHeightScaleKey, defaultValue = 1.60f)
     val iosWidthScale by rememberPreference(LockscreenIosClockWidthScaleKey, defaultValue = 1.50f)
     val iosSpacingSp by rememberPreference(LockscreenIosClockSpacingKey, defaultValue = -6.0f)
@@ -255,7 +254,7 @@ fun LockscreenPlayer(
     val clockNumberWidth by rememberPreference(LockscreenClockNumberWidthKey, defaultValue = 1.0f)
     val clockColorMode by rememberEnumPreference(
         LockscreenClockColorModeKey,
-        defaultValue = LockscreenClockColorMode.ALBUM_ADAPTIVE
+        defaultValue = LockscreenClockColorMode.ALBUM_ART_DYNAMIC
     )
     val clockCustomColorInt by rememberPreference(
         LockscreenClockCustomColorKey,
@@ -396,12 +395,21 @@ fun LockscreenPlayer(
     val isDimmedWallpaperAod = isAodActive && aodStyle == LockscreenAodStyle.IOS_DIMMED
     val aodFadeProgress by animateFloatAsState(
         targetValue = if (isAodActive) 1f else 0f,
-        animationSpec = tween(durationMillis = 420, easing = pushkar.chorus.music.ui.theme.ChorusMotion.EaseGlide),
+        animationSpec = if (isAodActive) {
+            tween(durationMillis = 420, easing = FastOutSlowInEasing)
+        } else {
+            tween(durationMillis = 320, easing = FastOutLinearInEasing)
+        },
         label = "lockscreenAodFade",
     )
     val amoledOverlayAlpha = if (aodStyle == LockscreenAodStyle.AMOLED_BLACK) aodFadeProgress else 0f
     val dimmedAodProgress = if (aodStyle == LockscreenAodStyle.IOS_DIMMED) aodFadeProgress else 0f
     val pauseCanvasForAmoled = isAmoledAodTarget && aodFadeProgress >= 0.98f
+    val aodClockScale = 1f - 0.04f * aodFadeProgress
+    val activeLayerAlpha = 1f - amoledOverlayAlpha * 0.85f
+    val activeLayerScale = 1f - 0.03f * amoledOverlayAlpha
+    val dimmedBurnInReady = isDimmedWallpaperAod && dimmedAodProgress >= 0.98f
+    val amoledBurnInReady = isAmoledAodTarget && amoledOverlayAlpha >= 0.95f
 
     val palette = rememberLockscreenPalette(
         trackId = mediaMetadata?.id,
@@ -445,7 +453,18 @@ fun LockscreenPlayer(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(if (isDimmedWallpaperAod) Color.Black else MaterialTheme.colorScheme.background)
+            .graphicsLayer {
+                alpha = activeLayerAlpha
+                scaleX = activeLayerScale
+                scaleY = activeLayerScale
+            }
+            .background(
+                androidx.compose.ui.graphics.lerp(
+                    MaterialTheme.colorScheme.background,
+                    Color.Black,
+                    aodFadeProgress,
+                )
+            )
             .pointerInput(aodEnabled, aodTimeoutSeconds) {
                 awaitPointerEventScope {
                     while (true) {
@@ -515,9 +534,23 @@ fun LockscreenPlayer(
             label = "lockscreenMotionArtColorTone",
         )
         Box(modifier = Modifier.fillMaxSize().hazeSource(lockscreenHaze)) {
+            val blurRadiusDp = remember(artworkBlur) {
+                (artworkBlur.coerceIn(0f, 1f) * 32f).dp
+            }
             val bgAlphaModifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer { alpha = dimmedBgAlpha }
+                .clipToBounds()
+                .then(
+                    if (blurRadiusDp > 0.dp) {
+                        Modifier.blur(
+                            radius = blurRadiusDp,
+                            edgeTreatment = BlurredEdgeTreatment.Rectangle,
+                        )
+                    } else {
+                        Modifier
+                    }
+                )
 
             val lockscreenMesh = if (!MaterialTheme.isNothingTheme && effectiveLockscreenTheme == DefaultPlayerTheme.MESH) {
                 pushkar.chorus.music.ui.player.rememberArtworkMesh(
@@ -590,6 +623,17 @@ fun LockscreenPlayer(
                         colorFilter = if (isDimmedWallpaperAod) dimmedSaturationFilter else null,
                         modifier = Modifier
                             .fillMaxSize()
+                            .clipToBounds()
+                            .then(
+                                if (blurRadiusDp > 0.dp) {
+                                    Modifier.blur(
+                                        radius = blurRadiusDp,
+                                        edgeTreatment = BlurredEdgeTreatment.Rectangle,
+                                    )
+                                } else {
+                                    Modifier
+                                }
+                            )
                             .graphicsLayer { alpha = heroStaticArtAlpha }
                             .then(
                                 if (heroCanvas != null && enableCanvasPref) {
@@ -622,20 +666,47 @@ fun LockscreenPlayer(
                     .background(Color.Black.copy(alpha = effectiveDim))
             )
 
-            // Top & bottom contrast vignettes
+            // Top & bottom contrast vignettes (adaptive scrim boosts contrast behind bright covers; untouched in AOD)
+            val topBaseAlpha = remember(palette.dominant) {
+                val lum = palette.dominant.luminance()
+                val brightBoost = ((lum - 0.35f).coerceIn(0f, 0.50f) * 0.46f)
+                (0.32f + brightBoost).coerceIn(0.32f, 0.56f)
+            }
+            val topVignetteTarget = (aodScrimAlpha * 0.85f).coerceIn(0.25f, 0.82f)
+            val topVignetteAlpha = topBaseAlpha + (topVignetteTarget - topBaseAlpha) * dimmedAodProgress
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(220.dp)
+                    .height(300.dp)
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(
-                                Color.Black.copy(alpha = if (isDimmedWallpaperAod) (aodScrimAlpha * 0.85f).coerceIn(0.25f, 0.82f) else 0.26f),
+                                Color.Black.copy(alpha = topVignetteAlpha),
+                                Color.Black.copy(alpha = topVignetteAlpha * 0.46f),
                                 Color.Transparent
                             )
                         )
                     )
             )
+            // Soft upper radial halo behind the clock zone when active (fades smoothly to transparent)
+            val clockHaloAlpha = (0.18f + (topBaseAlpha - 0.32f) * 0.6f) * (1f - dimmedAodProgress)
+            if (clockHaloAlpha > 0.01f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(320.dp)
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(
+                                    Color.Black.copy(alpha = clockHaloAlpha),
+                                    Color.Transparent,
+                                )
+                            )
+                        )
+                )
+            }
+            val bottomMidTarget = (aodScrimAlpha * 0.85f).coerceIn(0.30f, 0.85f)
+            val bottomEndTarget = (aodScrimAlpha + 0.12f).coerceIn(0.40f, 0.94f)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -645,8 +716,8 @@ fun LockscreenPlayer(
                         Brush.verticalGradient(
                             colors = listOf(
                                 Color.Transparent,
-                                Color.Black.copy(alpha = if (isDimmedWallpaperAod) (aodScrimAlpha * 0.85f).coerceIn(0.30f, 0.85f) else 0.36f),
-                                Color.Black.copy(alpha = if (isDimmedWallpaperAod) (aodScrimAlpha + 0.12f).coerceIn(0.40f, 0.94f) else 0.62f),
+                                Color.Black.copy(alpha = 0.36f + (bottomMidTarget - 0.36f) * dimmedAodProgress),
+                                Color.Black.copy(alpha = 0.62f + (bottomEndTarget - 0.62f) * dimmedAodProgress),
                             )
                         )
                     )
@@ -662,7 +733,7 @@ fun LockscreenPlayer(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
                 .fillMaxSize()
-                .burnInProtection(enabled = isDimmedWallpaperAod)
+                .burnInProtection(enabled = dimmedBurnInReady)
                 .displayCutoutPadding()
                 .navigationBarsPadding()
                 .padding(
@@ -729,8 +800,17 @@ fun LockscreenPlayer(
                     customShowDate = clockShowDate,
                     customShowSeconds = clockShowSeconds,
                     isAodMode = isDimmedWallpaperAod,
-                    colorOverride = if (isDimmedWallpaperAod) Color.White.copy(alpha = 0.72f) else null,
-                    modifier = Modifier.padding(top = 4.dp),
+                    colorOverride = if (isDimmedWallpaperAod && !clockFaceEnabled) Color.White.copy(alpha = 0.72f) else null,
+                    clockFaceEnabled = clockFaceEnabled,
+                    clockFaceStyle = clockFaceStyle,
+                    applyAodBurnInShift = dimmedBurnInReady,
+                    aodTransitionProgress = dimmedAodProgress,
+                    modifier = Modifier
+                        .padding(top = 4.dp)
+                        .graphicsLayer {
+                            scaleX = aodClockScale
+                            scaleY = aodClockScale
+                        },
                 )
             }
 
@@ -916,6 +996,9 @@ fun LockscreenPlayer(
                 customAlignment = clockAlignment,
                 customVerticalOffsetDp = clockVerticalOffset,
                 customShowDate = clockShowDate,
+                clockFaceEnabled = clockFaceEnabled,
+                clockFaceStyle = clockFaceStyle,
+                burnInEnabled = amoledBurnInReady,
                 onPrevious = {
                     lastInteractionMillis = System.currentTimeMillis()
                     playerConnection.seekToPrevious()

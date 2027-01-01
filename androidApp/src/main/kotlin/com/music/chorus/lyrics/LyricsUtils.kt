@@ -32,7 +32,7 @@ object LyricsUtils {
     val TIME_REGEX = "\\[(\\d\\d):(\\d\\d)\\.(\\d{2,3})\\]".toRegex()
 
     private val RICH_SYNC_LINE_REGEX = "\\[(\\d{1,2}):(\\d{2})\\.(\\d{2,3})\\](.+)".toRegex()
-    private val RICH_SYNC_WORD_REGEX = "<(\\d{1,2}):(\\d{2})\\.(\\d{2,3})(?:\\|[^>]+)?>\\s*([^<]+)".toRegex()
+    private val RICH_SYNC_WORD_REGEX = "<(\\d{1,2}):(\\d{2})\\.(\\d{2,3})(?:\\|(\\d+(?:\\.\\d+)?))?>\\s*([^<]+)".toRegex()
 
     private val AGENT_REGEX = "\\{agent:([^}]+)\\}".toRegex()
     private val BACKGROUND_REGEX = "^\\{bg\\}".toRegex()
@@ -141,21 +141,26 @@ object LyricsUtils {
             val fractionPart = if (match.groupValues[3].length == 3) fraction / 1000.0 else fraction / 100.0
             val startTimeSeconds = minutes * 60.0 + seconds + fractionPart
 
-            val wordText = match.groupValues[4].trim()
+            val explicitEndSec = match.groupValues[4].toDoubleOrNull()
+            val wordText = match.groupValues[5].trim()
 
-            val endTimeSeconds = if (index < wordMatches.size - 1) {
-                val nextMatch = wordMatches[index + 1]
-                val nextMinutes = nextMatch.groupValues[1].toLongOrNull() ?: 0L
-                val nextSeconds = nextMatch.groupValues[2].toLongOrNull() ?: 0L
-                val nextFraction = nextMatch.groupValues[3].toLongOrNull() ?: 0L
-                val nextFractionPart = if (nextMatch.groupValues[3].length == 3) nextFraction / 1000.0 else nextFraction / 100.0
-                nextMinutes * 60.0 + nextSeconds + nextFractionPart
-            } else {
-                val nextLineTime = getNextLineStartTime(currentIndex, allLines)
-                if (nextLineTime != null && nextLineTime > startTimeSeconds) {
-                    minOf(startTimeSeconds + 0.8, nextLineTime - 0.1)
-                } else {
-                    startTimeSeconds + 0.5
+            val endTimeSeconds = when {
+                explicitEndSec != null && explicitEndSec > startTimeSeconds -> explicitEndSec
+                index < wordMatches.size - 1 -> {
+                    val nextMatch = wordMatches[index + 1]
+                    val nextMinutes = nextMatch.groupValues[1].toLongOrNull() ?: 0L
+                    val nextSeconds = nextMatch.groupValues[2].toLongOrNull() ?: 0L
+                    val nextFraction = nextMatch.groupValues[3].toLongOrNull() ?: 0L
+                    val nextFractionPart = if (nextMatch.groupValues[3].length == 3) nextFraction / 1000.0 else nextFraction / 100.0
+                    nextMinutes * 60.0 + nextSeconds + nextFractionPart
+                }
+                else -> {
+                    val nextLineTime = getNextLineStartTime(currentIndex, allLines)
+                    if (nextLineTime != null && nextLineTime > startTimeSeconds) {
+                        minOf(startTimeSeconds + 0.8, nextLineTime - 0.1)
+                    } else {
+                        startTimeSeconds + 0.5
+                    }
                 }
             }
 

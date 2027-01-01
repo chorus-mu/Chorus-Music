@@ -561,13 +561,33 @@ class PlayerConnection(
                 .map { it[SponsorBlockEnabledKey] ?: false }
                 .distinctUntilChanged()
 
+            val cantusCoreEnabledFlow = context.dataStore.data
+                .map { prefs ->
+                    (prefs[pushkar.chorus.music.constants.NeuralForcedAlignmentKey] ?: true) &&
+                        (prefs[pushkar.chorus.music.constants.VocalSeparationModelEnabledKey] ?: true) &&
+                        (prefs[pushkar.chorus.music.constants.BeatTrackerModelEnabledKey] ?: true)
+                }
+                .distinctUntilChanged()
+
             launch {
-                combine(mediaMetadata, sponsorBlockEnabledFlow, MusicVideoEngine.manualVideoIds) { metadata, enabled, manualVideos ->
-                    Triple(metadata, enabled, manualVideos)
-                }.collect { (metadata, enabled, manualVideos) ->
+                combine(
+                    mediaMetadata,
+                    sponsorBlockEnabledFlow,
+                    MusicVideoEngine.manualVideoIds,
+                    cantusCoreEnabledFlow,
+                ) { metadata, enabled, manualVideos, cantusEnabled ->
+                    listOf(metadata, enabled, manualVideos, cantusEnabled)
+                }.collect { values ->
+                    val metadata = values[0] as? pushkar.chorus.music.models.MediaMetadata
+                    val enabled = values[1] as Boolean
+                    @Suppress("UNCHECKED_CAST")
+                    val manualVideos = values[2] as Set<String>
+                    val cantusEnabled = values[3] as Boolean
+                    // Auto-skip strictly obeys the SponsorBlock toggle; Cantus still receives
+                    // segment metadata when SponsorBlock / Silence Skip are OFF.
                     sponsorBlockAutoSkip = enabled
                     val isVideoTrack = metadata != null && (metadata.isVideoSong || metadata.id in manualVideos)
-                    if (metadata != null && (enabled || isVideoTrack)) {
+                    if (metadata != null && (enabled || isVideoTrack || cantusEnabled)) {
                         val videoId = if (metadata.id in manualVideos) {
                             MusicVideoEngine.resolvedVideoId(metadata.id)
                         } else {

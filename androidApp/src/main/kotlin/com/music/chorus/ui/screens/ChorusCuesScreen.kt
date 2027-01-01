@@ -248,6 +248,7 @@ fun ChorusCuesScreen(
         }
         onDispose {
             if (isDiscoveryMode) {
+                ChorusCuesSession.markRestoringFromDiscovery()
                 val snap = ChorusCuesSession.consumeQueueSnapshot()
                 val p = playerConnection.player
                 if (snap != null) {
@@ -255,7 +256,8 @@ fun ChorusCuesScreen(
                     p.playWhenReady = false
                     p.pause()
                     p.prepare()
-                } else {
+                } else if (p.currentMediaItem?.mediaId in ChorusCuesSession.discoveryTrackIds) {
+                    p.playWhenReady = false
                     p.stop()
                     p.clearMediaItems()
                 }
@@ -270,6 +272,32 @@ fun ChorusCuesScreen(
         if (lyricsExpanded) {
             lyricsOverlayMounted = true
         }
+    }
+
+    fun exitDiscoveryAndRestore() {
+        if (isDiscoveryMode) {
+            ChorusCuesSession.markRestoringFromDiscovery()
+            val snap = ChorusCuesSession.consumeQueueSnapshot()
+            val p = playerConnection.player
+            if (snap != null) {
+                p.setMediaItems(snap.items, snap.index, snap.positionMs)
+                p.playWhenReady = false
+                p.pause()
+                p.prepare()
+            } else {
+                p.playWhenReady = false
+                p.stop()
+                p.clearMediaItems()
+            }
+        }
+        navController.navigateUp()
+        if (!isDiscoveryMode) {
+            ChorusCuesSession.requestOpenPlayer()
+        }
+    }
+
+    BackHandler(enabled = !lyricsExpanded && isDiscoveryMode) {
+        exitDiscoveryAndRestore()
     }
 
     BackHandler(enabled = !lyricsExpanded && !isDiscoveryMode) {
@@ -954,10 +982,7 @@ fun ChorusCuesScreen(
                             indication = null,
                             role = Role.Button,
                             onClick = {
-                                navController.navigateUp()
-                                if (!isDiscoveryMode) {
-                                    ChorusCuesSession.requestOpenPlayer()
-                                }
+                                exitDiscoveryAndRestore()
                             },
                         ),
                 ) {
@@ -1065,7 +1090,6 @@ fun ChorusCuesScreen(
             }
         }
 
-        // Isolated full-screen Lyrics overlay (mirrors PlayerLyricsOverlayHost — zero parent recomposition)
         ChorusCuesLyricsOverlay(
             mounted = lyricsOverlayMounted,
             expanded = lyricsExpanded,
@@ -1074,7 +1098,6 @@ fun ChorusCuesScreen(
             onClose = { lyricsExpanded = false },
         )
 
-        // Bottom-edge interactive white seek rail (works for both official audio and official video).
         if (!lyricsExpanded && currentMetadata != null) {
             ChorusCuesBottomProgressRail(
                 positionProvider = livePositionProvider,
@@ -1259,16 +1282,25 @@ private fun LyricPreviewCapsule(
 ) {
     val isNothing = MaterialTheme.isNothingTheme
     val nothingTokens = MaterialTheme.nothing
+    val cantusScore by pushkar.chorus.music.lyrics.cantus.CantusConductor.activeScore.collectAsState()
+    val matchingCantusScore = cantusScore?.takeIf { score ->
+        lyricsText != null &&
+            score.mode != pushkar.chorus.music.lyrics.cantus.CantusMode.OFF &&
+            score.alignedLines?.firstOrNull { !it.isGap && it.text.length >= 4 }
+                ?.let { first -> lyricsText.contains(first.text.take(12), ignoreCase = true) } == true
+    }
     val parsedLines by produceState(
         initialValue = emptyList<pushkar.chorus.music.lyrics.synced.LyricLine>(),
         key1 = lyricsText,
+        key2 = matchingCantusScore,
     ) {
-        value = if (lyricsText != null && lyricsText.contains("[")) {
-            withContext(Dispatchers.Default) {
+        val aligned = matchingCantusScore?.alignedLines?.filter { it.isGap || it.text.isNotBlank() }
+        value = when {
+            !aligned.isNullOrEmpty() -> aligned
+            lyricsText != null && lyricsText.contains("[") -> withContext(Dispatchers.Default) {
                 parseChorusLyricsToSynced(lyricsText).filter { it.isGap || it.text.isNotBlank() }
             }
-        } else {
-            emptyList()
+            else -> emptyList()
         }
     }
 
@@ -1326,9 +1358,16 @@ private fun LyricPreviewCapsule(
         }
     }
 
+    val latestCantusScore by rememberUpdatedState(matchingCantusScore)
     val activeLineIdx by remember(parsedLines, smoothClock) {
         derivedStateOf(structuralEqualityPolicy()) {
-            findActiveLyricLineIndex(parsedLines, smoothClock.longValue)
+            val score = latestCantusScore
+            val pos = if (score != null && score.warpMap.isNotEmpty()) {
+                score.mapAudioToLyricMs(smoothClock.longValue)
+            } else {
+                smoothClock.longValue
+            }
+            findActiveLyricLineIndex(parsedLines, pos)
         }
     }
     val activeLineObj = parsedLines.getOrNull(activeLineIdx)
@@ -1418,8 +1457,6 @@ private fun LyricPreviewCapsule(
                             rise = false,
                         )
                     } else if (lineObj != null) {
-                        // Plain Text for outgoing line during swap and for line-synced lyrics:
-                        // avoids allocating a second CompositingStrategy.Offscreen GPU layer.
                         Text(
                             text = lineObj.text,
                             style = lineStyle,

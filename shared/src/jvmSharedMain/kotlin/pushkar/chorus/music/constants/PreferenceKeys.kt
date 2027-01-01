@@ -506,7 +506,6 @@ enum class PlayerArtworkStyle {
     CARD,
     FULL_BLEED,
     VINYL,
-    VINYL_SLEEVE,
     CLOVER,
 }
 

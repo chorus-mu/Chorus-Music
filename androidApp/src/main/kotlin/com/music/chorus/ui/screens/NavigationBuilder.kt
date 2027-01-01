@@ -619,7 +619,27 @@ fun NavGraphBuilder.navigationBuilder(
         pushkar.chorus.music.ui.screens.settings.TransitionsSettings(navController)
     }
 
-    composable("chorus_cues") {
+    composable(
+        route = "chorus_cues",
+        enterTransition = {
+            fadeIn(tween(200, easing = pushkar.chorus.music.ui.theme.ChorusMotion.EaseGlide)) +
+                androidx.compose.animation.slideInVertically(
+                    tween(220, easing = pushkar.chorus.music.ui.theme.ChorusMotion.EaseGlide),
+                ) { it / 12 }
+        },
+        exitTransition = {
+            fadeOut(tween(150, easing = pushkar.chorus.music.ui.theme.ChorusMotion.EaseGlide))
+        },
+        popEnterTransition = {
+            fadeIn(tween(150, easing = pushkar.chorus.music.ui.theme.ChorusMotion.EaseGlide))
+        },
+        popExitTransition = {
+            fadeOut(tween(180, easing = pushkar.chorus.music.ui.theme.ChorusMotion.EaseGlide)) +
+                androidx.compose.animation.slideOutVertically(
+                    tween(200, easing = pushkar.chorus.music.ui.theme.ChorusMotion.EaseGlide),
+                ) { it / 12 }
+        },
+    ) {
         pushkar.chorus.music.ui.screens.ChorusCuesScreen(navController)
     }
 

@@ -258,14 +258,10 @@ class SilenceDetectorAudioProcessor(
         val hpAlpha = hpRc / (hpRc + dt)
         val lpRc = 1f / (2f * Math.PI.toFloat() * 3400f)
         val lpAlpha = dt / (lpRc + dt)
-
-        // Formant band (800 Hz - 2.8 kHz) helps distinguish human singing from pure bass/drums/cymbals
         val fHpRc = 1f / (2f * Math.PI.toFloat() * 800f)
         val fHpAlpha = fHpRc / (fHpRc + dt)
         val fLpRc = 1f / (2f * Math.PI.toFloat() * 2800f)
         val fLpAlpha = dt / (fLpRc + dt)
-
-        // Upper-vocal / head-voice band (1.4 kHz - 3.4 kHz) vs chest/low-mid (300 - 900 Hz)
         val uHpRc = 1f / (2f * Math.PI.toFloat() * 1400f)
         val uHpAlpha = uHpRc / (uHpRc + dt)
         val lowLpRc = 1f / (2f * Math.PI.toFloat() * 900f)
@@ -354,7 +350,6 @@ class SilenceDetectorAudioProcessor(
                 VocalEnergyMonitor.beatSequence++
             }
 
-            // Slowly adapt ambient instrumental floor upward/downward when vocal energy is low
             if (smoothedFormantRms < baselineNoiseFloor * 1.4f) {
                 baselineNoiseFloor = (baselineNoiseFloor * 0.96f + smoothedFormantRms * 0.04f).coerceIn(0.02f, 0.25f)
             }
@@ -375,6 +370,12 @@ class SilenceDetectorAudioProcessor(
             } else {
                 confidence
             }
+            pushkar.chorus.music.lyrics.cantus.SingingVsSpeechAgent.updateLiveSnapshot(
+                vocalEnergy = smoothedVocalRms,
+                neuralVadProb = if (neuralLive) neuralProb else effectiveConfidence,
+                isSustainedNote = VocalEnergyMonitor.isSustainedNote,
+                musicBedEnergy = smoothedLowRms + smoothedUpperRms,
+            )
 
             if (effectiveConfidence >= 0.36f && smoothedVocalRms >= 0.08f) {
                 vocalDropMs = 0f
@@ -390,27 +391,22 @@ class SilenceDetectorAudioProcessor(
                 }
             }
 
-            // Relative brightness (self-calibrated to this song's vocalist)
             val rawBrightness = (smoothedUpperRms / (smoothedLowRms + smoothedUpperRms + 0.01f)).coerceIn(0f, 1f)
             if (VocalEnergyMonitor.isVocalActive) {
                 avgBrightness = (avgBrightness * 0.985f + rawBrightness * 0.015f).coerceIn(0.20f, 0.75f)
             }
             val relativeBrightness = ((rawBrightness - avgBrightness * 0.85f) / 0.35f).coerceIn(0f, 1f)
-
-            // Fast (~25ms) vs Slow (~180ms) vocal envelope for sustained note & vowel detection
             val fastAlpha = (bufferMs / (25f + bufferMs)).coerceIn(0.15f, 0.85f)
             val slowAlpha = (bufferMs / (180f + bufferMs)).coerceIn(0.03f, 0.45f)
             fastVocalEnv += fastAlpha * (vocalNorm - fastVocalEnv)
             slowVocalEnv += slowAlpha * (vocalNorm - slowVocalEnv)
 
-            // Sustained vocal note / focus detection: require steady brightness + energy without syllable attack
             if (VocalEnergyMonitor.isVocalActive && smoothedVocalRms >= 0.18f && relativeBrightness >= 0.35f && fastVocalEnv <= slowVocalEnv * 1.25f) {
                 sustainMs = (sustainMs + bufferMs).coerceAtMost(4_000f)
             } else {
                 sustainMs = (sustainMs - bufferMs * 2f).coerceAtLeast(0f)
             }
 
-            // Singing vs. spoken dialogue heuristic: singing has sustained vowel continuity + musical bed (<250 Hz)
             val hasMusicalBed = smoothedBassRms >= 0.09f || smoothedFullRms > smoothedFormantRms * 1.15f
             val vowelSteady = smoothedFormantRms >= 0.10f && fastVocalEnv <= slowVocalEnv * 1.45f
             val neuralSingingOk = !neuralLive || neuralProb >= 0.25f || confidence >= 0.55f
@@ -516,7 +512,6 @@ class SilenceDetectorAudioProcessor(
     }
 
     override fun isEnded(): Boolean = inputEnded && outputBuffer === EMPTY_BUFFER
-
     override fun flush(streamMetadata: AudioProcessor.StreamMetadata) {
         outputBuffer = EMPTY_BUFFER
         inputEnded = false

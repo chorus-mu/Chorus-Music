@@ -81,6 +81,7 @@ import pushkar.chorus.music.constants.MmsForcedAlignmentEnabledKey
 import pushkar.chorus.music.constants.VocalSeparationModelEnabledKey
 import pushkar.chorus.music.ml.BeatTrackerEngine
 import pushkar.chorus.music.ml.MlSuiteManager
+import pushkar.chorus.music.ml.StemSeparatorEngine
 import pushkar.chorus.music.ml.VocalSeparationEngine
 import pushkar.chorus.music.lyrics.synced.MmsForcedAligner
 import pushkar.chorus.music.lyrics.synced.NeuralVocalAligner
@@ -218,6 +219,10 @@ fun PlayerAppearanceSettings(
     val context = LocalContext.current
     val mmsDownloadState by MmsForcedAligner.downloadState.collectAsState()
     var mmsDownloaded by remember { mutableStateOf(MmsForcedAligner.isModelDownloaded(context.filesDir)) }
+    var scnetDownloaded by remember { mutableStateOf(StemSeparatorEngine.isModelDownloaded(context.filesDir)) }
+    var scnetDownloading by remember { mutableStateOf(false) }
+    var scnetProgress by remember { mutableFloatStateOf(0f) }
+    val scnetScope = rememberCoroutineScope()
     LaunchedEffect(mmsDownloadState.isDownloading) {
         if (!mmsDownloadState.isDownloading) {
             mmsDownloaded = MmsForcedAligner.isModelDownloaded(context.filesDir)
@@ -404,7 +409,6 @@ fun PlayerAppearanceSettings(
                     PlayerArtworkStyle.CARD -> stringResource(R.string.player_artwork_style_card)
                     PlayerArtworkStyle.FULL_BLEED -> "Immersive"
                     PlayerArtworkStyle.VINYL -> stringResource(R.string.player_artwork_style_vinyl)
-                    PlayerArtworkStyle.VINYL_SLEEVE -> "Vinyl Sleeve"
                     PlayerArtworkStyle.CLOVER -> stringResource(R.string.player_artwork_style_clover)
                 }
             },
@@ -697,7 +701,6 @@ fun PlayerAppearanceSettings(
                                     PlayerArtworkStyle.CARD -> stringResource(R.string.player_artwork_style_card)
                                     PlayerArtworkStyle.FULL_BLEED -> "Immersive"
                                     PlayerArtworkStyle.VINYL -> stringResource(R.string.player_artwork_style_vinyl)
-                                    PlayerArtworkStyle.VINYL_SLEEVE -> "Vinyl Sleeve"
                                     PlayerArtworkStyle.CLOVER -> stringResource(R.string.player_artwork_style_clover)
                                 },
                             )
@@ -905,23 +908,23 @@ fun PlayerAppearanceSettings(
 
             Material3SettingsGroup(
                 scrollState = scrollState,
-                title = "On-Device ML Engine",
-                items = listOfNotNull(
+                title = "Cantus · Singing-Vocal Lyrics",
+                items = listOf(
                     Material3SettingsItem(
                         icon = painterResource(R.drawable.tune),
-                        title = { Text("Unified ML suite (ONNX)") },
+                        title = { Text("Cantus core models (3 · ${MlSuiteManager.APPROX_TOTAL_MB})") },
                         description = {
                             Text(
                                 when {
                                     anyMlDownloading -> {
                                         val label = mlDownloadState.activeModelLabel?.let { " ($it)" }.orEmpty()
-                                        "Downloading ONNX models$label… ${(mlDownloadState.combinedProgress * 100).roundToInt()}%"
+                                        "Downloading core models$label… ${(mlDownloadState.combinedProgress * 100).roundToInt()}%"
                                     }
-                                    mlRequired && allMlReady -> "$mlRequiredReason · All 4 models ready (${MlSuiteManager.APPROX_TOTAL_MB})"
-                                    mlRequired -> "$mlRequiredReason · Tap to download all 4 models (${MlSuiteManager.APPROX_TOTAL_MB})"
-                                    allMlReady && allMlEnabled -> "All 4 models ready & active (${MlSuiteManager.APPROX_TOTAL_MB})"
-                                    allMlReady -> "All 4 models ready (${MlSuiteManager.APPROX_TOTAL_MB})"
-                                    else -> "Download all 4 shared models (${MlSuiteManager.APPROX_TOTAL_MB}): Silero VAD, UMX-HQ, Beat This! & SCNet Stems"
+                                    mlRequired && allMlReady -> "$mlRequiredReason · 3/3 active (${MlSuiteManager.APPROX_TOTAL_MB}): Silero VAD, UMX-HQ & Beat This!"
+                                    mlRequired -> "$mlRequiredReason · Tap to download 3 core models ($mlReadyCount/3 ready · ${MlSuiteManager.APPROX_TOTAL_MB})"
+                                    allMlReady && allMlEnabled -> "3/3 active (${MlSuiteManager.APPROX_TOTAL_MB}): Silero VAD, UMX-HQ & Beat This! · Turn off to delete"
+                                    allMlReady -> "3/3 ready (${MlSuiteManager.APPROX_TOTAL_MB}) · Off"
+                                    else -> "Download Silero VAD, UMX-HQ & Beat This! (${MlSuiteManager.APPROX_TOTAL_MB}) · Shared with AutoMix"
                                 },
                             )
                         },
@@ -935,6 +938,8 @@ fun PlayerAppearanceSettings(
                                         enableAllMlAndDownload()
                                     } else {
                                         setAllMlEnabled(false)
+                                        MlSuiteManager.deleteAllCoreModels(context.filesDir)
+                                        mlReadyCount = MlSuiteManager.readyCount(context.filesDir)
                                     }
                                 },
                                 thumbContent = {
@@ -953,76 +958,42 @@ fun PlayerAppearanceSettings(
                             if (!allMlReady) {
                                 enableAllMlAndDownload()
                             } else if (!mlRequired) {
-                                setAllMlEnabled(!allMlEnabled)
+                                if (allMlEnabled) {
+                                    setAllMlEnabled(false)
+                                    MlSuiteManager.deleteAllCoreModels(context.filesDir)
+                                    mlReadyCount = MlSuiteManager.readyCount(context.filesDir)
+                                } else {
+                                    setAllMlEnabled(true)
+                                }
                             }
-                        },
-                    ),
-                    Material3SettingsItem(
-                        icon = painterResource(R.drawable.equalizer),
-                        title = { Text("AutoMix & Transitions") },
-                        description = {
-                            val status = when {
-                                !djMixEnabled -> "Off"
-                                allMlReady -> "Active · Beat This!, UMX-HQ, Silero VAD & SCNet 4-Stem"
-                                anyMlDownloading -> "Waiting for model download…"
-                                else -> "Tap Unified ML suite to download ($mlReadyCount/4 ready)"
-                            }
-                            Text("$status · Beat grid, vocal clash & dual-deck blend")
-                        },
-                        onClick = {
-                            navController.navigate("settings/transitions")
                         },
                     ),
                     Material3SettingsItem(
                         icon = painterResource(R.drawable.lyrics),
-                        title = { Text("Lyrics Alignment") },
+                        title = { Text("Cantus Status") },
                         description = {
-                            val mode = when {
+                            val convMode = when {
                                 convertedSyllable -> "Converted syllable"
                                 convertedSynced -> "Converted synced"
-                                else -> "Off"
+                                else -> "Native + Offset Verify"
                             }
-                            val status = when {
-                                !convertedSyllable && !convertedSynced -> mode
-                                allMlReady -> "$mode · Active (Silero VAD, UMX-HQ, Beat This!, SCNet)"
-                                anyMlDownloading -> "$mode · Waiting for download…"
-                                else -> "$mode · Tap Unified ML suite to download ($mlReadyCount/4 ready)"
+                            val bossReady = mmsForcedAlignment && pushkar.chorus.music.lyrics.synced.MmsForcedAligner.isModelDownloaded(context.filesDir)
+                            val tier = when {
+                                !allMlEnabled && !convertedSyllable && !convertedSynced -> "Off"
+                                bossReady -> "Boss Mode · All 4 models incl. MMS-FA"
+                                allMlReady && allMlEnabled -> "Ensemble Mode · 3/3 core"
+                                anyMlDownloading -> "Waiting for download…"
+                                else -> "Tap core models above ($mlReadyCount/3 ready)"
                             }
-                            Text(status)
+                            Text("$convMode · $tier")
                         },
                         onClick = {
                             if (!allMlReady && !anyMlDownloading) enableAllMlAndDownload()
                         },
                     ),
-                    if (mlReadyCount > 0 || MlSuiteManager.totalDownloadedBytes(context.filesDir) > 0L) {
-                        val mb = MlSuiteManager.totalDownloadedBytes(context.filesDir) / (1024f * 1024f)
-                        val sizeText = "%.1f MB".format(mb)
-                        Material3SettingsItem(
-                            icon = painterResource(R.drawable.delete),
-                            title = { Text("Delete downloaded models") },
-                            description = {
-                                Text(
-                                    when {
-                                        anyMlDownloading -> "Finish downloading before deleting"
-                                        mlRequired -> "$sizeText on device · Turn off AutoMix & converted lyrics to delete"
-                                        else -> "Free $sizeText of storage (can be re-downloaded anytime)"
-                                    },
-                                )
-                            },
-                            onClick = {
-                                if (!anyMlDownloading && !mlRequired) {
-                                    setAllMlEnabled(false)
-                                    MlSuiteManager.deleteAllCoreModels(context.filesDir)
-                                    mlReadyCount = MlSuiteManager.readyCount(context.filesDir)
-                                }
-                            },
-                        )
-                    } else {
-                        null
-                    },
                     Material3SettingsItem(
                         icon = painterResource(R.drawable.lyrics),
-                        title = { Text("Multilingual Forced Aligner (MMS-FA)") },
+                        title = { Text("Boss Model · MMS-FA (~230 MB)") },
                         description = {
                             Text(
                                 when {
@@ -1031,9 +1002,9 @@ fun PlayerAppearanceSettings(
                                     mmsDownloadState.error != null ->
                                         "Download failed · Turn on to retry (~230 MB)"
                                     mmsDownloaded && mmsForcedAlignment ->
-                                        "Active for 1,130+ languages · Turn off to remove (~230 MB)"
+                                        "Boss Mode active for 1,130+ languages · Turn off to delete (~230 MB)"
                                     else ->
-                                        "High-accuracy alignment for 1,130+ languages · Heavy (~230 MB, higher RAM/CPU). Removes automatically when turned off."
+                                        "Heavy alignment model for 1,130+ languages (~230 MB) · Turn off to delete"
                                 },
                             )
                         },
@@ -1054,6 +1025,75 @@ fun PlayerAppearanceSettings(
                                             MmsForcedAligner.deleteModel(context.filesDir)
                                             mmsDownloaded = false
                                         }
+                                    }
+                                },
+                            )
+                        },
+                    ),
+                ),
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Material3SettingsGroup(
+                scrollState = scrollState,
+                title = "AutoMix & Transitions",
+                items = listOf(
+                    Material3SettingsItem(
+                        icon = painterResource(R.drawable.equalizer),
+                        title = { Text("AutoMix & Transitions") },
+                        description = {
+                            val status = when {
+                                !djMixEnabled -> "Off"
+                                allMlReady -> "3/3 core models active"
+                                anyMlDownloading -> "Downloading core models…"
+                                else -> "$mlReadyCount/3 core ready"
+                            }
+                            Text("$status · Manage AutoMix & its 3 models inside")
+                        },
+                        onClick = {
+                            navController.navigate("settings/transitions")
+                        },
+                    ),
+                ),
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Material3SettingsGroup(
+                scrollState = scrollState,
+                title = "Audio Lab · Stems (SCNet)",
+                items = listOf(
+                    Material3SettingsItem(
+                        icon = painterResource(R.drawable.tune),
+                        title = { Text("Stem Separation Model (SCNet · ~26.8 MB)") },
+                        description = {
+                            Text(
+                                when {
+                                    scnetDownloading -> "Downloading SCNet (~26.8 MB)… ${(scnetProgress * 100f).roundToInt()}%"
+                                    scnetDownloaded -> "Active for local 4-stem separation · Turn off to delete"
+                                    else -> "Optional Audio Lab stem model (~26.8 MB) · Separate from Cantus & AutoMix"
+                                },
+                            )
+                        },
+                        trailingContent = {
+                            Switch(
+                                checked = scnetDownloaded || scnetDownloading,
+                                enabled = !scnetDownloading,
+                                onCheckedChange = { enable ->
+                                    if (enable) {
+                                        scnetDownloading = true
+                                        scnetProgress = 0f
+                                        scnetScope.launch {
+                                            val ok = StemSeparatorEngine.downloadModel(context.filesDir) { p ->
+                                                scnetProgress = p
+                                            }
+                                            scnetDownloading = false
+                                            scnetDownloaded = ok && StemSeparatorEngine.isModelDownloaded(context.filesDir)
+                                        }
+                                    } else {
+                                        StemSeparatorEngine.deleteModel(context.filesDir)
+                                        scnetDownloaded = false
                                     }
                                 },
                             )

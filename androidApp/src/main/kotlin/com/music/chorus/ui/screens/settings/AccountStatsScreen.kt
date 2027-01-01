@@ -20,6 +20,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.derivedStateOf
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
+import pushkar.chorus.music.constants.AppBarHeight
+import pushkar.chorus.music.ui.component.AppTopBarTitle
+import pushkar.chorus.music.ui.component.TopBarBackButton
+import pushkar.chorus.music.ui.component.TopBarHazeOverlay
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MusicNote
@@ -88,25 +96,20 @@ fun AccountStatsScreen(
         if (userId != null) AccountStatsStore.getHistory(context, userId, 40) else emptyList()
     }
 
-    Column(
+    val listState = rememberLazyListState()
+    val hazeState = remember { HazeState() }
+    val showTopHaze by remember {
+        derivedStateOf {
+            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0
+        }
+    }
+
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(pushkar.chorus.music.ui.theme.pageContainerColor())
             .windowInsetsPadding(LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Horizontal)),
     ) {
-        CenterAlignedTopAppBar(
-            title = { Text("Account stats & history", fontWeight = FontWeight.Bold) },
-            navigationIcon = {
-                IconButton(
-                    onClick = navController::navigateUp,
-                    onLongClick = navController::backToMain,
-                ) {
-                    Icon(painterResource(R.drawable.arrow_back), contentDescription = null)
-                }
-            },
-            colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
-        )
-
         if (chorusAccount == null) {
             Box(
                 contentAlignment = Alignment.Center,
@@ -120,9 +123,7 @@ fun AccountStatsScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            return@Column
-        }
-
+        } else {
         val hours = totalPlayMs / 3_600_000L
         val mins = (totalPlayMs % 3_600_000L) / 60_000L
 
@@ -131,14 +132,17 @@ fun AccountStatsScreen(
             .calculateBottomPadding()
 
         LazyColumn(
+            state = listState,
             contentPadding = PaddingValues(
                 start = 16.dp,
                 end = 16.dp,
-                top = 8.dp,
+                top = AppBarHeight + 12.dp,
                 bottom = bottomInset + 24.dp,
             ),
             verticalArrangement = Arrangement.spacedBy(14.dp),
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .hazeSource(state = hazeState),
         ) {
             item(key = "acct_stats_summary") {
                 Surface(
@@ -318,5 +322,18 @@ fun AccountStatsScreen(
 
             item { Spacer(Modifier.height(12.dp)) }
         }
+        }
+        TopBarHazeOverlay(
+            hazeState = hazeState,
+            visible = showTopHaze,
+        )
+        CenterAlignedTopAppBar(
+            title = { AppTopBarTitle(text = "Account stats & history") },
+            navigationIcon = { TopBarBackButton(navController) },
+            colors = TopAppBarDefaults.topAppBarColors(
+                containerColor = Color.Transparent,
+                scrolledContainerColor = Color.Transparent,
+            ),
+        )
     }
 }

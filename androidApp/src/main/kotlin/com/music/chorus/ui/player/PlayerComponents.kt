@@ -987,18 +987,48 @@ internal fun DefaultLyricPreviewStrip(
     val trackDurationMs = ((currentSong?.song?.duration ?: 0) * 1000L).coerceAtLeast(0L)
 
     val previewContext = LocalContext.current
+    val neuralForcedAlignment by rememberPreference(pushkar.chorus.music.constants.NeuralForcedAlignmentKey, defaultValue = true)
+    val vocalSeparationEnabled by rememberPreference(pushkar.chorus.music.constants.VocalSeparationModelEnabledKey, defaultValue = true)
+    val beatTrackerEnabled by rememberPreference(pushkar.chorus.music.constants.BeatTrackerModelEnabledKey, defaultValue = true)
+    val mmsForcedAlignment by rememberPreference(pushkar.chorus.music.constants.MmsForcedAlignmentEnabledKey, defaultValue = false)
     val alignedVersion by pushkar.chorus.music.lyrics.synced.LrcToTtmlConverter.alignedCacheVersion.collectAsState()
-    val parsedLines = remember(raw, convertedSyllable, convertedSynced, trackDurationMs, currentSong?.song?.id, alignedVersion) {
+    val parsedLines = remember(
+        raw,
+        convertedSyllable,
+        convertedSynced,
+        trackDurationMs,
+        currentSong?.song?.id,
+        alignedVersion,
+        neuralForcedAlignment,
+        vocalSeparationEnabled,
+        beatTrackerEnabled,
+        mmsForcedAlignment,
+    ) {
         if (raw.isNullOrBlank() || raw == LyricsEntity.LYRICS_NOT_FOUND) {
             emptyList()
         } else {
             val cachedAligned = if (convertedSyllable || convertedSynced) {
+                val modelSig = (if (neuralForcedAlignment) 1 else 0) or
+                    (if (vocalSeparationEnabled) 2 else 0) or
+                    (if (beatTrackerEnabled) 4 else 0) or
+                    (if (mmsForcedAlignment) 8 else 0)
+                val sharedHash = pushkar.chorus.music.lyrics.cantus.CantusCacheKey.compute(
+                    rawLyrics = raw,
+                    modelSignature = modelSig,
+                    alignmentVersion = pushkar.chorus.music.lyrics.synced.MmsForcedAligner.ALIGNMENT_VERSION,
+                )
                 pushkar.chorus.music.lyrics.synced.LrcToTtmlConverter.loadCachedTtml(
                     cacheDir = previewContext.cacheDir,
                     songId = currentSong?.song?.id,
-                    rawHash = raw.hashCode(),
+                    rawHash = sharedHash,
                     wordByWord = convertedSyllable,
                 )?.withInstrumentalGaps()
+                    ?: pushkar.chorus.music.lyrics.synced.LrcToTtmlConverter.loadCachedTtml(
+                        cacheDir = previewContext.cacheDir,
+                        songId = currentSong?.song?.id,
+                        rawHash = raw.hashCode(),
+                        wordByWord = convertedSyllable,
+                    )?.withInstrumentalGaps()
             } else {
                 null
             }
@@ -1018,6 +1048,11 @@ internal fun DefaultLyricPreviewStrip(
     }
     val isSynced = remember(parsedLines) { parsedLines.any { it.timeMs > 0L } }
     val offsetMs = (currentSong?.song?.lyricsOffset ?: 0).toLong()
+    val cantusScore by pushkar.chorus.music.lyrics.cantus.CantusConductor.activeScore.collectAsState()
+    val effectiveCantusScore = cantusScore?.takeIf {
+        it.trackId == currentSong?.song?.id && it.mode != pushkar.chorus.music.lyrics.cantus.CantusMode.OFF
+    }
+    val latestCantusScore by rememberUpdatedState(effectiveCantusScore)
 
     val initialLivePos = remember {
         (playerConnection.player.currentPosition.takeIf { it > 0L } ?: positionProvider()) + offsetMs
@@ -1039,7 +1074,13 @@ internal fun DefaultLyricPreviewStrip(
                 val providedPos = latestPositionProvider()
                 val directPos = playerConnection.player.currentPosition
                 val basePos = if (kotlin.math.abs(directPos - providedPos) < 2_000L) directPos else providedPos
-                val rawPos = basePos + offsetMs
+                val baseRawPos = (basePos + offsetMs).coerceAtLeast(0L)
+                val activeScore = latestCantusScore
+                val rawPos = if (activeScore != null && activeScore.warpMap.isNotEmpty()) {
+                    activeScore.mapAudioToLyricMs(baseRawPos)
+                } else {
+                    baseRawPos
+                }
                 val sysNanos = System.nanoTime()
                 val nowNanos = if (kotlin.math.abs(sysNanos - frameNanos) < 250_000_000L) frameNanos else sysNanos
                 val nowMs = nowNanos / 1_000_000.0
@@ -1360,7 +1401,7 @@ internal fun DefaultLyricPreviewStrip(
                         )
                         .using(
                             SizeTransform(
-                                clip = true,
+                                clip = false,
                                 sizeAnimationSpec = { _, _ -> tween(transitionDuration, easing = ChorusMotion.EaseGlide) }
                             )
                         )
@@ -1444,8 +1485,8 @@ internal fun DefaultLyricPreviewStrip(
                     clock = clock,
                     color = textColor,
                     dimAlpha = 0.55f,
-                    glowAlpha = if (itemIndex == previewIndex) 0.62f else 0f,
-                    glowLayerOutset = 10.dp,
+                    glowAlpha = if (itemIndex == previewIndex && !MaterialTheme.isNothingTheme) 0.52f else 0f,
+                    glowLayerOutset = 0.dp,
                     style = stripStyle,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

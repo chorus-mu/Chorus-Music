@@ -956,9 +956,6 @@ class MainActivity : ComponentActivity() {
                     navigationItems.map { it.route }.toSet()
                 }
 
-                // Keep navigation bar and mini-player visible on settings and nested pages
-                // (scrolled safely via LocalPlayerAwareWindowInsets); only hide on fullscreen
-                // ambient/music-flow, update, and auth/webview routes.
                 val shouldShowNavigationBar =
                     currentRoute != null &&
                         !inAmbientMode &&
@@ -966,10 +963,25 @@ class MainActivity : ComponentActivity() {
                         !inUpdateScreen
 
                 val jamRoomState by com.music.chorus.sync.ChorusSyncManager.ltState.collectAsState()
+                val isRestoringDiscovery by pushkar.chorus.music.ChorusCues.ChorusCuesSession.discoveryRestoring.collectAsState()
+                val currentActiveMediaId = playerConnection?.player?.currentMediaItem?.mediaId
+                val hideMiniForDiscoveryLeak = isRestoringDiscovery &&
+                    (currentActiveMediaId == null || currentActiveMediaId in pushkar.chorus.music.ChorusCues.ChorusCuesSession.discoveryTrackIds)
+                LaunchedEffect(isRestoringDiscovery, currentActiveMediaId) {
+                    if (isRestoringDiscovery) {
+                        if (currentActiveMediaId != null && currentActiveMediaId !in pushkar.chorus.music.ChorusCues.ChorusCuesSession.discoveryTrackIds) {
+                            pushkar.chorus.music.ChorusCues.ChorusCuesSession.finishRestoringFromDiscovery()
+                        } else {
+                            kotlinx.coroutines.delay(900L)
+                            pushkar.chorus.music.ChorusCues.ChorusCuesSession.finishRestoringFromDiscovery()
+                        }
+                    }
+                }
                 val shouldShowMiniPlayer =
                     !inAmbientMode &&
                         !inAuthOrWebViewRoute &&
                         !inUpdateScreen &&
+                        !hideMiniForDiscoveryLeak &&
                         jamRoomState.role != pushkar.chorus.music.sync.LtRole.GUEST
 
                 val isLandscape = configuration.containerDpSize.width > configuration.containerDpSize.height
@@ -1000,9 +1012,6 @@ class MainActivity : ComponentActivity() {
                 val playerBottomSheetState = rememberBottomSheetState(
                     dismissedBound = 0.dp,
                     collapsedBound = if (!showRail) {
-                        // Keep collapsedBound stable on portrait routes so hiding bottom chrome
-                        // (Import, Login, Discord, Last.fm, Ambient, ChorusCues, Update, Lockscreen)
-                        // never drops collapsedBound below animatable.value and triggers a fake expand.
                         bottomInset +
                             MiniPlayerHeight +
                             FloatingToolbarBottomPadding +

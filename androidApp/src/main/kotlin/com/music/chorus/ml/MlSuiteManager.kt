@@ -15,31 +15,23 @@ import pushkar.chorus.music.constants.BeatTrackerModelEnabledKey
 import pushkar.chorus.music.constants.DjMixEnabledKey
 import pushkar.chorus.music.constants.LyricsConvertedSyllableKey
 import pushkar.chorus.music.constants.LyricsConvertedSyncedKey
+import pushkar.chorus.music.constants.MmsForcedAlignmentEnabledKey
 import pushkar.chorus.music.constants.NeuralForcedAlignmentKey
 import pushkar.chorus.music.constants.VocalSeparationModelEnabledKey
+import pushkar.chorus.music.lyrics.cantus.CantusMode
+import pushkar.chorus.music.lyrics.synced.MmsForcedAligner
 import pushkar.chorus.music.lyrics.synced.NeuralVocalAligner
 import java.io.File
 
-/**
- * Shared state and download coordinator for the unified on-device ML suite
- * used by AutoMix transitions, stem separation, and converted lyrics alignment.
- *
- * Unified models (~59.3 MB total):
- *  - Silero VAD (~1.8 MB): vocal activity & frame confidence
- *  - Open-Unmix UMX-HQ (8.63 MB): singing vocal isolation & clash detection
- *  - Beat This! (22.07 MB): beat grid, downbeats, BPM & phrase anchors
- *  - SCNet 4-Stem (~26.8 MB): drums, bass, other & vocals separation
- */
 object MlSuiteManager {
 
     val CORE_MODELS: List<OnDemandModelSpec> = listOf(
         OnDemandModelManager.SILERO_VAD,
         OnDemandModelManager.VOCALS_UMXHQ,
         OnDemandModelManager.BEAT_THIS,
-        OnDemandModelManager.STEMS_SCNET,
     )
 
-    const val APPROX_TOTAL_MB = "59.3 MB"
+    const val APPROX_TOTAL_MB = "32.5 MB"
 
     data class DownloadState(
         val isDownloading: Boolean = false,
@@ -68,13 +60,35 @@ object MlSuiteManager {
         StemSeparatorEngine.isModelDownloaded(filesDir)
 
     fun allCoreReady(filesDir: File): Boolean =
-        isVadReady(filesDir) && isUmxReady(filesDir) && isBeatReady(filesDir) && isStemsReady(filesDir)
+        isVadReady(filesDir) && isUmxReady(filesDir) && isBeatReady(filesDir)
+
+    fun isBossReady(filesDir: File): Boolean =
+        allCoreReady(filesDir) && MmsForcedAligner.isModelDownloaded(filesDir)
+
+    fun cantusMode(
+        filesDir: File,
+        neuralForcedAlignment: Boolean,
+        vocalSeparationEnabled: Boolean,
+        beatTrackerEnabled: Boolean,
+        mmsForcedAlignment: Boolean,
+    ): CantusMode {
+        val allCoreOn = isCoreSuiteEnabled(
+            neuralForcedAlignment = neuralForcedAlignment,
+            vocalSeparationEnabled = vocalSeparationEnabled,
+            beatTrackerEnabled = beatTrackerEnabled,
+        )
+        if (!allCoreOn || !allCoreReady(filesDir)) return CantusMode.OFF
+        return if (mmsForcedAlignment && MmsForcedAligner.isModelDownloaded(filesDir)) {
+            CantusMode.BOSS
+        } else {
+            CantusMode.ENSEMBLE
+        }
+    }
 
     fun readyCount(filesDir: File): Int =
         (if (isVadReady(filesDir)) 1 else 0) +
             (if (isUmxReady(filesDir)) 1 else 0) +
-            (if (isBeatReady(filesDir)) 1 else 0) +
-            (if (isStemsReady(filesDir)) 1 else 0)
+            (if (isBeatReady(filesDir)) 1 else 0)
 
     fun totalDownloadedBytes(filesDir: File): Long =
         OnDemandModelManager.totalDownloadedBytes(filesDir, CORE_MODELS)
@@ -85,7 +99,6 @@ object MlSuiteManager {
             NeuralVocalAligner.deleteModel(filesDir)
             VocalSeparationEngine.deleteModel(filesDir)
             BeatTrackerEngine.deleteModel(filesDir)
-            StemSeparatorEngine.deleteModel(filesDir)
             _downloadState.value = DownloadState(isDownloading = false, combinedProgress = 0f)
             return true
         }
@@ -149,17 +162,15 @@ object MlSuiteManager {
                 val needVad = !isVadReady(filesDir)
                 val needUmx = !isUmxReady(filesDir)
                 val needBeat = !isBeatReady(filesDir)
-                val needStems = !isStemsReady(filesDir)
                 var vadP = if (needVad) 0f else 1f
                 var umxP = if (needUmx) 0f else 1f
                 var beatP = if (needBeat) 0f else 1f
-                var stemsP = if (needStems) 0f else 1f
                 var allOk = true
 
                 fun emit(label: String?) {
                     _downloadState.value = DownloadState(
                         isDownloading = true,
-                        combinedProgress = ((vadP + umxP + beatP + stemsP) / 4f).coerceIn(0f, 1f),
+                        combinedProgress = ((vadP + umxP + beatP) / 3f).coerceIn(0f, 1f),
                         activeModelLabel = label,
                         failed = false,
                     )
@@ -195,20 +206,10 @@ object MlSuiteManager {
                     if (isBeatReady(filesDir)) beatP = 1f
                 }
 
-                if (needStems) {
-                    emit("SCNet 4-Stem")
-                    val ok = StemSeparatorEngine.downloadModel(filesDir) { p ->
-                        stemsP = p
-                        emit("SCNet 4-Stem")
-                    }
-                    allOk = allOk && ok && isStemsReady(filesDir)
-                    if (isStemsReady(filesDir)) stemsP = 1f
-                }
-
                 val ready = allCoreReady(filesDir)
                 _downloadState.value = DownloadState(
                     isDownloading = false,
-                    combinedProgress = if (ready) 1f else ((vadP + umxP + beatP + stemsP) / 4f).coerceIn(0f, 1f),
+                    combinedProgress = if (ready) 1f else ((vadP + umxP + beatP) / 3f).coerceIn(0f, 1f),
                     activeModelLabel = null,
                     failed = !allOk && !ready,
                 )

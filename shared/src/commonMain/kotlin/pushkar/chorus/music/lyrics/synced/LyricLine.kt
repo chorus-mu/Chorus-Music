@@ -56,7 +56,6 @@ data class LyricSyllable(
     val endChar: Int,
 ) {
     companion object {
-
         fun normalized(parts: List<LyricSyllable>, length: Int): List<LyricSyllable> {
             val usable = parts
                 .filter { it.endChar > it.startChar && it.startChar < length }
@@ -75,7 +74,6 @@ data class LyricSyllable(
 }
 
 enum class LyricAlignment { Start, End }
-
 data class LyricLine(
     val timeMs: Long,
     val text: String,
@@ -137,7 +135,6 @@ data class LyricLine(
     }
 
     val hasKnownEnd: Boolean get() = words.isNotEmpty() || sungUntilMs != null
-
     val endMs: Long
         get() {
             val lead = words.lastOrNull()?.endMs ?: sungUntilMs ?: timeMs
@@ -210,9 +207,9 @@ class GrowingWord internal constructor(
     init {
         val held = (endMs - startMs).coerceAtLeast(1L).toFloat()
 
-        val earned = ((held - GROW_RAMP_MIN_MS) / (GROW_RAMP_MAX_MS - GROW_RAMP_MIN_MS))
+        val rawEarned = ((held - GROW_RAMP_MIN_MS) / (GROW_RAMP_MAX_MS - GROW_RAMP_MIN_MS))
             .coerceIn(0f, 1f)
-            .let { it * it * it }
+        val earned = 1f - (1f - rawEarned) * (1f - rawEarned)
         val decay = decayRate(chars, held)
 
         val bloomPace = minOf(GROW_BLOOM_PACE_MAX, held / GROW_BLOOM_PACE_MS)
@@ -342,12 +339,12 @@ private fun Char.isJoinedScript(): Boolean =
 
 private const val GROW_MAX_CHARS = 7
 
-private const val GROW_MIN_SOLO_MS = 1_100L
-private const val GROW_MIN_SHORT_MS = 1_360L
-private const val GROW_SHORT_STEP_MS = 140L
-private const val GROW_MIN_FOUR_MS = 1_050L
-private const val GROW_MIN_LONG_MS = 900L
-private const val GROW_MS_PER_CHAR = 200L
+private const val GROW_MIN_SOLO_MS = 680L
+private const val GROW_MIN_SHORT_MS = 780L
+private const val GROW_SHORT_STEP_MS = 100L
+private const val GROW_MIN_FOUR_MS = 650L
+private const val GROW_MIN_LONG_MS = 550L
+private const val GROW_MS_PER_CHAR = 150L
 
 private const val GROW_DECAY_LONG_CHARS = 5
 private const val GROW_DECAY_QUICK_MS = 1_200f
@@ -367,25 +364,25 @@ private const val GROW_OUT = 0.75f
 
 private const val GROW_REST = 1f
 
-private const val GROW_RAMP_MIN_MS = 400f
-private const val GROW_RAMP_MAX_MS = 3_000f
+private const val GROW_RAMP_MIN_MS = 280f
+private const val GROW_RAMP_MAX_MS = 2_200f
 
-private const val GROW_BASE_SHORT = 0.05f
-private const val GROW_BASE_LONG = 0.04f
-private const val GROW_SCALE_RANGE = 0.08f
+private const val GROW_BASE_SHORT = 0.055f
+private const val GROW_BASE_LONG = 0.045f
+private const val GROW_SCALE_RANGE = 0.095f
 
-private const val GROW_SCALE_CEILING = 0.1f
+private const val GROW_SCALE_CEILING = 0.11f
 
 private const val GROW_SCALE_TRIM = 0.98f
 
 private const val GROW_SHIFT_EM = 25f / 34f
 
-private const val GROW_BLOOM_FLOOR = 0.35f
-private const val GROW_BLOOM_RANGE = 0.45f
-private const val GROW_BLOOM_PACE_MS = 1_500f
-private const val GROW_BLOOM_PACE_MAX = 1.1f
-private const val GROW_BLOOM_SHORT = 0.85f
-private const val GROW_BLOOM_LONG = 1.1f
+private const val GROW_BLOOM_FLOOR = 0.55f
+private const val GROW_BLOOM_RANGE = 0.65f
+private const val GROW_BLOOM_PACE_MS = 950f
+private const val GROW_BLOOM_PACE_MAX = 1.25f
+private const val GROW_BLOOM_SHORT = 0.95f
+private const val GROW_BLOOM_LONG = 1.2f
 
 private const val GROW_LIFT_PACE_MS = 2_000f
 private const val GROW_LIFT_FLOOR = 0.3f

@@ -450,9 +450,8 @@ fun HistoryScreen(
                         .focusRequester(focusRequester)
                 )
             } else {
-                Text(
+                pushkar.chorus.music.ui.component.AppTopBarTitle(
                     text = stringResource(R.string.history),
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
                 )
             }
         },

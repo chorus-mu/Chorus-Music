@@ -185,24 +185,24 @@ import kotlin.random.Random
 import java.util.Locale
 
 private const val UNSUNG_ALPHA = 0.45f
-private const val GLOW_ALPHA = 0.88f
-private val GLOW_RADIUS = 10.dp
-private val GLOW_ROOM = 14.dp
-private val WIPE_FEATHER = 18.dp
+private const val GLOW_ALPHA = 0.62f
+private val GLOW_RADIUS = 5.dp
+private val GLOW_ROOM = 18.dp
+private val WIPE_FEATHER = 24.dp
 private val WORD_RISE = 3.5.dp
-private const val GROW_HEADROOM = 3f
+private const val GROW_HEADROOM = 1.6f
 private val DUET_LANE = 44.dp
 
 private val BACKING_FONT_SIZE = 23.sp
 private val BACKING_LINE_HEIGHT = 29.sp
 private const val BACKING_ALPHA = 0.72f
 private const val BACKING_OPEN_MS = 420
-private const val BACKING_CLOSE_MS = 620
+private const val BACKING_CLOSE_MS = 780
 private const val BACKING_LEAD_MS = 340L
-private const val BACKING_LINGER_MS = 420L
+private const val BACKING_LINGER_MS = 680L
 private val BACKING_RISE = 6.dp
 private const val BACKING_REST_SCALE = 0.94f
-private const val BACKING_FADE_LEAD = 1.6f
+private const val BACKING_FADE_LEAD = 1.15f
 
 private val GAP_ROW_HEIGHT = 40.dp
 private val GAP_ROW_SPACING = 16.dp
@@ -319,8 +319,34 @@ private class ScrollRun(
     val delta: Float,
     val durationMs: Int,
     val easing: androidx.compose.animation.core.Easing = LYRIC_EASING,
+    val focusLine: Int = -1,
+    val previous: ScrollRun? = null,
+    val previousElapsedOffsetMs: Float = 0f,
 ) {
     val spanMs: Float get() = durationMs * (1f + STAGGER_FRACTION * STAGGER_STEPS)
+
+    fun rowOffset(index: Int, elapsedMs: Float): Float {
+        var total = singleOffset(index, elapsedMs)
+        val prev = previous
+        if (prev != null) {
+            total += prev.singleOffset(index, previousElapsedOffsetMs + elapsedMs)
+        }
+        return total
+    }
+
+    private fun singleOffset(index: Int, elapsedMs: Float): Float {
+        if (id <= 0 || elapsedMs <= 0f || elapsedMs >= spanMs || abs(delta) <= 0.5f) return 0f
+        val d = durationMs.toFloat().coerceAtLeast(1f)
+        val behind = if (delta >= 0f) index - focusLine else focusLine - index
+        val staggerDelay = behind.coerceIn(0, STAGGER_STEPS) * STAGGER_FRACTION * durationMs
+        val raw = delta * (
+            easing.transform((elapsedMs / d).coerceIn(0f, 1f)) -
+                easing.transform(((elapsedMs - staggerDelay) / d).coerceIn(0f, 1f))
+            )
+        // Keep the active docked line (and lines above it) from ever slipping
+        // upward into the top fade mask during elastic settle.
+        return if (behind <= 0) raw.coerceAtLeast(0f) else raw
+    }
 }
 
 private fun scrollLead(lines: List<LyricLine>, positionMs: Long): Long {
@@ -407,7 +433,6 @@ internal fun parseChorusLyricsToSynced(raw: String): List<LyricLine> {
         if (enhanced.isNotEmpty()) enhanced else LrcLib.parseLrc(joined)
     }.filter { !it.isGap }
 
-    // Map each main parsed line back to its alignment by order/timestamp
     var mainCursor = 0
     for (tag in taggedLines) {
         if (!tag.isBg) {
@@ -464,8 +489,6 @@ fun SyncedLyricsView(
     val currentSong by playerConnection.currentSong.collectAsState(initial = null)
     val sponsorSegments by playerConnection.sponsorSegments.collectAsState()
     val lyricsBlur by rememberPreference(LyricsStandardBlurKey, true)
-    // Vocal-pressure-driven glow is always ON by default (no toggle), scaling smoothly
-    // with live vocal energy so quiet lines stay crisp and only pressured notes glow.
     var liveVocalPressure by remember { mutableFloatStateOf(0f) }
     val clickToSeek = true
     val autoScroll = true
@@ -494,12 +517,55 @@ fun SyncedLyricsView(
     val trackRomanizeEnabled = currentSong?.song?.romanizeLyrics ?: true
     val effectiveRomanization = romanizationEnabled && trackRomanizeEnabled
 
+    val context = LocalContext.current
     val trackDurationMs = ((currentSong?.song?.duration ?: 0) * 1000L).coerceAtLeast(0L)
-    val sponsorIntroEndMs = remember(sponsorSegments) {
-        sponsorSegments
+    val cantusMode = remember(
+        context,
+        neuralForcedAlignment,
+        vocalSeparationEnabled,
+        beatTrackerEnabled,
+        mmsForcedAlignment,
+    ) {
+        pushkar.chorus.music.ml.MlSuiteManager.cantusMode(
+            filesDir = context.filesDir,
+            neuralForcedAlignment = neuralForcedAlignment,
+            vocalSeparationEnabled = vocalSeparationEnabled,
+            beatTrackerEnabled = beatTrackerEnabled,
+            mmsForcedAlignment = mmsForcedAlignment,
+        )
+    }
+    val cantusScore by pushkar.chorus.music.lyrics.cantus.CantusConductor.activeScore.collectAsState()
+    val effectiveCantusScore = cantusScore?.takeIf {
+        it.trackId == currentSong?.song?.id && it.mode != pushkar.chorus.music.lyrics.cantus.CantusMode.OFF
+    }
+    LaunchedEffect(
+        currentSong?.song?.id,
+        rawLyrics,
+        cantusMode,
+        sponsorSegments,
+        expectedVideoExtraMs,
+        trackDurationMs,
+    ) {
+        val songId = currentSong?.song?.id ?: return@LaunchedEffect
+        if (cantusMode == pushkar.chorus.music.lyrics.cantus.CantusMode.OFF) {
+            pushkar.chorus.music.lyrics.cantus.CantusConductor.clear()
+            return@LaunchedEffect
+        }
+        pushkar.chorus.music.lyrics.cantus.CantusConductor.buildFastScore(
+            trackId = songId,
+            rawHash = rawLyrics.hashCode(),
+            mode = cantusMode,
+            audioDurationMs = trackDurationMs,
+            sponsorSegments = sponsorSegments,
+            expectedVideoExtraMs = expectedVideoExtraMs,
+        )
+    }
+    val sponsorIntroEndMs = remember(sponsorSegments, expectedVideoExtraMs) {
+        val sbIntro = sponsorSegments
             .filter { (it.category == "music_offtopic" || it.category == "intro") && it.segment.size >= 2 && it.segment[0] <= 2.5f }
             .maxOfOrNull { (it.segment[1] * 1000f).toLong() }
             ?: 0L
+        if (sbIntro > 0L) sbIntro else expectedVideoExtraMs.coerceAtLeast(0L)
     }
     val baseLines = remember(rawLyrics) { parseChorusLyricsToSynced(rawLyrics) }
     val isPlainSource = remember(baseLines) { PlainTextToTtmlConverter.isPlainTextOnly(baseLines) }
@@ -594,7 +660,6 @@ fun SyncedLyricsView(
         mutableStateOf(false)
     }
 
-    val context = LocalContext.current
     val targetLanguage = remember {
         Locale.getDefault().language.ifBlank { "en" }
     }
@@ -764,7 +829,11 @@ fun SyncedLyricsView(
             (if (vocalSeparationEnabled) 2 else 0) or
             (if (beatTrackerEnabled) 4 else 0) or
             (if (mmsForcedAlignment) 8 else 0)
-        ((rawLyrics.hashCode() * 31) xor modelSignature) xor (MmsForcedAligner.ALIGNMENT_VERSION * 997)
+        pushkar.chorus.music.lyrics.cantus.CantusCacheKey.compute(
+            rawLyrics = rawLyrics,
+            modelSignature = modelSignature,
+            alignmentVersion = MmsForcedAligner.ALIGNMENT_VERSION,
+        )
     }
 
     LaunchedEffect(
@@ -780,8 +849,9 @@ fun SyncedLyricsView(
     ) {
         VocalEnergyMonitor.resetTrackState()
         val songId = currentSong?.song?.id
-        // Never overwrite native synced/TTML provider lyrics with forced alignment or stale caches.
-        val shouldAlign = isPlainSource && (convertedSyllable || convertedSynced)
+        val cantusActive = cantusMode != pushkar.chorus.music.lyrics.cantus.CantusMode.OFF
+        val shouldAlign = (isPlainSource && (convertedSyllable || convertedSynced)) ||
+            (cantusActive && !isPlainSource && baseLines.isNotEmpty())
 
         if (isPlainSource && (convertedSyllable || convertedSynced) && !songId.isNullOrBlank()) {
             val cached = withContext(Dispatchers.IO) {
@@ -893,7 +963,27 @@ fun SyncedLyricsView(
             null
         }
 
-        val aligned = if (isPlainSource && mmsForcedAlignment && MmsForcedAligner.isModelDownloaded(context.filesDir)) {
+        val aligned = if (cantusMode != pushkar.chorus.music.lyrics.cantus.CantusMode.OFF && !songId.isNullOrBlank()) {
+            val score = pushkar.chorus.music.lyrics.cantus.CantusConductor.conduct(
+                trackId = songId,
+                rawHash = lyricsCacheHash,
+                mode = cantusMode,
+                filesDir = context.filesDir,
+                rawLyrics = rawLyrics,
+                baseLines = baseLines,
+                isPlainSource = isPlainSource,
+                convertedSyllable = convertedSyllable,
+                convertedSynced = convertedSynced,
+                audioDurationMs = trackDurationMs,
+                pcm16k = pcm16k,
+                vadProbs32ms = sileroProbs.takeIf { it.isNotEmpty() },
+                umxVocalProbs32ms = umxVocalProbs.takeIf { it.isNotEmpty() },
+                beatAnchorsMs = beatResult?.beatTimesMs,
+                sponsorSegments = sponsorSegments,
+                expectedVideoExtraMs = expectedVideoExtraMs,
+            )
+            score.alignedLines ?: lines
+        } else if (isPlainSource && mmsForcedAlignment && MmsForcedAligner.isModelDownloaded(context.filesDir)) {
             MmsForcedAligner.alignPlainText(
                 filesDir = context.filesDir,
                 mono16k = pcm16k,
@@ -992,7 +1082,11 @@ fun SyncedLyricsView(
                 } else {
                     0f
                 }
-                val vocalRate = if (rawVocal > liveVocalPressure) 0.22f else 0.08f
+                val vocalRate = if (rawVocal > liveVocalPressure) {
+                    pushkar.chorus.music.lyrics.synced.Crescendo.ATTACK_RATE
+                } else {
+                    pushkar.chorus.music.lyrics.synced.Crescendo.RELEASE_RATE
+                }
                 liveVocalPressure += (rawVocal - liveVocalPressure) * vocalRate
                 val providedPos = latestPositionProvider()
                 val directPos = playerConnection.player.currentPosition
@@ -1002,15 +1096,35 @@ fun SyncedLyricsView(
                 val nowNanos = if (abs(sysNanos - frameNanos) < SAME_CLOCK_NANOS) frameNanos else sysNanos
                 val nowMs = nowNanos / 1_000_000.0
 
+                val liveNow = VocalEnergyMonitor.isLive(nowNanos)
+                val isSingingLiveNow = if (cantusMode != pushkar.chorus.music.lyrics.cantus.CantusMode.OFF) {
+                    pushkar.chorus.music.lyrics.cantus.SingingVsSpeechAgent.isLiveSinging
+                } else {
+                    VocalEnergyMonitor.isSingingActive
+                }
                 val inSponsorIntro = sponsorSegments.any { seg ->
                     (seg.category == "music_offtopic" || seg.category == "intro") &&
                         seg.segment.size >= 2 &&
                         basePos >= (seg.segment[0] * 1000f).toLong() &&
                         basePos < (seg.segment[1] * 1000f).toLong()
                 }
-                var rawPos = baseRawPos.coerceAtLeast(0L)
-                if (firstLyricMs > 0L && latestIsPlaying && inSponsorIntro && baseRawPos >= firstLyricMs - 150L) {
-                    // Inside a verified SponsorBlock non-music/intro segment: hold on 3-dot intro until the segment ends
+                val activeScore = effectiveCantusScore
+                val scoreInHold = activeScore?.isInNonSongHold(baseRawPos.coerceAtLeast(0L)) == true
+                // If live singing starts early inside an intro/sponsor hold (e.g. instant vocals
+                // right after a slightly over-estimated SponsorBlock segment), release the 3-dot
+                // hold immediately instead of stalling on "..." while vocals are playing.
+                val releaseEarlyVocalHold = scoreInHold && liveNow && isSingingLiveNow
+                var rawPos = if (activeScore != null && activeScore.warpMap.isNotEmpty() && !releaseEarlyVocalHold) {
+                    activeScore.mapAudioToLyricMs(baseRawPos.coerceAtLeast(0L))
+                } else if (releaseEarlyVocalHold) {
+                    maxOf(firstLyricMs, baseRawPos - activeScore!!.globalOffsetMs).coerceAtLeast(0L)
+                } else {
+                    baseRawPos.coerceAtLeast(0L)
+                }
+                if (activeScore == null && firstLyricMs > 0L && latestIsPlaying && inSponsorIntro &&
+                    !(liveNow && isSingingLiveNow) && baseRawPos >= firstLyricMs - 150L
+                ) {
+                    // Fallback SponsorBlock hold when Cantus is OFF (also releases on live singing)
                     rawPos = (firstLyricMs - 150L).coerceAtLeast(0L)
                 }
 
@@ -1049,11 +1163,16 @@ fun SyncedLyricsView(
                 clock.longValue = newClock
 
                 val live = VocalEnergyMonitor.isLive(nowNanos)
+                val isSingingLive = if (cantusMode != pushkar.chorus.music.lyrics.cantus.CantusMode.OFF) {
+                    pushkar.chorus.music.lyrics.cantus.SingingVsSpeechAgent.isLiveSinging
+                } else {
+                    VocalEnergyMonitor.isSingingActive
+                }
                 if (isPlainSource && (convertedSyllable || convertedSynced) &&
                     !alignedFromAudio && !isAligning && !liveOnsetAnchored &&
-                    latestIsPlaying && live && VocalEnergyMonitor.isSingingActive &&
-                    newClock in 500L..28_000L && firstLyricMs > 0L &&
-                    abs(newClock - firstLyricMs) >= 800L
+                    latestIsPlaying && live && isSingingLive &&
+                    newClock in 0L..45_000L && firstLyricMs >= 0L &&
+                    abs(newClock - firstLyricMs) >= 450L
                 ) {
                     liveOnsetAnchored = true
                     val anchored = PlainTextToTtmlConverter.resolveLines(
@@ -1065,11 +1184,8 @@ fun SyncedLyricsView(
                         introOffsetMs = newClock,
                     )
                     if (anchored.isNotEmpty()) {
-                        lines = if (anchored.first().timeMs >= 4_000L) {
-                            listOf(LyricLine(0L, "")) + anchored.filter { !it.isGap }
-                        } else {
-                            anchored.filter { !it.isGap }
-                        }
+                        // Live singing is already active — do NOT re-insert a 3-dot intro gap.
+                        lines = anchored.filter { !it.isGap }
                     }
                 }
                 val idx = activeLyricRows(lines, newClock).firstOrNull() ?: -1
@@ -1127,8 +1243,6 @@ fun SyncedLyricsView(
         derivedStateOf {
             if (!isSynced) -1 else {
                 val now = clock.longValue
-                // Adaptive tthaharaav: hold the current line briefly when there is a real pause
-                // before the next vocal, but advance immediately on fast back-to-back lines/rap.
                 val upcoming = lines.indexOfFirst { it.timeMs > now }
                 val nextGapMs = if (upcoming >= 0 && activeWindowEndMs > 0L) {
                     lines[upcoming].timeMs - activeWindowEndMs
@@ -1174,15 +1288,6 @@ fun SyncedLyricsView(
 
     val density = LocalDensity.current
     val focusTopOffsetPx = 0
-    LaunchedEffect(run.id) {
-        if (run.id <= 0) return@LaunchedEffect
-        since.floatValue = 0f
-        animate(
-            initialValue = 0f,
-            targetValue = run.spanMs,
-            animationSpec = tween(run.spanMs.toInt(), easing = LinearEasing),
-        ) { value, _ -> since.floatValue = value }
-    }
     LaunchedEffect(focusLine, browsing, showLyrics) {
         if (!showLyrics || browsing || focusLine !in lines.indices) return@LaunchedEffect
         val visible = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == focusLine }
@@ -1197,18 +1302,90 @@ fun SyncedLyricsView(
                 val isLongJump = abs(distance) > with(density) { 480.dp.toPx() }
                 val effectiveSpan = if (isThermalSafe) 360 else if (isLongJump) 520 else 620
                 val effectiveEasing = if (isLongJump) LYRIC_LONG_JUMP_EASING else LYRIC_EASING
-                run = ScrollRun(run.id + 1, distance, effectiveSpan, effectiveEasing)
-                if (isThermalSafe) {
-                    listState.animateScrollBy(
-                        distance,
-                        tween(durationMillis = effectiveSpan, easing = LYRIC_EASING),
+                val prevRun = run
+                val prevElapsed = since.floatValue
+                val carryPrev = if (prevRun.id > 0 && prevElapsed < prevRun.spanMs) {
+                    ScrollRun(
+                        id = prevRun.id,
+                        delta = prevRun.delta,
+                        durationMs = prevRun.durationMs,
+                        easing = prevRun.easing,
+                        focusLine = prevRun.focusLine,
                     )
                 } else {
-                    // Use the unified butter-smooth rubbery spring on every visible lyric slide.
-                    listState.animateScrollBy(
-                        distance,
-                        LYRIC_RUBBER_SPRING,
-                    )
+                    null
+                }
+                val nextRun = ScrollRun(
+                    id = prevRun.id + 1,
+                    delta = distance,
+                    durationMs = effectiveSpan,
+                    easing = effectiveEasing,
+                    focusLine = focusLine,
+                    previous = carryPrev,
+                    previousElapsedOffsetMs = prevElapsed,
+                )
+                val targetSpanMs = if (carryPrev != null) {
+                    maxOf(nextRun.spanMs, (carryPrev.spanMs - prevElapsed).coerceAtLeast(0f))
+                } else {
+                    nextRun.spanMs
+                }
+                run = nextRun
+                since.floatValue = 0f
+                val scrollStartNs = System.nanoTime()
+                var lastTarget = 0f
+                var expectedOffset = visible.offset.toFloat()
+
+                coroutineScope {
+                    launch {
+                        animate(
+                            initialValue = 0f,
+                            targetValue = targetSpanMs,
+                            animationSpec = tween(targetSpanMs.toInt(), easing = LinearEasing),
+                        ) { value, _ -> since.floatValue = value }
+                    }
+                    listState.scroll {
+                        animate(
+                            initialValue = 0f,
+                            targetValue = distance,
+                            animationSpec = if (isThermalSafe) {
+                                tween(durationMillis = effectiveSpan, easing = LYRIC_EASING)
+                            } else {
+                                LYRIC_RUBBER_SPRING
+                            },
+                        ) { value, _ ->
+                            val springStep = value - lastTarget
+                            lastTarget = value
+                            val currentOffset = listState.layoutInfo.visibleItemsInfo
+                                .firstOrNull { it.index == focusLine }
+                                ?.offset
+                                ?.toFloat()
+                            val rawDrift = if (currentOffset != null) currentOffset - expectedOffset else 0f
+                            val drift = if (abs(rawDrift) >= 1.5f) rawDrift else 0f
+                            val consumed = scrollBy(springStep + drift)
+                            expectedOffset = if (currentOffset != null && abs(rawDrift) >= 1.5f) {
+                                currentOffset - consumed
+                            } else {
+                                expectedOffset - consumed
+                            }
+                        }
+                    }
+
+                    val prevHasBacking = focusLine > 0 && lines.getOrNull(focusLine - 1)?.background != null
+                    if (prevHasBacking) {
+                        val holdEndNs = scrollStartNs + (BACKING_CLOSE_MS + 120L) * 1_000_000L
+                        while (!browsing && showLyrics && isActive) {
+                            val nowNs = withFrameNanos { it }
+                            if (nowNs >= holdEndNs) break
+                            val cur = listState.layoutInfo.visibleItemsInfo
+                                .firstOrNull { it.index == focusLine }
+                                ?.offset
+                            if (cur != null && abs(cur - focusTopOffsetPx) >= 2) {
+                                listState.scroll {
+                                    scrollBy((cur - focusTopOffsetPx).toFloat())
+                                }
+                            }
+                        }
+                    }
                 }
             }
         } else {
@@ -1368,9 +1545,14 @@ fun SyncedLyricsView(
                 },
                 label = "syncedLyricScale"
             )
-            // Scale glow strictly by real vocal pressure: quiet/spoken lines (<= 0.22) stay crisp (0f),
-            // belted/sustained vocal peaks ramp smoothly and generously up to GLOW_ALPHA.
-            val vocalGlowFraction = ((liveVocalPressure - 0.22f) / 0.40f).coerceIn(0f, 1f)
+            // Crescendo: musical glow & growth fused with live vocal pressure (works with Cantus OFF & ON).
+            val vocalGlowFraction = pushkar.chorus.music.lyrics.synced.Crescendo.computeGlowFraction(
+                vocalPressure = liveVocalPressure,
+                isSustained = VocalEnergyMonitor.isSustainedNote,
+                cantusActive = cantusMode != pushkar.chorus.music.lyrics.cantus.CantusMode.OFF,
+                singingConfidence = pushkar.chorus.music.lyrics.cantus.SingingVsSpeechAgent.liveSingingConfidence,
+                inNonSongHold = effectiveCantusScore?.isInNonSongHold(positionProvider()) == true,
+            )
             val glowTarget = if (isActive && renderEffectSupported && !isThermalSafe && !isNothing) {
                 GLOW_ALPHA * vocalGlowFraction
             } else {
@@ -1378,7 +1560,7 @@ fun SyncedLyricsView(
             }
             val glow by animateFloatAsState(
                 targetValue = glowTarget,
-                animationSpec = tween(320, easing = LYRIC_EASING),
+                animationSpec = tween(160, easing = LYRIC_EASING),
                 label = "syncedLyricGlow"
             )
             val alignEnd = duet && line.alignment == LyricAlignment.End
@@ -1396,20 +1578,7 @@ fun SyncedLyricsView(
                         end = if (duet && !alignEnd) DUET_LANE else 0.dp,
                     )
                     .graphicsLayer {
-                        val elapsed = since.floatValue
-                        if (run.id > 0 && elapsed < run.spanMs && abs(run.delta) > 0.5f) {
-                            val d = run.durationMs.toFloat().coerceAtLeast(1f)
-                            val e = run.easing
-                            val rawOffset = run.delta * (
-                                e.transform((elapsed / d).coerceIn(0f, 1f)) -
-                                    e.transform(((elapsed - staggerDelay) / d).coerceIn(0f, 1f))
-                                )
-                            // Keep the active docked line (and lines above it) from ever slipping
-                            // upward into the top fade mask during elastic settle.
-                            translationY = if (behind <= 0) rawOffset.coerceAtLeast(0f) else rawOffset
-                        } else {
-                            translationY = 0f
-                        }
+                        translationY = run.rowOffset(index, since.floatValue)
                         alpha = lineAlpha
                         scaleX = scale
                         scaleY = scale
@@ -1420,11 +1589,14 @@ fun SyncedLyricsView(
                         else Modifier
                     )
                     .clip(RoundedCornerShape(12.dp))
-                    .pointerInput(allowSeekOnTap, clickToSeek, line.timeMs) {
+                    .pointerInput(allowSeekOnTap, clickToSeek, line.timeMs, effectiveCantusScore, offsetMs) {
                         detectTapGestures(
                             onTap = {
                                 if (allowSeekOnTap && clickToSeek && isSynced && playerConnection.player.isCurrentMediaItemSeekable) {
-                                    val rawSeek = (line.timeMs - offsetMs).coerceAtLeast(0L)
+                                    // Map lyric-time back to real audio-time through Cantus so tapping a
+                                    // lyric never seeks back into a sponsor/skit 3-dot hold window.
+                                    val targetAudioMs = effectiveCantusScore?.mapLyricToAudioMs(line.timeMs) ?: line.timeMs
+                                    val rawSeek = (targetAudioMs - offsetMs).coerceAtLeast(0L)
                                     val dur = playerConnection.player.duration
                                     val seekTarget = if (dur > 0L && dur != androidx.media3.common.C.TIME_UNSET) {
                                         rawSeek.coerceAtMost(dur)
@@ -1515,7 +1687,7 @@ fun SyncedLyricsView(
                                     glowAlpha = glow,
                                     style = voiceStyle(style, line.text, alignEnd, duet),
                                     glowRoom = GLOW_ROOM,
-                                    glowLayerOutset = 16.dp,
+                                    glowLayerOutset = 22.dp,
                                     feather = isActive,
                                     alignEnd = alignEnd,
                                     laneLocked = duet,
@@ -1550,7 +1722,7 @@ fun SyncedLyricsView(
                             glowAlpha = glow,
                             style = voiceStyle(style, line.text, alignEnd, duet),
                             glowRoom = GLOW_ROOM,
-                            glowLayerOutset = 16.dp,
+                            glowLayerOutset = 22.dp,
                             feather = isActive,
                             alignEnd = alignEnd,
                             laneLocked = duet,
@@ -1580,7 +1752,7 @@ fun SyncedLyricsView(
                             fontFamily = subFontFamily,
                             fontSize = SUB_LYRIC_FONT_SIZE,
                             lineHeight = SUB_LYRIC_LINE_HEIGHT,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = if (isNothing) FontWeight.Bold else FontWeight.ExtraBold,
                             textAlign = if (alignEnd) TextAlign.End else TextAlign.Start,
                         )
                         val rowParticles = particleProgress.takeIf {
@@ -1608,7 +1780,7 @@ fun SyncedLyricsView(
                                     glowAlpha = glow,
                                     style = voiceStyle(subStyle, subText, alignEnd, laneLocked = true),
                                     glowRoom = GLOW_ROOM,
-                                    glowLayerOutset = 16.dp,
+                                    glowLayerOutset = 22.dp,
                                     feather = isActive,
                                     rise = true,
                                     alignEnd = alignEnd,
@@ -1642,7 +1814,7 @@ fun SyncedLyricsView(
                             } else if (backing.isWordSynced) {
                                 val now = clock.longValue
                                 val endedByAudio = isLastRow && liveEndingFinished && now > backing.timeMs + 350L
-                                now >= backing.timeMs - BACKING_LEAD_MS && now < backing.endMs + BACKING_LINGER_MS && !endedByAudio
+                                now >= backing.timeMs - BACKING_LEAD_MS && now < backing.endMs + BACKING_LINGER_MS
                             } else {
                                 isActive || index == focusLine
                             }
@@ -1679,11 +1851,15 @@ fun SyncedLyricsView(
                                     transformOrigin = TransformOrigin(if (alignEnd) 1f else 0f, 0f)
                                 }
                         ) {
+                            val backingFontFamily = remember(backing.text, isNothing) {
+                                val hasNonLatin = backing.text.any { ch -> ch.code > 0x024F }
+                                if (isNothing && !hasNonLatin) NothingFonts.DotMatrix else SFProDisplay
+                            }
                             val bStyle = TextStyle(
-                                fontFamily = if (MaterialTheme.isNothingTheme) NothingFonts.DotMatrix else SFProDisplay,
+                                fontFamily = backingFontFamily,
                                 fontSize = BACKING_FONT_SIZE,
                                 lineHeight = BACKING_LINE_HEIGHT,
-                                fontWeight = FontWeight.SemiBold,
+                                fontWeight = if (isNothing) FontWeight.SemiBold else FontWeight.ExtraBold,
                                 textAlign = if (alignEnd) TextAlign.End else TextAlign.Start,
                             )
                             Column(
@@ -1706,7 +1882,7 @@ fun SyncedLyricsView(
                                         glowAlpha = if (wanted) glow else 0f,
                                         style = voiceStyle(bStyle, backing.text, alignEnd, duet),
                                         glowRoom = GLOW_ROOM,
-                                        glowLayerOutset = 16.dp,
+                                        glowLayerOutset = 22.dp,
                                         feather = isActive || wanted,
                                         rise = true,
                                         alignEnd = alignEnd,
@@ -1723,14 +1899,18 @@ fun SyncedLyricsView(
                                 }
                                 val romanizedBg = activeBgSubs[index]?.takeIf { it.differsFrom(backing.text) }
                                 if (romanizedBg != null) {
+                                    val romanizedBgFontFamily = remember(romanizedBg, isNothing) {
+                                        val hasNonLatin = romanizedBg.any { ch -> ch.code > 0x024F }
+                                        if (isNothing && !hasNonLatin) NothingFonts.DotMatrix else SFProDisplay
+                                    }
                                     Text(
                                         text = romanizedBg,
                                         style = voiceStyle(
                                             TextStyle(
-                                                fontFamily = if (MaterialTheme.isNothingTheme) NothingFonts.DotMatrix else SFProDisplay,
+                                                fontFamily = romanizedBgFontFamily,
                                                 fontSize = SUB_BACKING_FONT_SIZE,
                                                 lineHeight = SUB_BACKING_LINE_HEIGHT,
-                                                fontWeight = FontWeight.Bold,
+                                                fontWeight = if (isNothing) FontWeight.Bold else FontWeight.ExtraBold,
                                                 textAlign = if (alignEnd) TextAlign.End else TextAlign.Start,
                                             ),
                                             romanizedBg,
@@ -2121,7 +2301,7 @@ internal fun SweptLyricLine(
     val sweep = Modifier.drawWithContent {
         val position = drawnAt()
         when {
-            position >= line.endMs -> drawContent()
+            position >= line.endMs - 80L -> drawContent()
             position < line.animatesFromMs -> Unit
             else -> layout?.let {
                 sweepTo(it, line.revealedChars(position), line.sweepSpans, feather)
@@ -2176,32 +2356,67 @@ internal fun SweptLyricLine(
                 onTextLayout = { layout = it },
                 modifier = riseAgainst(room),
             )
-            if (glowAlpha > 0.01f) {
-                val glowAlphaLayer = if (glowLayerOutset > 0.dp) {
-                    Modifier.alphaLayerWithOutset(alpha = { glowAlpha }, outset = glowLayerOutset)
-                } else {
-                    Modifier.graphicsLayer { alpha = glowAlpha }
-                }
-                Text(
-                    text = line.text,
-                    style = style,
-                    color = color,
-                    maxLines = maxLines,
-                    overflow = overflow,
-                    modifier = glowAlphaLayer
-                        .then(if (!MaterialTheme.isNothingTheme) Modifier.blur(glowRadius, BlurredEdgeTreatment.Unbounded) else Modifier)
-                        .then(room)
-                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            if (line.growingWords.isNotEmpty() && !MaterialTheme.isNothingTheme) {
+                // Robust zero-box radial bloom: fades mathematically to Color.Transparent inside an
+                // ellipse and blends via BlendMode.Screen to complement Default Mesh, Living Mesh,
+                // Gradient, Dynamic, and Monochrome backdrops. Zero blur, zero shadow, zero clipRect.
+                androidx.compose.foundation.layout.Spacer(
+                    modifier = Modifier
+                        .matchParentSize()
                         .drawWithContent {
                             val measured = layout ?: return@drawWithContent
-                            glowGrown(
-                                layout = measured,
-                                line = line,
-                                positionMs = drawnAt(),
-                                inset = glowRoom.toPx(),
-                                peak = WORD_RISE.toPx(),
-                                growth = growth,
-                            )
+                            val pos = drawnAt()
+                            if (!pushkar.chorus.music.lyrics.synced.Crescendo.shouldRenderGlow(line.isGrowing(pos), glowAlpha)) {
+                                return@drawWithContent
+                            }
+                            val insetPx = glowRoom.toPx()
+                            val textLen = measured.layoutInput.text.length
+                            for (w in line.growingWords) {
+                                if (pos !in w.startMs..w.restsAtMs) continue
+                                val span = line.wordSpans.getOrNull(w.index) ?: continue
+                                val firstChar = span.first.coerceIn(0, (textLen - 1).coerceAtLeast(0))
+                                val lastChar = minOf(span.last, textLen - 1)
+                                if (lastChar < firstChar) continue
+                                val visualLine = measured.getLineForOffset(firstChar)
+                                val endLine = measured.getLineForOffset(lastChar)
+                                val from = measured.xOn(firstChar, visualLine, insetPx)
+                                val to = if (endLine == visualLine) {
+                                    measured.xOn(lastChar + 1, visualLine, insetPx)
+                                } else {
+                                    measured.getLineRight(visualLine) + insetPx
+                                }
+                                if (to <= from) continue
+                                val rowTop = measured.getLineTop(visualLine) + insetPx
+                                val rowBot = measured.getLineBottom(visualLine) + insetPx
+                                val lineH = (rowBot - rowTop).coerceAtLeast(1f)
+                                val cx = (from + to) * 0.5f
+                                val cy = (rowTop + rowBot) * 0.5f
+                                val roomScale = if (insetPx > 1f) 0.95f else 0.72f
+                                val rx = maxOf((to - from) * (if (insetPx > 1f) 0.92f else 0.74f), lineH * roomScale)
+                                val ry = lineH * roomScale
+                                val spanMs = (w.restsAtMs - w.startMs).coerceAtLeast(1L).toFloat()
+                                val x = ((pos - w.startMs) / spanMs).coerceIn(0f, 1f)
+                                val bell = kotlin.math.sin(x * Math.PI).toFloat().let { it * it }
+                                val peakA = (glowAlpha * bell * 0.42f).coerceIn(0f, 0.36f)
+                                if (peakA <= 0.004f) continue
+                                val brush = androidx.compose.ui.graphics.Brush.radialGradient(
+                                    0.00f to color.copy(alpha = peakA),
+                                    0.34f to color.copy(alpha = peakA * 0.46f),
+                                    0.64f to color.copy(alpha = peakA * 0.14f),
+                                    0.86f to Color.Transparent,
+                                    1.00f to Color.Transparent,
+                                    center = Offset(cx, cy),
+                                    radius = rx,
+                                )
+                                scale(scaleX = 1f, scaleY = ry / rx.coerceAtLeast(1f), pivot = Offset(cx, cy)) {
+                                    drawCircle(
+                                        brush = brush,
+                                        radius = rx,
+                                        center = Offset(cx, cy),
+                                        blendMode = BlendMode.Screen,
+                                    )
+                                }
+                            }
                         },
                 )
             }
@@ -2249,9 +2464,9 @@ private fun ContentDrawScope.glowGrown(
     peak: Float,
     growth: CharGrowth,
 ) {
+    val length = layout.layoutInput.text.length
     if (!line.isGrowing(positionMs)) return
     val em = layout.layoutInput.style.fontSize.let { if (it.isSp) it.toPx() else 16.sp.toPx() }
-    val length = layout.layoutInput.text.length
     for (word in line.growingWords) {
         if (positionMs < word.startMs || positionMs > word.restsAtMs) continue
         val span = line.wordSpans.getOrNull(word.index) ?: continue
@@ -2268,28 +2483,55 @@ private fun ContentDrawScope.glowGrown(
             val rowTop = layout.getLineTop(visualLine) + inset
             val bottom = layout.getLineBottom(visualLine) + inset
             val overhang = (to - from) * (growth.scale - 1f) / 2f
+            val sidePad = em * 0.45f
+            val vertPad = em * 0.25f
+            val clipLeft = from - overhang + dx - sidePad
+            val clipTop = rowTop - peak * GROW_HEADROOM - vertPad
+            val clipRight = to + overhang + dx + sidePad
+            val clipBottom = bottom + peak * 2.0f + vertPad
+            val layerPaint = Paint().apply { alpha = growth.bloom.coerceIn(0f, 1f) }
+            val layerBounds = Rect(clipLeft, clipTop, clipRight, clipBottom)
             clipRect(
-                left = from - overhang + dx,
-                top = rowTop - peak * GROW_HEADROOM,
-                right = to + overhang + dx,
-                bottom = bottom,
+                left = clipLeft,
+                top = clipTop,
+                right = clipRight,
+                bottom = clipBottom,
             ) {
-                translate(left = dx, top = dy) {
-                    scale(
-                        growth.scale,
-                        growth.scale,
-                        Offset((from + to) / 2f, (rowTop + bottom) / 2f),
-                    ) {
-                        this@glowGrown.drawContent()
+                val canvas = drawContext.canvas
+                canvas.saveLayer(layerBounds, layerPaint)
+                try {
+                    translate(left = dx, top = dy) {
+                        scale(
+                            growth.scale,
+                            growth.scale,
+                            Offset((from + to) / 2f, (rowTop + bottom) / 2f),
+                        ) {
+                            this@glowGrown.drawContent()
+                        }
                     }
+                } finally {
+                    canvas.restore()
                 }
-                drawRect(
-                    color = Color.White.copy(alpha = growth.bloom),
-                    blendMode = BlendMode.DstIn,
-                )
             }
         }
     }
+}
+
+private fun hasComplexScript(text: CharSequence): Boolean {
+    for (i in 0 until text.length) {
+        val ch = text[i]
+        val code = ch.code
+        if (code in 0x0590..0x08FF || code in 0x0900..0x0DFF || code in 0x0E00..0x0E7F) {
+            return true
+        }
+        val type = Character.getType(ch)
+        if (type == Character.NON_SPACING_MARK.toInt() ||
+            type == Character.COMBINING_SPACING_MARK.toInt()
+        ) {
+            return true
+        }
+    }
+    return false
 }
 
 private fun ContentDrawScope.riseWith(
@@ -2305,11 +2547,22 @@ private fun ContentDrawScope.riseWith(
         return
     }
     val em = layout.layoutInput.style.fontSize.let { if (it.isSp) it.toPx() else 16.sp.toPx() }
+    val isComplexLine = hasComplexScript(line.text)
     for (visualLine in 0 until layout.lineCount) {
         val lineStart = layout.getLineStart(visualLine)
         val lineEnd = layout.getLineEnd(visualLine, visibleEnd = true)
         val top = layout.getLineTop(visualLine) + inset
         val bottom = layout.getLineBottom(visualLine) + inset
+        val rowClipTop = if (isComplexLine && visualLine > 0) {
+            ((layout.getLineBottom(visualLine - 1) + inset) + top) * 0.5f
+        } else {
+            top
+        }
+        val rowClipBottom = if (isComplexLine && visualLine < layout.lineCount - 1) {
+            (bottom + (layout.getLineTop(visualLine + 1) + inset)) * 0.5f
+        } else {
+            bottom
+        }
         var at = lineStart
         var edge = layout.getLineLeft(visualLine) + inset
         var anyLifted = false
@@ -2326,7 +2579,7 @@ private fun ContentDrawScope.riseWith(
             }
         }
         if (!anyLifted) {
-            sliceRisen(edge, top, layout.getLineRight(visualLine) + inset, bottom, 0f)
+            sliceRisen(edge, rowClipTop, layout.getLineRight(visualLine) + inset, rowClipBottom, 0f)
             continue
         }
         for (index in line.words.indices) {
@@ -2340,20 +2593,37 @@ private fun ContentDrawScope.riseWith(
             val from = layout.xOn(start, visualLine, inset)
             val to = layout.xOn(end, visualLine, inset)
             if (to <= from) continue
-            if (start > at) sliceRisen(edge, top, from, bottom, 0f)
+            val firstChar = line.text.getOrNull(start)
+            val leftBear = if (firstChar != null && leftBearingChar(firstChar)) em * 0.14f else 0f
+            val wordLeft = maxOf(layout.getLineLeft(visualLine) + inset - em * 0.18f, from - leftBear)
+            if (start > at) sliceRisen(edge, rowClipTop, wordLeft, rowClipBottom, 0f)
             if (held != null) {
                 growEach(
                     layout, held, line, positionMs, visualLine,
                     start, end, top, bottom, inset, peak, em, growth,
                 )
             } else {
-                sliceRisen(from, top - peak, to, bottom, -lift * peak)
+                val safeTop = if (isComplexLine && visualLine > 0) {
+                    rowClipTop
+                } else if (visualLine > 0) {
+                    maxOf(top - peak, layout.getLineBottom(visualLine - 1) + inset)
+                } else {
+                    top - peak
+                }
+                val safeBottom = if (isComplexLine && visualLine < layout.lineCount - 1) {
+                    rowClipBottom
+                } else if (visualLine < layout.lineCount - 1) {
+                    minOf(bottom + peak * 1.4f, layout.getLineTop(visualLine + 1) + inset)
+                } else {
+                    bottom + peak * 1.4f
+                }
+                sliceRisen(wordLeft, safeTop, to, safeBottom, -lift * peak)
             }
             at = end
             edge = to
         }
         if (at < lineEnd) {
-            sliceRisen(edge, top, layout.getLineRight(visualLine) + inset, bottom, 0f)
+            sliceRisen(edge, rowClipTop, layout.getLineRight(visualLine) + inset, rowClipBottom, 0f)
         }
     }
 }
@@ -2376,8 +2646,46 @@ private fun ContentDrawScope.growEach(
 ) {
     val fall = line.wordFall(word.index, positionMs)
     val first = line.wordSpans[word.index].first
-    val ceiling = top - peak * GROW_HEADROOM
+    val wordText = line.text.subSequence(start.coerceIn(0, line.text.length), end.coerceIn(0, line.text.length))
+    val isComplexWord = hasComplexScript(wordText)
+    val ceiling = if (isComplexWord && visualLine > 0) {
+        ((layout.getLineBottom(visualLine - 1) + inset) + top) * 0.5f
+    } else if (visualLine > 0) {
+        maxOf(top - peak * GROW_HEADROOM, layout.getLineBottom(visualLine - 1) + inset)
+    } else {
+        top - peak * GROW_HEADROOM
+    }
+    val floor = if (isComplexWord && visualLine < layout.lineCount - 1) {
+        (bottom + (layout.getLineTop(visualLine + 1) + inset)) * 0.5f
+    } else if (visualLine < layout.lineCount - 1) {
+        minOf(bottom + peak * 1.8f, layout.getLineTop(visualLine + 1) + inset)
+    } else {
+        bottom + peak * 1.8f
+    }
     val middle = (top + bottom) / 2f
+    if (isComplexWord) {
+        val from = layout.xOn(start, visualLine, inset)
+        val to = layout.xOn(end, visualLine, inset)
+        if (to <= from) return
+        val midCharIdx = ((start + end) / 2 - first).coerceAtLeast(0)
+        word.sampleInto(midCharIdx, positionMs, growth)
+        val dy = -growth.rise * peak * fall
+        val pivot = Offset((from + to) / 2f, middle)
+        val pad = em * 0.12f
+        translate(left = 0f, top = dy) {
+            scale(growth.scale, growth.scale, pivot) {
+                clipRect(
+                    left = from - pad,
+                    top = ceiling,
+                    right = to + pad,
+                    bottom = floor,
+                ) {
+                    this@growEach.drawContent()
+                }
+            }
+        }
+        return
+    }
     for (char in start until end) {
         word.sampleInto(char - first, positionMs, growth)
         val from = layout.xOn(char, visualLine, inset)
@@ -2385,22 +2693,26 @@ private fun ContentDrawScope.growEach(
         if (to <= from) continue
         val dx = growth.shift * em
         val dy = -growth.rise * peak * fall
-        val overhang = (to - from) * (growth.scale - 1f) / 2f
-        clipShiftedDown(
-            left = from - overhang + dx,
-            top = ceiling,
-            right = to + overhang + dx,
-            bottom = bottom,
-            dy = dy,
-        ) {
-            translate(left = dx) {
-                scale(growth.scale, growth.scale, Offset((from + to) / 2f, middle)) {
+        val ch = line.text.getOrNull(char)
+        val leftBear = if (ch != null && leftBearingChar(ch)) em * 0.14f else 0f
+        val pivot = Offset((from + to) / 2f, middle)
+        translate(left = dx, top = dy) {
+            scale(growth.scale, growth.scale, pivot) {
+                clipRect(
+                    left = from - leftBear,
+                    top = ceiling,
+                    right = to,
+                    bottom = floor,
+                ) {
                     this@growEach.drawContent()
                 }
             }
         }
     }
 }
+
+private fun leftBearingChar(ch: Char): Boolean =
+    ch == 'j' || ch == 'J' || ch == 'g' || ch == 'y' || ch == 'f' || ch == 'q' || ch == 'p'
 
 private fun TextLayoutResult.xOn(offset: Int, visualLine: Int, inset: Float): Float {
     val lineStart = getLineStart(visualLine)

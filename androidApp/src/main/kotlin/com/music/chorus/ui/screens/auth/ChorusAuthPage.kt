@@ -43,7 +43,15 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Pin
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.TopAppBarDefaults
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
+import pushkar.chorus.music.constants.AppBarHeight
+import pushkar.chorus.music.ui.component.AppTopBarTitle
+import pushkar.chorus.music.ui.component.TopBarHazeOverlay
+import pushkar.chorus.music.ui.component.TopBarIconButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -315,46 +323,22 @@ fun ChorusAuthPage(
             color = if (isNothing) tokens.canvas else MaterialTheme.colorScheme.background,
             modifier = Modifier.fillMaxSize(),
         ) {
-            Column(
+            val scrollState = rememberScrollState()
+            val hazeState = remember { HazeState() }
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .statusBarsPadding()
                     .navigationBarsPadding()
                     .imePadding(),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 8.dp),
-                ) {
-                    androidx.compose.material3.IconButton(
-                        onClick = { if (!isSubmitting) onDismiss() },
-                    ) {
-                        androidx.compose.material3.Icon(
-                            painter = androidx.compose.ui.res.painterResource(pushkar.chorus.music.R.drawable.arrow_back),
-                            contentDescription = "Back",
-                        )
-                    }
-                    Text(
-                        text = when (mode) {
-                            AuthPageMode.SIGN_IN -> "Sign in to Chorus"
-                            AuthPageMode.SIGN_UP -> "Create Chorus Account"
-                            AuthPageMode.FORGOT_REQUEST -> "Reset Password"
-                            AuthPageMode.FORGOT_CONFIRM -> "Enter Reset Code"
-                            AuthPageMode.FORGOT_USERNAME -> "Find Your Account"
-                        },
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
                 Column(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .verticalScroll(rememberScrollState())
+                        .fillMaxSize()
+                        .hazeSource(state = hazeState)
+                        .verticalScroll(scrollState)
+                        .statusBarsPadding()
                         .padding(horizontal = 24.dp)
-                        .padding(top = 8.dp, bottom = 28.dp),
+                        .padding(top = AppBarHeight + 12.dp, bottom = 28.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
             Text(
@@ -376,7 +360,6 @@ fun ChorusAuthPage(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
-            // Reuse Chorus's official PillSegmentedControl (sliding/draggable pill + multicolor gradient wash)
             if (mode == AuthPageMode.SIGN_IN || mode == AuthPageMode.SIGN_UP) {
                 PillSegmentedControl(
                     options = listOf("Sign in", "Create account"),
@@ -440,7 +423,6 @@ fun ChorusAuthPage(
                 )
             }
 
-            // Smooth horizontal slide transition for Create account fields
             AnimatedContent(
                 targetState = mode == AuthPageMode.SIGN_UP,
                 transitionSpec = {
@@ -819,6 +801,39 @@ fun ChorusAuthPage(
                 }
             }
                 }
+                TopBarHazeOverlay(
+                    hazeState = hazeState,
+                    visible = scrollState.value > 0,
+                )
+                CenterAlignedTopAppBar(
+                    title = {
+                        AppTopBarTitle(
+                            text = when (mode) {
+                                AuthPageMode.SIGN_IN -> "Sign in to Chorus"
+                                AuthPageMode.SIGN_UP -> "Create Chorus Account"
+                                AuthPageMode.FORGOT_REQUEST -> "Reset Password"
+                                AuthPageMode.FORGOT_CONFIRM -> "Enter Reset Code"
+                                AuthPageMode.FORGOT_USERNAME -> "Find Your Account"
+                            },
+                        )
+                    },
+                    navigationIcon = {
+                        TopBarIconButton(
+                            onClick = { if (!isSubmitting) onDismiss() },
+                            onLongClick = {},
+                        ) {
+                            Icon(
+                                painter = androidx.compose.ui.res.painterResource(pushkar.chorus.music.R.drawable.arrow_back),
+                                contentDescription = "Back",
+                                modifier = Modifier.size(28.dp),
+                            )
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.Transparent,
+                        scrolledContainerColor = Color.Transparent,
+                    ),
+                )
             }
         }
     }

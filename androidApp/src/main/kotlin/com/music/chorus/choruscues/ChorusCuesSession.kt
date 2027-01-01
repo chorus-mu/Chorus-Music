@@ -7,11 +7,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import java.util.concurrent.atomic.AtomicLong
 
-/**
- * Process-scoped ChorusCues session & coordinator.
- * Keeps the feed append-only so swiping backward replays exact history, debounces rapid
- * vertical swipes with monotonic request ids, and snapshots/restores the user's prior queue.
- */
 object ChorusCuesSession {
     data class QueueSnapshot(
         val items: List<MediaItem>,
@@ -23,6 +18,20 @@ object ChorusCuesSession {
     val state: StateFlow<ChorusCuesFeedState> = _state.asStateFlow()
 
     val expandPlayerRequest = MutableStateFlow(false)
+
+    val discoveryRestoring = MutableStateFlow(false)
+
+    @Volatile
+    var discoveryTrackIds: Set<String> = emptySet()
+        private set
+
+    fun markRestoringFromDiscovery() {
+        discoveryRestoring.value = true
+    }
+
+    fun finishRestoringFromDiscovery() {
+        discoveryRestoring.value = false
+    }
 
     @Volatile
     var excludedDiscoveryIds: Set<String> = emptySet()
@@ -51,6 +60,8 @@ object ChorusCuesSession {
         seenKeys.clear()
         excludedDiscoveryIds = excludedIds
         excludedDiscoveryArtworkKeys = excludedArtworkKeys
+        discoveryRestoring.value = false
+        discoveryTrackIds = initialItems.map { it.songId }.toSet()
         val distinctInitial = initialItems.distinctBy { it.songId }
         distinctInitial.forEach {
             seenIds.add(it.songId)
@@ -145,6 +156,9 @@ object ChorusCuesSession {
         ranked.forEach {
             seenIds.add(it.songId)
             seenKeys.add(ChorusCuesRanking.trackKey(it))
+        }
+        if (_state.value.mode == ChorusCuesMode.DISCOVERY) {
+            discoveryTrackIds = discoveryTrackIds + ranked.map { it.songId }
         }
         _state.update {
             it.copy(

@@ -240,7 +240,6 @@ object MotionArtPlaybackCache {
         val limit = maxSize
         if (limit <= 0) return
         if (mediaId.isBlank()) return
-        // Always overwrite cleanly so updated provider/canvas URLs replace stale entries immediately.
         map.remove(mediaId)
         map[mediaId] = artwork
         while (map.size > limit) {
@@ -393,8 +392,6 @@ fun Thumbnail(
     val currentItem by remember { derivedStateOf { thumbnailLazyGridState.firstVisibleItemIndex } }
     val itemScrollOffset by remember { derivedStateOf { thumbnailLazyGridState.firstVisibleItemScrollOffset } }
 
-    // Distinguishes programmatic song-finish scroll resyncs from real user drags so the
-    // swipe detector and artwork morph never mistake auto-advance for a manual swipe.
     var isSyncingPosition by remember { mutableStateOf(false) }
 
     LaunchedEffect(itemScrollOffset) {
@@ -609,7 +606,7 @@ fun Thumbnail(
                                 .size(morphCardSize)
                                 .graphicsLayer {
                                     alpha = morphOverlayAlpha
-                                    if (collapseCornerRadiusDp != null && (activeArtworkStyle == PlayerArtworkStyle.CARD || activeArtworkStyle == PlayerArtworkStyle.VINYL_SLEEVE)) {
+                                    if (collapseCornerRadiusDp != null && activeArtworkStyle == PlayerArtworkStyle.CARD) {
                                         val r = collapseCornerRadiusDp().coerceAtLeast(0f)
                                         val bucket = (r * 2f).roundToInt() / 2f
                                         shape = morphShapeCache.getOrPut((bucket * 10f).roundToInt()) { RoundedCornerShape(bucket.dp) }
@@ -617,7 +614,7 @@ fun Thumbnail(
                                     }
                                 }
                                 .then(
-                                    if (collapseCornerRadiusDp != null && (activeArtworkStyle == PlayerArtworkStyle.CARD || activeArtworkStyle == PlayerArtworkStyle.VINYL_SLEEVE)) {
+                                    if (collapseCornerRadiusDp != null && activeArtworkStyle == PlayerArtworkStyle.CARD) {
                                         Modifier
                                     } else {
                                         Modifier.clip(activeCoverStyle.shape(dimensions.cornerRadius))
@@ -639,7 +636,6 @@ fun Thumbnail(
                         }
                     }
 
-                    // Keep corner brackets fixed in place while album art swipes or shrinks underneath.
                     if (MaterialTheme.isNothingTheme) {
                         val fixedFrameSize = if (isLandscape) dimensions.thumbnailSize else dimensions.thumbnailSize
                         NothingArtworkFrame(
@@ -759,7 +755,7 @@ private fun ThumbnailItem(
     }
     val vinylAccentColor = rememberVinylAccentColor(
         artworkUri = artworkUriToUse,
-        enabled = artworkStyle == PlayerArtworkStyle.VINYL || artworkStyle == PlayerArtworkStyle.VINYL_SLEEVE,
+        enabled = artworkStyle == PlayerArtworkStyle.VINYL,
         fallback = MaterialTheme.colorScheme.primary
     )
 
@@ -825,32 +821,7 @@ private fun ThumbnailItem(
             label = "videoAspectMorph"
         )
 
-        val isVinylSleeve = artworkStyle == PlayerArtworkStyle.VINYL_SLEEVE && !videoActive
-        val sleeveSize = if (isVinylSleeve) dimensions.thumbnailSize * 0.78f else dimensions.thumbnailSize
-        val discOffsetX by animateDpAsState(
-            targetValue = if (isVinylSleeve) {
-                sleeveSize * if (isPlaying && isCurrentItem) 0.23f else 0.14f
-            } else 0.dp,
-            animationSpec = ChorusMotion.SheetSpring,
-            label = "vinylSleeveDiscOffset"
-        )
-        val sleeveOffsetX by animateDpAsState(
-            targetValue = if (isVinylSleeve) {
-                -sleeveSize * if (isPlaying && isCurrentItem) 0.09f else 0.05f
-            } else 0.dp,
-            animationSpec = ChorusMotion.SheetSpring,
-            label = "vinylSleeveOffset"
-        )
-
-        if (isVinylSleeve) {
-            PeekingVinylDisc(
-                rotation = rotation.value,
-                accentColor = vinylAccentColor,
-                modifier = Modifier
-                    .offset(x = discOffsetX)
-                    .size(sleeveSize * 0.88f)
-            )
-        }
+        val sleeveSize = dimensions.thumbnailSize
 
         val isNothing = MaterialTheme.isNothingTheme
         val nothingFrameOutset = 6.dp
@@ -860,13 +831,13 @@ private fun ThumbnailItem(
             sleeveSize
         }
 
-        val shapeSpins = artworkStyle != PlayerArtworkStyle.VINYL_SLEEVE
+        val shapeSpins = true
         val dockCornerRadius = when (artworkStyle) {
             PlayerArtworkStyle.VINYL -> effectiveSleeveSize / 2f
             PlayerArtworkStyle.CLOVER -> effectiveSleeveSize * 0.22f
             else -> dimensions.cornerRadius
         }
-        val activeCardCornerRadius = if (videoActive) 10.dp else dockCornerRadius
+        val activeCardCornerRadius = if (videoRendered) 10.dp else dockCornerRadius
         val cachedCollapseShapes = remember { HashMap<Int, RoundedCornerShape>(64) }
         val cardContent: @Composable () -> Unit = {
             Box(
@@ -884,32 +855,24 @@ private fun ThumbnailItem(
                         }
                     )
                     .graphicsLayer {
-                        rotationZ = if (videoActive || !shapeSpins || !coverStyle.spins) 0f else rotation.value
+                        rotationZ = if (videoRendered || !shapeSpins || !coverStyle.spins) 0f else rotation.value
                         val dynamicDp = collapseCornerRadiusDp?.invoke()
-                        if (dynamicDp != null && (videoActive || artworkStyle == PlayerArtworkStyle.CARD || artworkStyle == PlayerArtworkStyle.VINYL_SLEEVE)) {
+                        if (dynamicDp != null && (videoRendered || artworkStyle == PlayerArtworkStyle.CARD)) {
                             val bucket = dynamicDp.roundToInt().coerceAtLeast(0)
                             shape = cachedCollapseShapes.getOrPut(bucket) { RoundedCornerShape(bucket.dp) }
                             clip = true
                         }
                     }
                     .then(
-                        if (collapseCornerRadiusDp != null && (videoActive || artworkStyle == PlayerArtworkStyle.CARD || artworkStyle == PlayerArtworkStyle.VINYL_SLEEVE)) {
+                        if (collapseCornerRadiusDp != null && (videoRendered || artworkStyle == PlayerArtworkStyle.CARD)) {
                             Modifier
                         } else {
-                            Modifier.clip(if (videoActive) RoundedCornerShape(10.dp) else coverStyle.shape(dimensions.cornerRadius))
+                            Modifier.clip(if (videoRendered) RoundedCornerShape(10.dp) else coverStyle.shape(dimensions.cornerRadius))
                         }
                     )
-                .then(
-                    if (isVinylSleeve) {
-                        Modifier.border(
-                            width = 0.75.dp,
-                            color = vinylAccentColor.copy(alpha = 0.28f),
-                            shape = coverStyle.shape(dimensions.cornerRadius),
-                        )
-                    } else Modifier
-                )
+                .then(Modifier)
                 .graphicsLayer {
-                    rotationZ = if (videoActive || coverStyle.artSpinsWithShape || !shapeSpins || !coverStyle.spins) 0f else -rotation.value
+                    rotationZ = if (videoRendered || coverStyle.artSpinsWithShape || !shapeSpins || !coverStyle.spins) 0f else -rotation.value
                 }
         ) {
             val canvasEligible = !suppressCanvas &&
@@ -1010,11 +973,9 @@ private fun ThumbnailItem(
             }
         }
 
-        Box(modifier = Modifier.offset(x = sleeveOffsetX)) {
-            cardContent()
-        }
+        cardContent()
 
-        if (!videoActive) {
+        if (!videoRendered) {
             coverStyle.OverlayDecoration(
                 modifier = Modifier
                     .width(dimensions.thumbnailSize)

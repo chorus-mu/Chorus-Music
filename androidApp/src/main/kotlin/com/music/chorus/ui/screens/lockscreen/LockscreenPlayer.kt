@@ -128,7 +128,7 @@ import pushkar.chorus.music.ui.player.DefaultPlayerBackdrop
 import pushkar.chorus.music.ui.player.HERO_FADE_FRACTION
 import pushkar.chorus.music.ui.player.LocalChromeSoftened
 import pushkar.chorus.music.ui.player.LocalDefaultChrome
-import pushkar.chorus.music.ui.player.PeekingVinylDisc
+import pushkar.chorus.music.ui.player.additiveChrome
 import pushkar.chorus.music.ui.player.artworkBottomFade
 import pushkar.chorus.music.ui.player.coverStyle
 import pushkar.chorus.music.ui.player.defaultBrightRowInk
@@ -743,7 +743,6 @@ fun LockscreenPlayer(
                     bottom = osConfig.bottomFingerprintSafePadding
                 )
         ) {
-            // Dedicated top-corner AOD trigger band above the clock so stretched/aligned clocks never overlap
             if (aodEnabled) {
                 Box(
                     modifier = Modifier
@@ -814,7 +813,6 @@ fun LockscreenPlayer(
                 )
             }
 
-            // Stretched Middle Artwork following active PlayerArtworkStyle (hidden when full-edge hero art is on)
             if (!songFullBleedMode) {
                 BoxWithConstraints(
                     modifier = Modifier
@@ -854,7 +852,6 @@ fun LockscreenPlayer(
                 Spacer(Modifier.weight(1f))
             }
 
-            // Rounded Hazed Control Container
             LockscreenPlayerTemplateCard(
                 hazeState = lockscreenHaze,
                 playerStyle = playerStyle,
@@ -889,8 +886,6 @@ fun LockscreenPlayer(
             )
 
             Spacer(Modifier.height(if (isCompactHeight) 8.dp else 10.dp))
-
-            // Bottom Area: Unlock Control (unified tap + swipe-up so gestures never swallow each other)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1048,20 +1043,9 @@ internal fun LockscreenStyledArtwork(
     val rotation = rememberCoverRotation(coverStyle, isPlaying)
     val vinylAccentColor = rememberVinylAccentColor(
         artworkUri = artworkUrl,
-        enabled = artworkStyle == PlayerArtworkStyle.VINYL || artworkStyle == PlayerArtworkStyle.VINYL_SLEEVE,
+        enabled = artworkStyle == PlayerArtworkStyle.VINYL,
     )
-    val isVinylSleeve = artworkStyle == PlayerArtworkStyle.VINYL_SLEEVE
-    val sleeveSize = if (isVinylSleeve) artSize * 0.80f else artSize
-    val discOffsetX by animateDpAsState(
-        targetValue = if (isVinylSleeve) sleeveSize * if (isPlaying) 0.23f else 0.14f else 0.dp,
-        animationSpec = pushkar.chorus.music.ui.theme.ChorusMotion.SheetSpring,
-        label = "lockscreenVinylDiscOffset",
-    )
-    val sleeveOffsetX by animateDpAsState(
-        targetValue = if (isVinylSleeve) -sleeveSize * if (isPlaying) 0.09f else 0.05f else 0.dp,
-        animationSpec = pushkar.chorus.music.ui.theme.ChorusMotion.SheetSpring,
-        label = "lockscreenVinylSleeveOffset",
-    )
+    val sleeveSize = artSize
 
     val canvasArtwork = rememberTrackMotionArt(
         mediaId = mediaId,
@@ -1082,17 +1066,8 @@ internal fun LockscreenStyledArtwork(
                 compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Auto
             },
     ) {
-        if (isVinylSleeve) {
-            PeekingVinylDisc(
-                rotation = rotation.value,
-                accentColor = vinylAccentColor,
-                modifier = Modifier
-                    .offset(x = discOffsetX)
-                    .size(sleeveSize * 0.88f),
-            )
-        }
         val shape = coverStyle.shape(cornerRadiusDp.dp)
-        val shapeSpins = artworkStyle != PlayerArtworkStyle.VINYL_SLEEVE
+        val shapeSpins = true
         val isNothing = MaterialTheme.isNothingTheme
         val artContent: @Composable () -> Unit = {
             Box(
@@ -1142,14 +1117,12 @@ internal fun LockscreenStyledArtwork(
                 cornerRadius = cornerRadiusDp.dp,
                 showInnerBorder = false,
                 outset = 6.dp,
-                modifier = Modifier.offset(x = sleeveOffsetX),
+                modifier = Modifier,
             ) {
                 artContent()
             }
         } else {
-            Box(modifier = Modifier.offset(x = sleeveOffsetX)) {
-                artContent()
-            }
+            artContent()
         }
         coverStyle.OverlayDecoration(
             modifier = Modifier.size(sleeveSize),

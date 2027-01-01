@@ -64,7 +64,9 @@ internal fun UpdateModalShell(
     val screenHeightDp = LocalConfiguration.current.screenHeightDp.dp
     val maxHeight = (screenHeightDp * 0.80f).coerceAtLeast(360.dp)
 
-    val cardShape = if (isNothing) RoundedCornerShape(24.dp) else AbsoluteSmoothCornerShape(30.dp, 60)
+    val cardShape = remember(isNothing) {
+        if (isNothing) RoundedCornerShape(24.dp) else RoundedCornerShape(28.dp)
+    }
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.45f
     val baseColor = if (isNothing || isDark) Color.Black else MaterialTheme.colorScheme.surfaceContainerHigh
     val borderColor = if (isNothing || isDark) {

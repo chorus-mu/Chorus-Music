@@ -73,8 +73,6 @@ internal class PlayerArtworkDock(
     private var fullBleedCoordinates by mutableStateOf<LayoutCoordinates?>(null)
     private var miniIsCircular by mutableStateOf(false)
     private var cardCornerRadiusPx by mutableFloatStateOf(0f)
-    // Snapshot the sheet offset at the exact placement pass when player coordinates are reported
-    // so draw-phase subtraction never mixes two different animation frames (eliminates settle jitter).
     private var cardOffsetAtReportPx by mutableFloatStateOf(0f)
     private var fullBleedOffsetAtReportPx by mutableFloatStateOf(0f)
     private var cardRestingBounds by mutableStateOf<Rect?>(null)
@@ -308,18 +306,17 @@ internal fun PlayerArtworkDockOverlay(
     )
     val contentScale = if (cropArtwork) ContentScale.Crop else ContentScale.Fit
     val isVinyl = artworkStyle == PlayerArtworkStyle.VINYL && !dock.fullBleedTarget && !isVideo
-    val isVinylSleeve = artworkStyle == PlayerArtworkStyle.VINYL_SLEEVE && !dock.fullBleedTarget && !isVideo
     val isClover = artworkStyle == PlayerArtworkStyle.CLOVER && !dock.fullBleedTarget && !isVideo
     val vinylTonearm by rememberPreference(VinylTonearmKey, defaultValue = true)
     val vinylAccentColor = rememberVinylAccentColor(
         artworkUri = artworkUrl,
-        enabled = isVinyl || isVinylSleeve,
+        enabled = isVinyl,
         fallback = MaterialTheme.colorScheme.primary,
     )
     val cloverMorph = remember(isClover) {
         if (isClover) {
             Morph(
-                start = MaterialShapes.Square,
+                start = MaterialShapes.Circle,
                 end = MaterialShapes.Clover8Leaf,
             )
         } else {
@@ -331,31 +328,6 @@ internal fun PlayerArtworkDockOverlay(
 
     Layout(
         content = {
-            if (isVinylSleeve) {
-                PeekingVinylDisc(
-                    rotation = 0f,
-                    accentColor = vinylAccentColor,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            val pose = dock.currentPose()
-                            if (pose == null || size.width <= 0f || size.height <= 0f) {
-                                alpha = 0f
-                                return@graphicsLayer
-                            }
-                            val peekProgress = dockSmoothstep(0.20f, 1.0f, pose.fraction)
-                            alpha = peekProgress
-                            val discScale = ((pose.bounds.height * 0.88f) / size.height).coerceAtLeast(0.01f)
-                            val scaledDiscW = size.width * discScale
-                            val scaledDiscH = size.height * discScale
-                            transformOrigin = TransformOrigin(0f, 0f)
-                            translationX = pose.bounds.left + pose.bounds.width * lerp(0.05f, 0.35f, peekProgress)
-                            translationY = pose.bounds.top + (pose.bounds.height - scaledDiscH) * 0.5f
-                            scaleX = discScale
-                            scaleY = discScale
-                        },
-                )
-            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -368,7 +340,6 @@ internal fun PlayerArtworkDockOverlay(
                         alpha = 1f
                         val sx = (pose.bounds.width / size.width).coerceAtLeast(0.01f)
                         val sy = (pose.bounds.height / size.height).coerceAtLeast(0.01f)
-                        // Keep uniform aspect-ratio scaling (no squishing/compression on drag).
                         val uniformScale = if (dock.fullBleedTarget) maxOf(sx, sy) else minOf(sx, sy)
                         val scaledW = size.width * uniformScale
                         val scaledH = size.height * uniformScale
@@ -377,13 +348,15 @@ internal fun PlayerArtworkDockOverlay(
                         translationY = pose.bounds.top + (pose.bounds.height - scaledH) * 0.5f
                         scaleX = uniformScale
                         scaleY = uniformScale
-                        shape = if (isClover && cloverMorph != null) {
-                            CloverMorphShape(cloverMorph, pose.fraction)
-                        } else {
-                            val unscaledRadiusPx = dock.cornerRadiusPx(pose) / uniformScale.coerceAtLeast(0.01f)
-                            val radiusDp = with(density) { unscaledRadiusPx.toDp() }
-                            val bucket = radiusDp.value.roundToInt().coerceAtLeast(0)
-                            cachedShapes.getOrPut(bucket) { RoundedCornerShape(bucket.dp) }
+                        shape = when {
+                            isClover && cloverMorph != null -> CloverMorphShape(cloverMorph, pose.fraction)
+                            isVinyl -> androidx.compose.foundation.shape.CircleShape
+                            else -> {
+                                val unscaledRadiusPx = dock.cornerRadiusPx(pose) / uniformScale.coerceAtLeast(0.01f)
+                                val radiusDp = with(density) { unscaledRadiusPx.toDp() }
+                                val bucket = radiusDp.value.roundToInt().coerceAtLeast(0)
+                                cachedShapes.getOrPut(bucket) { RoundedCornerShape(bucket.dp) }
+                            }
                         }
                         clip = true
                     }

@@ -117,11 +117,11 @@ fun TransitionsSettings(navController: NavController) {
             Spacer(modifier = Modifier.height(AppBarHeight + 16.dp))
 
             Material3SettingsGroup(
-                title = "Mix",
+                title = "AutoMix",
                 items = listOf(
                     Material3SettingsItem(
                         icon = painterResource(R.drawable.equalizer),
-                        title = { Text("Enable Mix") },
+                        title = { Text("Enable AutoMix") },
                         description = { Text("Dual-deck styled crossmix transitions between tracks in your queue") },
                         trailingContent = {
                             Switch(
@@ -147,21 +147,29 @@ fun TransitionsSettings(navController: NavController) {
                         },
                         onClick = { onStuntsChange(!stunts) },
                     ),
+                ),
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Material3SettingsGroup(
+                title = "AutoMix ML Models (3 Core · ${MlSuiteManager.APPROX_TOTAL_MB})",
+                items = listOf(
                     Material3SettingsItem(
                         icon = painterResource(R.drawable.tune),
-                        title = { Text("Unified ML suite (ONNX)") },
+                        title = { Text("AutoMix 3 core models") },
                         description = {
                             Text(
                                 when {
                                     anyMlDownloading -> {
                                         val label = mlDownloadState.activeModelLabel?.let { " ($it)" }.orEmpty()
-                                        "Downloading ONNX models$label… ${(mlDownloadState.combinedProgress * 100).roundToInt()}%"
+                                        "Downloading core models$label… ${(mlDownloadState.combinedProgress * 100).roundToInt()}%"
                                     }
-                                    mlRequired && allMlReady -> "$mlRequiredReason · All 4 models ready (${MlSuiteManager.APPROX_TOTAL_MB})"
-                                    mlRequired -> "$mlRequiredReason · Tap to download all 4 models (${MlSuiteManager.APPROX_TOTAL_MB})"
-                                    allMlReady && allMlEnabled -> "All 4 models ready & active (${MlSuiteManager.APPROX_TOTAL_MB})"
-                                    allMlReady -> "All 4 models ready (${MlSuiteManager.APPROX_TOTAL_MB})"
-                                    else -> "Download Silero VAD, UMX-HQ, Beat This! & SCNet Stems (${MlSuiteManager.APPROX_TOTAL_MB})"
+                                    mlRequired && allMlReady -> "$mlRequiredReason · 3/3 active (${MlSuiteManager.APPROX_TOTAL_MB}): Beat This!, UMX-HQ & Silero VAD"
+                                    mlRequired -> "$mlRequiredReason · Tap to download 3 core models ($mlReadyCount/3 ready · ${MlSuiteManager.APPROX_TOTAL_MB})"
+                                    allMlReady && allMlEnabled -> "3/3 active (${MlSuiteManager.APPROX_TOTAL_MB}): Beat This!, UMX-HQ & Silero VAD (shared with Cantus)"
+                                    allMlReady -> "3/3 downloaded (${MlSuiteManager.APPROX_TOTAL_MB}) · Off"
+                                    else -> "Download Beat This!, UMX-HQ & Silero VAD (${MlSuiteManager.APPROX_TOTAL_MB}) · Turn off to delete"
                                 },
                             )
                         },
@@ -171,7 +179,13 @@ fun TransitionsSettings(navController: NavController) {
                                 enabled = !anyMlDownloading && (!mlRequired || !allMlReady),
                                 onCheckedChange = { enable ->
                                     if (mlRequired && !enable) return@Switch
-                                    if (enable) enableAllMlAndDownload() else setAllMlEnabled(false)
+                                    if (enable) {
+                                        enableAllMlAndDownload()
+                                    } else {
+                                        setAllMlEnabled(false)
+                                        MlSuiteManager.deleteAllCoreModels(context.filesDir)
+                                        mlReadyCount = MlSuiteManager.readyCount(context.filesDir)
+                                    }
                                 },
                             )
                         },
@@ -180,7 +194,13 @@ fun TransitionsSettings(navController: NavController) {
                             if (!allMlReady) {
                                 enableAllMlAndDownload()
                             } else if (!mlRequired) {
-                                setAllMlEnabled(!allMlEnabled)
+                                if (allMlEnabled) {
+                                    setAllMlEnabled(false)
+                                    MlSuiteManager.deleteAllCoreModels(context.filesDir)
+                                    mlReadyCount = MlSuiteManager.readyCount(context.filesDir)
+                                } else {
+                                    setAllMlEnabled(true)
+                                }
                             }
                         },
                     ),
